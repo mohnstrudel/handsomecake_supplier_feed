@@ -24,6 +24,7 @@ module Admin
     # What "Finish review" settles: the doubts a person may accept, and the
     # review a person asked for (Imports::Decisions#finish_review).
     SETTLED_BY_FINISHING = (Imports::State::ACKNOWLEDGEABLE + %w[manual_review]).freeze
+    FINISHING = "Accepts the doubts under \"What was found\". What is missing stays open.".freeze
 
     # Where a blocker of the product's latest push is settled (#97): an
     # anchor of the tab "Prepared data", each a literal id in
@@ -322,11 +323,27 @@ module Admin
                  title: "Prepares what changed since the last time. What is done already is not repeated.")
     end
 
+    # Beside "Finish review", where it accepts more than one doubt at once:
+    # how many, and that one of them is the same statue twice, perhaps. The
+    # button does what it did.
+    def finishing_note(prepared)
+      return nil unless prepared&.review? && !prepared.held?
+
+      codes = prepared.open_review_reasons.map { |entry| entry["code"].to_s }.uniq
+      doubts = codes & SETTLED_BY_FINISHING
+      return nil if doubts.size < 2
+
+      [
+        "\"Finish review\" accepts #{doubts.size} open points at once.",
+        ("One of them: this may be the same statue as another product." if doubts.include?("possible_duplicate")),
+        ("What is missing stays open." if (codes - doubts).any?)
+      ].compact.join(" ")
+    end
+
     def review_action(product, prepared)
       gap = prepared.open_review_reasons.find { |entry| !SETTLED_BY_FINISHING.include?(entry["code"].to_s) }
       unless gap
-        return Action.new(label: "Finish review", path: review_admin_product_preparation_path(product), method: :patch,
-                          title: "Accepts the doubts under \"What was found\". What is missing stays open.")
+        return Action.new(label: "Finish review", path: review_admin_product_preparation_path(product), method: :patch, title: FINISHING)
       end
 
       code = gap["code"].to_s

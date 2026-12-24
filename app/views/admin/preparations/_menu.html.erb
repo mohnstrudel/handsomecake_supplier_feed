@@ -1,5 +1,6 @@
 <%# The menu "More" of a prepared product (#77, PR 4): the decisions and runs the head and the card "Decisions" offered, with their fields and sentences. menu_controller.js closes it on Escape and on a click outside. %>
 <% field = Admin::ImportsHelper::FIELD_CLASS %>
+<% finishing = finishing_note(prepared) %>
 <details class="menu" data-controller="menu" data-action="keydown.esc->menu#close click@document->menu#outside">
   <summary class="btn btn-secondary" data-menu-target="button"><%= icon "ellipsis" %>More</summary>
   <div class="menu-panel text-sm">
@@ -17,9 +18,10 @@
           <%= button_to "Retry failed steps", run_admin_product_preparation_path(@product, retry: "failed"), class: "btn btn-secondary", disabled: busy %>
         <% end %>
         <% if prepared.review? %>
-          <%= button_to "Finish review", review_admin_product_preparation_path(@product), method: :patch, class: "btn btn-primary", disabled: busy, title: "Accepts the doubts under \"What was found\". What is missing stays open." %>
+          <%= button_to "Finish review", review_admin_product_preparation_path(@product), method: :patch, class: "btn btn-primary", disabled: busy, title: Admin::ProductHelper::FINISHING, aria: { describedby: (:"menu-finishing-note" if finishing) } %>
         <% end %>
       </div>
+      <% if finishing %><p class="text-xs text-muted" id="menu-finishing-note"><%= finishing %></p><% end %>
       <%= form_with url: review_admin_product_preparation_path(@product, state: "flag"), method: :patch, class: "flex flex-wrap items-center gap-2 border-t border-line pt-3" do %>
         <%# The whole width, so that the placeholder is read in full; each note its own id (both are named note). %>
         <%= text_field_tag :note, nil, id: "review-note", placeholder: "What should be looked at?", class: "#{field} w-full", aria: { label: "Note for the review" } %>
