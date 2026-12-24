@@ -101,8 +101,27 @@ module Imports
           reasons << { "code" => "franchise_unconfirmed", "detail" => "\"#{franchise.name}\" is not a franchise of the shop yet.", "step" => "franchise" }
         end
       end
+      reasons.concat(untranslated_lines(prepared, steps))
       reasons << { "code" => "manual_review", "detail" => prepared.review_note } if prepared.review_note.present?
       reasons
+    end
+
+    # The lines of the versions a language has no words for (#117): one
+    # reason per language, which goes once a person wrote them, without a
+    # run. It quotes the English lines, so that an acceptance holds for
+    # these words and for no others (#mark), and names them as the step left
+    # them, so that it stays the same while a person writes one after
+    # another.
+    def untranslated_lines(prepared, steps)
+      record = steps.detect { |step| step.name == Steps::TranslateDescription.step_name }
+      Steps::TranslateDescription.untranslated(prepared, record).map do |language, lines|
+        said = lines.map { |label, text| "#{label} (\"#{text}\")" }.to_sentence
+        {
+          "code" => "translation_incomplete", "step" => record.name,
+          "detail" => "What #{said} #{lines.one? ? 'stands' : 'stand'} for has no usable #{PreparedVersionLine::LANGUAGES.fetch(language)} translation: " \
+                      "the English words stand there. Write them under \"What the letters stand for\", or accept the finding."
+        }
+      end
     end
 
     def succeeded?(steps, name) = steps.any? { |step| step.name == name && step.succeeded? }

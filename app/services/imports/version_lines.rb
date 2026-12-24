@@ -29,6 +29,13 @@ module Imports
   # A set gets a line of its own where code knows its members: "Combo: A
   # and B".
   #
+  # And beside them what an "Exclusive" adds that comes from an extra
+  # (owner, 2026-12-23, #117 on question 1 of #116: "Exclusive: Extra Kim
+  # Dokja Bust"): the supplier's own words for that extra, only where the
+  # pair rule made the edition from them (#extra), and only where the words
+  # surely name a thing (#names_extra?). Else no line, and the step notes
+  # it, as for a letter ("Yes", "With DLC", "Extra fee").
+  #
   # Where two options of the listing are a tier and a which-one (#116;
   # Imports::VariantPair) and the which-one option tells the letters apart,
   # the set that rule reads is the set of every letter, however the
@@ -41,7 +48,7 @@ module Imports
   # step notes it.
   class VersionLines
     # Part of the step's input: raise it with every change of the rule.
-    VERSION = "2026-12-24.2".freeze
+    VERSION = "2026-12-24.4".freeze
     LIMIT = PreparedVersionLine::LIMIT
     # The label of a set's line.
     COMBO = "Combo".freeze
@@ -50,6 +57,34 @@ module Imports
     # of a richer tier as the shop has it ("Exclusive Combo", "Deluxe
     # Combo"; #116, VariantPair.names).
     SET = /\A(?:(?:#{[ ShopValues::DELUXE_EDITION, ShopValues::EXCLUSIVE_EDITION ].map { |tier| Regexp.escape(tier) }.join('|')})\s+)?combo\b/i
+    # The label of the line that says what an "Exclusive" adds.
+    EXCLUSIVE = ShopValues::EXCLUSIVE_EDITION
+    # An edition of that tier: alone, with a letter ("Exclusive A"), or its
+    # set ("Exclusive Combo", "Combo (Exclusive)").
+    EXCLUSIVE_TIER = /\A(?:#{Regexp.escape(EXCLUSIVE)}\b|combo\s*\(#{Regexp.escape(EXCLUSIVE)}\))/i
+    # The things an extra can be: the words for it end with one ("Extra Kim
+    # Dokja Bust", "Bonus head and sword"). A closed list, each with an
+    # example in the spec; a word that is missing here costs a line, which
+    # the step then notes, and never publishes a wrong one. Not in it, as
+    # they name nothing: item, gift, part, content, set, pack, accessories.
+    THINGS = %w[
+      statue figure figurine chibi bust busts head heads headsculpt sculpt sculpts body bodies face faces faceplate faceplates hand hands arm arms leg legs hair wig
+      base bases stand stands pedestal platform backdrop background diorama throne weapon weapons sword swords blade blades katana dagger spear axe scythe bow gun guns rifle staff shield
+      cape capes cloak coat jacket robe scarf mask masks helmet helmets hat crown glasses horns wing wings tail tails armor armour outfit outfits clothes dress skirt kimono uniform swimsuit bikini
+      effect effects flame flames aura light lights lighting lamp led print prints poster posters card cards plaque nameplate badge keychain sticker stickers artbook
+    ].freeze
+    # Words of the trade: a text with one of them anywhere says something
+    # of the sale, the price or the listing, or leaves open what the extra
+    # is, also where it ends with a thing ("Fee for the bust", "Random
+    # head"). Beside SHOP_TALK and the cut, which hold for every line. A
+    # closed list, each with an example in the spec.
+    TRADE_TALK = %w[
+      fee fees charge charges charged surcharge pay paid buy buyer buyers order orders ordered purchase purchased purchases customer customers worth value valued
+      usd dollar dollars eur euro euros gbp pound pounds cny rmb yuan jpy yen tba tbd tbc announced announcement soon coming later unknown random mystery surprise blind
+      for from if when every each any all our your you while supplies supply last lasts quantities first contact ask details please read see description page picture pictures photo photos image images link
+    ].freeze
+    # A letter of another script: words code does not read.
+    FOREIGN = /[\p{L}&&[^\p{Latin}]]/
     # A set's value that names its members, between them: "A+B", "A & B",
     # "A and B", "A, B and C".
     BETWEEN = /\s*(?:\+|&|,|\band\b)\s*/i
@@ -124,8 +159,11 @@ module Imports
 
     # One active variant: the key of its listing's variant, the edition it
     # holds and the supplier's option values of its listing's variant,
-    # { name => text }, each without a scale it states.
-    Variant = Data.define(:variant_key, :edition, :options)
+    # { name => text }, each without a scale it states. origin: the
+    # edition's (PreparedFields).
+    Variant = Data.define(:variant_key, :edition, :options, :origin) do
+      def initialize(variant_key:, edition:, options:, origin: nil) = super
+    end
     # label: what the line explains. origin: of the prepared text
     # (PreparedFields). details: the option, the value and the lines read.
     Line = Data.define(:label, :text, :source, :origin, :details)
@@ -144,7 +182,7 @@ module Imports
       def for(prepared, product = prepared.supplier_product, values: nil)
         listed = product.variants.index_by(&:variant_key)
         variants = prepared.active_variants.map do |variant|
-          Variant.new(variant_key: variant.variant_key, edition: variant.edition, options: listed[variant.variant_key] ? options_of(listed[variant.variant_key]) : {})
+          Variant.new(variant_key: variant.variant_key, edition: variant.edition, options: listed[variant.variant_key] ? options_of(listed[variant.variant_key]) : {}, origin: variant.origin_of("edition"))
         end
         supplier = product.supplier
         new(variants: variants, description: ListingDescription.for(product), offered: product.variants.map { |variant| options_of(variant) },
@@ -159,6 +197,7 @@ module Imports
       end
 
       def set?(edition) = edition.to_s.match?(SET)
+      def exclusive?(edition) = edition.to_s.match?(EXCLUSIVE_TIER)
 
       # The letter an option value states and the words it has beside it, or
       # nil where it states none: in one of FORMS, or bare ("A", "Version B").
@@ -188,20 +227,23 @@ module Imports
       end
 
       # The labels a product's lines are shown for, in their order: the
-      # letters its editions hold, then the set where it has one. Without a
-      # letter there is nothing to explain, and no label.
+      # letters its editions hold, then the set where it has one, then
+      # "Exclusive" where a letter or the set stands with that tier
+      # ("Exclusive A", "Exclusive Combo"). Without a letter there is
+      # nothing to explain, and no label.
       def labels(editions)
         letters = editions.filter_map { |edition| letter_of(edition) }.uniq.sort
         return [] if letters.empty?
 
-        letters + (editions.any? { |edition| set?(edition) } ? [ COMBO ] : [])
+        [ *letters, (COMBO if editions.any? { |edition| set?(edition) }), (EXCLUSIVE if editions.any? { |edition| exclusive?(edition) && (letter_of(edition) || set?(edition)) }) ].compact
       end
 
       # The variants a label is on, by the keys of their listing's variants:
       # what the label stood for when a person wrote its line. variants:
       # anything with an edition and a variant_key.
       def holders(variants, label)
-        variants.select { |variant| label == COMBO ? set?(variant.edition) : letter_of(variant.edition) == label }.map(&:variant_key).sort
+        on = { COMBO => method(:set?), EXCLUSIVE => method(:exclusive?) }.fetch(label) { ->(edition) { letter_of(edition) == label } }
+        variants.select { |variant| on.call(variant.edition) }.map(&:variant_key).sort
       end
 
       # Whether a person's line was written when its label was on other
@@ -225,21 +267,34 @@ module Imports
       # order of the labels: the rows (PreparedVersionLine) of the labels
       # the variants hold that have a text. A row of another label is kept
       # and not shown, and so is a person's line whose label moved to other
-      # variants. The members of a set are joined by the language's word
-      # unless a person wrote the line; every other text is the same in
-      # every language, the supplier's words unchanged.
+      # variants. In another language than English its translation, where
+      # one of this very text is there; else the members of a set are joined
+      # by the language's word unless a person wrote the line, and every
+      # other text is the English one: a name, or words nothing translated.
       def shown(rows, variants, language: "en")
-        by_label = rows.index_by(&:label)
-        labels(variants.map(&:edition)).filter_map do |label|
-          row = by_label[label]
-          next if row.nil? || row.text.blank? || outdated?(row, variants)
+        in_use(rows, variants).map { |row| [ row.label, in_language(row, language) ] }
+      end
 
-          members = Array(row.details.to_h["members"]) if row.source == "letters" && !row.locked?("text")
-          [ label, members.present? ? sentence(members, language) : row.text ]
-        end
+      def in_language(row, language)
+        row.translation(language) || (sentence(row.details["members"], language) if joined?(row)) || row.text
+      end
+
+      # The lines in use that are words, [[label, text], …]: what the
+      # description's translation is asked with. Not a name
+      # (Imports::LineNames), which stays as it is in every language, and
+      # not the letters of a set, which code joins. rows: as for .shown.
+      def translatable(rows, variants, names)
+        in_use(rows, variants).reject { |row| joined?(row) || names.name?(row.text) }.map { |row| [ row.label, row.text ] }
       end
 
       private
+
+      def in_use(rows, variants)
+        by_label = rows.index_by(&:label)
+        labels(variants.map(&:edition)).filter_map { |label| by_label[label] }.reject { |row| row.text.blank? || outdated?(row, variants) }
+      end
+
+      def joined?(row) = row.source == "letters" && !row.locked?("text") && row.details.to_h["members"].present?
 
       def options_of(variant) = VariantProposal.options_of(variant).to_h { |name, text| [ name, VariantReading.scale(text).last.to_s.squish ] }.compact_blank
 
@@ -317,15 +372,35 @@ module Imports
     def worded = letters.index_with { |letter| @description.worded(letter) }
     def labelled_letters = letters.any? ? @description.labels : []
 
-    # A line per letter, and the set's. Two letters with the same words are
-    # not told apart by them: neither gets a line.
+    # The supplier's words for the extra the product's "Exclusive" editions
+    # stand for, or nil: only where the listing's two options are an extra
+    # that is there or not and a which-one (#116), an "Exclusive" of the
+    # product is the one that rule made of them, and every "Exclusive" is a
+    # variant with the extra. A person who put "Exclusive" on a variant
+    # without it means something else by the word, and one who set every
+    # edition writes the line where they want one.
+    def extra
+      return @extra if defined?(@extra)
+
+      exclusive = @variants.select { |variant| self.class.exclusive?(variant.edition) }
+      made = @pair&.with_extra && labels.include?(EXCLUSIVE) && exclusive.any? { |variant| variant.origin == "derived" }
+      @extra = (@pair.with_extra if made && exclusive.all? { |variant| variant.options[@pair.tier].to_s.squish == @pair.with_extra.squish })
+    end
+
+    # A line per letter, the set's, and what an "Exclusive" adds. Two
+    # letters with the same words are not told apart by them: neither gets a
+    # line.
     def lines
       @lines ||= begin
         found = letters.filter_map { |letter| line(letter) }
         twice = found.group_by { |line| line.text.downcase }.select { |_text, same| same.size > 1 }.values.flatten
-        [ *(found - twice), set_line ].compact
+        [ *(found - twice), set_line, extra_line ].compact
       end
     end
+
+    # The supplier's words for the extra where no line says what the
+    # "Exclusive" adds: a person's to write.
+    def unnamed_extra = (extra if lines.none? { |line| line.label == EXCLUSIVE })
 
     # The letters nothing says the meaning of.
     def missing = letters - lines.map(&:label)
@@ -388,8 +463,11 @@ module Imports
       held, rest = stated(value)
       return nil if (held && held != letter) || (held.nil? && self.class.letters_in(self.class.without_initials(value)).any?)
 
-      (held ? rest : value)&.gsub(VariantReading::FILLER, " ")&.squish&.gsub(EDGES, "").presence
+      bare_words(held ? rest : value)
     end
+
+    # Without the filler words, and what is left of them at the edges.
+    def bare_words(text) = text&.gsub(VariantReading::FILLER, " ")&.squish&.gsub(EDGES, "").presence
 
     def stated(value) = self.class.stated(value)
 
@@ -429,6 +507,20 @@ module Imports
       members = members_of(value) or return nil
       Line.new(label: COMBO, text: self.class.sentence(members), source: "letters", origin: "derived", details: { "option" => option, "value" => value, "members" => members })
     end
+
+    # What an "Exclusive" adds, in the supplier's own words, where they name
+    # it. Not where they have a word for a tier themselves ("Bonus deluxe
+    # version"): that would explain one tier by another.
+    def extra_line
+      text = bare_words(extra)
+      return nil unless passes?(text) && !text.match?(FOREIGN) && names_extra?(VariantPair.words(text))
+
+      Line.new(label: EXCLUSIVE, text: text, source: "option", origin: "supplier", details: { "option" => @pair.tier, "value" => extra })
+    end
+
+    # Whether the words surely name a thing: they end with one, and none of
+    # them is a word of the trade or of a tier.
+    def names_extra?(words) = THINGS.include?(words.last) && !words.intersect?(TRADE_TALK) && !words.intersect?(VariantProposal::SCOPE_WORDS)
 
     # The members of a set. Where its value names letters ("A+B"): those,
     # in its order, at least two, none twice, each one a letter the

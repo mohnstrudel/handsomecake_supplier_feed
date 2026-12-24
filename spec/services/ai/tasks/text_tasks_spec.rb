@@ -344,6 +344,107 @@ RSpec.describe Ai::Tasks do
       expect(translate).to have_attributes(refused?: true, translations: nil, complete?: false)
     end
 
+    # What a version is or adds, where the line is words and no name (#117, the plan's part 3).
+    describe "with lines of the versions" do
+      let(:names) { Imports::LineNames.new(title: nil, characters: "Kim Dokja", franchises: [], values: Imports::ShopValues.new) }
+      let(:lines) { [ [ "A", "with 2 swords" ], [ "Exclusive", "Extra Kim Dokja Bust" ] ] }
+      let(:german_lines) { [ "mit 2 Schwertern", "Zusätzliche Kim-Dokja-Büste" ] }
+      let(:french_lines) { [ "avec 2 épées", "Buste supplémentaire de Kim Dokja" ] }
+
+      # texts: in the order of the lines, under their labels; anything else is the answer's own.
+      def labelled(texts, lines) = texts.is_a?(Array) && texts.all?(String) ? texts.each_with_index.map { |text, index| { "label" => lines.dig(index, 0) || "B", "text" => text } } : texts
+
+      def translate(german_lines: self.german_lines, french_lines: self.french_lines, lines: self.lines)
+        stub_openai(openai_http(openai_answer({ "de" => german.merge("lines" => labelled(german_lines, lines)), "fr" => french.merge("lines" => labelled(french_lines, lines)) })))
+        described_class.new(client: client, model: "gpt-6-luna").call(product, copy: copy, lines: lines, names: names)
+      end
+
+      it "asks for them in the same call, as data behind the features, with a version, a rule and a schema of their own" do
+        result = translate
+
+        expect(openai_requests.size).to eq(1)
+        body = openai_requests.sole
+        expect(openai_text(body)).to end_with("Feature 2: Rocky base\nLine A: with 2 swords\nLine Exclusive: Extra Kim Dokja Bust\n</english>")
+        expect(body["instructions"]).to start_with(Ai::Prompts::Translation::INSTRUCTIONS).and include("Return each one's translation in \"lines\"", "with its label as written", "at most 80 characters", "every number as the same digits")
+        expect(body["instructions"]).not_to include("Kim Dokja")
+        german_schema = body.dig("text", "format", "schema", "properties", "de")
+        expect(german_schema["required"]).to eq(%w[heading paragraph features lines])
+        expect(german_schema["additionalProperties"]).to be(false)
+        expect(german_schema.dig("properties", "lines", "items")).to include("required" => %w[label text], "additionalProperties" => false)
+        expect(AiRequest.sole.prompt_version).to eq("1+lines.2")
+
+        expect(result.translations).to eq("de" => german, "fr" => french)
+        expect(result.lines).to eq("de" => %w[A Exclusive].zip(german_lines).to_h, "fr" => %w[A Exclusive].zip(french_lines).to_h)
+        expect(result).to be_complete
+      end
+
+      it "asks what it asked before where there is no line: the same instructions, schema and version" do
+        without = Ai::Prompts::Translation.request(copy, model: "gpt-6-luna", lines: [])
+
+        expect(without).to eq(Ai::Prompts::Translation.request(copy, model: "gpt-6-luna"))
+        expect(without).to have_attributes(prompt_version: "1", instructions: Ai::Prompts::Translation::INSTRUCTIONS, schema: Ai::Prompts::Translation::SCHEMA)
+        expect(JSON.generate(without.schema)).not_to include("lines")
+        expect(without.fingerprint).not_to eq(Ai::Prompts::Translation.request(copy, model: "gpt-6-luna", lines: lines).fingerprint)
+      end
+
+      {
+        "one is missing" => [ "mit 2 Schwertern" ], "one is empty" => [ " ", "Kim-Dokja-Büste" ], "one is no word" => [ "2 -", "Kim-Dokja-Büste" ], "one is too many" => [ "mit 2 Schwertern", "Zusätzliche Kim-Dokja-Büste", "Mehr" ],
+        "one is too long" => [ "mit 2 Schwertern", "Kim Dokja #{'x' * 71}" ], "one names a money amount" => [ "mit Schwertern, 2 €", "Kim-Dokja-Büste" ],
+        "one names a currency beside a number" => [ "mit Schwertern, 2 Euro", "Kim-Dokja-Büste" ], "one has a number the line has not" => [ "mit 2 Schwertern, 3 Schilden", "Kim-Dokja-Büste" ],
+        "one lacks a number of the line" => [ "mit zwei Schwertern", "Kim-Dokja-Büste" ], "one has a number twice" => [ "mit 2 von 2 Schwertern", "Kim-Dokja-Büste" ],
+        "one is the English line itself, which has an English word" => [ "With 2 swords", "Zusätzliche Kim-Dokja-Büste" ],
+        "a label is another" => [ { "label" => "B", "text" => "mit 2 Schwertern" }, { "label" => "Exclusive", "text" => "Kim-Dokja-Büste" } ],
+        "a label is there twice" => [ { "label" => "A", "text" => "mit 2 Schwertern" }, { "label" => "A", "text" => "Kim-Dokja-Büste" } ],
+        "an entry is no line" => [ [ "A", "mit 2 Schwertern" ] ],
+        "one lost its name" => [ "mit 2 Schwertern", "Zusätzliche Büste" ], "two are the same" => [ "Kim Dokja", "kim dokja" ], "there are none" => nil, "it is no list" => { "a" => 1 }
+      }.each do |what, answer|
+        it "takes no line in a language in which #{what}, and keeps the other language and the description" do
+          result = translate(german_lines: answer)
+
+          expect(result.lines.keys).to eq(%w[fr])
+          expect(result.translations["de"]).to eq(german)
+          expect(result).to be_complete
+        end
+      end
+
+      it "takes a line of exactly 80 characters, and one that is as it was where that may be the word of the language" do
+        expect(translate(german_lines: [ "mit 2 Schwertern", "Kim Dokja #{'x' * 70}" ]).lines.keys).to eq(%w[de fr])
+
+        own = [ %w[A Diorama], [ "B", "Extra Poster" ] ]
+        expect(translate(lines: own, german_lines: [ "Diorama", "Extra Poster" ], french_lines: [ "Diorama", "Affiche supplémentaire" ]).lines).to eq(
+          "de" => { "A" => "Diorama", "B" => "Extra Poster" }, "fr" => { "A" => "Diorama", "B" => "Affiche supplémentaire" }
+        )
+      end
+
+      # Any English function word of the list tells it.
+      it "takes no line that is the English one where that has a word only English has" do
+        [ "with cape", "without cape", "cape and hood" ].each do |line|
+          expect(translate(lines: [ [ "A", line ] ], german_lines: [ line ], french_lines: [ "avec cape" ]).lines.keys).to eq(%w[fr]), line
+        end
+      end
+
+      # The answer is taken by its labels, never by its order.
+      it "takes the lines by their labels, in whatever order they come" do
+        german = [ { "label" => "Exclusive", "text" => "Zusätzliche Kim-Dokja-Büste" }, { "label" => " A ", "text" => "mit 2  Schwertern" } ]
+
+        expect(translate(german_lines: german).lines["de"]).to eq("A" => "mit 2 Schwertern", "Exclusive" => "Zusätzliche Kim-Dokja-Büste")
+      end
+
+      it "asks for two labels with the same words each, and takes the same translation for them" do
+        same = [ [ "A", "with 2 swords" ], [ "Exclusive", "With 2 swords" ] ]
+
+        expect(translate(lines: same, german_lines: [ "mit 2 Schwertern", "Mit 2 Schwertern" ], french_lines: [ "avec 2 épées", "avec 2 épées" ]).lines.keys).to eq(%w[de fr])
+        expect(translate(german_lines: [ "Kim Dokja 2", "kim dokja 2" ], lines: [ [ "A", "Kim 2" ], [ "Exclusive", "Dokja 2" ] ], french_lines: [ "Kim 2", "Dokja 2" ]).lines.keys).to eq(%w[fr])
+      end
+
+      it "has no line where the answer is a refusal or lacks a language" do
+        stub_openai(openai_http(openai_refusal))
+        refused = described_class.new(client: client, model: "gpt-6-luna").call(product, copy: copy, lines: lines, names: names)
+
+        expect(refused).to have_attributes(refused?: true, lines: {})
+      end
+    end
+
     # Owner, 2026-12-10 (#42): the model chosen for the descriptions writes their translations too.
     describe "the model" do
       def translate_in_use(copy = self.copy) = described_class.new(client: client).call(product, copy: copy)

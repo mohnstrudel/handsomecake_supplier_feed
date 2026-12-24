@@ -24,7 +24,7 @@ RSpec.describe Imports::VersionLines do
       found = rule([ [ "Regular B", {} ], [ "Exclusive A", {} ], [ "Regular A", {} ], [ "Exclusive B", {} ], [ "Combo", {} ], [ "Combo (Exclusive)", {} ] ])
 
       expect(found.letters).to eq(%w[A B])
-      expect(found.labels).to eq(%w[A B Combo])
+      expect(found.labels).to eq(%w[A B Combo Exclusive])
     end
 
     it "are none where no edition holds one: nothing is explained, a set neither" do

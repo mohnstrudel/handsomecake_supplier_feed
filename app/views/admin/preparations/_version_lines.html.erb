@@ -1,4 +1,4 @@
-<%# What the letters of the variants stand for in the description (#117; docs/IMPORT.md, "What the letters stand for"): one field per label an active variant holds, where its text comes from in words, the mark of its origin and, for a person's line, the lock with its "Unlock". The fields name the form "version-lines-form", which posts the lines apart from the descriptions: a line is locked alone. %>
+<%# What the letters of the variants stand for in the description, and what an "Exclusive" adds (#117; docs/IMPORT.md, "What the letters stand for"): per label an active variant holds one field per language. The English one says where its text comes from; an empty field of another language shows in grey what the shop gets there. Each has the mark of its origin and, for a person's line, the lock with its "Unlock". The fields name the form "version-lines-form", which posts the lines apart from the descriptions: a line is locked alone, and so is each language of it. refused: { language => { label => text } }, what a person wrote beside an English line that has changed since: it stands in its field again, not saved. %>
 <%
   field = Admin::ImportsHelper::FIELD_CLASS
   form_id = "version-lines-form"
@@ -8,27 +8,52 @@
 <section class="card scroll-mt-4 p-4" id="version-lines">
   <h2 class="text-xl font-bold text-ink">What the letters stand for</h2>
   <p class="mt-1 text-sm text-muted">
-    The description of a new product ends with one line per letter, under “Versions”: “A: …”. The preparation writes a line from the supplier's words and never invents a name; a line you write is locked and kept.
-    <% if prepared.shop_product %>The shop has this product: a description it has there is not changed by these lines.<% end %>
+    The description of a new product ends with one line per letter, under “Versions”: “A: …”, and one that says what an “Exclusive” adds where the supplier names that extra. The preparation writes a line from the supplier's words and never invents a name; a line you write is locked and kept.
+    <% if prepared.shop_product %>The shop has this product: a description it has there is not changed by these lines, and they are not translated any more.<% end %>
   </p>
-  <fieldset <%= "disabled" if busy %> class="mt-4 space-y-4">
+  <fieldset <%= "disabled" if busy %> class="mt-4 space-y-5">
     <% labels.each_with_index do |label, index| %>
       <% row = rows[label] %>
       <% outdated = row.present? && Imports::VersionLines.outdated?(row, variants) %>
-      <div>
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <label for="version-line-<%= index %>" class="field-label"><%= label %></label>
-          <%= origin_mark(row, "text", unlock: unlock_version_line_admin_product_preparation_path(@product, label: label), busy: busy) if row %>
+      <div class="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+        <div class="min-w-0 sm:col-span-2">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <label for="version-line-<%= index %>" class="field-label"><%= label %></label>
+            <%= origin_mark(row, "text", unlock: unlock_version_line_admin_product_preparation_path(@product, label: label), busy: busy) if row %>
+          </div>
+          <%= text_field_tag "version_lines[#{label}]", row&.text, id: "version-line-#{index}", class: field, form: form_id, maxlength: PreparedVersionLine::LIMIT, aria: { label: "What #{label} stands for" } %>
+          <%# What the page showed: a field left as it is locks nothing, also where a run wrote another line since. %>
+          <%= hidden_field_tag "version_lines_shown[#{label}]", row&.text, id: nil, form: form_id %>
+          <p class="mt-1 text-xs text-muted"><%= version_line_source(row, label: label, written: written, outdated: outdated) %></p>
+          <% if outdated %>
+            <label class="mt-1 flex items-center gap-2 text-sm text-ink">
+              <%= check_box_tag "version_lines_keep[]", label, false, id: "version-line-keep-#{index}", form: form_id %>
+              Still right for <%= label %>
+            </label>
+          <% end %>
         </div>
-        <%= text_field_tag "version_lines[#{label}]", row&.text, id: "version-line-#{index}", class: field, form: form_id, maxlength: PreparedVersionLine::LIMIT, aria: { label: "What #{label} stands for" } %>
-        <%# What the page showed: a field left as it is locks nothing, also where a run wrote another line since. %>
-        <%= hidden_field_tag "version_lines_shown[#{label}]", row&.text, id: nil, form: form_id %>
-        <p class="mt-1 text-xs text-muted"><%= version_line_source(row, written: written, outdated: outdated) %></p>
-        <% if outdated %>
-          <label class="mt-1 flex items-center gap-2 text-sm text-ink">
-            <%= check_box_tag "version_lines_keep[]", label, false, id: "version-line-keep-#{index}", form: form_id %>
-            Still right for <%= label %>
-          </label>
+        <% PreparedVersionLine::LANGUAGES.each do |code, name| %>
+          <% stale = row.present? && row.translation_outdated?(code) %>
+          <% unsaved = refused.fetch(code, {}).key?(label) %>
+          <% text = stale ? row.translations.dig(code, "text") : row&.translation(code) %>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <label for="version-line-<%= index %>-<%= code %>" class="field-label"><%= name %></label>
+              <%= origin_mark(row, PreparedVersionLine.field_of(code), unlock: unlock_version_line_admin_product_preparation_path(@product, label: label, language: code), busy: busy) if row %>
+            </div>
+            <%= text_field_tag "version_line_translations[#{code}][#{label}]", unsaved ? refused.dig(code, label) : text, id: "version-line-#{index}-#{code}", class: field, form: form_id, maxlength: PreparedVersionLine::LIMIT,
+                  placeholder: (Imports::VersionLines.in_language(row, code) if row), autofocus: unsaved || nil,
+                  aria: { label: "What #{label} stands for, #{name}", invalid: unsaved || nil, describedby: ("version-line-#{index}-#{code}-unsaved" if unsaved) } %>
+            <% if unsaved %><p id="version-line-<%= index %>-<%= code %>-unsaved" class="mt-1 text-sm text-error-ink">Not saved: the English line changed after the page was loaded.</p><% end %>
+            <%= hidden_field_tag "version_line_translations_shown[#{code}][#{label}]", text, id: nil, form: form_id %>
+            <% if row&.text.present? %><p class="mt-1 text-xs text-muted"><%= line_translation_source(row, code) %></p><% end %>
+            <% if stale %>
+              <label class="mt-1 flex items-center gap-2 text-sm text-ink">
+                <%= check_box_tag "version_lines_keep[]", "#{label}/#{code}", false, id: "version-line-keep-#{index}-#{code}", form: form_id %>
+                Still right for <%= label %> in <%= name %>
+              </label>
+            <% end %>
+          </div>
         <% end %>
       </div>
     <% end %>
@@ -37,6 +62,6 @@
     <%= form_with url: version_lines_admin_product_preparation_path(@product), method: :patch, id: form_id, data: { changes_target: "form" } do %>
       <%= submit_tag "Save lines", class: "btn btn-primary", disabled: busy %>
     <% end %>
-    <span class="text-xs text-muted">At most <%= PreparedVersionLine::LIMIT %> characters a line. Until the lines are translated, every language shows a line as it is written here.</span>
+    <span class="text-xs text-muted">At most <%= PreparedVersionLine::LIMIT %> characters a line. A name stays as it is in every language; other words are translated with the description<%= " once model work is on" if @ai_blocker %>.</span>
   </div>
 </section>

@@ -18,6 +18,7 @@ module Imports
   #   pair.read?                     # => true
   #   pair.tier                      # => "DLC"
   #   pair.tier_of("Extra bust")     # => "Exclusive"
+  #   pair.with_extra                # => "Extra bust"
   #   pair.set?("Both")              # => true
   #   VariantPair.names("Exclusive", letter: "A")   # => ["Exclusive A"]
   #   VariantPair.names("Exclusive", letter: nil)   # => ["Exclusive Combo", "Combo (Exclusive)"]
@@ -132,7 +133,10 @@ module Imports
 
     def self.words(text) = Names.slug(text.to_s.gsub(ADDON, "addon").gsub(VariantReading::FILLER, " ")).split("-")
 
-    attr_reader :tier, :which, :refusal, :why
+    # with_extra: the value of the tier option with the extra, in the supplier's
+    # words ("Extra Kim Dokja Bust"), where that option offers an extra
+    # that is there or not; nil where it words the tiers itself.
+    attr_reader :tier, :which, :refusal, :why, :with_extra
 
     # options: { name => [ value, … ] } or pairs of them, the values without
     # a scale and in the supplier's order; title: the listing's; values:
@@ -187,6 +191,7 @@ module Imports
       return refuse(names, fault) if fault
 
       @tier, @which, @tiers = found.first, other, tiers.fetch(found.first)
+      @with_extra = @tiers.to_h.key(PRESENT_TIER) unless worded(values_of(@tier))
     end
 
     def refuse(names, why)

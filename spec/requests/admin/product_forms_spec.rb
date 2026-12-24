@@ -35,6 +35,8 @@ RSpec.describe "The forms of a product's page", type: :request do
   # image, :variant_id a variant, :shop_product a product of the shop,
   # :shop_variant a variant of the shop the import has paired, :purchase_id a
   # purchase and :candidate_id a proposal of a successor listing.
+  # New with #117, part 3: with each letter a field per other language, and what the page showed in it.
+  LINE_TRANSLATIONS = %w[version_line_translations version_line_translations_shown].product(%w[de fr], %w[A B]).map { |name, language, label| "#{name}[#{language}][#{label}]" }.freeze
   PRODUCT_FORMS = [
     # 1, 14: "Prepare again"; "Run selected steps again" with its steps.
     [ "post", "/admin/products/:id/preparation/run", [], nil ],
@@ -129,10 +131,10 @@ RSpec.describe "The forms of a product's page", type: :request do
     # 40, 41: new with #117, no row of the rebuild: "Save lines" of the panel "What the letters stand for", with a
     # field per letter the variants hold, and "Unlock" of a line a person wrote.
     # With each field goes what the page showed in it; and, once the letter of a person's line is on other variants, the mark "Still right".
-    [ "patch", "/admin/products/:id/preparation/version_lines", %w[_method commit version_lines[A] version_lines[B] version_lines_shown[A] version_lines_shown[B]], nil ],
+    [ "patch", "/admin/products/:id/preparation/version_lines", %w[_method commit version_lines[A] version_lines[B] version_lines_shown[A] version_lines_shown[B]] + LINE_TRANSLATIONS, nil ],
     [
       "patch", "/admin/products/:id/preparation/version_lines",
-      %w[_method commit version_lines[A] version_lines[B] version_lines_keep[] version_lines_shown[A] version_lines_shown[B]], nil
+      %w[_method commit version_lines[A] version_lines[B] version_lines_keep[] version_lines_shown[A] version_lines_shown[B]] + LINE_TRANSLATIONS, nil
     ],
     [ "patch", "/admin/products/:id/preparation/version_lines/unlock?label=A", %w[_method], nil ],
     # 43, new with #121: "Main or side" of this product alone, "Save". A form of its own beside the franchise; row 5 is as it was.
