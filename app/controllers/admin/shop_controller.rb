@@ -111,7 +111,8 @@ module Admin
       queue_write(confirms: offer.basis, shop_domain: domain, combined: true, plan_digest: offer.digest)
       back notice: "#{offer.label(domain)}… Up to four steps, each read back: the page shows how far it is, and what came of it."
     rescue ActiveRecord::RecordNotUnique
-      back alert: "Not started. This was confirmed already: one click, one run. If nothing happens, read the shop again."
+      # Two clicks at once: the table took one (the unique index on confirms_id).
+      back alert: "Not started. This push was confirmed with a click already, and one click is one run: the page shows how far it is."
     end
 
     # This product is the shop's product the person chose.

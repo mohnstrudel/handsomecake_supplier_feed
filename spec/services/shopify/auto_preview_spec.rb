@@ -32,7 +32,8 @@ RSpec.describe Shopify::AutoPreview do
     made = nil
     expect { made = request }.to have_enqueued_job(ShopPreviewJob).exactly(:once)
 
-    expect(made).to have_attributes(dry_run: true, activate: false, maintain: false, requested_by: by, started_at: nil, confirms_id: nil)
+    # Marked as nobody's click: it is the button's dry run in everything but what it lifts (Shopify::PushAndActivate.doubt).
+    expect(made).to have_attributes(dry_run: true, automatic: true, activate: false, maintain: false, requested_by: by, started_at: nil, confirms_id: nil)
     expect(ShopPushRequest.sole).to eq(made)
     expect(enqueued_jobs.sole["arguments"]).to eq([ made.id ])
     expect(ShopPush.count).to eq(0)
@@ -128,14 +129,23 @@ RSpec.describe Shopify::AutoPreview do
       expect(reason).to be_nil
     end
 
-    it "does not where it is a write, or a dry run of another kind" do
+    it "does not where it is a write" do
       push(dry_run: false, status: "done")
       expect(reason).to be_nil
+    end
 
+    # A preparation that ends after a person checked the stock, or a draft for
+    # its activation, leaves that dry run the product's latest push.
+    it "does where it is a person's dry run of another kind that still shows the product as it is: of the stock, or of an activation" do
       push(at: now - 40.seconds, action: "maintain")
-      expect(reason).to be_nil
+      expect(reason).to eq(:fresh)
+      expect { expect(request).to be_nil }.not_to have_enqueued_job
 
       push(at: now - 30.seconds, action: "activate")
+      expect(reason).to eq(:fresh)
+
+      # The scheduled run's is not a person's, and an old one shows nothing.
+      push(at: now - 20.seconds, action: "maintain", started_by: Imports::Automation::BY)
       expect(reason).to be_nil
     end
   end
@@ -157,12 +167,14 @@ RSpec.describe Shopify::AutoPreview do
       expect(described_class.request(prepared, by: by, now: now, activate: true)).to be_nil
     end
 
-    it "is kept back by a fresh dry run of the activation, and not by one of a push" do
+    it "is kept back by a person's fresh dry run, of the activation or of a push, and not by the write it follows" do
       link("created")
       prepared.reload
-      push
+      push(dry_run: false, status: "done")
       expect(reason(activate: true)).to be_nil
 
+      push(at: now - 40.seconds)
+      expect(reason(activate: true)).to eq(:fresh)
       push(at: now - 30.seconds, action: "activate")
       expect(reason(activate: true)).to eq(:fresh)
     end

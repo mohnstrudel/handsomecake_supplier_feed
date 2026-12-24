@@ -94,6 +94,9 @@ module Shopify
     def chain_offered? = released? && configured? && !busy? && chain.offered?
     # After a write that failed or has no known outcome: a person reads the shop first.
     def chain_in_doubt? = released? && chain.refusal == PushAndActivate::DOUBT
+    # What the refusal tells a person to do first, where that is one of the
+    # page's dry runs: :read (the shop, for a push) or :stock.
+    def chain_next = (PushAndActivate.next_step(chain.refusal) if released? && configured?)
     def chain_under_way = pending.detect(&:combined?)
 
     # [the number of the step under way, its words], for a request under way.

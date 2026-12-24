@@ -77,7 +77,7 @@ RSpec.describe "Admin shop section", type: :request do
 
     expect { post shop_path(prepared, "preview") }.to have_enqueued_job(ShopPreviewJob)
     expect(response).to redirect_to("#{tab(prepared)}#shop")
-    expect(ShopPushRequest.sole).to have_attributes(dry_run: true, requested_by: "anna@example.com", started_at: nil)
+    expect(ShopPushRequest.sole).to have_attributes(dry_run: true, automatic: false, requested_by: "anna@example.com", started_at: nil)
     expect(shopify_requests).to be_empty
 
     get tab(prepared)
@@ -308,9 +308,6 @@ RSpec.describe "Admin shop section", type: :request do
     end
   end
 
-  # #97, the owner on 2026-12-23: "The dry run needs no click. It runs by
-  # itself once the product is ready." It is queued by a person's POST about
-  # the product and by nothing else.
   # #97: one button for the dry run, the push and the activation. The page offers it from the product's latest push,
   # and its POST is the confirmation: it names the shop and carries what the page showed.
   describe "\"Push & activate\"" do
@@ -434,7 +431,7 @@ RSpec.describe "Admin shop section", type: :request do
       expect(ShopPushRequest.where(dry_run: false).count).to eq(0)
     end
 
-    it "takes one click for one push shown: a second click starts nothing, while the first runs or after it was never taken up" do
+    it "takes one click for one push shown: a second click starts nothing while the first runs, and the job that is handed back sends nothing more" do
       prepared = read_by_the_schedule
       get tab(prepared)
       params = fields
@@ -443,18 +440,67 @@ RSpec.describe "Admin shop section", type: :request do
       expect { post shop_path(prepared, "push_and_activate"), params: params }.not_to have_enqueued_job
       follow_redirect!
       expect(flash_text).to eq("Not started. #{Admin::ShopController::BUSY}")
-
-      travel 11.minutes do
-        expect { post shop_path(prepared, "push_and_activate"), params: params }.not_to have_enqueued_job
-        follow_redirect!
-        expect(flash_text).to eq("Not started. This was confirmed already: one click, one run. If nothing happens, read the shop again.")
-      end
       expect(prepared.shop_push_requests.count).to eq(1)
 
       work
       work
       expect(shop.sent("CreateProduct").size).to eq(1)
       expect(shop.products.size).to eq(1)
+    end
+
+    it "takes one of two clicks that arrive at once: the table refuses the second, and the page says so" do
+      prepared = read_by_the_schedule
+      get tab(prepared)
+      params = fields
+      # Another request of the same page gets in between the check and the row.
+      between = true
+      allow(Shopify::PushAndActivate).to receive(:offer).and_wrap_original do |original, *arguments, **options|
+        original.call(*arguments, **options).tap do |offer|
+          next unless between
+
+          between = false
+          prepared.shop_push_requests.create!(dry_run: false, combined: true, confirms: offer.basis, plan_digest: offer.digest, shop_domain: ShopifyHelpers::SHOP,
+                                              requested_by: "anna@example.com", created_at: 11.minutes.ago)
+        end
+      end
+
+      expect { post shop_path(prepared, "push_and_activate"), params: params }.not_to have_enqueued_job
+      follow_redirect!
+
+      expect(flash_text).to eq("Not started. This push was confirmed with a click already, and one click is one run: the page shows how far it is.")
+      expect(prepared.shop_push_requests.count).to eq(1)
+    end
+
+    it "leaves no dead button where a click was never taken up: the page says so, offers the dry run, and a job that comes late sends nothing" do
+      prepared = read_by_the_schedule
+      get tab(prepared)
+      params = fields
+      post shop_path(prepared, "push_and_activate"), params: params
+
+      travel 11.minutes do
+        get tab(prepared)
+        expect(form).to be_nil
+        expect(main_action).to be_nil
+        expect(page_text).to include("was not taken up within ten minutes: are the background jobs running? If it is taken up later, it sends nothing. Read the shop")
+        expect(page_text).not_to include("goes ahead only while its dry run still holds")
+        expect(html.at_css("#push-and-activate-refusal").text.squish).to eq("“Push & activate” is not offered. #{Shopify::PushAndActivate::CONFIRMED}")
+        expect(html.css("button[form='main-action-form']").map { |button| [ button.text.squish, button["disabled"] ] }).to eq([ [ "Run dry run", nil ] ])
+
+        # The same click again, from a page that was still open.
+        expect { post shop_path(prepared, "push_and_activate"), params: params }.not_to have_enqueued_job
+        follow_redirect!
+        expect(flash_text).to eq("Not started. #{Shopify::PushAndActivate::CONFIRMED}")
+
+        work
+        expect(shop.mutations).to be_empty
+        get tab(prepared)
+        expect(outcome).to eq("The click was not taken up within 10 minutes, and it is not carried out later. Nothing was sent. #{Shopify::PushAndActivate::READ}")
+
+        # The dry run the page offers brings the button back, on a push nobody confirmed yet.
+        preview(prepared)
+        expect(form.at_css("button[type='submit']").text.squish).to eq(label)
+      end
+      expect(prepared.shop_push_requests.where(dry_run: false).count).to eq(1)
     end
 
     it "stops where reading the shop again notes something the page had not shown, says what, and rests the button on that dry run" do
@@ -469,7 +515,7 @@ RSpec.describe "Admin shop section", type: :request do
       stopped = prepared.shop_pushes.order(:id).last
       expect(stopped).to have_attributes(dry_run: true, status: "planned", started_by: "anna@example.com")
       expect(shop.mutations).to be_empty
-      expect(outcome).to eq("Nothing was written: reading the shop again noted something the page had not shown (scopes_missing). The button now rests on this dry run.")
+      expect(outcome).to eq("Nothing was written: reading the shop again noted something the page had not shown (scopes_missing). The button now rests on this dry run: click it if that is right.")
       expect(fields["basis_id"]).to eq(stopped.id.to_s)
       expect(main_action.text.squish).to eq(label)
       expect(html.at_css("#latest-push").text).to include("scopes_missing")
@@ -485,7 +531,10 @@ RSpec.describe "Admin shop section", type: :request do
         get tab(prepared)
 
         expect(shop.product["status"]).to eq("DRAFT")
-        expect(outcome).to eq("Created as a draft, not activated: something is still missing.")
+        expect(outcome).to eq(
+          "The product was created as a draft, not activated: something the plan names is still missing, and the push below names it. " \
+          "Where the push says a thing has to be done by hand, do that; then click \"Complete & activate\"."
+        )
         expect(form.at_css("button[type='submit']").text.squish).to eq("Complete & activate in #{ShopifyHelpers::SHOP}")
         expect(form.text.squish).to include("Adds what the draft lacks and then makes it visible to customers in the live shop")
         expect(main_action.text.squish).to eq("Complete & activate in #{ShopifyHelpers::SHOP}")
@@ -503,24 +552,56 @@ RSpec.describe "Admin shop section", type: :request do
       get tab(prepared)
 
       expect(prepared.shop_pushes.order(:id).last).to have_attributes(dry_run: false, status: "failed")
-      expect(html.at_css("#push-and-activate-outcome.note-error").text.squish).to eq(Shopify::PushAndActivate::DOUBT)
+      expect(html.at_css("#push-and-activate-outcome.note-error").text.squish)
+        .to eq("The request that creates the product failed, or its outcome is not known: the product may be in the shop or not. #{Shopify::PushAndActivate::LOOK}")
       expect(form).to be_nil
       expect(main_action).to be_nil
       expect(html.at_css("details#step-by-step")["open"]).not_to be_nil
       expect(html.css("button[form='main-action-form']").map { |button| button.text.squish }).to eq([ "Run dry run" ])
 
-      # The scheduled run's dry run brings nothing back; the person's does.
+      # The scheduled run's dry run brings nothing back, nor does one nobody clicked for; the button's does.
       Shopify::Push.new(by: scheduled).call(prepared.reload)
       get tab(prepared)
       expect(form).to be_nil
       expect(html.at_css("#push-and-activate-refusal.note-error").text.squish).to eq(Shopify::PushAndActivate::DOUBT)
 
       shop.instance_variable_get(:@refused).clear
-      preview(prepared)
-      expect(form.at_css("button[type='submit']").text.squish).to eq(label)
+      travel(1.second) do
+        Shopify::AutoPreview.request(prepared.reload, by: "anna@example.com")
+        perform_enqueued_jobs(only: ShopPreviewJob)
+        expect(prepared.shop_pushes.order(:id).last).to have_attributes(dry_run: true, status: "planned", started_by: "anna@example.com")
+        get tab(prepared)
+        expect(form).to be_nil
+        expect(html.at_css("#push-and-activate-refusal.note-error").text.squish).to eq(Shopify::PushAndActivate::DOUBT)
+
+        preview(prepared)
+        expect(form.at_css("button[type='submit']").text.squish).to eq(label)
+      end
+    end
+
+    it "does not activate a new product whose starting stock did not read back: the page names the variant and leads to the stock" do
+      prepared = read_by_the_schedule
+      get tab(prepared)
+      shop.lose_stock!
+      sku = prepared.variants.sole.sku
+
+      click(prepared)
+      work
+      get tab(prepared)
+
+      expect(shop.product["status"]).to eq("DRAFT")
+      expect(outcome).to eq(
+        "The product was created as a draft, not activated: the starting stock of #{sku} was not in the shop when the product was read back. #{Shopify::PushAndActivate::STOCK_NEXT}"
+      )
+      expect(form).to be_nil
+      expect(main_action).to be_nil
+      expect(html.css("button[form='main-action-form']").map { |button| button.text.squish }).to eq([ "Check stock and prices" ])
+      expect(html.at_css("details#step-by-step")["open"]).not_to be_nil
     end
   end
 
+  # As #97 asks, the dry run needs no click: it is queued by a person's POST
+  # about the product and by nothing else.
   describe "the dry run without a click" do
     it "follows \"Another statue\" where no preparation does: the blocker is lifted, and the shop is read again" do
       # Found by the studio and the name alone: it shares neither a SKU nor the title.

@@ -996,10 +996,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
     t.boolean "maintain", default: false, null: false
     t.boolean "combined", default: false, null: false
     t.string "plan_digest"
+    t.boolean "automatic", default: false, null: false
     t.index ["confirms_id"], name: "index_shop_push_requests_on_confirms_id", unique: true
     t.index ["prepared_product_id"], name: "index_shop_push_requests_on_prepared_product_id"
     t.check_constraint "NOT (maintain AND activate)", name: "shop_push_requests_one_kind_of_run"
     t.check_constraint "NOT activate OR dry_run", name: "shop_push_requests_a_write_takes_its_kind_from_the_preview"
+    t.check_constraint "NOT automatic OR dry_run", name: "shop_push_requests_only_a_dry_run_is_automatic"
     t.check_constraint "NOT combined OR NOT dry_run", name: "shop_push_requests_push_and_activate_is_a_write"
     t.check_constraint "NOT maintain OR dry_run", name: "shop_push_requests_maintenance_takes_its_kind_from_preview"
     t.check_constraint "combined = (plan_digest IS NOT NULL)", name: "shop_push_requests_push_and_activate_names_its_plan"

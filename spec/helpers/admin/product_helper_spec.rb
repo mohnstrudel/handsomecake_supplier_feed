@@ -174,7 +174,7 @@ RSpec.describe Admin::ProductHelper, type: :helper do
   describe "#main_action" do
     let(:shop) do
       instance_double(Shopify::Overview, configured?: true, busy?: false, pushable?: false, preview: nil, link: nil, activation_offered?: false, in_the_way: [],
-                                         chain_step: nil, chain_offered?: false, chain_in_doubt?: false, domain: "example.myshopify.com")
+                                         chain_step: nil, chain_offered?: false, chain_next: nil, domain: "example.myshopify.com")
     end
 
     def action(prepared, steps: [], shop: self.shop) = helper.main_action(product, prepared, steps, shop)
@@ -247,12 +247,19 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       expect(action(prepared)).to have_attributes(label: "Push & activate: step 3 of 4\u2026", kind: :badge)
     end
 
-    it "offers the dry run of a push after a write that failed or has no known outcome, and for a draft that lacks something" do
+    it "offers the dry run \"Push & activate\" says comes first: of a push after a write in doubt or a run that ended early, of the stock where the starting stock is missing; and of a push for a draft that lacks something" do
       link = instance_double(ShopProduct, created?: true)
-      allow(shop).to receive_messages(link: link, activation_offered?: true, chain_in_doubt?: true)
+      allow(shop).to receive_messages(link: link, activation_offered?: true, chain_next: :read)
       expect(form_of(action(prepared))).to eq([ "Read the shop (dry run)", :post, "/admin/products/#{product.id}/shop/preview", :button ])
 
-      allow(shop).to receive_messages(chain_in_doubt?: false, in_the_way: [ { "code" => "draft_incomplete", "blocks" => true } ])
+      allow(shop).to receive_messages(chain_next: :stock)
+      expect(form_of(action(prepared))).to eq([ "Check stock and prices", :post, "/admin/products/#{product.id}/shop/preview?maintain=1", :button ])
+
+      # Not for a product the shop lacks: its dry run is the first one, by its own name.
+      allow(shop).to receive_messages(link: nil, chain_next: :read)
+      expect(action(prepared).label).to eq("Run dry run")
+
+      allow(shop).to receive_messages(link: link, chain_next: nil, in_the_way: [ { "code" => "draft_incomplete", "blocks" => true } ])
       expect(form_of(action(prepared))).to eq([ "Read the shop (dry run)", :post, "/admin/products/#{product.id}/shop/preview", :button ])
 
       allow(shop).to receive_messages(in_the_way: [ { "code" => "draft_differs", "blocks" => true } ])

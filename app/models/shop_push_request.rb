@@ -12,6 +12,11 @@
 # and names the digest of the plan the page was made of (plan_digest). The
 # job makes the dry runs its writes rest on itself. The unique index on
 # confirms_id holds for it too: one push shown, one click.
+#
+# automatic: a dry run nobody clicked for, queued by a person's POST about
+# the product (Shopify::AutoPreview). It is a dry run like the button's in
+# everything but one: it lifts no doubt about a write
+# (Shopify::PushAndActivate.doubt).
 class ShopPushRequest < ApplicationRecord
   # A request that has not started, or not finished, within this time is
   # taken to have been dropped or broken off: the page says so, and a new

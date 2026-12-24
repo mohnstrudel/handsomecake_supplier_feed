@@ -61,6 +61,13 @@ RSpec.describe Shopify::PushAndActivate do
     last
   end
 
+  # What the page says of the chain that ended, read from the rows (Shopify::Overview#chain_outcome).
+  def page_says(prepared) = Shopify::Overview.new(prepared.reload).chain_outcome&.first
+
+  READ = described_class::READ
+  LOOK = described_class::LOOK
+  CREATED = "The product was created as a draft".freeze
+
   def rows(prepared, after: 0) = prepared.shop_pushes.where("id > ?", after).order(:id).map { |push| [ push.dry_run? ? "dry run" : "write", push.action, push.status ] }
   def codes(push) = push.problems.map { |problem| problem["code"] }
   def operations = shop.mutations.map(&:first)
@@ -218,7 +225,8 @@ RSpec.describe Shopify::PushAndActivate do
       last = chain(request)
 
       expect(last).to have_attributes(dry_run: false, status: "blocked", action: nil)
-      expect(last.problems).to eq([ { "code" => "chain_outdated", "detail" => "#{described_class::NOT_LATEST} Nothing was sent.", "blocks" => true } ])
+      expect(last.problems).to eq([ { "code" => "chain_outdated", "detail" => "Nothing was sent. #{described_class::NOT_LATEST}", "blocks" => true } ])
+      expect(page_says(prepared)).to eq("Nothing was sent. #{described_class::NOT_LATEST}")
       expect(shopify_requests).to be_empty
     end
 
@@ -229,7 +237,7 @@ RSpec.describe Shopify::PushAndActivate do
                                                     created_at: Time.current)
       shopify_requests.clear
 
-      expect(chain(request).problems.sole).to include("code" => "chain_outdated", "detail" => "#{described_class::PLAN_CHANGED} Nothing was sent.")
+      expect(chain(request).problems.sole).to include("code" => "chain_outdated", "detail" => "Nothing was sent. #{described_class::PLAN_CHANGED}")
       expect(shopify_requests).to be_empty
     end
 
@@ -240,18 +248,71 @@ RSpec.describe Shopify::PushAndActivate do
       request.update_columns(created_at: 11.minutes.ago)
       shopify_requests.clear
 
-      expect(chain(request).problems.sole).to include("code" => "chain_outdated", "detail" => "The click was not taken up within 10 minutes. Nothing was sent.")
+      expect(chain(request).problems.sole).to include("code" => "chain_outdated", "detail" => "The click was not taken up within 10 minutes, and it is not carried out later. Nothing was sent. #{READ}")
       expect(shopify_requests).to be_empty
+    end
+
+    it "where its dry run plans a step the push shown did not name: the next click confirms that dry run" do
+      prepared = prepared_in
+      basis = dry_run(prepared, by: scheduled)
+      # The page showed a push without the sales channels.
+      ShopPush.where(id: basis.id).update_all(steps: basis.steps.reject { |step| step["name"] == "sales_channels" })
+      request = click(prepared)
+
+      last = chain(request)
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[dry\ run create planned] ])
+      expect(last.plan_digest).to eq(request.plan_digest)
+      expect(codes(last) - codes(basis)).to be_empty
+      expect(shop.mutations).to be_empty
+      expect(asked).to be_empty
+      expect(page_says(prepared)).to eq(
+        "Nothing was written: reading the shop again planned a step the page had not shown (sales channels). The button now rests on this dry run: click it if that is right."
+      )
+      expect(offer(prepared)).to have_attributes(basis: last, refusal: nil, kind: :push)
+    end
+
+    it "where a decision is made while its dry run reads the shop: the write that would follow is not made" do
+      prepared = prepared_in
+      basis = dry_run(prepared, by: scheduled)
+      request = click(prepared)
+      decided = false
+      shop.on("ShopCatalogue") { decided ||= prepared.decisions.create!(action: "flag", decided_by: "bert@example.com", details: {}, created_at: Time.current) }
+
+      last = chain(request)
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[dry\ run create planned], [ "write", nil, "blocked" ] ])
+      expect(last.problems.sole).to include(
+        "code" => "chain_outdated", "detail" => "A decision about the product was made after the click. \"Push & activate\" ended before its next step. Nothing was sent. #{READ}"
+      )
+      expect(asked).to be_empty
+      expect(shop.mutations).to be_empty
+    end
+
+    it "where the shop cannot be read: the sentence says so, and not that something is in the way of the plan" do
+      prepared = prepared_in
+      basis = dry_run(prepared, by: scheduled)
+      request = click(prepared)
+      shop.respond("ExistingVariants", status: 502, body: "")
+
+      last = chain(request)
+
+      # It broke before it had a plan: the row names no kind, and nothing was written.
+      expect(rows(prepared, after: basis.id)).to eq([ [ "dry run", nil, "blocked" ] ])
+      expect(last.steps.last).to include("status" => "failed")
+      expect(page_says(prepared)).to eq("Nothing was written: the shop could not be read (a request failed). #{READ}")
+      expect(shop.mutations).to be_empty
     end
 
     it "where the job says it may not write: the dry run stays, and no mutation is sent" do
       prepared = prepared_in
       basis = dry_run(prepared, by: scheduled)
 
-      last = chain(click(prepared), may_write: -> { [ "push_not_released", "Not released. Nothing was sent." ] })
+      last = chain(click(prepared), may_write: -> { [ "push_not_released", "Not released." ] })
 
       expect(rows(prepared, after: basis.id)).to eq([ %w[dry\ run create planned], [ "write", nil, "blocked" ] ])
       expect(codes(last)).to eq(%w[push_not_released])
+      expect(page_says(prepared)).to eq("Not released. Nothing was sent. #{READ}")
       expect(shop.mutations).to be_empty
     end
   end
@@ -265,6 +326,10 @@ RSpec.describe Shopify::PushAndActivate do
 
       expect(rows(prepared, after: basis.id)).to eq([ %w[write create incomplete] ])
       expect(codes(last)).to include("still_missing")
+      expect(page_says(prepared)).to eq(
+        "#{CREATED}, not activated: something the plan names is still missing, and the push below names it. " \
+        "Where the push says a thing has to be done by hand, do that; then click \"Complete & activate\"."
+      )
       expect(shop.product["status"]).to eq("DRAFT")
       expect(waits).to be_empty
       expect(offer(prepared)).to have_attributes(basis: last, kind: :complete, refusal: nil)
@@ -280,6 +345,7 @@ RSpec.describe Shopify::PushAndActivate do
 
       expect(rows(prepared, after: basis.id)).to eq([ %w[write create failed] ])
       expect(last.status).to eq("failed")
+      expect(page_says(prepared)).to eq("The request that creates the product failed, or its outcome is not known: the product may be in the shop or not. #{LOOK}")
       expect(prepared.reload.shop_product).to be_nil
       expect(offer(prepared).refusal).to eq(described_class::DOUBT)
 
@@ -294,7 +360,7 @@ RSpec.describe Shopify::PushAndActivate do
       end
     end
 
-    it "where the shop is still processing images after the push and after one more minute: it says so, and offers the activation" do
+    it "where the shop is still processing images after the push: it waits no further itself, says so, and offers the activation" do
       prepared = prepared_in
       basis = dry_run(prepared)
       shop.images_arrive("PROCESSING")
@@ -302,8 +368,10 @@ RSpec.describe Shopify::PushAndActivate do
       last = chain(click(prepared))
 
       expect(rows(prepared, after: basis.id)).to eq([ %w[write create incomplete], %w[dry\ run activate blocked] ])
-      expect(waits.last).to eq(described_class::IMAGES_WAIT)
+      # The push gave the images its time; the chain holds the worker no longer.
+      expect(waits).to eq(Shopify::Push::IMAGE_WAITS)
       expect(codes(last)).to include("images_not_ready")
+      expect(page_says(prepared)).to eq("#{CREATED}. The draft was not activated: the shop is still processing its images. Click \"Activate\" in a minute.")
       expect(shop.product["status"]).to eq("DRAFT")
       expect(offer(prepared)).to have_attributes(basis: last, kind: :activate, refusal: nil)
 
@@ -317,7 +385,7 @@ RSpec.describe Shopify::PushAndActivate do
       expect(operations).to eq(%w[UpdateProduct])
     end
 
-    it "and activates in the same job where the images are processed by the time it looks once more" do
+    it "and activates in the same job where the images are processed by the time the draft is read for the activation" do
       prepared = prepared_in
       basis = dry_run(prepared)
       # Still being processed at every reading of the push, done at the next.
@@ -326,8 +394,115 @@ RSpec.describe Shopify::PushAndActivate do
       last = chain(click(prepared))
 
       expect(rows(prepared, after: basis.id)).to eq([ %w[write create incomplete], %w[dry\ run activate planned], %w[write activate done] ])
-      expect(waits).to eq(Shopify::Push::IMAGE_WAITS + [ described_class::IMAGES_WAIT ])
+      expect(waits).to eq(Shopify::Push::IMAGE_WAITS)
       expect(last.product_status).to eq("ACTIVE")
+    end
+
+    it "where the shop gives up on an image: nothing is activated, the button is not offered for it again, and the page says what to do" do
+      prepared = prepared_in
+      basis = dry_run(prepared)
+      shop.images_arrive("FAILED")
+
+      last = chain(click(prepared))
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write create incomplete] ])
+      expect(codes(last)).to include("image_failed")
+      expect(page_says(prepared)).to eq("#{CREATED}, not activated: the shop could not process one of its images. #{described_class::IMAGE_NEXT}")
+      expect(shop.product["status"]).to eq("DRAFT")
+      expect(offer(prepared).refusal).to eq(described_class::IMAGE)
+
+      # Neither from a dry run of the activation, which only the images hold back: no click that ends where it began.
+      travel(1.second) do
+        checked = dry_run(prepared, activate: true)
+        expect(codes(checked)).to include("images_not_ready", "image_failed")
+        expect(offer(prepared).refusal).to eq(described_class::IMAGE)
+      end
+    end
+
+    it "where an image the shop was processing fails by the time the draft is read: the sentence says failed, not processing" do
+      prepared = prepared_in
+      basis = dry_run(prepared)
+      shop.images_arrive("PROCESSING", become: "FAILED", after: Shopify::Push::IMAGE_WAITS.size + 1)
+
+      last = chain(click(prepared))
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write create incomplete], %w[dry\ run activate blocked] ])
+      expect(codes(last)).to include("images_not_ready", "image_failed")
+      expect(page_says(prepared)).to eq("#{CREATED}. The draft was not activated: the shop could not process one of its images. #{described_class::IMAGE_NEXT}")
+      expect(offer(prepared).refusal).to eq(described_class::IMAGE)
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
+
+    it "where the starting stock of the new product did not read back: it is not activated, also not by \"Complete & activate\", until a maintenance run wrote the stock" do
+      prepared = prepared_in
+      basis = dry_run(prepared)
+      shop.lose_stock!
+      sku = prepared.variants.sole.sku
+
+      last = chain(click(prepared))
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write create incomplete] ])
+      expect(described_class.stock_lost(prepared.reload)).to eq([ sku ])
+      expect(page_says(prepared)).to eq("#{CREATED}, not activated: the starting stock of #{sku} was not in the shop when the product was read back. #{described_class::STOCK_NEXT}")
+      refusal = "The starting stock of #{sku} was not in the shop when the new product was read back: activated now, it would be visible without that stock. #{described_class::STOCK_NEXT}"
+      expect(offer(prepared).refusal).to eq(refusal)
+      expect(described_class.next_step(refusal)).to eq(:stock)
+
+      # Whatever is read meanwhile, a dry run of the push or of the activation: Shopify::Push would activate, the chain does not.
+      travel(1.second) do
+        expect(dry_run(prepared, activate: true)).to have_attributes(status: "planned")
+        expect(offer(prepared).refusal).to eq(refusal)
+        # A maintenance run that did not read back done settles nothing.
+        prepared.shop_pushes.create!(dry_run: false, action: "maintain", status: "incomplete", started_by: by, shopify_product_id: shop.product["id"], finished_at: Time.current)
+        expect(described_class.stock_lost(prepared.reload)).to eq([ sku ])
+        prepared.shop_pushes.create!(dry_run: false, action: "maintain", status: "done", started_by: by, shopify_product_id: shop.product["id"], finished_at: Time.current)
+        expect(described_class.stock_lost(prepared.reload)).to be_empty
+        expect(offer(prepared).refusal).to eq(described_class::OTHER_KIND)
+        dry_run(prepared)
+        expect(offer(prepared)).to have_attributes(refusal: nil, kind: :activate)
+      end
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
+
+    it "where the shop cannot be read for the activation: the sentence says so, and not that the draft differs" do
+      prepared = prepared_in
+      Shopify::Push.new(by: by, client: shopify_client(allow_mutations: true), seal: seal, write: true).call(prepared)
+      basis = prepared.shop_pushes.order(:id).last
+      request = click(prepared)
+      runs = 0
+      allow(Imports::Lock).to receive(:with_prepared_product).and_wrap_original do |original, *arguments, &block|
+        shop.respond("ProductState", status: 502, body: "") if (runs += 1) == 2
+        original.call(*arguments, &block)
+      end
+
+      last = chain(request)
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[dry\ run complete planned], %w[dry\ run activate blocked] ])
+      expect(last.steps.last).to include("status" => "failed")
+      expect(page_says(prepared)).to eq("The draft was not activated: the shop could not be read for it (a request failed). #{READ}")
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
+
+    it "where the plan changes while a completing push runs: the activation is planned by the digest the person confirmed, and only a creation renames it" do
+      prepared = prepared_in
+      shop.forget("Publish")
+      Shopify::Push.new(by: by, client: shopify_client(allow_mutations: true), seal: seal, write: true).call(prepared)
+      shop.instance_variable_get(:@forgotten).clear
+      basis = prepared.shop_pushes.order(:id).last
+      expect(offer(prepared)).to have_attributes(kind: :complete, refusal: nil)
+      request = click(prepared)
+      # The location of the stock gets another name: nothing a completion compares, and another plan.
+      shop.on("Publish") { ShopReference.where(kind: "location").update_all(name: "Another Warehouse") }
+
+      last = chain(request)
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[dry\ run complete planned], %w[write complete done], %w[dry\ run activate planned] ])
+      expect(last.plan_digest).not_to eq(request.plan_digest)
+      expect(shop.product["status"]).to eq("DRAFT")
+      expect(page_says(prepared)).to eq(
+        "The draft was completed (sales channels). The draft was not activated: reading it again gave another plan than the page showed. " \
+        "\"Activate\" now rests on this dry run: click it if that is right."
+      )
     end
 
     it "where the draft is not what the plan says: a difference is a person's to settle" do
@@ -341,6 +516,10 @@ RSpec.describe Shopify::PushAndActivate do
 
       expect(last).to have_attributes(dry_run: true, action: "activate", status: "blocked")
       expect(codes(last)).to include("draft_differs")
+      expect(page_says(prepared)).to eq(
+        "The draft was not activated: it is not what the plan says, and the push below names what differs. " \
+        "Settle that in the shop or in the prepared product, then read the shop (the button \"Read the shop (dry run)\")."
+      )
       expect(shop.mutations).to be_empty
       expect(shop.product["status"]).to eq("DRAFT")
       expect(offer(prepared).refusal).to eq(described_class::IN_THE_WAY)
@@ -356,6 +535,7 @@ RSpec.describe Shopify::PushAndActivate do
 
       expect(rows(prepared, after: basis.id)).to eq([ %w[write create done], %w[dry\ run activate planned] ])
       expect(codes(last)).to include("already_active")
+      expect(page_says(prepared)).to eq("#{CREATED}. The shop's product is active already: nothing was sent, and there is nothing to do.")
       expect(shop.sent("UpdateProduct").filter_map { |variables| variables.dig("product", "status") }).to be_empty
       expect(offer(prepared).refusal).to eq(described_class::ACTIVE)
     end
@@ -363,12 +543,15 @@ RSpec.describe Shopify::PushAndActivate do
     it "where the job may no longer write before the activation: the push stays, and the status is not sent" do
       prepared = prepared_in
       basis = dry_run(prepared)
-      answers = [ nil, [ "push_not_released", "Not released. Nothing was sent." ] ]
+      answers = [ nil, [ "push_not_released", "Not released." ] ]
 
       last = chain(click(prepared), may_write: -> { answers.shift })
 
       expect(rows(prepared, after: basis.id)).to eq([ %w[write create done], %w[dry\ run activate planned], [ "write", nil, "blocked" ] ])
       expect(codes(last)).to eq(%w[push_not_released])
+      # The sentence says what the chain's push sent, not "nothing".
+      expect(page_says(prepared)).to eq("Not released. #{CREATED} and is not activated. #{READ}")
+      expect(offer(prepared).refusal).to eq(described_class::STOPPED)
       expect(shop.product["status"]).to eq("DRAFT")
       expect(operations).to include("CreateProduct")
       expect(shop.sent("UpdateProduct").filter_map { |variables| variables.dig("product", "status") }).to be_empty
@@ -382,7 +565,10 @@ RSpec.describe Shopify::PushAndActivate do
       last = chain(click(prepared))
 
       expect(rows(prepared, after: basis.id)).to eq([ %w[write create done], [ "write", nil, "blocked" ] ])
-      expect(last.problems.sole).to include("code" => "chain_outdated", "detail" => a_string_starting_with("A decision about the product was made after the click."))
+      expect(last.problems.sole).to include(
+        "code" => "chain_outdated",
+        "detail" => "A decision about the product was made after the click. \"Push & activate\" ended before its next step. #{CREATED} and is not activated. #{READ}"
+      )
       expect(shop.product["status"]).to eq("DRAFT")
     end
 
@@ -413,6 +599,7 @@ RSpec.describe Shopify::PushAndActivate do
 
       expect(rows(prepared, after: basis.id)).to eq([ %w[write create done], [ "write", nil, "blocked" ] ])
       expect(codes(last)).to eq(%w[chain_out_of_time])
+      expect(page_says(prepared)).to eq("\"Push & activate\" took longer than 7 minutes and ended before its next step. #{CREATED} and is not activated. #{READ}")
       expect(shop.product["status"]).to eq("DRAFT")
     end
   end
@@ -433,14 +620,43 @@ RSpec.describe Shopify::PushAndActivate do
     expect(offer(prepared).refusal).to eq(described_class::ACTIVE)
   end
 
-  it "leaves the product to whoever holds its lock: nothing is sent, and the job records it" do
-    prepared = prepared_in
-    dry_run(prepared, by: scheduled)
-    request = click(prepared)
-    allow(Imports::Lock).to receive(:with_prepared_product).and_yield(false)
+  describe "the product's lock" do
+    it "is left to whoever holds it at the first run: nothing is sent, and the row says so" do
+      prepared = prepared_in
+      basis = dry_run(prepared, by: scheduled)
+      request = click(prepared)
+      allow(Imports::Lock).to receive(:with_prepared_product).and_yield(false)
 
-    expect { chain(request) }.to raise_error(Imports::Busy)
-    expect(shop.mutations).to be_empty
+      last = chain(request)
+
+      expect(rows(prepared, after: basis.id)).to eq([ [ "write", nil, "blocked" ] ])
+      expect(codes(last)).to eq(%w[product_busy])
+      expect(page_says(prepared)).to eq(
+        "Another run was working on the product when the next step of \"Push & activate\" began, so that step was not made. Nothing was sent. #{READ}"
+      )
+      expect(shop.mutations).to be_empty
+    end
+
+    it "is left to whoever holds it after the push: the row says that the draft was created, not that nothing was sent" do
+      prepared = prepared_in
+      basis = dry_run(prepared)
+      request = click(prepared)
+      runs = 0
+      allow(Imports::Lock).to receive(:with_prepared_product).and_wrap_original do |original, *arguments, &block|
+        (runs += 1) == 2 ? block.call(false) : original.call(*arguments, &block)
+      end
+
+      last = chain(request)
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write create done], [ "write", nil, "blocked" ] ])
+      expect(codes(last)).to eq(%w[product_busy])
+      expect(page_says(prepared)).to eq(
+        "Another run was working on the product when the next step of \"Push & activate\" began, so that step was not made. " \
+        "#{CREATED} and is not activated. #{READ}"
+      )
+      expect(shop.sent("CreateProduct").size).to eq(1)
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
   end
 
   describe ".offer" do
@@ -605,16 +821,131 @@ RSpec.describe Shopify::PushAndActivate do
     end
   end
 
+  describe "a doubt" do
+    # A request of a person for a dry run, taken up and finished with what came of it.
+    def asked_for(prepared, push, **attributes)
+      request = prepared.shop_push_requests.create!(dry_run: true, requested_by: by, created_at: Time.current, **attributes)
+      request.claim!
+      request.finish!(push)
+      request
+    end
+
+    def failed_write(prepared, **attributes)
+      prepared.shop_pushes.create!(dry_run: false, action: "create", status: "failed", started_by: by, finished_at: Time.current, **attributes)
+    end
+
+    it "is lifted by nothing but a dry run a person asked for with the button, afterwards, that read the shop to the end" do
+      prepared = prepared_in
+      dry_run(prepared)
+      failed_write(prepared)
+      doubt = -> { offer(prepared).refusal == described_class::DOUBT }
+
+      travel(1.second) do
+        # A dry run nobody clicked for (after "Release", say), although it read the shop.
+        asked_for(prepared, dry_run(prepared), automatic: true)
+        expect(doubt.call).to be(true)
+        # A dry run of the stock.
+        asked_for(prepared, dry_run(prepared), maintain: true)
+        expect(doubt.call).to be(true)
+        # One that found the product's lock held: it read nothing.
+        asked_for(prepared, ShopPush.refused!(prepared, by: by, dry_run: true, code: "product_busy", detail: "Nothing was read."))
+        expect(doubt.call).to be(true)
+        # One the shop did not answer (a rejected token, a 502).
+        shop.respond("ExistingVariants", status: 401, body: "")
+        unread = dry_run(prepared)
+        expect(unread).to have_attributes(status: "blocked", dry_run: true)
+        asked_for(prepared, unread)
+        expect(doubt.call).to be(true)
+        shop.respond("ExistingVariants", nil)
+        # One whose reading of the shop's products was not complete.
+        shop.uncounted = 1
+        incomplete = dry_run(prepared)
+        expect(incomplete.shop_not_read?).to be(true)
+        asked_for(prepared, incomplete)
+        expect(doubt.call).to be(true)
+        shop.uncounted = 0
+        # A request for a write that ended, whatever it ended with.
+        read = dry_run(prepared)
+        over = prepared.shop_push_requests.create!(dry_run: false, confirms: read, shop_domain: ShopifyHelpers::SHOP, requested_by: by, created_at: Time.current)
+        over.claim!
+        over.finish!(dry_run(prepared))
+        expect(doubt.call).to be(true)
+
+        asked_for(prepared, dry_run(prepared))
+        expect(doubt.call).to be(false)
+        expect(offer(prepared)).to have_attributes(refusal: nil, kind: :push)
+      end
+    end
+
+    it "about a product the shop has is lifted only by a dry run that read that product" do
+      prepared = prepared_in
+      Shopify::Push.new(by: by, client: shopify_client(allow_mutations: true), seal: seal, write: true).call(prepared)
+      failed_write(prepared, action: "complete", shopify_product_id: shop.product["id"])
+
+      travel(1.second) do
+        # It read the shop's products, and not this product (its plan was blocked before that).
+        read = dry_run(prepared)
+        expect(read.product_status).to eq("DRAFT")
+        unread = prepared.shop_pushes.create!(read.attributes.except("id", "run_id", "product_status", "created_at", "updated_at"))
+        asked_for(prepared, unread)
+        expect(offer(prepared).refusal).to eq(described_class::DOUBT)
+
+        asked_for(prepared, dry_run(prepared))
+        expect(offer(prepared)).to have_attributes(refusal: nil, kind: :activate)
+      end
+    end
+
+    it "is a request for a write that started and ended without a row of what it did" do
+      prepared = prepared_in
+      basis = dry_run(prepared, by: scheduled)
+      request = click(prepared)
+      request.claim!
+      # The job broke outside a run: it ends its request with nothing.
+      request.finish!(nil)
+      travel(1.second) { dry_run(prepared, by: scheduled) }
+
+      expect(described_class.doubt(prepared)).to be_present
+      expect(offer(prepared).refusal).to eq(described_class::DOUBT)
+      expect(basis.reload).to be_dry_run
+    end
+  end
+
+  describe "a click that was not carried out" do
+    it "leaves no dead button: the push it confirmed is not offered again, and the page sends the person to the dry run" do
+      prepared = prepared_in
+      dry_run(prepared, by: scheduled)
+      click(prepared)
+
+      # Never taken up, however long ago: the table takes one click for one push shown.
+      travel(11.minutes) do
+        refusal = offer(prepared).refusal
+        expect(refusal).to eq(described_class::CONFIRMED)
+        expect(described_class.next_step(refusal)).to eq(:read)
+
+        dry_run(prepared)
+        expect(offer(prepared)).to have_attributes(refusal: nil, kind: :push)
+      end
+    end
+
+    it "holds for a write of one kind too, which the same index covers" do
+      prepared = prepared_in
+      read = dry_run(prepared)
+      prepared.shop_push_requests.create!(dry_run: false, confirms: read, shop_domain: ShopifyHelpers::SHOP, requested_by: by, created_at: Time.current)
+
+      expect(offer(prepared).refusal).to eq(described_class::CONFIRMED)
+    end
+  end
+
   # What the page says while a request is under way and once it is over: from the stored rows alone.
   describe "the step and the outcome" do
     let(:prepared) { create(:prepared_product, state: "ready", eligibility: "eligible") }
 
     def row(by: self.by, dry_run: true, action: "create", status: "planned", steps: [ { "name" => "create_product", "status" => "planned" } ], problems: [])
-      prepared.shop_pushes.create!(dry_run: dry_run, action: action, status: status, started_by: by, steps: dry_run ? steps : [], problems: problems, finished_at: Time.current)
+      prepared.shop_pushes.create!(dry_run: dry_run, action: action, status: status, started_by: by, steps: steps, problems: problems, finished_at: Time.current)
     end
 
-    def note(code) = { "code" => code, "detail" => "…", "blocks" => false }
-    def blocker(code) = { "code" => code, "detail" => "…", "blocks" => true }
+    def note(code, detail = "…") = { "code" => code, "detail" => detail, "blocks" => false }
+    def blocker(code, detail = "…") = { "code" => code, "detail" => detail, "blocks" => true }
     def asked(basis) = prepared.shop_push_requests.build(dry_run: false, combined: true, confirms: basis, plan_digest: "d", shop_domain: "x", requested_by: by)
 
     it "names the step under way by the last run that finished, or by the push the click confirmed" do
@@ -632,25 +963,121 @@ RSpec.describe Shopify::PushAndActivate do
       expect(described_class::STEPS.size).to eq(4)
     end
 
-    it "says what a finished chain came to, for each way it ends" do
+    it "says what a finished chain came to from the steps of its rows: never more than they say was sent, and always what to do" do
       request = asked(row(by: scheduled, problems: [ note("seen") ]))
       says = ->(**attributes) { described_class.outcome(request, row(**attributes)) }
+      ok = ->(*names) { names.map { |name| { "name" => name, "status" => "ok" } } }
+      failed = ->(name) { [ { "name" => name, "status" => "failed" } ] }
+      read = "the button \"Read the shop (dry run)\""
+      missing = "something the plan names is still missing, and the push below names it. Where the push says a thing has to be done by hand, do that; then click \"Complete & activate\"."
 
-      expect(says.call(dry_run: false, action: "activate", status: "done")).to eq("Active in the shop.")
-      expect(says.call(dry_run: false, action: "activate", status: "incomplete")).to start_with("The status was sent, and the shop's product did not read back as active")
-      expect(says.call(dry_run: false, status: "incomplete")).to eq("Created as a draft, not activated: something is still missing.")
-      expect(says.call(dry_run: false, action: "complete", status: "incomplete")).to eq("The draft was completed, not activated: something is still missing.")
-      expect(says.call(dry_run: false, status: "failed")).to eq(described_class::DOUBT)
-      expect(says.call(dry_run: false, action: nil, status: "blocked", problems: [ blocker("chain_outdated").merge("detail" => "A decision was made.") ]))
-        .to eq("\"Push & activate\" ended before its next step. A decision was made.")
-      expect(says.call(status: "blocked", problems: [ blocker("title_in_shop") ])).to eq("Nothing was written: reading the shop again found something in the way.")
-      expect(says.call(problems: [ note("seen"), note("new_one") ])).to eq(
-        "Nothing was written: reading the shop again noted something the page had not shown (new_one). The button now rests on this dry run."
-      )
-      expect(says.call(problems: [ note("seen") ])).to start_with("Nothing was written: reading the shop again gave another plan than the page showed.")
-      expect(says.call(action: "activate", status: "blocked", problems: [ blocker("images_not_ready") ])).to start_with("Created as a draft. The shop is still processing its images")
-      expect(says.call(action: "activate", status: "blocked", problems: [ blocker("draft_differs") ])).to start_with("The draft was not activated: it is not what the plan says")
-      expect(says.call(action: "activate", problems: [ note("new_one") ])).to eq("The draft was not activated: reading it again noted something the page had not shown (new_one).")
+      # The activation.
+      expect(says.call(dry_run: false, action: "activate", status: "done", steps: ok.call("activate"))).to eq("Active in the shop.")
+      expect(says.call(dry_run: false, action: "activate", status: "done", steps: [])).to eq("The shop's product was active already: nothing was sent, and there is nothing to do.")
+      expect(says.call(dry_run: false, action: "activate", status: "incomplete", steps: ok.call("activate")))
+        .to eq("The status was sent, and the shop's product did not read back as active. #{LOOK}")
+      expect(says.call(dry_run: false, action: "activate", status: "failed", steps: failed.call("activate")))
+        .to eq("The request that activates the draft failed, or its outcome is not known. #{LOOK}")
+      expect(says.call(dry_run: false, action: "activate", status: "blocked", steps: [], problems: [ blocker("preview_outdated", "The preview is older than 30 minutes: read the shop again.") ]))
+        .to eq("The draft was not activated, and its status was not sent: The preview is older than 30 minutes: read the shop again.")
+
+      # The push: a blocked one wrote nothing, whatever it set out to do.
+      expect(says.call(dry_run: false, status: "blocked", steps: [], problems: [ blocker("preview_outdated", "The product changed after the preview: read the shop again.") ]))
+        .to eq("Nothing was written: the push stopped at The product changed after the preview: read the shop again.")
+      expect(says.call(dry_run: false, status: "incomplete", steps: ok.call("create_product", "images"), problems: [ note("still_missing") ])).to eq("#{CREATED}, not activated: #{missing}")
+      expect(says.call(dry_run: false, action: "complete", status: "incomplete", steps: ok.call("metafields", "selling_plan"), problems: [ note("still_missing") ]))
+        .to eq("The draft was completed (metafields, selling plan), not activated: #{missing}")
+      expect(says.call(dry_run: false, action: "complete", status: "incomplete", steps: [ { "name" => "selling_plan", "status" => "skipped" } ], problems: [ note("still_missing") ]))
+        .to eq("Nothing was written, and the draft is not activated: #{missing}")
+      expect(says.call(dry_run: false, status: "incomplete", steps: ok.call("create_product"), problems: [ note("differs_after_write", "variant.stock (messmer-a): the shop has no stock at Lager, the plan says 2.") ]))
+        .to eq("#{CREATED}, not activated: the starting stock of messmer-a was not in the shop when the product was read back. #{described_class::STOCK_NEXT}")
+      expect(says.call(dry_run: false, status: "incomplete", steps: ok.call("create_product", "images"), problems: [ note("image_failed") ]))
+        .to eq("#{CREATED}, not activated: the shop could not process one of its images. #{described_class::IMAGE_NEXT}")
+      expect(says.call(dry_run: false, status: "incomplete", steps: ok.call("create_product"), problems: [ note("differs_after_write", "product.title: the shop has \"A\", the plan says \"B\".") ]))
+        .to eq("#{CREATED}, not activated: the shop has other values than the plan, and the push below names them. Settle that in the shop or in the prepared product, then read the shop (#{read}).")
+      expect(says.call(dry_run: false, status: "failed", steps: ok.call("create_product") + failed.call("images")))
+        .to eq("#{CREATED}, and a later step of the push failed or has no known outcome. #{LOOK}")
+      expect(says.call(dry_run: false, status: "failed", steps: ok.call("create_entry") + failed.call("create_product")))
+        .to eq("The request that creates the product failed, or its outcome is not known: the product may be in the shop or not. #{LOOK}")
+      expect(says.call(dry_run: false, action: "complete", status: "failed", steps: failed.call("metafields"))).to eq("A step that completes the draft failed, or its outcome is not known. #{LOOK}")
+
+      # A row the chain or the job recorded instead of a run: its own sentence.
+      expect(says.call(dry_run: false, action: nil, status: "blocked", steps: [], problems: [ blocker("chain_outdated", "A decision was made. Nothing was sent.") ]))
+        .to eq("A decision was made. Nothing was sent.")
+
+      # The dry run of the push: nothing was written.
+      expect(says.call(status: "blocked", problems: [ blocker("title_in_shop") ]))
+        .to eq("Nothing was written: reading the shop again found something in the way (title_in_shop), named in the push below. Settle it, then read the shop (#{read}).")
+      expect(says.call(status: "blocked", steps: failed.call("shop"))).to eq("Nothing was written: the shop could not be read (a request failed). #{READ}")
+      rests = "The button now rests on this dry run: click it if that is right."
+      expect(says.call(problems: [ note("seen"), note("new_one") ])).to eq("Nothing was written: reading the shop again noted something the page had not shown (new_one). #{rests}")
+      expect(says.call(problems: [ note("seen") ], steps: [ { "name" => "create_product", "status" => "planned" }, { "name" => "publications", "status" => "planned" } ]))
+        .to eq("Nothing was written: reading the shop again planned a step the page had not shown (publications). #{rests}")
+      expect(says.call(problems: [ note("seen") ])).to eq("Nothing was written: reading the shop again gave another plan than the page showed. #{rests}")
+    end
+
+    it "says of a dry run of the activation why no status was sent, each reason with its own next step" do
+      request = asked(row(by: scheduled, problems: [ note("seen") ]))
+      says = ->(**attributes) { described_class.outcome(request, row(**attributes)) }
+      failed = ->(name) { [ { "name" => name, "status" => "failed" } ] }
+      read = "the button \"Read the shop (dry run)\""
+      activation = ->(**attributes) { says.call(action: "activate", steps: [ { "name" => "activate", "status" => "planned" } ], **attributes) }
+      expect(activation.call(status: "blocked", steps: [], problems: [ blocker("images_not_ready") ]))
+        .to eq("The draft was not activated: the shop is still processing its images. Click \"Activate\" in a minute.")
+      expect(activation.call(status: "blocked", steps: [], problems: [ blocker("images_not_ready"), note("image_failed") ]))
+        .to eq("The draft was not activated: the shop could not process one of its images. #{described_class::IMAGE_NEXT}")
+      expect(activation.call(status: "blocked", steps: failed.call("shop"))).to eq("The draft was not activated: the shop could not be read for it (a request failed). #{READ}")
+      expect(activation.call(status: "blocked", steps: [], problems: [ blocker("draft_differs") ]))
+        .to eq("The draft was not activated: it is not what the plan says, and the push below names what differs. Settle that in the shop or in the prepared product, then read the shop (#{read}).")
+      expect(activation.call(status: "blocked", steps: [], problems: [ blocker("draft_incomplete") ]))
+        .to eq("The draft was not activated: it still lacks something the plan names, see the push below. #{READ}")
+      expect(activation.call(status: "blocked", steps: [], problems: [ blocker("shop_not_read") ]))
+        .to eq("The draft was not activated: reading it again found something in the way (shop_not_read), named in the push below. Settle it, then read the shop (#{read}).")
+      expect(activation.call(steps: [], problems: [ note("seen"), note("already_active") ])).to eq("The shop's product is active already: nothing was sent, and there is nothing to do.")
+      expect(activation.call(problems: [ note("seen"), note("new_one") ]))
+        .to eq("The draft was not activated: reading it again noted something the page had not shown (new_one). \"Activate\" now rests on this dry run: click it if that is right.")
+      expect(activation.call(problems: [ note("seen") ], steps: [ { "name" => "activate", "status" => "planned" }, { "name" => "publications", "status" => "planned" } ]))
+        .to start_with("The draft was not activated: reading it again planned a step the page had not shown (publications).")
+    end
+
+    it "says what the chain's push sent before a later row, and nothing of a push that sent nothing or was another's" do
+      request = asked(row(by: scheduled))
+      waits = { status: "blocked", action: "activate", steps: [], problems: [ blocker("images_not_ready") ] }
+      sentence = "The draft was not activated: the shop is still processing its images. Click \"Activate\" in a minute."
+
+      row(by: "bert@example.com", dry_run: false, status: "done", steps: [ { "name" => "create_product", "status" => "ok" } ])
+      row(dry_run: false, status: "blocked", steps: [ { "name" => "create_product", "status" => "planned" } ])
+      expect(described_class.outcome(request, row(**waits))).to eq(sentence)
+
+      # A dry run that broke before it had a plan names no kind: before the chain's push it was the push's.
+      broke = { status: "blocked", action: nil, steps: [ { "name" => "shop", "status" => "failed" } ] }
+      expect(described_class.outcome(request, row(**broke))).to eq("Nothing was written: the shop could not be read (a request failed). #{READ}")
+
+      row(dry_run: false, status: "done", steps: [ { "name" => "create_product", "status" => "ok" } ])
+      expect(described_class.outcome(request, row(**waits))).to eq("#{CREATED}. #{sentence}")
+      expect(described_class.outcome(request, row(**broke))).to eq("#{CREATED}. The draft was not activated: the shop could not be read for it (a request failed). #{READ}")
+    end
+
+    it "names the steps a dry run plans that the push shown did not name; an activation's are the status and nothing else" do
+      planned = ->(*names) { names.map { |name| { "name" => name, "status" => "planned" } } }
+      shown = row(by: scheduled, steps: planned.call("create_product", "images") + [ { "name" => "references", "status" => "ok" } ])
+      written = row(dry_run: false, status: "incomplete", steps: [ { "name" => "create_product", "status" => "ok" }, { "name" => "selling_plan", "status" => "skipped" } ])
+
+      expect(described_class.unseen(row(steps: planned.call("create_product", "images")), shown)).to be_empty
+      expect(described_class.unseen(row(steps: planned.call("create_product", "images", "publications")), shown)).to eq(%w[publications])
+      # A reading the run made first is no step of the push, and a step that is not planned sends nothing.
+      expect(described_class.unseen(row(steps: [ { "name" => "listings", "status" => "ok" }, { "name" => "selling_plan", "status" => "skipped" } ] + planned.call("images")), shown)).to be_empty
+      expect(described_class.unseen(row(action: "complete", steps: planned.call("selling_plan")), written)).to be_empty
+      expect(described_class.unseen(row(action: "complete", steps: planned.call("selling_plan", "metafields")), written)).to eq(%w[metafields])
+      expect(described_class.unseen(row(action: "activate", steps: planned.call("activate")), written)).to be_empty
+      expect(described_class.unseen(row(action: "activate", steps: planned.call("activate", "selling_plan")), written)).to eq(%w[selling_plan])
+    end
+
+    it "sends a person to the page's dry run a refusal names" do
+      expect(described_class.next_step(nil)).to be_nil
+      %w[DOUBT STOPPED CONFIRMED NOT_WRITTEN OTHER_KIND DECIDED CHANGED IMAGE].each { |name| expect(described_class.next_step(described_class.const_get(name))).to eq(:read), name }
+      expect(described_class.next_step(described_class.stock_sentence(%w[a b]))).to eq(:stock)
+      %w[NOT_OURS ACTIVE NOT_A_DRAFT NOT_READY_PRODUCT BEING_PREPARED NOT_LATEST PLAN_CHANGED].each { |name| expect(described_class.next_step(described_class.const_get(name))).to be_nil, name }
     end
   end
 end

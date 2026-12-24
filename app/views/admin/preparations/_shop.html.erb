@@ -92,7 +92,11 @@
         <% shop.unclaimed.each do |request| %>
           <p class="note note-review">
             A <%= request.dry_run? ? "reading" : "write" %> asked for <%= timestamp(request.created_at) %> by <%= request.requested_by %> was not taken up within ten minutes: are the background jobs running?
-            <%= "If it is taken up later, it checks everything again and goes ahead only while its dry run still holds." unless request.dry_run? %>
+            <% if request.combined? %>
+              If it is taken up later, it sends nothing. Read the shop (the button “Read the shop (dry run)”) and click again.
+            <% elsif !request.dry_run? %>
+              If it is taken up later, it checks everything again and goes ahead only while its dry run still holds.
+            <% end %>
           </p>
         <% end %>
       </div>
@@ -122,7 +126,7 @@
             <%= form.button chain.label(shop.domain), type: "submit", name: nil, class: "btn btn-danger" %>
             <p class="text-xs text-muted">
               <%= Shopify::PushAndActivate::SENTENCES.fetch(chain.kind) %> in the live shop <span class="font-mono font-semibold text-ink"><%= shop.domain %></span>.
-              Nothing is asked again: the shop is read before each write, and it stops at whatever the push below did not show. It runs in the background and is not repeated when it fails.
+              Nothing is asked again. The shop is read anew before each write, and the run stops without that write where the reading finds something in the way, another plan, or a note or a step the push below does not show. It runs in the background and is not repeated when it fails.
             </p>
           <% end %>
         <% elsif shop.configured? && !shop.busy? %>
@@ -130,7 +134,7 @@
             <% unless ended_with&.failed? %><p class="note note-error" id="push-and-activate-refusal"><%= shop.chain.refusal %></p><% end %>
           <% elsif !outcome && shop.chain.refusal != Shopify::PushAndActivate::ACTIVE %>
             <%# An active product needs no word on why nothing is activated. %>
-            <p class="text-muted" id="push-and-activate-refusal">“Push &amp; activate” is offered from the product's latest push. <%= shop.chain.refusal %></p>
+            <p class="text-muted" id="push-and-activate-refusal">“Push &amp; activate” is not offered. <%= shop.chain.refusal %></p>
           <% end %>
         <% end %>
 

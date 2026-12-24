@@ -278,11 +278,18 @@ module Admin
       return settle if settle
 
       disabled = shop.busy? || !shop.configured?
-      # After a write that failed or has no known outcome, and for a draft
-      # that lacks something, the dry run of a push comes first (#97).
-      if shop.link && (shop.chain_in_doubt? || shop.in_the_way.any? { |problem| problem["code"] == "draft_incomplete" })
+      # Where "Push & activate" says the dry run of a push comes first (after
+      # a write that failed or has no known outcome, a run that ended before
+      # it sent anything, an image the shop gave up on), and for a draft that
+      # lacks something, that dry run is the main action; where it says the
+      # stock comes first, the dry run of the stock is (#97).
+      if shop.link && (shop.chain_next == :read || shop.in_the_way.any? { |problem| problem["code"] == "draft_incomplete" })
         return Action.new(label: "Read the shop (dry run)", path: preview_admin_product_shop_path(product), disabled: disabled,
                           title: "Asks the shop what it has for this product and works out what a push would send. Nothing is written to the shop.")
+      end
+      if shop.link && shop.chain_next == :stock
+        return Action.new(label: "Check stock and prices", path: preview_admin_product_shop_path(product, maintain: 1), disabled: disabled,
+                          title: "Reads the shop's stock and prices of each variant and says what keeping the stock and prices would write. Nothing is written to the shop.")
       end
 
       if shop.link.nil?

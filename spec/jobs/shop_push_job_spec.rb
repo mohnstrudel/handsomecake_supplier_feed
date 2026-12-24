@@ -305,7 +305,11 @@ RSpec.describe ShopPushJob do
 
       described_class.perform_now(request.id)
 
-      expect(request.reload.shop_push.problems.sole).to include("code" => "push_not_confirmed", "detail" => "anna@example.com is not an administrator (any more). Nothing was sent.")
+      # The row says what the chain's push sent before it, not "nothing".
+      expect(request.reload.shop_push.problems.sole).to include(
+        "code" => "push_not_confirmed",
+        "detail" => "anna@example.com is not an administrator (any more). The product was created as a draft and is not activated. #{Shopify::PushAndActivate::READ}"
+      )
       expect(shop.product["status"]).to eq("DRAFT")
     end
 

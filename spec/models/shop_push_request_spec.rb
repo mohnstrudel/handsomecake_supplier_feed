@@ -24,6 +24,14 @@ RSpec.describe ShopPushRequest do
     expect { stored(dry_run) }.to raise_error(ActiveRecord::CheckViolation, /push_and_activate_is_a_write/)
   end
 
+  it "marks only a dry run as one nobody clicked for" do
+    automatic = prepared.shop_push_requests.build(dry_run: true, automatic: true, requested_by: "anna@example.com", created_at: Time.current)
+    expect { stored(automatic) }.not_to raise_error
+    expect(described_class.new.automatic).to be(false)
+
+    expect { stored(request(automatic: true)) }.to raise_error(ActiveRecord::CheckViolation, /only_a_dry_run_is_automatic/)
+  end
+
   it "takes one click for one push shown, whatever kind of write confirms it" do
     stored(request(combined: true, plan_digest: "digest"))
 
