@@ -169,7 +169,13 @@ analysis excluded as no statue.
   product prepared before the image order had its images ordered. A record
   that failed, was blocked for a reason of its own or was skipped before
   it waited runs as before, and so does one whose input changed
-  meanwhile.
+  meanwhile. Two records never stand again: that of a step a person asked
+  to run again, also where that run could only let the step wait (the
+  record loses its input there, so that the step runs once the one it
+  requires is done, whoever starts that run), and that of a step whose
+  output a decision has emptied (a person left out the image the image
+  order had placed: the decision empties the record's input, as a
+  decision that makes a step due does).
 * **What changes a fingerprint** is a change of the supplier data or a
   correction by a person. A new exchange rate does not: nothing is repriced
   because a day passed. A new prompt version does not either: such a change
@@ -364,7 +370,10 @@ nothing follows from it),
 `variants_below_minimum`, `price_kept`, `manual_shipping_unused` (the
 supplier's price fell under 1000 USD: a tier names the shipping again, and
 the shipping a person entered is kept but does not count; see "Prices"),
-`images_excluded`, `release_date_assumed`, `theme_in_sku`, `number_in_sku`
+`images_excluded`, `images_not_fetched` (the file of an image the product
+has a verdict of could not be fetched or read in this run of the content
+review: the verdict stands as it was, and nothing follows; see "A picture
+that changed"), `release_date_assumed`, `theme_in_sku`, `number_in_sku`
 (the product is numbered, in the SKU and the title, because a product of the
 shop a person said is another statue has its SKU or its title; see "Names,
 title and SKU").
@@ -1260,6 +1269,11 @@ to the model that writes the description where the text in use says so
 
 * An image that shows too much (for example uncovered genitals) is left out;
   the product goes on with the others.
+* **A verdict the product has only ever gets stricter by a later run**,
+  unless the picture is proven to be another (#120; `AI.md`, "A verdict
+  that stands"): an exclusion, a possible minor and a person's decision to
+  leave an image out are lifted by no run, whatever bytes arrive, whatever
+  a model answers the second time and whichever download fails.
 * **A product the review left few images of waits for a person** (owner,
   2026-12-11; [issue #26](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/26),
   question 6): the review excluded at least one image, and fewer than half
@@ -1338,9 +1352,28 @@ failed:
    a step due (its input fingerprint is emptied; `import.review_due`), and
 2. the step waits with `picture_changed`. No attempt is counted.
 
-The next run reviews the files the supplier has now: a picture that is new
-is looked at by the model, and one that was only compressed again keeps its
-verdict. The steps after the review go on in that same run, with the files
+The next run reviews the files the supplier has now, and a verdict the
+product has only ever gets stricter by it, unless the picture is proven to
+be another ([`AI.md`](AI.md), "A verdict that stands"):
+
+* A picture that was only compressed again keeps its verdict and the
+  SHA-256 it was reviewed under. Nobody is asked.
+* A picture proven to be another (the origin states another hash than for
+  the reviewed file, or the image is at another address than the one its
+  verdict was taken at) is looked at by the model as a new one.
+* An approved image whose file is neither (other bytes, and the verdict or
+  the response names no hash of the origin) is looked at as a file nobody
+  reviewed. Whatever comes of it is no less strict than "approved".
+* A verdict that holds an image back (excluded, undecided, left out by a
+  person) stands wherever the picture is not proven to be another. Its file
+  is not even looked at then: other bytes and a second answer of a model
+  lift no exclusion, a product's least of all.
+* A file that cannot be fetched or read is no finding. The verdict stands
+  as it was, and the step notes it (`images_not_fetched`). Only an image
+  the product has no verdict of becomes a person's case for it
+  (`download_failed`, `unreadable_image`).
+
+The steps after the review go on in that same run, with the files
 the review saw. The product is `waiting` meanwhile, and the scheduled run
 takes it up by itself (`due_step`). Where the content review cannot run (no
 budget, model work off), the product waits for it like any other. The
@@ -1355,25 +1388,30 @@ run still lowers the stock, offers the owner's own units and ends a
 discount; a refill, a price, a cost and a warehouse location wait.
 
 **The deploy of #120** runs three migrations and asks nobody. The first
-adds the column. The second gives a verdict the listing's `content_hash` as
-its origin hash where the record of `image_review` succeeded for the input
-as it is now (what that proves is in `AI.md`). The third gives the steps
-that had failed with "changed at the supplier after its content review"
-their attempts back, so that the scheduled run takes these products up, at
-its own rate (`IMPORT_AUTOMATION_LIMIT` products a run, those worked on
-longest ago first) and within the budgets. What that costs, per product,
-at most:
+adds two columns to `prepared_images`. The second gives a verdict the
+address it was taken at and the listing's `content_hash` as its origin
+hash, where the record of `image_review` succeeded for the input as it is
+now (what that proves, and the two cases it does not, are in `AI.md`, "The
+reviewed file"). The third gives the steps that had failed with "changed
+at the supplier after its content review" their attempts back, so that
+the scheduled run takes these products up, at its own rate
+(`IMPORT_AUTOMATION_LIMIT` products a run, those worked on longest ago
+first) and within the budgets. What that costs, per product:
 
-| Question | When | Estimate |
+| Question | When | Estimate (`AI.md`) |
 | --- | --- | --- |
-| the analysis, once | always: the failed attempt left no answer | about 0.1 cent |
-| the franchise names, the description, its translations (one request), the image framing (a product not in the shop only) | only where the new analysis names something else than the one before: each of these steps is asked only when its own input moved, and stands as it was otherwise | as in `AI.md` |
-| the content review | only for a verdict without an origin hash (the review's record was not of the present input) whose file arrives with other bytes: one sheet per nine images, and a closer look per doubtful one | USD 0.0005 a sheet |
+| the analysis | always: the failed attempt left no answer | 0.09 to 0.10 cent |
+| the description and its translations (one request for both languages) | nearly always: a new analysis describes the photos in other words (`visual_summary`, `features`), and both are part of the description's input | with the analysis 0.2 to 0.25 cent at `gpt-6-luna`, or 1.0 to 1.4 cents where the descriptions are written by `gpt-6.1-terra` |
+| the variant question | where it was the step that had failed, or its input moved | 0.3 to 0.5 cent with text alone, 1.0 to 1.4 cents with photos |
+| the franchise names, the image framing (a product not in the shop only) | only where the new analysis names another franchise or character, or the approved photos changed | the framing 0.05 cent for six photos; the names are a short text question |
+| the content review | only for an approved image without an origin hash whose file arrives with other bytes: one sheet per nine images, and a closer look per doubtful one. Its SHA-256 then moves, and the analysis reads the new one | 0.05 cent a sheet |
 
-So one question for most products, five at most for a product that is not
-in the shop (four for one that is), and the content review on top where
-the origin's hash is not known. A product whose own budget of 30 days is
-used up waits (`ai_product_budget`).
+So about three questions for a product (the analysis, the description, the
+translations), a quarter of a cent with the models as configured and up to
+1.4 cents with the dearer model for the descriptions, and the variant
+question on top where it had failed: at most about 3 cents. A hundred
+products are 25 cents to about USD 3. A product whose own budget of 30 days
+is used up waits (`ai_product_budget`).
 
 **The visual fingerprint.** The review stores the visual fingerprint
 (`Images::Fingerprint`, `prepared_images.visual_hash`) of every file it
