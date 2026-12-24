@@ -248,7 +248,7 @@
                 </details>
               <% end %>
             </td>
-            <td role="cell" class="break-all font-mono text-xs" data-label="Version"><%= row.version %></td>
+            <td role="cell" class="cell-wide break-all font-mono text-xs" data-label="Version"><%= row.version %></td>
             <td role="cell" class="cell-wide text-xs" data-label="Model"><%= row.model ? tag.code(row.model, class: "font-mono") : "As configured" %></td>
             <td role="cell" class="cell-wide">
               <% if !row.built_in? && (row.wording != @wording_in_use || row.model != @in_use&.model) %>
