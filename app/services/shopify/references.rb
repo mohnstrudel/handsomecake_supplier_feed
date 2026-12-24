@@ -30,6 +30,9 @@ module Shopify
     TAXONOMY_CATEGORY = "taxonomy_category".freeze
     # How Shopify writes the path of a category in its full name.
     CATEGORY_PATH = " > ".freeze
+    # The mark of a row the import added between two readings (add_entry):
+    # true where it created the entry in the shop.
+    ADDED = "created_by_import".freeze
 
     Reading = Data.define(:read_at, :counts)
 
@@ -103,10 +106,17 @@ module Shopify
 
     class << self
       # Reads the shop and replaces what was stored. Returns a Reading.
+      # An entry the import added while the shop was being read (created
+      # there, or found by a creation's own reading: add_entry) is kept:
+      # this reading began before the entry was there, and removing its row
+      # would make the next plan miss an entry the shop has. The reading
+      # after it brings the entry or removes the row.
       def refresh!(client: Client.new, now: Time.current)
+        began = Time.current
         rows = Reader.new(client).rows
         ShopReference.transaction do
-          ShopReference.where.not(shop_id: rows.map { |row| row[:shop_id] }).delete_all
+          gone = ShopReference.where.not(shop_id: rows.map { |row| row[:shop_id] })
+          gone.where.not("jsonb_exists(data, :added) AND read_at >= :began", added: ADDED, began: began).delete_all
           rows.each do |row|
             record = ShopReference.find_or_initialize_by(shop_id: row[:shop_id])
             record.update!(row.merge(read_at: now))
@@ -127,10 +137,11 @@ module Shopify
       # names, found or not. A reading stored before it did has no such row.
       def standard_category_searched? = ShopReference.exists?(kind: TAXONOMY_CATEGORY, name: ProductPlan::STANDARD_CATEGORY)
 
-      # An entry the import has just created in the shop. The next reading
-      # brings it anyway; until then a plan has to know it.
-      def add_entry(type:, shop_id:, handle:, name:, now: Time.current)
-        ShopReference.create!(kind: "entry", reference_type: type, shop_id: shop_id, handle: handle, name: name, name_key: key(name), data: { "created_by_import" => true }, read_at: now)
+      # An entry the import has just created in the shop, or (created:
+      # false) found there by a reading of its own. The next reading brings
+      # it anyway; until then a plan has to know it.
+      def add_entry(type:, shop_id:, handle:, name:, created: true, now: Time.current)
+        ShopReference.create!(kind: "entry", reference_type: type, shop_id: shop_id, handle: handle, name: name, name_key: key(name), data: { ADDED => created }, read_at: now)
       end
     end
 
@@ -186,6 +197,26 @@ module Shopify
     end
 
     def entry_by_handle(type, handle) = entries(type).detect { |row| row.handle == handle.to_s }
+
+    # The kind of entry the shop's franchises are, as the definition of its
+    # metafield names it.
+    def franchise_type = definition("franchise")&.data&.dig("points_to")
+
+    # The shop's entry of a franchise of the directory: the one it is
+    # linked to, else the one of its name.
+    def franchise_entry(franchise)
+      type = franchise_type or return nil
+      linked = entry_by_id(franchise.shopify_metaobject_id) if franchise.shopify_metaobject_id.present?
+      linked&.reference_type == type ? linked : entry(type, franchise.name)
+    end
+
+    # The categories the shop files a franchise under (#115): the choices of
+    # its metafield's definition; where the definition names none, the
+    # categories the shop's own products carry. Never a list of the code's.
+    def categories
+      choices = Array(definition("category")&.data&.dig("choices")).map(&:to_s)
+      choices.presence || entries(franchise_type).flat_map { |row| row.data["categories"].to_h.keys }.uniq.sort
+    end
     def entry_by_id(shop_id) = @rows.detect { |row| row.entry? && row.shop_id == shop_id.to_s }
     def selling_plan_group(name) = selling_plan_groups.detect { |row| row.name_key == self.class.key(name) }
 

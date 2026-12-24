@@ -65,6 +65,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `import_decisions` | The log of what a person decided about a prepared product: who, when, what. Entries are never changed. |
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
 | `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. A franchise the shop has carries the shop's entry (`shopify_metaobject_id`). |
+| `franchise_pushes` | Every request to create a franchise's entry in the shop (#115): who, which franchise (by ID and by the name the button named), which shop, the similar entries the row had named, and once it ended its status, its sentence, its steps and the entry's ID. One open row per franchise; a finished row is never changed, and none is deleted. |
 | `shop_references` | What a product in the shop refers to, as last read from the shop: location, sales channels, languages, metafield definitions and their entries ([`SHOPIFY.md`](SHOPIFY.md)). |
 | `shop_pushes` | What the import did, or in a dry run would do, to the shop for a prepared product: every step with what was sent and what the shop answered ([`SHOPIFY.md`](SHOPIFY.md), "The push"). |
 | `shop_products` | Which product of the shop a prepared product is: one the shop already had (`existing`) or one the import created (`created`), how it was recognised and who said so. It is what keeps a product from being created twice; a prepared product that has one cannot be deleted. |
@@ -518,7 +519,8 @@ import", or "Release" for a held product: the decisions that were the card
   proposal.
 * **Supplier data** (`/admin/products/:id`): what the supplier's page
   said, as the feed stores it. First the card "Supplier reading": the
-  extraction status, the four times (first discovered, last seen in the
+  extraction status, the five times (first picture, with the sentence that
+  the supplier states no publication date; first discovered, last seen in the
   catalog, last scraped, content last changed), the three runs of the
   listing ("Re-fetch details", "Re-run parser" on the stored snapshot,
   "Retry image extraction") and what the stored snapshot is. The review of
@@ -590,10 +592,14 @@ pointer is over it (in the grid of cards larger at once), and a quiet
 placeholder for a product without one: an image that is not approved is not
 shown there either (see "Images").
 `/admin/franchises` is the directory: confirm a proposed franchise, rename
-one, or merge a proposal into the franchise it really is. Confirming or
-merging changes the state of the franchise's products at once; a changed
+one, or merge a proposal into the franchise it really is, and file a
+franchise under one of the shop's categories (see "Franchises"). Confirming
+or merging changes the state of the franchise's products at once; a changed
 name reaches their titles with their next preparation, because nothing is
-run from there.
+run from there. Where pushes from the admin interface are released,
+"Confirm" also asks for the franchise's entry in the shop, in a job, and
+the row shows what came of it ([`SHOPIFY.md`](SHOPIFY.md), "A franchise's
+entry").
 `/admin/description_instructions` holds the instructions the model gets for
 the English description: a person words them inside a frame that stays in the
 code (texts, numbers, what the text may draw on, further rules, whether the
@@ -1710,6 +1716,16 @@ before #73 carry `derived` for every edition: until their step ran again,
 and for a variant the shop has, an "A" counts as such a letter. That is the
 careful side.
 
+**A new listing with old pictures is not proposed by itself.** The step
+`successor` runs when the new listing is prepared, and the scheduled run
+does not prepare a listing that was old at first sight (#114, "What a run
+takes"). A listing that comes back under a new URL with old pictures, whose
+addresses still name the time of the first upload, is such a listing. Until
+a person prepares it from its page, which makes the proposal, nothing holds
+or refills the stock of the shop's product: its listing is closed or gone,
+so the number in the shop only goes down, to the owner's own units or 0. The
+supplier catalog's filter "Older when first seen" lists such listings.
+
 How the old listing is known is stored with the pair
 (`basis["former_listing"]["known_as"]`); a row written before #68 has no
 such key, and every one of them was a pre-order
@@ -2041,12 +2057,69 @@ with the Shopify phase.
 The category the shop files a franchise under (`hsmc_meta.category` of its
 own products) gives a new product its product type in the shop, for "Books &
 Films" and "Other" `Collectibles > Figurines` (owner, 2026-12-11). Where the
-franchise's products disagree, or the franchise is new to the shop, the
-owner sets the category in Shopify and the next reading of the references
-takes it over; until then the product's category and type stay empty
-(`product_type_open`). Shopify's standard product category does not depend
-on the franchise: every product the import creates gets the same one
+franchise's products disagree, or the franchise is new to the shop, a person
+chooses the category on the page "Franchises" (#115; owner, 2026-12-23, who
+agreed that "Confirm" asks for the category as well):
+
+* **The choices are the shop's.** `Shopify::References#categories`: the
+  choices of the definition of `hsmc_meta.category` in the latest reading;
+  where the definition names none, the categories the shop's own products
+  carry. No list is built in, and without a reading there is nothing to
+  choose. `Franchises::Directory#set_category` refuses any other value.
+* **It is a person's value, kept with the franchise**
+  (`franchises.category`, with who and when), written by the form of the
+  column "Category" or with "Confirm". "Confirm" of a proposed franchise
+  asks for it wherever the shop's categories are known; where they are not,
+  it confirms as before.
+* **The shop's own products come first.** Where more than half of the
+  shop's products of the franchise carry one category, the page shows that
+  one and offers no choice, and the plan uses it
+  (`Shopify::ProductPlan#category`). The person's category gives category
+  and product type only where the shop has no product of the franchise with
+  one, or its products do not agree. Until one of the two says it, both
+  stay empty (`product_type_open`).
+* **It changes the plan, and so its digest**: a dry run made before the
+  choice is no basis for a write (`Shopify::Preview`). Nothing is run or
+  sent when it is saved.
+
+After the first product of a new franchise is in the shop with that
+category, the next reading counts it, and the shop says the same as the
+person did. Shopify's standard product category does not depend on the
+franchise: every product the import creates gets the same one
 ([`SHOPIFY.md`](SHOPIFY.md), "The plan").
+
+"Confirm" changes the app's own directory and says so: its message names
+the category and what the latest reading shows of the shop's entry (there,
+not there yet, or not read).
+
+**"Confirm" also creates the franchise's entry in the shop** (#115; owner,
+2026-12-23: "nach dem Confirm soll ein Push an Shopify erfolgen"), where
+the owner released pushes from the admin interface
+(`SHOPIFY_ADMIN_PUSH_ENABLED`) and Shopify is configured. The button then
+names the shop's domain; the request confirms the franchise and queues
+`FranchisePushJob`, which checks everything again, reads the shop's
+franchise entries anew, links an entry the shop has under that name and
+otherwise sends one `metaobjectCreate` with the name alone
+([`SHOPIFY.md`](SHOPIFY.md), "A franchise's entry"). Where the row names an
+entry of the shop that the franchise may be (a similar name, or a spelling
+of it), "It is …" links the two without a request to the shop; a rename
+and a merge wait while an entry is being created. The row shows the
+attempt and its outcome; the entry is in the stored references at once, so
+the next dry run of a product of the franchise is no longer blocked by
+`franchise_not_in_shop` and has the person's category. Nothing is run for
+those products from there: a person's dry run, or the scheduled run's next
+one, finds the entry. A franchise confirmed earlier has the same button
+("Create … in …") until it has its entry. A merge keeps the category a
+person chose where the remaining franchise has none.
+
+While the switch is off, "Confirm" works as it did and its message says
+what is left to do: the entry is created in Shopify (Content, Metaobjects)
+and the shop's entries are read again. The scheduled run creates no entry
+in any stage. What it does with the first product of a franchise a person
+confirmed and filed is what it does with every product: as built, not the
+owner's words, such a product is created as a draft where nothing else
+stands in its way, since the person decided the franchise and its
+category.
 
 ## The scheduled run
 
@@ -2105,8 +2178,18 @@ section 13).
   were extracted, which can be much later than the listing appeared. Without
   the start date no new listing is taken in, and the run says so. A
   `suppliers:initial_sync` reads older catalog pages, and the listings it
-  finds are first seen then: move the start date past such a sync, or they
-  count as new.
+  finds are first seen then: move the start date past such a sync, or those
+  of them that are not old at first sight count as new.
+  A listing that was **old at first sight** is not taken: its first picture
+  was uploaded more than 7 days before the feed first saw it
+  (`Product::OLD_AT_FIRST_SIGHT`; #114; [`ARCHITECTURE.md`](ARCHITECTURE.md),
+  "The date of the first picture"). It is one a person imported by its
+  address, or an older one the synchronisation met late, and a person
+  prepares it from its page. The supplier catalog lists them: "More filters",
+  Attention, "Older when first seen"; after a synchronisation that stood
+  still for more than 7 days, what is new from its first days is among them.
+  This only narrows what the run takes: a listing without the date of a
+  first picture is taken as before.
 * **Prepared products whose steps are due again**: what a run of the
   pipeline would do something for now (`Imports::Pipeline#due_step`, the
   same walk over the steps and their fingerprints as a run, without running
@@ -2275,7 +2358,8 @@ saw on or after `IMPORT_AUTOMATION_SINCE` (in the business time zone, as the
 new listings the run prepares) and whose latest dry run would create
 (`Imports::Automation::DraftCheck#candidates`), newest listing first. A
 product prepared from an older listing, which a person may have left
-unpushed on purpose, is not the schedule's, and without a start date no
+unpushed on purpose, is not the schedule's, nor is one whose listing was old
+at first sight ("What a run takes"), and without a start date no
 product is created. The page of the scheduled runs and the daily report
 count by the same rule.
 For each, under the product's lock, `DraftCheck` says whether it waits for
@@ -2284,6 +2368,7 @@ a person:
 | Code | It waits because |
 | --- | --- |
 | `not_ready` | It is no longer ready, is held, or is not eligible (not counted as waiting). |
+| `old_at_first_sight` | Its listing was old at first sight ("What a run takes"). `candidates` leaves it out already (not counted as waiting); asked again under the lock, because the run's own dry run may read the listing again and date its first picture. |
 | `in_shop` | The shop has it: completing it is a person's push (decision D). |
 | `attempted` | The scheduled run set out to create it before: a second attempt is a person's push. |
 | `person_at` | A person is at it: a waiting request, a push of theirs younger than 30 minutes, a queued preparation. |
@@ -2782,10 +2867,10 @@ never filled in.
 | Section | What it says | Read from |
 | --- | --- | --- |
 | Header | The stage of the scheduled run; each active supplier's last successful synchronisation. | `FeedSettings`, `suppliers` |
-| New products | The listings the import took in during the period, newest first: title, state, the reasons a person has to look at (an excluded product's reasons for the exclusion), the first approved image, the supplier's page, the variants with SKU, the supplier's full price in USD and the shop's price where it is calculated, whether the shop has the product and its status as a push last read it, and what the latest dry run says. Also how many listings first seen since `IMPORT_AUTOMATION_SINCE` were not taken in yet. | `prepared_*`, `PreparedImage.first_approved_urls`, `Admin::ShopLinks`, `ShopPush.latest_states`, `Imports::Automation::Selection` |
+| New products | The listings the import took in during the period, newest first: title, state, the reasons a person has to look at (an excluded product's reasons for the exclusion), the first approved image, the supplier's page, the variants with SKU, the supplier's full price in USD and the shop's price where it is calculated, whether the shop has the product and its status as a push last read it, and what the latest dry run says. Also how many listings first seen since `IMPORT_AUTOMATION_SINCE` were not taken in yet, without those that were old at first sight, which no run takes. | `prepared_*`, `PreparedImage.first_approved_urls`, `Admin::ShopLinks`, `ShopPush.latest_states`, `Imports::Automation::Selection` |
 | Joined listings | Each join of a successor listing in the period and each undo, from the log of the product of the shop: the listing it reads now and the one it read before, whether the code joined by itself or a person did, and what it rested on (the same title, identical or similar photos with their numbers, the model's likelihood, a person's decision). Who decided is not part of it. | `import_decisions` (`join_successor`, `undo_join`) |
-| Numbers | Listings first seen; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
-| Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry; `Admin::StatusLine.stale_suppliers`, the reader of the dashboard's status line, so that the two cannot name different suppliers); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended; the daily run's jobs of the day that were not finished when the report was built (not finished yet, still running, failed, or stopped because the supplier refused), with an error's class. A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports`, `daily_job_runs` (`Daily::Status`) |
+| Numbers | Listings the app first saw in the period, and how many of these were older at the supplier (old at first sight, "What a run takes"; version 9, #114; a stored report of an earlier version shows the first number alone), with a link to the supplier catalog's filter "Older when first seen", which lists those of every period, the last seen first; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `first_picture_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
+| Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry; `Admin::StatusLine.stale_suppliers`, the reader of the dashboard's status line, so that the two cannot name different suppliers); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended; the daily run's jobs of the day that were not finished when the report was built (not finished yet, still running, failed, or stopped because the supplier refused), with an error's class; a supplier of which more than five listings behind the kept stock answered "not found" at once in the period, so that none was read again that day (version 10, #110; a stored report from before has no such line and renders without it). A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports`, `daily_job_runs` (`Daily::Status`), `suppliers.not_found_held_at` (`Stock::NotFoundCheck.held_in`) |
 | Review cases | The products in state `review` with their open reasons; those in state `failed` with the step that failed and its error's class. | `prepared_products`, `import_steps` |
 | Missing metadata | From each product's latest push that creates or completes it, the problems that name something the shop lacks (an entry for the franchise, scale, edition, colour or warehouse location; the studio, the category, a metafield definition, a translation), by code; and how many products carry an assumed release date. Excluded products are left out. | `shop_pushes.problems` (the codes of `Shopify::ProductPlan`), `prepared_products.notes` |
 | Waiting | Products waiting, by step and reason; products not prepared yet; ready products the shop does not have, with what their dry runs say, those that would be created and those blocked, with what blocks them; drafts the import created that a push read as a draft, with what a dry run of their activation found; paused products; open proposals of a successor listing, with both products, what the titles say (the same, they differ, a title does not name the character; not on a row the step has not weighed since #68), the photos' numbers, the model's answer and why the code did not join. | `import_steps`, `Admin::ShopNumbers`, `Admin::ShopLinks`, `shop_products`, `shop_pushes`, `successor_candidates` |
@@ -2819,6 +2904,13 @@ an hour before, the shop's stock. The report does not wait for them. At the
 tick where it is due, the shop's stock is read first if that is still open,
 then the report is sent, and the reading of listings goes on after it. What
 was not finished when the report was built, it names under "Problems".
+Beside its jobs, every tick reads again the listings behind the kept stock
+that were not found some hours before ([`SHOPIFY.md`](SHOPIFY.md), "A
+listing that was not found"); that is no job, and the report does not wait
+for it. Where more than five such listings of a supplier were open at
+once in the report's period, so that none was read again that day, the
+report says so under "Problems" (`problems.not_found_held`, from
+`Stock::NotFoundCheck.held_in`: the supplier's name, when, how many).
 
 | What the delivery says | The report's job |
 | --- | --- |

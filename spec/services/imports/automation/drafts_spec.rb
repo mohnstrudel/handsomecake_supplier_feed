@@ -357,6 +357,29 @@ RSpec.describe Imports::Automation::Drafts do
           expect(run.counts).to include("drafts_created" => 0)
         end
 
+        # #114: the run's own dry run may read the listing again, which may date it.
+        { "the candidates were read" => [ Imports::Automation::DraftCheck, :candidates ], "its dry run" => [ described_class, :own_dry_run ] }.each do |moment, (owner, step)|
+          it "is a listing dated as old at first sight after #{moment}" do
+            open_shop
+            ready(1)
+            dated = 0
+            allow_any_instance_of(owner).to receive(step).and_wrap_original do |original, *arguments|
+              original.call(*arguments).tap do |found|
+                found.load if found.is_a?(ActiveRecord::Relation)
+                dated += Product.update_all(first_picture_at: midnight - 1.year)
+              end
+            end
+
+            automate
+
+            expect(dated).to be_positive
+            expect(scheduled.where(dry_run: true)).to be_present
+            expect(shop.mutations).to be_empty
+            expect(writes).to be_empty
+            expect(attempts).to be_empty
+          end
+        end
+
         it "is a product another session holds: the run leaves it, and nothing is created twice" do
           open_shop
           prepared = ready(1)

@@ -55,6 +55,11 @@ module Ops
     # Scheduler entry runs at another minute than REPORT_TIME's.
     LATE_REPORT = 5.minutes
 
+    # An open walk of the catalogue that has not moved for this long: nothing
+    # reads it on (its slices find the minute past, the supplier limits the
+    # rate every day, or its own row cannot be written).
+    WALK_STANDS = 1.day
+
     def initialize(now: Time.current)
       @now = now
       @sections = []
@@ -116,7 +121,7 @@ module Ops
       shop_credentials
       api_version
       if FeedSettings.shopify_admin_push_enabled?
-        optional("SHOPIFY_ADMIN_PUSH_ENABLED", "on: a person may confirm a push of one product in the admin interface (not needed for stage 1)")
+        optional("SHOPIFY_ADMIN_PUSH_ENABLED", "on: a person may confirm a push of one product in the admin interface, and create a franchise's entry by confirming it (not needed for stage 1)")
       else
         optional("SHOPIFY_ADMIN_PUSH_ENABLED", "off: the admin interface makes dry runs only (not needed for stage 1)")
       end
@@ -408,8 +413,27 @@ module Ops
       else
         optional("imports:automate (every hour)", "cannot be seen from here while the stage is off: a run records nothing then. Add it before the stage (step 5)")
       end
+      catalogue_walks
       daily_entry
       old_daily_entries(syncs)
+    end
+
+    # The unfinished walks of a supplier's catalogue (#114, part 2;
+    # docs/ARCHITECTURE.md, "The catalogue walk"), which the hourly
+    # suppliers:sync reads on after its own run: one that is blocked, or is
+    # open and has not moved for a day, needs a look. Without one, no line.
+    def catalogue_walks
+      CatalogWalk.unfinished.includes(:supplier).order(:id).each do |walk|
+        label = "Catalogue walk (#{walk.supplier.slug})"
+        stands = "#{walk.pages_read} #{walk.pages_read == 1 ? 'page' : 'pages'} read, last moved #{at(walk.moved_at)}"
+        error = walk.last_error ? "; last error #{walk.last_error}" : ""
+        if walk.blocked?
+          missing(label, "blocked since #{at(walk.blocked_at)}#{error}: nothing is read until a person resumes it (suppliers:catalogue, RESUME=yes)", need: :health)
+        elsif @now - walk.moved_at > WALK_STANDS
+          missing(label, "open, #{stands}: longer ago than #{duration(WALK_STANDS)}, so nothing reads it on#{error} (suppliers:catalogue says where it stands)", need: :health)
+        else ok(label, "open, #{stands}")
+        end
+      end
     end
 
     # The daily run's entry starts every hour and begins the day's jobs once
@@ -459,6 +483,16 @@ module Ops
       whole("DAILY_MAX_RUNTIME_SECONDS", FeedSettings.daily_max_runtime_seconds, "60 to 3000", "s")
       ran_before = DailyJobRun.exists?
       entries.each { |entry| daily_job(entry, zone, ran_before) }
+      status.not_found(@now).each { |standing| not_found(standing) }
+    end
+
+    # The listings behind the kept stock that answered "not found" and do
+    # not count as gone yet (Stock::NotFoundCheck): a line only where there
+    # is one, and a problem where so many were open at once today that
+    # none is read again, whatever else holds the reading.
+    def not_found(standing)
+      text = "#{standing.supplier.slug}: #{standing.detail}"
+      standing.many? ? missing("not_found", text, need: :health) : ok("not_found", text)
     end
 
     def daily_job(entry, zone, ran_before)

@@ -13,6 +13,9 @@
 #   shop.sell("dragon-studio-messmer")               # a sale
 #   shop.sell_before_write("dragon-studio-messmer")  # a sale between the run's reading and its write
 #   shop.on("CreateProduct") { raise SignalException, "TERM" }   # what happens once the shop took an operation
+#   shop.respond("CreateEntry", status: 500, body: "")           # an answer instead, and the operation is not carried out
+#   shop.add_entry("franchise", "Sakamoto Days")                 # an entry a person created in the shop
+#   shop.required_fields = %w[collection]                        # what a new entry must carry besides its name
 class WritableShop
   include ShopifyHelpers
 
@@ -26,6 +29,9 @@ class WritableShop
   # product were listed some time after its creation.
   attr_reader :unlisted
   attr_reader :products, :entries, :mutations, :translations, :scopes
+  # The fields the shop requires of a new entry besides its name, and the
+  # field that names an entry (nil: the type has none).
+  attr_accessor :required_fields, :name_field
 
   def initialize(example, scopes: Shopify::Scopes::INSPECTION + Shopify::Scopes::WRITING + Shopify::Scopes::OPTIONAL, products: [])
     @example = example
@@ -44,6 +50,9 @@ class WritableShop
     @held_back = []
     @sales_before_write = []
     @hooks = {}
+    @responses = {}
+    @required_fields = []
+    @name_field = "name"
     @clock = Time.utc(2026, 12, 2, 9)
     @sequence = 8_000
     shop = self
@@ -55,6 +64,17 @@ class WritableShop
   # Called with the variables after the shop answered the operation, before
   # the answer arrives: a person presses a button, the dyno gets a signal.
   def on(operation, &block) = @hooks[operation] = block
+  # Answers an operation with this response, or with what the block gives
+  # for the variables, and does not carry it out (nil: as usual again).
+  def respond(operation, response = nil, &block) = @responses[operation] = block || (response && ->(_variables) { response })
+
+  # An entry of the shop a person created there: the references have it
+  # from their next reading on.
+  def add_entry(type, name, handle: name.parameterize)
+    entry = { "id" => "gid://shopify/Metaobject/#{next_id}", "handle" => handle, "displayName" => name, "type" => type, "status" => "ACTIVE" }
+    entries << entry
+    entry
+  end
 
   def lose_stock! = @stock_lost = true
   def lose_category! = @category_lost = true
@@ -71,6 +91,7 @@ class WritableShop
     variables = body["variables"].to_h
     written = Shopify::Document.operations(body["query"]).include?("mutation")
     @mutations << [ name, variables ] if written
+    return @responses[name].call(variables) if @responses[name]
     return shopify_ok({ payload(name) => { "userErrors" => @refused[name] } }) if written && @refused[name]
     answered = if written && @forgotten.include?(name)
       shopify_ok({ payload(name) => accepted(name, variables) })
@@ -87,10 +108,16 @@ class WritableShop
 
   def push_entry_type(variables)
     { "metaobjectDefinitionByType" => {
-      "type" => variables["type"], "displayNameKey" => "name", "capabilities" => { "publishable" => { "enabled" => true } },
-      "fieldDefinitions" => [ { "key" => "name", "required" => false }, { "key" => "seo_description", "required" => false } ]
+      "type" => variables["type"], "displayNameKey" => name_field, "capabilities" => { "publishable" => { "enabled" => true } },
+      "fieldDefinitions" => [ { "key" => "name", "required" => false }, { "key" => "seo_description", "required" => false } ] +
+                            required_fields.map { |key| { "key" => key, "required" => true } }
     } }
   end
+
+  # Every entry of a type as the shop has it now, on one page: what a
+  # reading of the references gives, and what was created since.
+  def push_entries(variables) = { "metaobjects" => page(entries_of(variables["type"]).map { |entry| entry.slice("id", "handle", "displayName") }) }
+  def push_entry(variables) = { "metaobject" => all_entries.detect { |entry| entry["id"] == variables["id"] }&.slice("id", "handle", "type", "displayName") }
 
   def push_translatable(variables)
     found = products[variables["id"]]
@@ -293,6 +320,8 @@ class WritableShop
   def taxonomy_node(id) = id && (ShopifyHelpers::TAXONOMY_SEARCH.detect { |node| node["id"] == id } || { "id" => id, "fullName" => nil })
 
   def next_id = (@sequence += 1)
+  def all_entries = ShopifyHelpers::REFERENCE_ENTRIES.flat_map { |type, found| found.map { |entry| entry.merge("type" => type) } } + entries
+  def entries_of(type) = all_entries.select { |entry| entry["type"] == type }
   def tick = (@clock += 60).iso8601
   def variants = products.values.flat_map { |found| found["variants"]["nodes"] }
   def variant_with_sku(sku) = variants.detect { |variant| variant["sku"] == sku } || raise(ArgumentError, "no variant with the SKU #{sku}")

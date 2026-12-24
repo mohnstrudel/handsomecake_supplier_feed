@@ -9,12 +9,13 @@ module Shopify
   # * The API version is pinned in the URL (SHOPIFY_API_VERSION).
   # * The client reads only. A document that contains a mutation is refused
   #   before anything is sent, unless the client was built with
-  #   allow_mutations: true. Three places do that: the task shopify:push
-  #   and ShopPushJob, for a write a person confirmed, and
+  #   allow_mutations: true. Four places do that: the task shopify:push
+  #   and ShopPushJob, for a write a person confirmed;
   #   Imports::Automation::Writer, the scheduled run's creation of a draft
   #   in the stages drafts and activate, its maintenance run of the stock
   #   alone under IMPORT_AUTOMATION_STOCK, and its activation of a draft it
-  #   created itself in the stage activate (AGENTS.md).
+  #   created itself in the stage activate; and FranchisePushJob, for the
+  #   entry of one franchise a person confirmed (#115; AGENTS.md).
   # * "Throttled" is waited out as the API's own cost report says, a limited
   #   number of times.
   # * A document that changes something is sent once at the transport level:

@@ -297,6 +297,40 @@ RSpec.describe FeedSettings::Save do
       end
     end
 
+    # Review of #115: a franchise's entry is a write to the shop as a pushed product is.
+    it "fixes the domain once the app created a franchise's entry in the shop, or may have, and not for an attempt that sent nothing" do
+      attempt = lambda do |status, id: nil|
+        FranchisePush.create!(franchise_name: "Sakamoto Days", requested_by: "owner@example.com", shop_domain: "test-shop.myshopify.com",
+                              status: status, shopify_metaobject_id: id, detail: "What came of it.", started_at: Time.current, finished_at: Time.current)
+      end
+      with_environment("SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com") do
+        attempt.call("linked", id: "gid://shopify/Metaobject/4")
+        %w[similar blocked refused failed].each { |status| attempt.call(status) }
+        expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", "other-shop.myshopify.com", owner: owner)).to be_ok
+        expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", "test-shop.myshopify.com", owner: owner)).to be_ok
+      end
+
+      %w[created unknown].each do |status|
+        FranchisePush.delete_all
+        attempt.call(status, id: ("gid://shopify/Metaobject/5" if status == "created"))
+
+        expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", "other-shop.myshopify.com", owner: owner).message).to eq(described_class::MIGRATION), status
+        expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", nil, owner: owner, clear: true).message).to eq(described_class::MIGRATION)
+        expect(FeedSettings.shopify_shop_domain).to eq("test-shop.myshopify.com")
+      end
+    end
+
+    it "takes the shop the app wrote to from a franchise's entry it created, also where the settings never named it" do
+      with_environment("SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com") do
+        FranchisePush.create!(franchise_name: "Sakamoto Days", requested_by: "owner@example.com", shop_domain: "test-shop.myshopify.com", status: "created",
+                              shopify_metaobject_id: "gid://shopify/Metaobject/5", detail: "Created.", started_at: Time.current, finished_at: Time.current)
+      end
+      with_environment("SHOPIFY_SHOP_DOMAIN" => nil) do
+        expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", "other-shop.myshopify.com", owner: owner).message).to eq(described_class::MIGRATION)
+        expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", "test-shop.myshopify.com", owner: owner)).to be_ok
+      end
+    end
+
     it "takes only the configured shop for the drafts" do
       with_environment("SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com") do
         expect(confirmed_save("IMPORT_AUTOMATION_SHOP", "other-shop.myshopify.com", owner: owner).message).to include("it is chosen, not typed")

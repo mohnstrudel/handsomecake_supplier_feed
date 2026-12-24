@@ -305,10 +305,12 @@ module FeedSettings
     # Another shop is a migration once the app holds a product of the shop
     # or wrote to it: the domain in effect after a save or a clearing,
     # Heroku's value included, must be the one the app wrote to, and "none"
-    # is refused too. Before that, the first value and every other pass.
+    # is refused too. Before that, the first value and every other pass. A
+    # franchise's entry the app created there, or may have (#115), is such
+    # a write, as a pushed product is.
     def shop_domain_errors(key, before)
       return [] unless key == "SHOPIFY_SHOP_DOMAIN"
-      return [] unless ShopProduct.exists? || ShopPush.where(dry_run: false).exists?
+      return [] unless ShopProduct.exists? || ShopPush.where(dry_run: false).exists? || FranchisePush.written.exists?
 
       written = written_domain || before
       after = FeedSettings.shopify_shop_domain
@@ -318,7 +320,7 @@ module FeedSettings
     end
 
     # The shop the app wrote to: the newest domain a write named (a confirmed
-    # push, a scheduled draft or activation) or that was in effect at a change of the
+    # push, a scheduled draft or activation, a franchise's entry) or that was in effect at a change of the
     # setting (its value afterwards, else before), whichever is newest. A
     # clearing in between ("none") does not reset it: the next save of
     # another domain is still a move.
@@ -329,6 +331,7 @@ module FeedSettings
         ShopPushRequest.where(dry_run: false).where.not(shop_domain: nil).order(created_at: :desc).pick(:created_at, :shop_domain),
         ScheduledDraft.order(started_at: :desc).pick(:started_at, :shop_domain),
         ScheduledActivation.order(started_at: :desc).pick(:started_at, :shop_domain),
+        FranchisePush.written.order(finished_at: :desc).pick(:finished_at, :shop_domain),
         ([ change[0], change[1] || change[2] ] if change)
       ].compact
       records.max_by(&:first)&.last&.downcase

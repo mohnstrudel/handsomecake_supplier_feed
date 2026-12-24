@@ -61,6 +61,9 @@ JOINED LISTINGS (<%= joined["total"] %>)
 
 NUMBERS OF THE PERIOD
 Listings first seen: <%= numbers["listings_first_seen"] %>
+<% if numbers.key?("listings_old_at_first_sight") %>
+Of these, older at the supplier: <%= numbers["listings_old_at_first_sight"] %><%= ", left to a person. All such listings: #{report_old_listings_url}" if numbers["listings_old_at_first_sight"].positive? %>
+<% end %>
 Listings the supplier changed: <%= numbers["listings_changed"] %> (<%= report_counts(numbers["changes_by_kind"]) %>)
 Prepared products taken in: <%= numbers["prepared_taken_in"] %>
 Prepared products prepared again: <%= numbers["prepared_again"] %>
@@ -133,7 +136,14 @@ Daily jobs not finished when the report was built:
 * <%= report_daily_job(job) %>
 <% end %>
 <% end %>
-<% if previous.nil? && feeds.empty? && [ runs, syncs, writes, requests ].all? { |list| list.nil? || list["total"].to_i.zero? } && stops.values.all?(&:blank?) && problems["failed_jobs"].blank? && daily_jobs.empty? %>
+<% not_found_held = problems["not_found_held"].to_a %>
+<% if not_found_held.any? %>
+Listings not found, many at once:
+<% not_found_held.each do |item| %>
+* <%= report_not_found_held(item, zone) %>
+<% end %>
+<% end %>
+<% if previous.nil? && feeds.empty? && [ runs, syncs, writes, requests ].all? { |list| list.nil? || list["total"].to_i.zero? } && stops.values.all?(&:blank?) && problems["failed_jobs"].blank? && daily_jobs.empty? && not_found_held.empty? %>
 None in the period.
 <% end %>
 <% end %>

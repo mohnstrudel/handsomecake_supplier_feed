@@ -1197,25 +1197,47 @@ RSpec.describe Shopify::Push do
     end
   end
 
-  # By the owner's decisions there are exactly three places (AGENTS.md): the
+  # By the owner's decisions there are exactly four places (AGENTS.md): the
   # task, the job the confirmed admin action queues, and the scheduled run's
   # writer, for the drafts of the stages drafts and activate (#28; owner,
   # 2026-12-10: the automation also pushes products that have no problem),
   # the stock (#30) and the activations of the stage activate (owner,
-  # 2026-12-17, #29). Each builds both clients from what
-  # Shopify::WriteConfirmation says, and nothing else.
-  it "builds a writing client nowhere but in the push task, the push job and the scheduled run's writer, and only for a confirmed write" do
+  # 2026-12-17, #29). Each of these three builds both clients from what
+  # Shopify::WriteConfirmation says, and nothing else. The fourth place is
+  # the job of the page "Franchises" (owner, 2026-12-23, #115: "nach dem
+  # Confirm soll ein Push an Shopify erfolgen"), which builds one client,
+  # for the entry of one franchise, and no Seal client.
+  it "builds a writing client nowhere but in the push task, the push job, the scheduled run's writer and the franchise job, and only for a confirmed write" do
     relative = ->(file) { Pathname(file).relative_path_from(Rails.root).to_s }
     sources = Dir[Rails.root.join("{app,lib,config}/**/*.{rb,rake,erb,yml}")].reject { |file| file.end_with?("shopify/client.rb", "seal/client.rb") }
     writing = sources.select { |file| File.read(file).match?(/allow_mutations|allow_writes/) }
+    franchise_job = "app/jobs/franchise_push_job.rb"
 
-    expect(writing.map(&relative).sort).to eq([ "app/jobs/shop_push_job.rb", "app/services/imports/automation/writer.rb", "lib/tasks/shopify.rake" ])
+    expect(writing.map(&relative).sort).to eq([ franchise_job, "app/jobs/shop_push_job.rb", "app/services/imports/automation/writer.rb", "lib/tasks/shopify.rake" ])
     writing.each do |file|
       source = File.read(file)
-      expect(source.scan(/allow_(?:mutations|writes)/).size).to eq(2)
-      expect(source.scan(/allow_(?:mutations|writes): (\w+)\)/).flatten).to eq(%w[confirmed confirmed])
+      both = relative.call(file) != franchise_job
+      expect(source.scan(/allow_(?:mutations|writes)/).size).to eq(both ? 2 : 1)
+      expect(source.scan(/allow_(?:mutations|writes): (\w+)\)/).flatten).to eq(both ? %w[confirmed confirmed] : %w[confirmed])
       expect(source.scan(/^\s*confirmed = .*$/).map(&:strip)).to contain_exactly(end_with("confirmation.confirmed?"))
     end
+
+    # The fourth place writes one thing: the entry of one franchise, with a
+    # client for Shopify and none for Seal. Its confirmation names a
+    # franchise and no product, the job has one caller, the confirmed
+    # action of the page "Franchises", and the service that sends the
+    # creation has one caller, the job: no schedule, no push, no reading,
+    # no scheduled run.
+    job = File.read(Rails.root.join(franchise_job))
+    expect(job).to include("allow_mutations: confirmed").and include("Shopify::WriteConfirmation.new(by: by, franchise:")
+    expect(job).not_to match(/allow_writes|Seal::|products:|Shopify::Push\b|retry_on/)
+    queuing_entries = sources.select { |file| File.read(file).match?(/FranchisePushJob\s*\.\s*(?:perform|set|new)|class:\s*FranchisePushJob/) }
+    expect(queuing_entries.map(&relative)).to eq([ "app/controllers/admin/franchises_controller.rb" ])
+    expect(File.read(queuing_entries.sole).scan(/FranchisePushJob\s*\.\s*\w+/)).to eq([ "FranchisePushJob.perform_later" ])
+    expect(sources.select { |file| File.read(file).match?(/ShopEntry\s*\.\s*new/) }.map(&relative)).to eq([ franchise_job ])
+    creating = sources.select { |file| File.read(file).include?("Mutations::CREATE_ENTRY") }.map(&relative).sort
+    expect(creating).to eq([ "app/services/franchises/shop_entry.rb", "app/services/shopify/push.rb" ])
+    expect(Dir[Rails.root.join("app/services/imports/automation/**/*.rb")].push(Rails.root.join("config/recurring.yml").to_s).select { |file| File.read(file).match?(/Franchises::|FranchisePush/) }).to be_empty
 
     # The third place writes only for what the owner released, each kind
     # under its own release: the drafts in the stages drafts and activate,
@@ -1260,6 +1282,7 @@ RSpec.describe Shopify::Push do
     expect(Shopify::Mutations::ALL.map { |document| document[/\b(metaobjectCreate|productSet|productUpdate|productVariantsBulkUpdate|inventorySetQuantities|metafieldsSet|translationsRegister|publishablePublish)\b/] }).to eq(
       %w[metaobjectCreate productSet productUpdate productVariantsBulkUpdate inventorySetQuantities metafieldsSet translationsRegister publishablePublish]
     )
-    expect([ Shopify::Mutations::GRANTED_SCOPES, Shopify::Mutations::ENTRY_TYPE, Shopify::Mutations::TRANSLATABLE ].map { |document| Shopify::Document.read_only?(document) }).to all(be(true))
+    readings = [ Shopify::Mutations::GRANTED_SCOPES, Shopify::Mutations::ENTRY_TYPE, Shopify::Mutations::ENTRIES, Shopify::Mutations::ENTRY, Shopify::Mutations::TRANSLATABLE ]
+    expect(readings.map { |document| Shopify::Document.read_only?(document) }).to all(be(true))
   end
 end

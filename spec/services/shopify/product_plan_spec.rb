@@ -455,6 +455,65 @@ RSpec.describe Shopify::ProductPlan do
       expect(plan.notes.map(&:detail)).to include("\"Board Games\" is not among the choices of hsmc_meta.category: it is left out.")
     end
 
+    # #115: the category a person chose for the franchise on the page
+    # "Franchises" stands where the shop's own products do not say.
+    describe "with a category a person chose for the franchise" do
+      def file_under(category) = Franchise.find_by!(name: "Elden Ring").update!(category: category, category_set_by: "anna@example.com", category_set_at: Time.current)
+
+      it "gives category and product type where the shop has no product of the franchise with one, and where its products do not agree" do
+        [ products_of(102, "Computer Games"), products_of(101, "Anime and Manga", "Computer Games") ].each do |shop|
+          prepared = prepared_product(shop: shop)
+          before = plan_for(prepared)
+          file_under("Anime and Manga")
+          plan = plan_for(prepared.reload)
+
+          expect(plan.product["productType"]).to eq("Collectibles > Comics > Figurines")
+          expect(metafield(plan, "category")).to include("value" => "Anime and Manga", "type" => "single_line_text_field")
+          expect(note_of(plan)).to be_nil
+          # Another plan: a dry run made before the choice is no basis for a write.
+          expect(plan.digest).not_to eq(before.digest)
+          Franchise.find_by!(name: "Elden Ring").update!(category: nil)
+        end
+      end
+
+      it "gives way to the category more than half of the shop's products of the franchise carry" do
+        prepared = prepared_product
+        before = plan_for(prepared)
+        file_under("Anime and Manga")
+        plan = plan_for(prepared.reload)
+
+        expect(metafield(plan, "category")["value"]).to eq("Computer Games")
+        expect(plan.product["productType"]).to eq("Collectibles > Video Games > Figurines")
+        expect(plan.digest).to eq(before.digest)
+      end
+
+      it "is left out where it is not among the choices of the shop's metafield, and leaves the type open where there is no rule for it" do
+        prepared = prepared_product(shop: products_of(102, "Computer Games"))
+        file_under("Board Games")
+        plan = plan_for(prepared.reload)
+
+        expect(plan.product["productType"]).to be_nil
+        expect(metafield(plan, "category")).to be_nil
+        expect(note_of(plan)).to eq("Product type stays empty: there is no rule for the category \"Board Games\".")
+        expect(plan.notes.map(&:detail)).to include("\"Board Games\" is not among the choices of hsmc_meta.category: it is left out.")
+      end
+
+      it "names the type of a franchise the shop has no entry for, which still blocks the plan" do
+        prepared = prepared_product
+        Franchise.find_by!(name: "Elden Ring").update!(name: "Sekiro", shopify_metaobject_id: nil)
+        FranchiseAlias.delete_all
+        open = plan_for(prepared.reload)
+        expect(note_of(open)).to eq("Product type and category stay empty: the franchise is not in the shop.")
+
+        Franchise.find_by!(name: "Sekiro").update!(category: "Computer Games")
+        plan = plan_for(prepared.reload)
+
+        expect(codes_of(plan.blockers)).to eq(%w[franchise_not_in_shop])
+        expect(plan.product["productType"]).to eq("Collectibles > Video Games > Figurines")
+        expect(note_of(plan)).to be_nil
+      end
+    end
+
     # Owner, 2026-12-11 (#26, question 1).
     it "make a figurine of a franchise the shop files under \"Books & Films\" or \"Other\"" do
       [ "Books & Films", "Other" ].each do |category|

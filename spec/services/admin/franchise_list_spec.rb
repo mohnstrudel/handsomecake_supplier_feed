@@ -1,0 +1,135 @@
+require "rails_helper"
+
+# What the page "Franchises" reads (#115 and its review), from the database
+# alone: which entry of the shop a franchise has, which ones a person may
+# say it is, and what its button carries of them.
+RSpec.describe Admin::FranchiseList do
+  include ShopifyHelpers
+
+  before do
+    read_shop_references
+    WebMock.reset_executed_requests!
+  end
+
+  def shop_entry(id, name) = ShopReference.create!(kind: "entry", reference_type: "franchise", shop_id: "gid://shopify/Metaobject/#{id}", handle: name.parameterize, name: name,
+                                                   name_key: Shopify::References.key(name), data: {}, read_at: Time.current)
+  def row_of(franchise) = described_class.new.find(franchise)
+
+  it "asks nothing of the shop and writes nothing" do
+    create(:franchise, name: "Sakamoto Days", status: "proposed")
+    before = [ Franchise, FranchiseAlias, ShopReference, FranchisePush ].map { |model| model.order(:id).map(&:attributes) }
+
+    described_class.new.rows
+
+    expect([ Franchise, FranchiseAlias, ShopReference, FranchisePush ].map { |model| model.order(:id).map(&:attributes) }).to eq(before)
+    expect(WebMock::RequestRegistry.instance.requested_signatures.hash).to be_empty
+  end
+
+  it "names the shop's entries with a similar name for a franchise without an entry, and none for one that has its entry" do
+    near = shop_entry(901, "Sakamoto Day")
+    franchise = create(:franchise, name: "Sakamoto Days", status: "confirmed")
+
+    expect(row_of(franchise)).to have_attributes(similar: [ { "id" => near.shop_id, "name" => "Sakamoto Day", "handle" => "sakamoto-day" } ], spelled: [], gone: false, entry: nil)
+    expect(row_of(franchise).candidates).to eq(row_of(franchise).similar)
+    expect(row_of(Franchise.find_by!(name: "Elden Ring"))).to have_attributes(similar: [], spelled: [], gone: false)
+  end
+
+  it "adds the similar entries the latest attempt's own reading found, once each" do
+    near = shop_entry(901, "Sakamoto Day")
+    franchise = create(:franchise, name: "Sakamoto Days", status: "confirmed")
+    FranchisePush.create!(franchise: franchise, franchise_name: "Sakamoto Days", requested_by: "anna@example.com", shop_domain: "test-shop.myshopify.com", status: "similar",
+                          detail: "Similar.", started_at: Time.current, finished_at: Time.current,
+                          similar_entries: [ { "id" => near.shop_id, "name" => "Sakamoto Day" }, { "id" => "gid://shopify/Metaobject/902", "name" => "Sakamoto", "handle" => "sakamoto", "more" => 1 }, "junk",
+                                             # Only an entry a person could say the franchise is: an ID of the shop's, and a name.
+                                             { "id" => "903", "name" => "Sakamoto Days Film" }, { "id" => "gid://shopify/Product/904", "name" => "Sakamoto Days Film" },
+                                             { "id" => "gid://shopify/Metaobject/905" } ])
+
+    expect(row_of(franchise).similar).to eq(
+      [ { "id" => near.shop_id, "name" => "Sakamoto Day", "handle" => "sakamoto-day" }, { "id" => "gid://shopify/Metaobject/902", "name" => "Sakamoto", "handle" => "sakamoto" } ]
+    )
+  end
+
+  it "lists a franchise linked to an entry the shop no longer shows with those to settle, before the franchises of the shop" do
+    gone = create(:franchise, name: "Zeta Saga", status: "confirmed", shopify_metaobject_id: "gid://shopify/Metaobject/970")
+    without = create(:franchise, name: "Alpha Saga", status: "confirmed")
+    proposed = create(:franchise, name: "Omega Saga", status: "proposed")
+
+    names = described_class.new.rows.map { |row| row.franchise.name }
+
+    expect(names.first(3)).to eq([ proposed.name, without.name, gone.name ])
+    expect(names.drop(3)).to eq(names.drop(3).sort_by(&:downcase)).and include("Elden Ring")
+  end
+
+  # Review of #115: an entry under a spelling of the franchise was "No entry".
+  it "names the shop's entry under the official name or a known spelling as spelled, not as similar, and only while the franchise has no entry" do
+    official = shop_entry(910, "Sakamoto Days: The Hitman")
+    known = shop_entry(911, "SakaDays")
+    franchise = create(:franchise, name: "Sakamoto Days", status: "confirmed")
+    franchise.update!(official_name: "Sakamoto Days - The Hitman")
+    Franchises::Directory.new.add_alias(franchise, "Saka-Days")
+
+    row = row_of(franchise)
+    expect(row.spelled.map { |entry| entry["id"] }).to contain_exactly(official.shop_id, known.shop_id)
+    expect(row.similar).to eq([])
+    expect(row.candidates).to eq(row.spelled)
+    expect(row).not_to be_in_shop
+
+    franchise.update!(shopify_metaobject_id: known.shop_id)
+    expect(row_of(franchise)).to have_attributes(spelled: [], similar: [], entry: have_attributes(shop_id: known.shop_id))
+  end
+
+  # Review of #115: an entry that was linked and then deleted in Shopify.
+  it "says that the entry a franchise is linked to is gone only where the shop was read and the reading has no entry for it" do
+    linked = create(:franchise, name: "Chainsaw Man", status: "confirmed", shopify_metaobject_id: "gid://shopify/Metaobject/970")
+    expect(row_of(linked)).to have_attributes(gone: true, entry: nil)
+    expect(row_of(linked)).to be_in_shop
+    expect(row_of(Franchise.find_by!(name: "Elden Ring")).gone).to be(false)
+    expect(row_of(create(:franchise, name: "Sakamoto Days")).gone).to be(false)
+
+    # Made again by hand under the franchise's name: the reading has an entry for it.
+    shop_entry(971, "Chainsaw Man")
+    expect(row_of(linked).gone).to be(false)
+
+    ShopReference.delete_all
+    expect(row_of(linked).gone).to be(false)
+  end
+
+  it "gives the button a digest of the similar entries the row names: the same for the same entries in any order, another for others" do
+    franchise = create(:franchise, name: "Sakamoto Days", status: "confirmed")
+    none = row_of(franchise).seen
+    shop_entry(901, "Sakamoto Day")
+    one = row_of(franchise).seen
+    shop_entry(902, "Sakamoto")
+    two = row_of(franchise).seen
+
+    expect([ none, one, two ]).to all(match(/\A\h{32}\z/))
+    expect([ none, one, two ].uniq.size).to eq(3)
+    reversed = row_of(franchise).with(similar: row_of(franchise).similar.reverse)
+    expect(reversed.seen).to eq(two)
+  end
+
+  # Review of #115: every franchise was read against every entry anew at each load.
+  it "reads each name once for the page, however many franchises are compared with however many entries" do
+    30.times { |number| shop_entry(1000 + number, "Shop Franchise #{number}") }
+    franchises = 5.times.map { |number| create(:franchise, name: "Proposal #{number}", status: "proposed") }
+    read = []
+    allow(Franchises::Similarity).to receive(:read).and_wrap_original do |original, name|
+      read << name if name.is_a?(String)
+      original.call(name)
+    end
+
+    described_class.new.rows
+
+    expect(read.tally.values.max).to eq(1)
+    expect(read).to include("Shop Franchise 0", *franchises.map(&:name))
+    expect(read.size).to be <= ShopReference.where(kind: "entry", reference_type: "franchise").count + Franchise.count
+  end
+
+  it "says why the page creates no entry in words a person reads, and nothing where it does" do
+    expect(described_class.new.not_creating).to eq("the owner's switch for writing to the shop from these pages is off (Settings, SHOPIFY_ADMIN_PUSH_ENABLED)")
+    with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "true") { expect(described_class.new.not_creating).to eq("the app is not connected to a shop") }
+    with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "true", "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN) do
+      expect(described_class.new).to be_creates
+    end
+  end
+end

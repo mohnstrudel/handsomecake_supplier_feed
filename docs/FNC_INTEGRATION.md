@@ -42,6 +42,14 @@ Independent of the policy, the application never works around access controls:
   `HEAD` per gallery image (first time only; positive checks are reused for 30 days).
 * The synchronisation downloads no image. `Images::Download` fetches one on
   demand: one `GET` to the CDN per image, in the same 0.5 s spacing.
+* The catalogue walk ([`ARCHITECTURE.md`](ARCHITECTURE.md), "The catalogue
+  walk") costs one request per catalogue page, in the same 10 s spacing, in the
+  ten minutes after an hourly run: at most about 60 pages an hour, one of them
+  the page read last, read again. The recorded pages state 5,767 listings,
+  which are 289 pages: about six hourly slices. Where a page says the
+  catalogue lost a listing since the page before, the page before is read
+  again and then this one (two requests more). It asks for no product page,
+  no price lookup and no image.
 
 ## Site facts
 
@@ -51,6 +59,9 @@ FNC is a BigCommerce Stencil storefront.
 | --- | --- |
 | Catalog cards | `#product-listing-container article.card[data-entity-id]`, 20 per page |
 | Next page | `<link rel="next">` (never computed) |
+| A page's place | `.pagination-count`: "Showing 21 to 40 of 5767". The numbered links are a window of pages, no total. |
+| Kind of listing, on a card | The title's marker `【PRE-ORDER】` or `【IN-STOCK】`, with the card's category `Shop All/Pre-Order` or `Shop All/IN-STOCK` (`data-product-category`) |
+| Whether a card's listing can be bought | The word on `.card-btn a.card-figcaption-button`: "Add To Cart", "Choose Options" (it depends on the option) or "Out of stock" |
 | Product ID | `.productView[data-entity-id]` (BigCommerce numeric ID, stable across URL/title changes) |
 | Specifications | `dl.productView-info` (`Brand`, `Product name`, `ES`, `Scale`, `Size`, `Price`, `Deposit`, `Materials`, `Estimated release time`) |
 | Options | `[data-product-option-change] [data-product-attribute]` radio groups |
@@ -176,6 +187,25 @@ and "related products" never appear. Images are de-duplicated by BigCommerce
 image ID, kept in gallery order, the first one is primary, and CDN query
 parameters (`?c=2`) are preserved. Only URLs are stored, never image files.
 
+## When a picture was uploaded
+
+FNC states no publication date, on the card or on the product page. The
+address of every product picture on the card and in the gallery ends in the
+Unix time of its upload, in every rendition:
+
+```
+…/images/stencil/698x707/products/21632/457211/6__90744.1796300199.png   uploaded 2026-12-03 12:16:39 UTC
+```
+
+`Suppliers::Fnc::PictureTime` reads it, and gives nothing unless the path is
+`/products/<id>/<image>/<name>.<ten digits>.<extension>`, the ID is the
+listing's own, and the time lies between 2009 and the moment of the reading.
+The page's `og:image` has another form, with a size after the time
+(`…/products/21632/images/457211/6__90744.1796300199.386.513.png`), and gives
+nothing. All 40 cards and every gallery picture of the recorded pages have such a time.
+The earliest one is `products.first_picture_at`
+([`ARCHITECTURE.md`](ARCHITECTURE.md), "The date of the first picture").
+
 ## Normalisation examples
 
 | Source | Normalised |
@@ -199,6 +229,28 @@ parameters (`?c=2`) are preserved. Only URLs are stored, never image files.
   reports the same base variant ID; such shared IDs are not exposed as
   `external_id` (the stable `key` built from option IDs identifies the variant).
 * **Variant-specific images** are not published by FNC's gallery markup.
+* **No publication date** is stated. `first_picture_at` is the upload of the
+  first picture; where the supplier replaced every picture before the app first
+  saw the listing, it is the time of the replacement.
+* **A card's marker is not its state.** On the two recorded catalogue pages
+  all 40 titles carry a marker that the category confirms (32 pre-orders, 8 in
+  stock), and the buttons say "Choose Options" 33 times, "Add To Cart" 6 times
+  and "Out of stock" once, on a card titled `【IN-STOCK】`. So the marker says
+  what kind of listing it is and the button whether it can be bought. How the
+  card of a closed pre-order looks is not in the recordings: until a walk
+  showed one, such a card is "listed, state not told". Whether "Shop All"
+  holds every listing is an assumption the first complete walk checks (its
+  count of known listings it did not see).
+* **A card whose link is not a listing's address** (a slug with a dot, such
+  as `/reze-2.0/`, is none to the adapter) is no entry of the synchronisation,
+  as before. The page hands it on apart, and the catalogue walk keeps it by
+  its ID, without an address. A card no ID can be read from is counted and
+  kept nowhere; a walk that read one bears no "not on the catalogue".
+* **"Showing 21 to 40 of 5767"** is on both recorded pages. The walk reads
+  the total: as its progress, to notice listings removed between two pages,
+  and to refuse an end that comes far short of it. That every page states it
+  is an assumption; a walk no page told a total bears no "not on the
+  catalogue".
 * **No "last modified" timestamp** is exposed by the storefront;
   `source_updated_at` stays empty and change detection relies on comparing content.
 * More than 24 option combinations per product are not enumerated

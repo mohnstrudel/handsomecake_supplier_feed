@@ -40,6 +40,8 @@ approved, a name the app does not have), the rule holds.
 | the section "Shop" of that tab, the stock, a successor panel | `admin/preparations/_shop` (the status, the action, the pushes, what the shop has), `_push` (one push), `_stock` (the stock, the purchases, the discounts), `_successors`; the words of a stock row in `Admin::StockHelper`; every condition in `Shopify::Overview` | `product_forms_spec.rb`, `product_page_spec.rb`, `shop_spec.rb`, `successors_spec.rb` |
 | the page that confirms a write | `admin/shop/confirm`, and `admin/shop/_sends` (the list of what a dry run would send, which the section "Shop" shows too) | `product_forms_spec.rb` (one form, its three controls, the red button), `shop_spec.rb`, `frame_spec.rb` |
 | the page "Purchases" (StoreMate's export, #107) | `admin/storemate_uploads/index`, `show`, `_warehouses`, `_list` (the tabs); the words in `Admin::StockHelper`; every number and list in `Stock::Storemate::Holdings` | `spec/requests/admin/storemate_uploads_spec.rb`, `spec/services/stock/storemate/holdings_spec.rb` |
+| the page "Franchises" (#115) | `admin/franchises/index`, `_row` (one franchise); the words of an attempt and of the button in `Admin::FranchisesHelper`; every row, the categories and whether the app creates an entry in `Admin::FranchiseList` | `spec/requests/admin/franchises_spec.rb` (the cells by `data-status`, `data-products`, `data-known-as`, `data-category`, `data-shop`, `data-similar`, `data-attempt`, `data-hint`; the forms by `data-entry-form`, `data-same-form`, `data-unlink-form`; the roles and the two layouts), `spec/services/admin/franchise_list_spec.rb` |
+| the page "Shop inventory" (the shop's products and their stock as last read, #51) | `admin/shop_inventory/show`, `_reading`, `_figures`, `_filters`, `_list`; the words of a status and of a variant's marks in `Admin::InventoryHelper`; every number, tab and row in `Admin::InventoryList`. One table with its roles written out, laid out by utilities in `_list`: from 640 px a table, below that a block per product and a grid per variant, where each number shows its column's name from the cell's `data-label` | `spec/requests/admin/shop_inventory_spec.rb`, `spec/services/admin/inventory_list_spec.rb` |
 | the tab "Supplier data" | `admin/products/show` | `spec/requests/admin/products_spec.rb` (the words), `product_page_spec.rb` (where the buttons stand, the gallery's addresses, what is folded) |
 | the tab "History" | `Admin::HistoryHelper` (the order and the grouping of the timeline), `admin/products/history`, `_history_entry` (one entry) | `spec/helpers/admin/history_helper_spec.rb`, `product_page_spec.rb`, `imports_spec.rb` |
 
@@ -202,7 +204,7 @@ page asks no model, the shop, Seal or the supplier, and writes nothing.
 | --- | --- | --- | --- |
 | Header | `show` | "Dashboard", the business day as a pill (`BUSINESS_TIME_ZONE`, written by the server: it is the day the budgets and the daily report count, not the viewer's), the button "Import by URL" | `FeedSettings` |
 | Status line | `_status_line` | The last synchronisation, the last scheduled run, the last reading of the shop's stock, each with its date and time and a word where it is partly done, failed, out of date or unknown; and the mode pill. The entry of the scheduled run tells the run only ("Last run …", "No run recorded"): that the scheduled run is off is said once, by the pill | `Admin::StatusLine`, `Imports::Automation::Mode` |
-| Key figures | `_key_figures` | New today (the UTC day, as the list behind it filters, and it says so), Needs review, Preparation failed, Ready · Not in shop | `Admin::CatalogNumbers`, `Admin::ShopNumbers` |
+| Key figures | `_key_figures` | New today (new at the supplier, by the date of the first picture; the UTC day, as the list behind it filters, and it says so), Needs review, Preparation failed, Ready · Not in shop | `Admin::CatalogNumbers`, `Admin::ShopNumbers` |
 | Needs attention | `_attention` | Up to nine reasons with their number, each a row that leads to its list; a reason with 0 is left out, and without any the card says "Nothing needs attention." The card is as high as its rows, not as the card beside it. The stock's numbers are not among them: they stay on Shop import, which counts them | `Admin::ShopNumbers`, `Admin::CatalogNumbers` |
 | AI usage & cost | `_ai`, `_cost_chart` | Today and the month against their budgets, each as text and as a meter; whether model work is on, and why not; the estimated cost per day for 7 or 30 days as a chart, and the same days as a table | `Ai::Budget#summary`, `#daily` |
 | Latest products | `_latest_products` | The three newest listings whose details were read, with the supplier's own thumbnail at its stored URL and the supplier's price. A title is cut after two lines; the row's `title` has all of it | `Product` |
@@ -219,6 +221,16 @@ the chart names fewer days (Tailwind's `@container` on the card, `@sm:` and
 `@lg:` on what changes; "The chart" below). The four key figures stand in
 two columns below 1280 px, and below 640 px in two compact columns: the tile
 above the label, the figure at 28 px (owner, decision S).
+
+**The panel "Catalogue walk"** (`admin/sync_runs/_catalogue_walk`, #114, part
+2) stands on the synchronisation page, which is not rebuilt yet; the panel
+itself is: a `card` with `card-title` and `card-subtitle`, the walk's status
+as a `badge` with its word, an error as a `note`, the figures as a `<dl>`
+(the cards it could not keep only where there are any), a `note` where the
+complete walk cannot bear "not on the catalogue", and no colour of Tailwind's
+palette. It reads `Admin::CatalogueWalks` (the
+database alone) and has no control: no form, no button, no link. It shows
+nobody's name.
 
 **Days and times.** A time is written by the server in UTC and turned by
 `local_time_controller.js` into the viewer's zone, in one fixed wording
@@ -337,8 +349,17 @@ its release, "Read the shop's stock") and post what they posted.
 | Form | `_filters` | The search, wide; the catalog's order ("Sort by", the direction); the switch "List · Grid"; "More filters", folded, with the rarer fields and "Apply" | the list's reader |
 | Tabs | `Admin::FiltersHelper#filter_tabs` | The main status filter: "All" and each status, with the number a click on it lists within the other filters (decision W) | `ImportList#state_counts`, `CatalogList#status_counts` |
 | Chips | `Admin::FiltersHelper#filter_chips`, `#clear_all` | Every other filter that is set; Shop import's `#draft-filter`, `#stock-filter` and `#activation-filter`, which the page of the scheduled runs links to, among them | the list's reader (`#active`) |
-| List | `_list`, `_row` | Shop import: picture, product (name, studio · franchise, key, three SKUs and how many more), state, the one reason that is open (decision V), price in EUR, the shop's status, the time of the change. The catalog: picture, product (title, studio · franchise, supplier ID · supplier), attention, full price, extraction (with availability and counts), the shop, the first discovery | the list's reader, `PreparedImage.first_approved_urls`, `Admin::ShopLinks` |
+| List | `_list`, `_row` | Shop import: picture, product (name, studio · franchise, key, three SKUs and how many more), state, the one reason that is open (decision V), price in EUR, the shop's status, the time of the change. The catalog: picture, product (title, studio · franchise, supplier ID · supplier), attention, full price, extraction (with availability and counts), the shop, the date of the first picture ("no date" where none is known) with the first discovery under it | the list's reader, `PreparedImage.first_approved_urls`, `Admin::ShopLinks` |
 | Pages | `admin/shared/_pagination`, `live: true` | "N results · page x of y", announced (`role="status"`) when a search changes it | `Admin::BaseController#paginate` |
+
+**The catalog's order** is "First picture" by default (#114): the listing's
+place in the supplier's time (`Product::SUPPLIER_TIME`), which is when its
+first picture was uploaded, or when the app first saw it where that is not
+known or earlier. "New at the supplier" (today, 7 or 30 days) filters by the
+same time, and the dashboard's two numbers of new listings count by the same
+scope. "Attention: Older when first seen" lists what was old at first sight,
+which the scheduled run leaves to a person; the daily report links to it. "First discovered" stays an order of its own. No page calls the date a
+publication date: the supplier states none.
 
 **The form stands outside the frame.** It is a GET to the page into the
 frame (`data-turbo-frame`, `advance`), so that typing keeps the focus and
@@ -641,7 +662,7 @@ markup, setting no style and sending no request:
 | `autogrow_controller.js` | Copies a textarea's text into `data-value`, so that the grid of `field-grow` grows with it. |
 | `copy_controller.js` | Copies the key and shows "Copied" in an `aria-live` text the server wrote. |
 | `menu_controller.js` | Closes "More" by Escape or a click outside. |
-| `refresh_controller.js` | Reloads a page that waits for a run, never while a form is changed. |
+| `refresh_controller.js` | Reloads a page that waits for a run, never while a form is changed: one `changes_controller.js` marks, or one that marks itself with `input->refresh#changed` (the filters of "Shop inventory", while a reading is under way). |
 | `gallery_controller.js` | On "Supplier data": puts the stored addresses of the chosen small picture into the large picture, its link and its caption. |
 
 **Where the page differs from the mockup.** The mockup draws every field
@@ -655,6 +676,65 @@ images. Below the mockup's fold the page goes on with the open points (above
 the details, so that what is to settle comes first), the descriptions, the
 successor panel, "Shop", the steps and the supplier's listings, which the
 mockup does not show.
+
+## The page "Franchises"
+
+One table of the directory, rebuilt with the tokens for #115: the franchise
+with its state, origin and number of products, its name and official name
+with its spellings and characters under them, its category, what the shop
+has, and what a person decides (a rename, a merge, "Confirm", and which
+entry of the shop a franchise is).
+It reads the database only (`Admin::FranchiseList`); no request of the page
+contacts the shop.
+
+One markup in two layouts, chosen by the width of the card (`@container`,
+`@5xl:`), not of the window: a table with fixed columns where the card is
+64 rem wide or more (1440 px with the sidebar open), and narrower each
+franchise a block with its cells under one another, "Category" and "In the
+shop" under a small heading of their own. Nothing scrolls sideways at any
+width. The roles are written out (`role="table"`, `"row"`, `"cell"`), so
+that it stays a table for a screen reader, and the heading row is out of
+sight in the blocks, not out of reach.
+
+* **Category**: the shop's category as text where the shop's products
+  agree, otherwise a `<select>` of the shop's categories with "Save", and
+  nothing to choose while the shop's entries were not read.
+* **In the shop**: the entry's name, "No entry", "Not read", "Not linked
+  yet" (the shop has the entry under a spelling of the franchise) or
+  "Linked to an entry the shop no longer shows", and under it the latest
+  attempt to create the entry as a badge with its words ("creating…",
+  "created", "already there, linked", "not created", "not known: look in
+  Shopify"; the tone only supports the words), who asked and when, the
+  sentence of an attempt that created nothing, and after an outcome that
+  is not known what a person can do now (`attempt_hint`). An attempt is
+  shown while it is the news of the row (`attempt_shown`): not once the
+  franchise has its entry another way.
+* **The one button that leads to a write** is `btn-danger`, names what it
+  creates and the shop's domain ("Confirm and create "‹name›" in
+  ‹domain›", "Create "‹name›" in ‹domain›", "Try again: create …", or "Not
+  the same: …" where the row names similar entries) and stands in a form
+  that carries the domain, the name and a digest of those entries: no
+  dialog, no script, one such button a row. Its label wraps in the column,
+  and a long name or domain breaks inside the button. While the app
+  creates no entry (the switch is off, or Shopify is not configured) the
+  button is the plain "Confirm" it was, and no `btn-danger` is on the
+  page.
+* **"It is …"** (`btn-secondary`) stands under the entries of the shop a
+  row names: one button where it names one, a `<select>` and "It is this
+  one" where it names several; the first six names stand in the sentence,
+  the rest behind "and … more" (`<details>`, no script). "Forget the
+  link" likewise, for a franchise linked to an entry the shop no longer
+  has. Neither is a write to the shop, and neither looks like one.
+* **While an attempt is under way** the card reloads every four seconds
+  (`refresh_controller.js`, as the section "Shop" of a product does) and
+  the row offers no second button. It does not reload while a person is at
+  a field of a row (a name being typed, a category being chosen): the
+  field's form marks itself changed (`input->refresh#changed`).
+* No two fields of the page share an `id`: a field of a row has none, and
+  its accessible name is its `aria-label`.
+
+The merge keeps its `data-turbo-confirm`, as before: it writes the
+directory only.
 
 ## The logo
 

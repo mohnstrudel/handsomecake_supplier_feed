@@ -23,7 +23,23 @@ module Suppliers
     def identity = external_id.presence || url
   end
 
-  CatalogPage = Data.define(:url, :page_number, :entries, :next_page_url, :sort)
+  # What a catalog page says about its own place: "Showing 21 to 40 of 5767".
+  CatalogCount = Data.define(:first, :last, :total) do
+    # Whether the page says it shows the catalog's last listing.
+    def end? = last == total
+  end
+
+  # stated: the page's CatalogCount, or nil where it states none.
+  # unlinked: the cards that have an ID but no link to a listing's address,
+  # as entries without a url. They are no entries: the synchronisation reads
+  # a listing by its address. The catalogue walk keeps them by their ID.
+  # unread: how many cards of the page gave neither an entry nor an ID.
+  CatalogPage = Data.define(:url, :page_number, :entries, :next_page_url, :sort, :stated, :unlinked, :unread) do
+    def initialize(stated: nil, unlinked: [], unread: 0, **rest) = super
+
+    # Every card the page showed.
+    def cards = entries.size + unlinked.size + unread
+  end
 
   # Everything fetched for one product: the page body plus auxiliary responses
   # (storefront price lookups, image checks). Parsing a source is deterministic.

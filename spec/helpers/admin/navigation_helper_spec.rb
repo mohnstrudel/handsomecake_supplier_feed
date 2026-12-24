@@ -13,11 +13,11 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
       expect(helper.navigation_entries.select(&:divider).map(&:label)).to eq([ "Settings" ])
     end
 
-    it "have the two views of the products and the three of the synchronisation under them" do
+    it "have the three views of the products and the three of the synchronisation under them" do
       views = helper.navigation_entries.to_h { |entry| [ entry.label, entry.children.map(&:label) ] }
 
       expect(views).to eq(
-        "Dashboard" => [], "Products" => [ "Shop import", "Supplier catalog" ], "Synchronisation" => [ "Supplier syncs", "Scheduled runs", "Purchases" ],
+        "Dashboard" => [], "Products" => [ "Shop import", "Supplier catalog", "Shop inventory" ], "Synchronisation" => [ "Supplier syncs", "Scheduled runs", "Purchases" ],
         "Connected apps" => [], "Settings" => []
       )
     end
@@ -36,6 +36,7 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
         [
           [ "Dashboard", "/admin" ],
           [ "Products", "/admin/imports" ], [ "Shop import", "/admin/imports" ], [ "Supplier catalog", "/admin/products" ],
+          [ "Shop inventory", "/admin/shop_inventory" ],
           [ "Synchronisation", "/admin/sync_runs" ], [ "Supplier syncs", "/admin/sync_runs" ], [ "Scheduled runs", "/admin/import_runs" ],
           [ "Purchases", "/admin/storemate_uploads" ],
           [ "Connected apps", "/admin/connected_apps" ],
@@ -67,6 +68,8 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
       expect(marked("sync_runs", "show")).to eq("Supplier syncs")
       expect(marked("import_runs")).to eq("Scheduled runs")
       expect(marked("storemate_uploads", "show")).to eq("Purchases")
+      expect(marked("shop_inventory", "show")).to eq("Shop inventory")
+      expect(marked("shop", "confirm")).to eq("Products")
       expect(marked("connected_apps", "edit")).to eq("Connected apps")
       expect(marked("settings", "takeover")).to eq("Settings")
     end

@@ -10,6 +10,8 @@
   </div>
 </div>
 
+<%= render "catalogue_walk", rows: @catalogue_walks %>
+
 <%= form_with url: admin_sync_runs_path, method: :get, class: "mt-4 flex flex-wrap items-end gap-2", data: { controller: "autosubmit" } do |form| %>
   <label class="text-xs font-medium text-zinc-600">Supplier
     <%= form.select :supplier, options_for_select(@suppliers.map { |s| [ s.name, s.slug ] }, params[:supplier]), { include_blank: "All" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>

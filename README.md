@@ -167,6 +167,8 @@ bin/rails suppliers:refresh_existing               # re-check a batch of known p
 bin/rails suppliers:retry_failed                   # retry failed extractions
 bin/rails daily:run                                # the daily jobs that are due: listings, the shop's stock, the daily report
 bin/rails "suppliers:import[https://www.fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led/]"
+bin/rails suppliers:picture_dates                  # date the stored listings by their first picture, from the stored addresses: no request
+bin/rails "suppliers:catalogue[fnc]"               # where the walk of the whole catalogue stands (START=yes, STOP=yes, RESUME=yes with BY=<who>; on Heroku in one -e: 'START=yes;BY=<who>')
 bin/rails suppliers:status
 ```
 
@@ -431,7 +433,8 @@ or dynamic OAuth client registration, OpenID Connect.
 
 * Products older than the first synchronised catalog pages are imported only
   when asked for (`suppliers:initial_sync` with `PAGES` or `UNTIL`, or a manual
-  import).
+  import). The catalogue walk (`suppliers:catalogue`) reads the cards of every
+  catalogue page and keeps them apart: a card is no product and is in no feed.
 * Image width and height are unknown (`null`): the synchronisation verifies
   images with a `HEAD` request and does not download them.
 * Admin-triggered work (re-fetch, "Sync now") runs as a background job, by

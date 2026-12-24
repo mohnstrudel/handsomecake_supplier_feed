@@ -112,6 +112,32 @@ RSpec.describe DailyReportMailer do
     expect(text).not_to include("Daily jobs")
   end
 
+  # #110.
+  it "names a supplier of which many listings were not found at once, in both parts, and renders a stored report from before without it" do
+    create(:supplier, name: "FNC", last_successful_sync_at: now - 10.minutes, not_found_held_at: now - 2.hours, not_found_held_open: 7)
+    report = stored_report
+    mail = mail_of(report).message
+
+    expect(mail.text_part.body.to_s).to include(
+      "Listings not found, many at once:\n" \
+      "* FNC: 7 listings behind the stock answered \"not found\" at once (13.12.2026 04:30), which points to an outage or a change at the supplier. " \
+      "None was read again that day; each is read once a day as before."
+    )
+    [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|
+      expect(body).to include("Listings not found, many at once:", "FNC: 7 listings behind the stock answered", "at once (13.12.2026 04:30)")
+      expect(body).not_to include("None in the period.")
+    end
+
+    older_content = report.content.merge("version" => 8, "problems" => report.content["problems"].except("not_found_held"))
+    old_row = DailyReport.create!(day: Date.new(2026, 12, 15), period_start: now, period_end: now + 1.day, content: older_content)
+    DailyReport.find(old_row.id).then do |older|
+      [ mail_of(older).message.text_part.body.to_s, mail_of(older).message.html_part.body.to_s ].each do |body|
+        expect(body).to include("None in the period.")
+        expect(body).not_to include("Listings not found")
+      end
+    end
+  end
+
   it "says that there were no problems when the daily jobs were finished" do
     DailyJobRun.create!(day: Date.new(2026, 12, 13), job: "listings", status: "done", due_at: now - 3.hours, attempts: 1, started_at: now - 3.hours, finished_at: now - 2.hours)
 
@@ -291,6 +317,35 @@ RSpec.describe DailyReportMailer do
     expect(sources.join).not_to match(/\braw\b|html_safe|<%==/)
   end
 
+  # #114.
+  it "tells how many listings first seen were older at the supplier, with the list of them, and renders a stored row of version 8 as before" do
+    create_list(:product, 2, first_seen_at: now - 1.hour, first_picture_at: now - 2.hours)
+    create(:product, first_seen_at: now - 1.hour, first_picture_at: now - 30.days)
+    report = stored_report
+    mail = mail_of(report).message
+
+    text = mail.text_part.body.to_s
+    address = text[/^Listings first seen: 3\nOf these, older at the supplier: 1, left to a person\. All such listings: (\S+)\nListings the supplier changed: 0/, 1]
+    expect(URI(address).then { |uri| [ uri.path, Rack::Utils.parse_query(uri.query) ] }).to eq([ "/admin/products", { "flag" => "old_at_first_sight", "sort" => "first_seen" } ])
+    expect(Admin::CatalogList.new(Rack::Utils.parse_query(URI(address).query))).to have_attributes(flag: "old_at_first_sight", sort: "first_seen", direction: "desc")
+    html = Nokogiri::HTML5(mail.html_part.body.to_s)
+    expect(html.css("table.rows td").first(4).map { |cell| cell.text.squish }).to eq(
+      [ "Listings first seen", "3", "Of these, older at the supplier", "1: all such listings, left to a person" ]
+    )
+    expect(html.css("table.rows a").map { |link| link["href"] }).to eq([ address ])
+
+    none = report.content["numbers"].merge("listings_old_at_first_sight" => 0)
+    without = DailyReport.create!(day: Date.new(2026, 12, 12), period_start: now, period_end: now + 1.day, content: report.content.merge("numbers" => none))
+    expect(mail_of(DailyReport.find(without.id)).message.text_part.body.to_s).to include("Of these, older at the supplier: 0\nListings the supplier changed")
+
+    numbers = report.content["numbers"].except("listings_old_at_first_sight").merge("listings_first_seen" => 7)
+    older = DailyReport.create!(day: Date.new(2026, 12, 14), period_start: now, period_end: now + 1.day, content: report.content.merge("version" => 8, "numbers" => numbers))
+    mail = mail_of(DailyReport.find(older.id)).message
+    expect(mail.text_part.body.to_s).to include("NUMBERS OF THE PERIOD\nListings first seen: 7\nListings the supplier changed: 0")
+    expect(Nokogiri::HTML5(mail.html_part.body.to_s).css("table.rows td").first(2).map(&:text)).to eq([ "Listings first seen", "7" ])
+    [ mail.text_part, mail.html_part ].each { |part| expect(part.body.to_s).not_to include("older at the supplier") }
+  end
+
   # #76.
   it "tells the changes of owner switches in both parts, a personal one without values, and renders stored reports of versions 4 and 5" do
     owner = create_owner(email: "owner@example.com")
@@ -298,7 +353,7 @@ RSpec.describe DailyReportMailer do
     confirmed_save("SCRAPER_CONTACT", "contact@example.com", owner: owner)
     SettingChange.update_all(created_at: now - 1.hour)
     report = stored_report
-    expect(report.content["version"]).to eq(8)
+    expect(report.content["version"]).to eq(10)
     mail = mail_of(report).message
 
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|

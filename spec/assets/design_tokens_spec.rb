@@ -5,7 +5,7 @@ require "rails_helper"
 # read on the surface it stands on, that no colour is written outside
 # tokens.css, and that the bridge for the pages not yet rebuilt only shrinks.
 RSpec.describe "The design tokens" do
-  VIEWS_THAT_NAME_ZINC = 20
+  VIEWS_THAT_NAME_ZINC = 19
 
   it "holds the ten colours of the brief, exactly" do
     expect(design_tokens).to include(
@@ -158,6 +158,15 @@ RSpec.describe "The design tokens" do
     views = Rails.root.glob("app/views/admin/storemate_uploads/*.erb")
 
     expect(views.size).to eq(4)
+    expect(views.select { |file| file.read.match?(palette) }.map { |file| file.basename.to_s }).to eq([])
+  end
+
+  # The page "Shop inventory" (#51) names the tokens from its first line.
+  it "finds no colour of Tailwind's own palette in the page of the shop's inventory" do
+    palette = /\b(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
+    views = Rails.root.glob("app/views/admin/shop_inventory/*.erb")
+
+    expect(views.size).to eq(5)
     expect(views.select { |file| file.read.match?(palette) }.map { |file| file.basename.to_s }).to eq([])
   end
 
