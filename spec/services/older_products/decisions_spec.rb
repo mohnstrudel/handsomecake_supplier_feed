@@ -90,12 +90,23 @@ RSpec.describe OlderProducts::Decisions do
       expect(save("gid://shopify/Product/5" => "card:103").refused).to eq([ "gid://shopify/Product/5" ])
     end
 
-    it "gives a card to neither of two products that chose it in one save" do
-      products[1] = older_product(2, "Made-up Saga - Mira | Night | by Nimbus Studio")
-      result = save(products[0].id => "card:101", products[1].id => "card:101")
+    it "saves neither of two products one card was chosen for in one save, names them, and saves the others" do
+      night = older_product(4, "Made-up Saga - Mira | Night | by Nimbus Studio")
+      dawn = older_product(5, "Made-up Saga - Mira | Dawn | by Nimbus Studio")
+      products.push(night, dawn)
+      result = save(mira.id => "card:101", night.id => "card:101", dawn.id => "card:102", orrin.id => "left_out", tavi.id => "left_out")
 
-      expect([ result.saved.size, result.refused ]).to eq([ 2, [] ])
-      expect(products.first(2).map { |product| klass(product) }).to eq([ %w[not_clear card_taken], %w[not_clear card_taken] ])
+      expect(result).to have_attributes(changed: [], refused: [], twice: { mira.id => mira.title, night.id => night.title }, any?: true)
+      expect(OlderProductDecision.order(:id).pluck(:shopify_product_id, :kind)).to eq([ [ dawn.id, "card" ], [ orrin.id, "left_out" ], [ tavi.id, "left_out" ] ])
+      expect([ klass(mira), klass(night) ]).to eq([ %w[not_clear near_cards], %w[not_clear near_cards] ])
+    end
+
+    it "saves the one of two whose row is still what the page showed: the other's choice is none" do
+      night = older_product(4, "Made-up Saga - Mira | Night | by Nimbus Studio")
+      products.push(night)
+      result = save({ mira.id => "card:101", night.id => "card:101" }, seen: signatures.merge(night.id => "another"))
+
+      expect([ result.saved.map(&:shopify_product_id), result.changed, result.twice ]).to eq([ [ mira.id ], [ night.id ], {} ])
     end
 
     it "takes “none” only for a product that is not clear, and only on a basis" do

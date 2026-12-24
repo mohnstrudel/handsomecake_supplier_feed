@@ -116,6 +116,37 @@ RSpec.describe OlderProducts::Fit do
     end
   end
 
+  describe ".fits? where the franchise of the shop's title may stand on the card" do
+    def fits(card, title, **options) = described_class.fits?(described_class.read(card), subject_of(title), **options)
+
+    # [ what, the shop's title without its studio, the card without its studio, whether it fits ]
+    [
+      [ "the franchise before the name", "Hollow Kingdoms - Mira", "Hollow Kingdoms Mira", true ],
+      [ "the franchise after the name", "Hollow Kingdoms - Mira", "Mira Hollow Kingdoms", true ],
+      [ "the franchise as one word", "Hollow:Kingdoms - Mira", "HollowKingdoms Mira", true ],
+      [ "single letters of the franchise", "D.Vale-saga - Mira", "D.Vale-saga Mira", true ],
+      [ "beside two scales", "Hollow Kingdoms - Mira", "1:6/1:4 Hollow Kingdoms Mira", true ],
+      [ "another figure of the franchise", "Hollow Kingdoms - Mira", "Hollow Kingdoms Tavi", false ],
+      [ "a second figure", "Hollow Kingdoms - Mira", "Hollow Kingdoms Mira Tavi", false ],
+      [ "a theme", "Hollow Kingdoms - Mira", "Hollow Kingdoms Beach Mira", false ],
+      [ "another number", "Hollow Kingdoms - Mira", "Hollow Kingdoms Mira 2.0", false ],
+      [ "a part of the franchise", "Hollow Kingdoms - Mira", "Hollow Mira", false ],
+      [ "the franchise's words apart", "Hollow Kingdoms - Mira", "Hollow Mira Kingdoms", false ],
+      [ "the franchise twice", "Hollow Kingdoms - Mira", "Hollow Kingdoms Hollow Kingdoms Mira", false ],
+      [ "the franchise alone", "Hollow Kingdoms - Mira", "Hollow Kingdoms", false ],
+      [ "a word of the franchise that is a word of the name", "Mira - Mira Vale", "Mira Mira Vale", false ],
+      [ "a card that joins two", "Tavi - Mira", "Tavi & Mira", false ],
+      [ "a card that joins two with a word", "Tavi - Mira", "Tavi with Mira", false ],
+      [ "a card that joins two with a slash", "Tavi - Mira", "Tavi/Mira", false ],
+      [ "a card that joins two with a comma", "Tavi - Mira", "Tavi, Mira", false ]
+    ].each do |what, title, card, expected|
+      it "#{what}: #{expected ? 'fits' : 'does not fit'}, and never without the caller's word" do
+        expect(fits("【PRE-ORDER】Nimbus Studio #{card}", "#{title} | by Nimbus Studio", repeats: true)).to be(expected)
+        expect(fits("【PRE-ORDER】Nimbus Studio #{card}", "#{title} | by Nimbus Studio")).to be(false)
+      end
+    end
+  end
+
   describe ".doubt" do
     # What keeps a product from "no longer listed" though no card of its studio is near.
     def doubt(card, title: "Made-up Saga - Mirabel | by Nimbus Studio", vendor: "Nimbus Studio", **options) = described_class.doubt(described_class.read(card), subject_of(title, vendor), **options)
@@ -141,12 +172,26 @@ RSpec.describe OlderProducts::Fit do
       [ "a name in other letters beside words that say nothing", "Nimbus Studio 1:6 米拉 with LED", :unnamed_card ],
       [ "no name at all", "Nimbus Studio 1:6", :unnamed_card ],
       [ "a number for a name", "Nimbus Studio 1:6 002", :unnamed_card ],
-      [ "no title", nil, :unnamed_card ],
+      [ "no title", nil, nil ],
+      [ "neither a studio nor a figure in Latin letters", "【PRE-ORDER】米拉", nil ],
+      [ "a name that is written with a short vowel", "Nimbus Studio 1:6 Toshiro", nil ],
       [ "another studio's figure in other letters", "Other Works 1:6 米拉", nil ],
       [ "what the title has before the name", "Nimbus Studio 1:6 Made-up Saga", :title_order ],
       [ "a part of what the title has before the name", "Nimbus Studio 1:6 Saga", nil ]
     ].each do |what, card, expected|
       it("#{what}: #{expected || 'none'}") { expect(doubt(card)).to eq(expected) }
+    end
+
+    # [ the name in the shop's title, the name on the card, the doubt ]
+    [
+      [ "Toshiro", "Toushirou", :name_alike ], [ "Toushirou", "Toshiro", :name_alike ], [ "Toushiro", "Toshirou", :name_alike ], [ "Jotaro Kujo", "Joutarou Kuujou", :name_alike ],
+      [ "Joutarou Kuujou", "Jotaro", :name_alike ], [ "Toshiro", "HitsugayaToushirou", :name_alike ], [ "HitsugayaToushirou", "Toshiro", :name_alike ], [ "Yuu", "Yu", :name_alike ],
+      [ "Kooji", "Koji", :name_alike ], [ "Toushirou", "Tavi", nil ], [ "Joutarou", "Jutaru", nil ], [ "Yuu Tavi", "Yo", nil ]
+    ].each do |name, card, expected|
+      it "compares names with their long vowels short: #{name} and #{card}: #{expected || 'none'}" do
+        expect(doubt("Nimbus Studio 1:6 #{card}", title: "Made-up Saga - #{name} | by Nimbus Studio")).to eq(expected)
+        expect(relation("Made-up Saga - #{name} | by Nimbus Studio", "Nimbus Studio", "Nimbus Studio 1:6 #{card}")).to eq(:studio)
+      end
     end
 
     it "takes what stands before the name for the franchise where the caller knows it as one, or the title has nothing there" do
@@ -172,7 +217,7 @@ RSpec.describe OlderProducts::Fit do
     it "uses what the caller read of the card beyond its studio" do
       reading = described_class.read("Nimbus Studio 1:6 Tavi")
 
-      expect(described_class.doubt(reading, subject_of(mira)) { described_class.beyond(described_class.read("Nimbus Studio"), %w[nimbus]) }).to eq(:unnamed_card)
+      expect(described_class.doubt(reading, subject_of(mira), described_class.beyond(described_class.read("Nimbus Studio"), %w[nimbus]))).to eq(:unnamed_card)
     end
   end
 
@@ -184,6 +229,13 @@ RSpec.describe OlderProducts::Fit do
                                          studio: %w[ling vale], openings: %w[lingvale], letters: "lingvalestudiotaviorn", foreign: false)
       expect(described_class.read("Ling Vale Tavi")).to have_attributes(studio: %w[ling vale tavi], openings: %w[ling lingvale lingvaletavi])
       expect([ described_class.read("Nimbus 米拉").foreign, described_class.read("Nimbus × Müra 1:6").foreign ]).to eq([ true, false ])
+    end
+
+    it "says whether a studio can be read: not where the title begins with another script, or has no Latin letter or digit" do
+      unreadable = ->(title) { described_class.read(title).unreadable }
+
+      expect([ nil, "米拉", "【PRE-ORDER】米拉 1:6", "【PRE-ORDER】米拉 Mira", "【预定】米拉" ].map(&unreadable)).to all(be(true))
+      expect([ "【预定】Nimbus Studio 米拉", "Nimbus Studio 1:6 米拉", "[预定] 2B", "Müra" ].map(&unreadable)).to all(be(false))
     end
 
     it "looks for a studio in the first six words only" do

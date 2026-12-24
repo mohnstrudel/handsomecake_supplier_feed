@@ -1869,12 +1869,18 @@ Read `docs/SHOPIFY.md` first.
   differently); a product a reading of the shop found before the older of
   the two walks began (`shop_product_sightings`; `new_in_shop` otherwise:
   its listing may be newer than the walks); no card the catalogue
-  shows of that studio that shares a word of the title, or has the name's
-  letters inside a word; and no card that leaves a doubt (`Fit.doubt`: a
-  name or a studio written almost the same, a title that may be the wrong
-  way round, a card that does not say which figure it shows). "Still
-  listed" is exactly one near card where neither title leaves anything
-  over, that fits no other product of the shop, belongs to none (a listing
+  shows of that studio that shares a word of the figure's name or of what
+  the title says beside it, or has the name's letters inside a word; and
+  no card that leaves a doubt (`Fit.doubt`: a name or a studio written
+  almost the same, long vowels included, a title that may be the wrong way
+  round, a card of the studio that does not say which figure it shows). A
+  listing whose page could be read since the older walk began stands
+  beside the cards, in doubt. A card whose studio cannot be read is a
+  doubt about no product; the page names those cards
+  (`Classes#unreadable`). "Still listed" is exactly one near card where
+  neither title leaves anything over (the whole franchise of the shop's
+  title may stand on the card, where no word of it is known as a figure's
+  name: `Classes#repeats?`), that fits no other product of the shop, belongs to none (a listing
   the import linked, a card a person chose), has no other near card beside
   it, and that the later walk, or something since, still saw
   (`card_missed` otherwise). Everything else is "not clear",
@@ -1907,7 +1913,10 @@ Read `docs/SHOPIFY.md` first.
   * a word that goes on counting after its basis changed, or a lapse that
     changes the row;
   * a card for a product chosen by code beyond the one that fits alone,
-    or a card chosen for two products;
+    or a card chosen for two products: one save that does it writes neither,
+    and a card another product has is not offered;
+  * a card whose studio cannot be read left unnamed on the page, or a part
+    of a franchise, or one that may be a figure, taken for nothing on a card;
   * a link, a hold, a take-over, a stock entry, a push, a job, a run or a
     request from the comparison, a decision or the vendors' page: they
     write a person's words and nothing else;

@@ -18,8 +18,10 @@ module OlderProducts
 
     # saved: the rows written. changed: the products whose row was another
     # than the page showed. refused: the choices the product's class does
-    # not offer.
-    Result = Data.define(:saved, :changed, :refused) do
+    # not offer. twice: { product => its title } of those one card was
+    # chosen for together with another product of the same save: a card
+    # belongs to one product, and which one is not said, so none is written.
+    Result = Data.define(:saved, :changed, :refused, :twice) do
       def any? = saved.any?
     end
 
@@ -51,15 +53,17 @@ module OlderProducts
     def save_products(choices, seen:)
       locked do
         classes = yield
-        saved, changed, refused = [], [], []
+        rows, changed, refused = {}, [], []
         choices.each do |id, choice|
           verdict = classes[id]
           next changed << id unless verdict && verdict.signature == seen[id]
 
           row = row_for(verdict, choice.to_s, classes)
-          row ? saved << OlderProductDecision.create!(row) : refused << id
+          row ? rows[id] = row : refused << id
         end
-        Result.new(saved: saved, changed: changed, refused: refused)
+        named = rows.values.filter_map { |row| row[:card_external_id] }.tally
+        twice, once = rows.partition { |_, row| named.fetch(row[:card_external_id], 0) > 1 }.map(&:to_h)
+        Result.new(saved: once.values.map { |row| OlderProductDecision.create!(row) }, changed: changed, refused: refused, twice: twice.transform_values { |row| row[:product_title] })
       end
     end
 
@@ -81,7 +85,7 @@ module OlderProducts
       }
       if (id = choice[CARD, 1])
         card = verdict.candidates.find { |candidate| candidate.external_id == id }
-        return nil unless verdict.klass == "not_clear" && card && !classes.taken?(card, verdict.product)
+        return nil unless verdict.klass == "not_clear" && card && verdict.owner(card).nil?
 
         shown.merge(kind: "card", supplier_id: classes.catalogue.supplier.id, card_external_id: card.external_id, card_title: card.title)
       elsif choice == "none"

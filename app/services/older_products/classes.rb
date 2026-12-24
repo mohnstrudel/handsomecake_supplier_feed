@@ -30,8 +30,11 @@ module OlderProducts
   #   * of a studio a walk has ever kept a card of under this spelling: a
   #     studio the catalogue never showed may be spelled differently there;
   #   * where no card leaves a doubt: a name spelled alike, the name under a
-  #     studio spelled alike, a card that does not say which figure it
-  #     shows, or a title of the shop written the wrong way round;
+  #     studio spelled alike, a card of the studio that does not say which
+  #     figure it shows, or a title of the shop written the wrong way round.
+  #     A card whose studio cannot be read either is a doubt about every
+  #     product or about none: it is none, and the page names those cards
+  #     (#unreadable);
   #   * of a product a reading of the shop found before the older walk
   #     began: one first read later may be of a listing newer than the
   #     walks, which no card shows yet.
@@ -75,7 +78,15 @@ module OlderProducts
     # holds. others: the other products of the shop the card fits. unseen:
     # the IDs of the candidates the person was not shown as they are now.
     # basis: whether the catalogue has one, so that a card can be chosen.
-    Verdict = Data.define(:product, :klass, :reason, :by, :basis, :candidates, :fitting, :card, :decision, :vendor_decision, :others, :unseen) do
+    # classes: the comparison the verdict is of. candidates and fitting are
+    # worked out when they are asked for: a page shows those of 50 products.
+    Verdict = Data.define(:product, :klass, :reason, :by, :basis, :card, :decision, :vendor_decision, :others, :unseen, :classes) do
+      def candidates = %w[not_suppliers left_out].include?(klass) ? [] : classes.candidates(product)
+      def fitting = classes.fits(product).map(&:external_id)
+
+      # Who has a card already, so that it cannot be chosen for this product (Owner), or nil.
+      def owner(card) = classes.owner(card, product)
+
       def lapsed? = klass == "not_clear" && decision.present?
       def decided? = by == "person"
 
@@ -92,11 +103,17 @@ module OlderProducts
       def shown = candidates.map { |card| { "id" => card.external_id, "title" => card.title } }
     end
 
+    # The product of the shop a card belongs to: by "person", whose word
+    # named the card for it, or by "import", which linked the listing. title:
+    # nil where the reading of the shop does not have that product.
+    Owner = Data.define(:id, :title, :by)
+
     attr_reader :catalogue
 
-    # linked: { a listing's ID at the supplier => true } for the listings
-    # the import linked to a product of the shop. franchises: the names the
-    # directory knows, as Imports::Names.title_key writes them.
+    # linked: { a listing's ID at the supplier => the shop's ID of the
+    # product } for the listings the import linked to a product of the shop.
+    # franchises: { a name the directory knows, as Imports::Names.title_key
+    # writes it => the words of the names of its characters }.
     def initialize(products, catalogue:, vendors: VendorDecision.current, decisions: OlderProductDecision.latest, linked: nil, franchises: nil)
       @products = products
       @catalogue = catalogue
@@ -107,9 +124,10 @@ module OlderProducts
     end
 
     # { the shop's ID of a product => Verdict }, of the compared products.
-    def verdicts = @verdicts ||= @products.select(&:compared).to_h { |product| [ product.id, verdict(product) ] }
+    def verdicts = @verdicts ||= @products.select(&:compared).to_h { |product| [ product.id, verdict_of(product) ] }
 
-    def [](id) = verdicts[id]
+    # Of one product: a save asks for the products of its page, not for all.
+    def [](id) = by_id[id]&.then { |product| verdict_of(product) if product.compared }
     def ids(klass) = verdicts.select { |_, verdict| verdict.klass == klass }.keys
     def ids_for(reason) = verdicts.select { |_, verdict| verdict.reason == reason }.keys
     def counts = CLASSES.index_with { |klass| verdicts.count { |_, verdict| verdict.klass == klass } }
@@ -119,11 +137,26 @@ module OlderProducts
     # The older products the import knows which listing they are: not compared here.
     def known_to_import = @products.count { |product| product.linked && !product.kept }
 
-    # Whether another product's word names this card, or the import linked
-    # its listing to a product of the shop.
-    def taken?(card, product) = linked.key?(card.external_id) || (chosen.fetch(card.external_id, []) - [ product.id ]).any?
+    # The product another word names this card for, or the import linked its listing to, or nil.
+    def owner(card, product)
+      return Owner.new(id: linked[card.external_id], title: by_id[linked[card.external_id]]&.title, by: "import") if linked.key?(card.external_id)
+
+      other = (chosen.fetch(card.external_id, []) - [ product.id ]).first
+      Owner.new(id: other, title: by_id.fetch(other).title, by: "person") if other
+    end
+
+    # The cards the catalogue shows whose studio cannot be read: any of them
+    # may be any product's listing, so the page names them for a person.
+    def unreadable = @unreadable ||= @catalogue.unreadable(subjects.values.flat_map(&:keys).uniq)
+
+    # The cards a person is shown beside a product: the near ones, then those
+    # that leave a doubt, by their titles.
+    def candidates(product) = near(product) + doubts(product).map(&:first).sort_by { |card| [ card.title.to_s, card.external_id ] }
+    def fits(product) = compared(product).last
 
     private
+
+    def verdict_of(product) = (@worked_out ||= {})[product.id] ||= verdict(product)
 
     def verdict(product)
       word = @vendors[product.vendor]
@@ -153,9 +186,9 @@ module OlderProducts
 
       if fitting.one?
         card = fitting.first
-        others = fitted.fetch(card.external_id) - [ product.id ]
+        others = also_fits(card, product)
         return build(product, "not_clear", :card_for_several, others: others) if others.any?
-        return build(product, "not_clear", :card_taken) if taken?(card, product)
+        return build(product, "not_clear", :card_taken) if owner(card, product)
         return build(product, "not_clear", :near_cards) if near(product).size > 1
         return build(product, "not_clear", :card_missed) if @catalogue.doubtful?(card)
 
@@ -176,7 +209,7 @@ module OlderProducts
       if decision.card?
         card = decision.supplier_id == @catalogue.supplier.id ? @catalogue.card(decision.card_external_id) : nil
         return :card_gone unless card
-        return :card_taken if taken?(card, product)
+        return :card_taken if owner(card, product)
         return :card_renamed unless same_card?(decision.card_title, card.title)
       end
       :new_card if unseen(decision, product).any?
@@ -198,10 +231,9 @@ module OlderProducts
     end
 
     def build(product, klass, reason, by: "code", decision: nil, vendor_decision: nil, card: nil, others: [], unseen: [])
-      candidates = %w[not_suppliers left_out].include?(klass) ? [] : candidates(product)
       Verdict.new(
-        product: product, klass: klass, reason: reason.to_s, by: by, basis: @catalogue.basis?, candidates: candidates, fitting: fits(product).map(&:external_id), card: card,
-        decision: decision, vendor_decision: vendor_decision, others: others.map { |id| by_id.fetch(id) }, unseen: unseen
+        product: product, klass: klass, reason: reason.to_s, by: by, basis: @catalogue.basis?, card: card,
+        decision: decision, vendor_decision: vendor_decision, others: others, unseen: unseen, classes: self
       )
     end
 
@@ -219,55 +251,68 @@ module OlderProducts
     # The cards the catalogue shows of the product's studio that are near
     # its name: those that fit first, then by their titles.
     def near(product) = compared(product).first
-    def fits(product) = compared(product).last
 
     # [ the near cards, those of them that fit ]
     def compared(product)
       @compared ||= {}
       @compared[product.id] ||= begin
         subject = subjects.fetch(product.id)
-        near = []
-        fit = []
-        @catalogue.cards(subject.keys).each do |card|
-          rest = beyond(card, subject.keys)
-          next unless Fit.near?(card.reading, subject, rest)
-
-          near << card
-          fit << card if Fit.fits?(card.reading, subject, rest)
-        end
+        rests = rests(subject.keys)
+        near = @catalogue.cards(subject.keys).select { |card| Fit.near?(card.reading, subject, rests[card]) }
+        fit = near.select { |card| Fit.fits?(card.reading, subject, rests[card], repeats: repeats?(subject)) }
         fit = fit.sort_by { |card| [ card.title.to_s, card.external_id ] }
         [ fit + (near - fit).sort_by { |card| [ card.title.to_s, card.external_id ] }, fit ]
       end
     end
-
-    # The cards a person is shown beside a product: the near ones, then those
-    # that leave a doubt, by their titles.
-    def candidates(product) = near(product) + doubts(product).map(&:first).sort_by { |card| [ card.title.to_s, card.external_id ] }
 
     # [ [ a card that is not near and leaves a doubt, why (Fit.doubt) ] ]
     def doubts(product)
       @doubts ||= {}
       @doubts[product.id] ||= begin
         subject = subjects.fetch(product.id)
-        known = subject.franchise && franchises.include?(Imports::Names.title_key(subject.franchise))
-        cards = @catalogue.cards(subject.keys) + @catalogue.spelled(Fit.spellings(subject.spelled) | subject.tokens | [ subject.letters ]) + @catalogue.wordless
+        known = subject.franchise && franchises.key?(Imports::Names.title_key(subject.franchise))
+        cards = @catalogue.cards(subject.keys) + @catalogue.spelled(Fit.spellings(subject.spelled) | subject.tokens | [ subject.letters ])
         near = near(product).to_set(&:external_id)
+        rests = rests(subject.keys)
         cards.uniq(&:external_id).reject { |card| near.include?(card.external_id) }
-             .filter_map { |card| Fit.doubt(card.reading, subject, franchise: known) { beyond(card, subject.keys) }&.then { |doubt| [ card, doubt ] } }
+             .filter_map { |card| Fit.doubt(card.reading, subject, rests[card], franchise: known)&.then { |doubt| [ card, doubt ] } }
       end
     end
 
-    # A card's words beyond the studio: the same for every product of a studio.
-    def beyond(card, keys)
-      @beyond ||= {}
-      @beyond[[ card.external_id, keys ]] ||= Fit.remember([ :rest, card.title, keys ]) { Fit.beyond(card.reading, keys) }
+    # { a card => its words beyond the studio (Fit.beyond) }: the same for every product of a studio.
+    def rests(keys)
+      (@rests ||= {})[keys] ||= Hash.new do |rests, card|
+        # On a card of another studio nothing is the studio's: one reading of it for all of them.
+        own = keys.any? { |key| Fit.of?(card.reading, key) } ? keys : []
+        rests[card] = Fit.remember([ :rest, card.title, own ]) { Fit.beyond(card.reading, own) }
+      end.compare_by_identity
     end
 
-    # { a card's ID => the products of the shop it fits }, the products the
-    # import keeps or knows included.
-    def fitted
-      @fitted ||= @products.each_with_object(Hash.new { |hash, key| hash[key] = [] }) do |product, index|
-        fits(product).each { |card| index[card.external_id] << product.id }
+    # The other products of the shop a card fits, those the import keeps or
+    # knows included. A card fits products of its studio only.
+    def also_fits(card, product)
+      @by_studio ||= @products.group_by { |other| subjects.fetch(other.id).key }
+      card.reading.prefixes.flat_map { |key| @by_studio.fetch(key, []) }.uniq(&:id).select { |other| other.id != product.id && fits(other).include?(card) }
+    end
+
+    # Whether the franchise the shop's title names may stand on a card as
+    # well ("Alien Stage Till"). Not where one of its words is a figure's
+    # name: "Naruto Sasuke" may be two figures. A figure's name is what
+    # another product of the shop has as its name under that franchise, or
+    # what the directory of franchises has as a character of it.
+    def repeats?(subject)
+      return false unless subject.saga
+
+      figures = figures_of(subject.franchise)
+      Shopify::Likeness.words(subject.franchise).none? { |word| figures.include?(word) }
+    end
+
+    # The words of the figures' names of a franchise.
+    def figures_of(franchise)
+      @named ||= subjects.values.uniq.select(&:franchise).group_by { |subject| Imports::Names.title_key(subject.franchise) }
+      (@figures ||= {})[Imports::Names.title_key(franchise)] ||= begin
+        key = Imports::Names.title_key(franchise)
+        (@named.fetch(key, []).flat_map(&:words) + franchises.fetch(key, [])).to_set
       end
     end
 
@@ -279,11 +324,16 @@ module OlderProducts
       end
     end
 
-    def franchises = @franchises ||= FranchiseAlias.pluck(:name_key).to_set
+    def franchises
+      @franchises ||= begin
+        characters = FranchiseCharacter.pluck(:franchise_id, :name).group_by(&:first).transform_values { |rows| rows.flat_map { |_, name| Shopify::Likeness.name_words(name) } }
+        FranchiseAlias.pluck(:name_key, :franchise_id).to_h { |key, id| [ key, characters.fetch(id, []) ] }
+      end
+    end
 
     def linked
       @linked ||= PreparedProductSource.joins(:product).joins(prepared_product: :shop_product).where(products: { supplier_id: @catalogue.supplier&.id })
-                                       .distinct.pluck("products.external_id").compact.index_with(true)
+                                       .where.not(products: { external_id: nil }).pluck("products.external_id", "shop_products.shopify_product_id").to_h
     end
   end
 end

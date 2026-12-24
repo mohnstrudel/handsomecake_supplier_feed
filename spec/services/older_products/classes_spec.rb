@@ -76,7 +76,13 @@ RSpec.describe OlderProducts::Classes do
       [ "a name that differs in one letter", "Made-up Saga - Orrin | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Orren" ], "not_clear", "name_alike" ],
       [ "the title has the figure where the franchise belongs", "Mira - Made-up Saga | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "not_clear", "title_order" ],
       [ "a card of the studio is named in other letters", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 米拉", "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "unnamed_card" ],
-      [ "a card has no title", MIRA, "Nimbus Studio", [ nil, "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "unnamed_card" ],
+      [ "a card of the studio begins with other letters", MIRA, "Nimbus Studio", [ "【PRE-ORDER】米拉 Nimbus Studio 1:6", "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "unnamed_card" ],
+      [ "a card without a title is no doubt: the page names it", MIRA, "Nimbus Studio", [ nil, "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "no_longer_listed", "no_card" ],
+      [ "a name with its long vowels written out on the card", "Made-up Saga - Toshiro | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Toushirou" ], "not_clear", "name_alike" ],
+      [ "the card repeats the franchise", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga Mira" ], "still_listed", "one_card" ],
+      [ "the card repeats the franchise, and there is one without it", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira" ], "not_clear", "several_cards" ],
+      [ "the card repeats the franchise and has another number", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga Mira 2.0" ], "not_clear", "near_cards" ],
+      [ "the card has the franchise and another figure of it", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga Tavi" ], "not_clear", "title_order" ],
       [ "the shop's title says more than the card", "Made-up Saga - Mira | Beach | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "not_clear", "near_cards" ],
       [ "a short name written apart on the card", "Made-up Saga - 2B | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 2 B" ], "still_listed", "one_card" ],
       [ "a character with a number, and only the other number is listed", "Made-up Saga - Unit 18 | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Unit 17" ], "not_clear", "near_cards" ],
@@ -114,6 +120,22 @@ RSpec.describe OlderProducts::Classes do
       end
       expect(classes(one, older_product(2, MIRA)).counts).to include("not_clear" => 2, "still_listed" => 0)
       expect(answer(one, older_product(2, "Made-up Saga - Mira 2.0 | by Nimbus Studio"))).to eq(%w[still_listed one_card])
+    end
+
+    it "is not said of a card that repeats a franchise named like its hero: it may show two figures" do
+      cards("【PRE-ORDER】Nimbus Studio 1:6 Orrin Tavi")
+      tavi = older_product(1, "Orrin - Tavi | by Nimbus Studio")
+      expect(answer(tavi)).to eq(%w[still_listed one_card])
+
+      # The hero is a figure of another product of the shop, whoever its studio is and whether the import knows it.
+      expect(answer(tavi, older_product(2, "ORRIN - Orrin Vale | by Other Works", vendor: "Other Works", linked: true))).to eq(%w[not_clear near_cards])
+      expect(answer(tavi, older_product(2, "Made-up Saga - Orrin | by Other Works", vendor: "Other Works"))).to eq(%w[still_listed one_card])
+
+      # Or a character of the franchise in the directory.
+      franchise = Franchises::Directory.new.register(name: "Orrin", origin: "manual")
+      expect(answer(tavi)).to eq(%w[still_listed one_card])
+      franchise.characters.create!(name: "Orrin Vale", name_key: Imports::Names.person_key("Orrin Vale"), origin: "manual")
+      expect(answer(tavi)).to eq(%w[not_clear near_cards])
     end
 
     it "is not said where the import linked the card's listing to a product of the shop" do
@@ -189,6 +211,39 @@ RSpec.describe OlderProducts::Classes do
       expect(answer(product)).to eq(%w[still_listed one_card])
     end
 
+    it "count again once the catalogue showed them after their page was found gone, also without a card" do
+      met = listing(title, seen: 1.hour.ago, delisted_at: 20.days.ago)
+      expect(answer(product)).to eq(%w[still_listed one_card])
+
+      met.update!(delisted_at: 30.minutes.ago)
+      expect(answer(product)).to eq(%w[no_longer_listed no_card])
+    end
+
+    it "leave a doubt where only their page could be read since the older walk began, with a card or without" do
+      met = listing(title, seen: 40.days.ago, last_scraped_at: older.started_at)
+      found = verdict(product)
+      expect([ found.klass, found.reason, found.candidates.map(&:external_id) ]).to eq([ "not_clear", "card_missed", [ "900" ] ])
+
+      card = catalogue_card(title, id: 900, walk: newer, last_seen_at: 20.days.ago)
+      expect(verdict(product)).to have_attributes(klass: "not_clear", reason: "card_missed")
+
+      met.update!(delisted_at: 1.hour.ago)
+      expect(answer(product)).to eq(%w[no_longer_listed no_card])
+      met.update!(delisted_at: nil, last_scraped_at: older.started_at - 1.second)
+      expect(answer(product)).to eq(%w[no_longer_listed no_card])
+      card.update!(last_seen_at: 1.day.ago)
+      expect(answer(product)).to eq(%w[still_listed one_card])
+    end
+
+    it "say that only the page was read: neither walk nor the synchronisation met the listing" do
+      met = listing(title, seen: 40.days.ago, last_scraped_at: 1.hour.ago)
+      catalogue = classes(product).catalogue
+      expect([ catalogue.page_only?(catalogue.card("900")), catalogue.card("900").page_read_at ]).to eq([ true, met.last_scraped_at ])
+
+      met.update!(last_seen_at: older.started_at)
+      classes(product).catalogue.then { |now| expect(now.page_only?(now.card("900"))).to be(false) }
+    end
+
     it "still tell how the supplier spells a studio once their page is gone, and are another supplier's where they are" do
       product = older_product(2, "Made-up Saga - Mira | by Sunken Works", vendor: "Sunken Works")
       create(:product, supplier: create(:supplier), external_id: "901", original_title: "Sunken Works 1:6 Vale", last_seen_at: 1.hour.ago)
@@ -215,6 +270,60 @@ RSpec.describe OlderProducts::Classes do
     expect(verdict(product).candidates.map(&:title)).to eq([ "【PRE-ORDER】Nimbus Studio 1:6 Orren", "【PRE-ORDER】Nimbus Studio 1:6 米拉", "【PRE-ORDER】Nimbus Studio Made-up Saga", "【PRE-ORDER】Nimbvs Studio Orrin" ])
     cards("【PRE-ORDER】Nimbus Studio 1:6 Orrin 2.0")
     expect(verdict(product).then { |found| [ found.reason, found.candidates.size, found.candidates.first.title ] }).to eq([ "near_cards", 5, "【PRE-ORDER】Nimbus Studio 1:6 Orrin 2.0" ])
+  end
+
+  describe "a card whose studio cannot be read" do
+    it "is a doubt about no product and ends no decision, and is named for a person" do
+      cards("【PRE-ORDER】Nimbus Studio 1:6 Tavi")
+      one, two = older_product(1, MIRA), older_product(2, "Made-up Saga - Orrin | by Nimbus Studio")
+      decide(two, "none")
+      strange = cards("【预定】米拉 1:6", nil)
+      cards({ "【预定】雷姆" => :before })
+
+      found = classes(one, two)
+      expect([ found[one.id].reason, found[two.id].klass, found[two.id].reason ]).to eq(%w[no_card no_longer_listed decided])
+      expect(found.unreadable.map(&:external_id)).to eq(strange.map(&:external_id))
+    end
+
+    it "is one of a studio where that studio's name follows" do
+      cards("【预定】米拉 Nimbus Studio 1:6", "【预定】米拉 Other Works")
+
+      expect(classes(older_product(1, MIRA)).unreadable.map(&:title)).to eq([ "【预定】米拉 Other Works" ])
+    end
+
+    it "is named by nothing without a basis" do
+      cards("【预定】米拉")
+      older.update_columns(cards_not_kept: 1)
+
+      expect(classes(older_product(1, MIRA)).unreadable).to eq([])
+    end
+  end
+
+  describe "who has a card" do
+    it "is the product a person chose it for, or the one the import linked it to, by its title in the reading; nobody else" do
+      deluxe, beach = cards("【PRE-ORDER】Nimbus Studio 1:6 Mira Deluxe", "【PRE-ORDER】Nimbus Studio Beach Mira")
+      one, two = older_product(1, MIRA), older_product(2, "Made-up Saga - Mira Deluxe | by Nimbus Studio")
+      choose(two, deluxe, candidates: [ deluxe, beach ])
+      kept = older_product(3, "Made-up Saga - Kept | by Nimbus Studio", linked: true)
+      found = classes(one, two, kept, linked: { beach.external_id => kept.id, "77" => "gid://shopify/Product/77" })
+
+      mine = ->(product, id) { found.owner(found.catalogue.card(id), product)&.to_h }
+      expect(mine.(one, deluxe.external_id)).to eq(id: two.id, title: two.title, by: "person")
+      expect(mine.(two, deluxe.external_id)).to be_nil
+      expect(mine.(one, beach.external_id)).to eq(id: kept.id, title: kept.title, by: "import")
+      expect(found[one.id].owner(found.catalogue.card(deluxe.external_id)).title).to eq(two.title)
+      expect(classes(one, linked: { beach.external_id => "gid://shopify/Product/77" })[one.id].then { |verdict| verdict.owner(verdict.candidates.last)&.title }).to be_nil
+    end
+  end
+
+  it "gives one product the same class whether it is asked for alone or with all" do
+    cards("【PRE-ORDER】Nimbus Studio 1:6 Mira", "【PRE-ORDER】Nimbus Studio 1:6 Tavi 2.0", "【PRE-ORDER】Nimbus Studio 1:6 Orren")
+    products = [ older_product(1, MIRA), older_product(2, "Made-up Saga - Mira | by Nimbus Studio"), older_product(3, "Made-up Saga - Tavi | by Nimbus Studio"), older_product(4, "Made-up Saga - Orrin | by Nimbus Studio") ]
+    all = classes(*products).verdicts
+
+    expect(all.values.map(&:reason)).to eq(%w[card_for_several card_for_several near_cards name_alike])
+    products.each { |product| expect(classes(*products)[product.id]).to have_attributes(reason: all[product.id].reason, others: all[product.id].others, signature: all[product.id].signature) }
+    expect(classes(*products)["gid://shopify/Product/99"]).to be_nil
   end
 
   describe "no longer listed" do
