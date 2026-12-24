@@ -178,6 +178,132 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
 
       expect(count_queries { expect(described_class.new.to_zero.size).to eq(12) }).to eq(few)
     end
+
+    # When the scheduled run comes to it, by its own order and limits.
+    describe "its turn" do
+      def turn(prepared) = check.to_zero.detect { |entry| entry.prepared_id == prepared.id }.then { |entry| check.to_zero_turn(prepared.reload, entry) }
+
+      # A variant that sold out goes to 0, and another is cut back to the owner's one unit.
+      def mixed(name)
+        prepared = stocked_product(skus: %W[#{name}-1 #{name}-2], origin: "created", managed: true, listing: { availability: "out_of_stock" })
+        gone, own = prepared.shop_variants.order(:id).to_a
+        [ gone, own ].each { |variant| started_with(variant) && shop_stated(variant, 2) }
+        Imports::Decisions.new(prepared, by: "owner@example.com").record_purchase(own, quantity: 1, purchased_on: Date.current)
+        prepared
+      end
+
+      it "is the next run for as many as a run takes, in the run's order, and a coming one for the rest" do
+        first, second, third = %w[t-1 t-2 t-3].map { |sku| kept(sku, availability: "out_of_stock") }
+        first.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: Imports::Automation::BY, created_at: 1.hour.ago, finished_at: 1.hour.ago)
+
+        with_environment("IMPORT_AUTOMATION_STOCK_PER_RUN" => "2") do
+          expect([ first, second, third ].map { |prepared| turn(prepared) }).to eq(%i[coming next next])
+          expect(check.summary["first"]).to eq([ second.id, third.id ])
+        end
+        with_environment("IMPORT_AUTOMATION_STOCK_PER_RUN" => "3") { expect(turn(first)).to eq(:next) }
+      end
+
+      it "counts a cut above 0 of another product before one that changes more than cuts to 0, not before one that is only cut to 0" do
+        cut = kept("u-1", available: 5)
+        both = mixed("u-2")
+        only = kept("u-3", availability: "out_of_stock")
+
+        with_environment("IMPORT_AUTOMATION_STOCK_PER_RUN" => "1") { expect([ turn(only), turn(both) ]).to eq(%i[next coming]) }
+        with_environment("IMPORT_AUTOMATION_STOCK_PER_RUN" => "2") { expect(turn(both)).to eq(:coming) }
+        with_environment("IMPORT_AUTOMATION_STOCK_PER_RUN" => "3") { expect(turn(both)).to eq(:next) }
+        expect(check.due.map(&:prepared_id)).to eq([ only.id, cut.id, both.id ])
+      end
+
+      it "is not today where the day's limit is used up, but for a product that is only cut to 0; and not certain where others may use it up first" do
+        only, both = kept("v-1", availability: "out_of_stock"), mixed("v-2")
+        stock_attempt(kept("v-3"), at: 1.minute.ago)
+
+        with_environment("IMPORT_AUTOMATION_STOCK_PER_DAY" => "1") { expect([ turn(only), turn(both) ]).to eq(%i[next tomorrow]) }
+        with_environment("IMPORT_AUTOMATION_STOCK_PER_DAY" => "2") { expect([ turn(only), turn(both) ]).to eq(%i[next coming]) }
+        with_environment("IMPORT_AUTOMATION_STOCK_PER_DAY" => "3") { expect(turn(both)).to eq(:next) }
+      end
+    end
+
+    # The dashboard loads the variants the rule may lower (Stock::Status.may_lower) and not all of them. Against the way
+    # that asks the rule about every variant, over made-up worlds of every kind of listing, number and purchase.
+    describe "against the rule asked about every variant" do
+      def group(rows) = rows.select(&:due?).group_by { |row| row.variant.prepared_variant.prepared_product_id }
+
+      def to_zero_of_all(rows)
+        found = group(rows).filter_map do |id, own|
+          gone = own.select { |row| row.decision.target.zero? && %i[sold_out closed].include?(row.supplier.kind) }
+          [ id, gone.sum(&:available), gone.map { |row| row.variant.id }, own.map { |row| row.variant.id } ] if gone.any?
+        end
+        found.sort_by { |id, offered, *| [ -offered, id ] }
+      end
+
+      def due_of_all(rows, now)
+        looked = ShopPush.where(started_by: Imports::Automation::BY, action: "maintain").group(:prepared_product_id).maximum(:created_at)
+        found = group(rows).filter_map do |id, own|
+          refills = own.select { |row| row.decision.reason == "refill" }
+          own -= refills if refills.any? && Shopify::ProductPlan.call(PreparedProduct.find(id), now: now).blocked?
+          next if own.empty?
+
+          lowers = own.any? { |row| row.decision.target < row.available }
+          [ id, lowers, own.all? { |row| row.decision.target.zero? && row.available.positive? }, own.map { |row| row.decision.reason }.uniq ]
+        end
+        found.sort_by { |id, lowers, zero, _| [ zero ? 0 : (lowers ? 1 : 2), looked[id] || Time.at(0), id ] }
+      end
+
+      def random_product(random, index, now)
+        pick = ->(*values) { values[random.rand(values.size)] }
+        listing = { availability: pick.("preorder", "preorder", "in_stock", "out_of_stock", "discontinued", "unknown"), stock_quantity: pick.(nil, nil, nil, 0, 1, 2, 5),
+                    delisted_at: pick.(nil, nil, nil, nil, 2.days.ago), last_error: pick.(nil, nil, nil, nil, { "class" => "Timeout" }), last_scraped_at: pick.(now - 1.hour, now - 1.hour, now - 1.hour, now - 90.days, nil) }
+        skus = Array.new(1 + random.rand(3)) { |variant| "r-#{index}-#{variant}" }
+        prepared = stocked_product(skus: skus, origin: "created", managed: random.rand(8).positive?, listing: listing, now: now)
+        prepared.shop_variants.order(:id).each do |variant|
+          variant.prepared_variant.sources.sole.product_variant.update_columns(availability: pick.(nil, nil, nil, "in_stock", "out_of_stock"), stock_quantity: pick.(nil, nil, nil, 0, 1, 3))
+          started_with(variant, 2) if variant.managed? && random.rand(4).positive?
+          available = pick.(nil, 0, 1, 2, 2, 3, 6)
+          shop_stated(variant, available, at: now) if available
+          next unless variant.managed? && random.rand(4).zero?
+
+          units, voided = 1 + random.rand(3), random.rand(3).zero?
+          variant.purchases.create!(quantity: units, purchased_on: Date.current, source: "manual", entered_by: "owner@example.com", **(voided ? { voided_at: now, voided_by: "owner@example.com" } : {}))
+        end
+        at = now - random.rand(100).minutes
+        prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: Imports::Automation::BY, created_at: at, finished_at: at) if random.rand(3).zero?
+        prepared
+      end
+
+      [ 11, 23, 58 ].each do |seed|
+        it "finds the same products, variants and order, and what the scheduled run takes is what it was (world #{seed})" do
+          now, random = Time.current, Random.new(seed)
+          products = Array.new(70) { |index| random_product(random, index, now) }
+          # A variant made of two listings, and a proposed successor that holds the stock or does not.
+          products.each_slice(9) { |one, other| one.variants.first.sources.create!(product_variant: other.variants.first.sources.first.product_variant, role: "addon") if other }
+          products.each_slice(7) do |old, successor|
+            next unless successor
+
+            SuccessorCandidate.create!(prepared_product: old, successor: successor, basis: { "former_listing" => { "known_as" => random.rand(2).zero? ? "pre_order" : "gone" } })
+          end
+
+          check = described_class.new(now: now)
+          rows = Stock::Status.rows(ShopVariant.managed, now: now)
+          lowered = rows.select { |row| row.decision.lowers?(row.available) }.map { |row| row.variant.id }
+
+          expect(lowered - Stock::Status.may_lower(ShopVariant.managed).ids).to eq([])
+          expect(lowered.size).to be > 10
+          found = check.to_zero
+          expect(found.map { |entry| [ entry.prepared_id, entry.offered, entry.rows.map { |row| row.variant.id }, entry.due.map { |row| row.variant.id } ] }).to eq(to_zero_of_all(rows))
+          expect(found.flat_map(&:kinds).uniq).to contain_exactly(:sold_out, :closed)
+          expect(check.due.map { |item| [ item.prepared_id, item.lowers, item.cuts_to_zero, item.reasons ] }).to eq(due_of_all(rows, now))
+
+          # Where the page says "the next run", the run's own order and limit have it among the first.
+          with_environment("IMPORT_AUTOMATION_STOCK_PER_RUN" => "4") do
+            first = check.summary["first"]
+            said = found.group_by { |entry| check.to_zero_turn(PreparedProduct.find(entry.prepared_id), entry) }
+            expect(said[:next].map(&:prepared_id) - first).to eq([])
+            expect(said[:next].size).to be_between(1, 4)
+          end
+        end
+      end
+    end
   end
 
   describe "a product that waits" do

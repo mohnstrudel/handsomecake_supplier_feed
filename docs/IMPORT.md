@@ -3454,8 +3454,13 @@ own beside these (`MaintenanceCheck#to_zero`): the products with a variant
 the rule takes to 0 because the supplier sold out or the listing closed, and
 of which the shop still offers units, whether the run takes them or they
 wait for one of the reasons above. The dashboard shows them with what
-happens next, and `/admin/imports?stock=to_zero` lists them. It reads the
-database and decides nothing.
+happens next, and `/admin/imports?stock=to_zero` lists them. When the run
+comes to such a product (`#to_zero_turn`) follows from the order and the
+limits the run takes: "the next run" only where nothing before it can use
+up the limit of a run or, for a product that changes more than cuts to 0,
+of the day. So that a page need not load every variant, the database first
+names those a rule could lower at all (`Stock::Status.may_lower`), and the
+rule is asked about these. It reads the database and decides nothing.
 
 **The write rests on its own dry run**: the scheduled run's, of this run,
 at most ten minutes old, a maintenance run that is `planned`, would send

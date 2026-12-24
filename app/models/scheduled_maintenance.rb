@@ -41,6 +41,11 @@ class ScheduledMaintenance < ApplicationRecord
   # The attempts of today's business day.
   def self.today(now = Time.current) = on_day(FeedSettings.business_day(now))
 
+  # Whether the attempts of a business day use up its limit
+  # (IMPORT_AUTOMATION_STOCK_PER_DAY); more: attempts that may come before.
+  # The run's gate and the dashboard ask here (Maintenances, MaintenanceCheck#to_zero_turn).
+  def self.day_limit_used_up?(day, more: 0) = on_day(day).counted.count + more >= FeedSettings.import_automation_stock_per_day
+
   def open? = status.nil?
   def doubtful? = DOUBTFUL.include?(status)
 
