@@ -50,6 +50,8 @@ Rails.application.routes.draw do
     get "login", to: "sessions#new"
     post "login", to: "sessions#create"
     delete "logout", to: "sessions#destroy"
+    # The ground of the admin interface for the signed-in person (#111).
+    resource :ground, only: :update
 
     resources :products, only: %i[index show new create] do
       member do

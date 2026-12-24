@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_25_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -32,7 +32,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_100000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.boolean "owner", default: false, null: false
+    t.string "ground", default: "cream", null: false
     t.index "lower((email)::text)", name: "index_admin_users_on_lower_email", unique: true
+    t.check_constraint "ground::text = ANY (ARRAY['cream'::character varying, 'sage'::character varying, 'mist'::character varying]::text[])", name: "admin_users_ground_known"
   end
 
   create_table "ai_model_prices", force: :cascade do |t|

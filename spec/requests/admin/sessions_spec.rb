@@ -102,6 +102,8 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/connected_apps/:app_id/edit
   ].freeze
   admin_actions = [
+    [ :patch, "/admin/ground" ],
+    [ :put, "/admin/ground" ],
     [ :post, "/admin/products" ],
     [ :post, "/admin/products/:product_id/refetch" ],
     [ :post, "/admin/products/:product_id/reparse" ],

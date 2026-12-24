@@ -1,6 +1,11 @@
 class AdminUser < ApplicationRecord
   MIN_PASSWORD_LENGTH = 12
 
+  # The grounds of the admin interface (docs/design/README.md, "The ground"):
+  # a person's own taste, no setting. The six colours of each stand in
+  # tokens.css, under body[data-ground].
+  GROUNDS = %w[cream sage mist].freeze
+
   has_secure_password
   has_many :sessions, class_name: "AdminSession", dependent: :destroy
   # Access this administrator granted to OAuth clients (MCP). It ends with the
@@ -13,6 +18,7 @@ class AdminUser < ApplicationRecord
 
   validates :email, presence: true, uniqueness: { case_sensitive: false }, format: { with: URI::MailTo::EMAIL_REGEXP }
   validates :password, length: { minimum: MIN_PASSWORD_LENGTH }, allow_nil: true
+  validates :ground, inclusion: { in: GROUNDS }
 
   after_update :revoke_oauth_access!, if: :saved_change_to_password_digest?
 
