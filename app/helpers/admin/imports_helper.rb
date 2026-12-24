@@ -35,6 +35,7 @@ module Admin
       "ai_account" => "the model provider rejected the key or the account has no credit",
       "ai_price_unknown" => "the model has no price in config/ai_model_prices.yml",
       "no_exchange_rate" => "no recent ECB exchange rate is stored",
+      "picture_changed" => "a photo is no longer the file the content review approved: the next run reviews the images again",
       "successor_busy" => "a person is at the product of the shop it would join, or another process works on it: the next run tries again"
     }.freeze
 

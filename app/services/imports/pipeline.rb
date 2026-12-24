@@ -16,6 +16,18 @@ module Imports
   #   that do not depend on it still run: a price needs no model.
   # * A step that fails is tried again on later runs, IMPORT_STEP_MAX_ATTEMPTS
   #   times for the same input. Then it waits for a person.
+  # * A step that waited because a step it requires was not done keeps the
+  #   input its record was taken with and what it reported. Once that step
+  #   is done and the input is the same, the record stands again as it
+  #   was: nothing is executed and nobody is asked (#120). A wait is no
+  #   reason to do the work twice: a record of an earlier shape of the
+  #   input holds across it, and so does the record of the products
+  #   prepared before the image order.
+  # * A step that was to show a model a photo and found another file than
+  #   the one the content review approved (Images::ChangedError) has not
+  #   failed: the picture is not shown, the content review of the product
+  #   is due again, and the step waits for it (#120). The next run reviews
+  #   what the supplier has now and goes on from there.
   # * A product a person paused or ruled out, or one that was joined into a
   #   product of the shop, is not worked on at all, whoever starts the run;
   #   a product that becomes held while its steps run (a step joined it) is
@@ -48,6 +60,14 @@ module Imports
     # (Steps::ProposeVariantValues): with the same input it waits on, and
     # its input names whether the review succeeded.
     WAITING_FOR_REVIEW = "waiting_for_image_review".freeze
+    # A step found a photo that is no longer the file the content review
+    # approved (Images::ChangedError): the review is due again, and the
+    # step runs after it. Not one of the waits that stay: a run tries it
+    # again, and where the picture still is another, the review is due
+    # once more.
+    PICTURE_CHANGED = "picture_changed".freeze
+    # The parts of a result only a step that succeeded leaves (Steps::Outcome#to_h).
+    OUTCOME = %w[review exclusion notes].freeze
 
     # ran: the names of the steps that were executed. locked: another
     # process is working on the product. ai_stop: why no model can be asked
@@ -63,6 +83,7 @@ module Imports
     # waits while one of them would run. Not every step: any due step would
     # hold back every product whenever the shop's entries were read again.
     CREATED_WITH = %w[version_lines].freeze
+    REVIEW = "image_review".freeze
 
     def self.ai_blocker
       return "ai_disabled" unless FeedSettings.import_ai_enabled?
@@ -129,7 +150,13 @@ module Imports
 
     # The first of CREATED_WITH a run would execute now, or nil: a product
     # is not created while it is due (Shopify::Push, Automation::DraftCheck).
-    def due_for_creation = CREATED_WITH.detect { |name| due?(name) }
+    # Nor while the content review would run (#120): a picture that is not
+    # the reviewed file, or a listing whose images changed, is reviewed
+    # before the product's images are sent with the creating write. The
+    # review's record stays a success until a run gets to it, and a step
+    # that found such a picture may be the optional one, whose wait leaves
+    # the product ready: so the record's input is asked, not the state.
+    def due_for_creation = (CREATED_WITH + [ REVIEW ]).detect { |name| due?(name) }
 
     private
 
@@ -146,7 +173,7 @@ module Imports
         prepared: @prepared, product: product, client: nil, workspace: nil, ai_blocker: @ai_blocker, now: @now, random: @random, directory: nil
       )
       walk(context, [], ->(name) { records[name] }, only: only) do |verdict, record, step, fingerprint, _reason|
-        yield step if verdict == :run && !stays_blocked?(record, fingerprint)
+        yield step if verdict == :restore || (verdict == :run && !stays_blocked?(record, fingerprint))
         record
       end
     end
@@ -162,7 +189,8 @@ module Imports
         walk(context, force, records) do |verdict, record, step, fingerprint, reason|
           case verdict
           when :skip then skip(record, step)
-          when :wait then wait(record, reason)
+          when :wait then wait(record, reason, forced: force.include?(record.name))
+          when :restore then restore(record)
           when :run
             execute(step, record, fingerprint)
             ran << record.name
@@ -177,9 +205,11 @@ module Imports
     # Goes through the steps in their order and yields what a run does with
     # each: :skip (an earlier step excluded the product), :wait (a step it
     # requires is not done; the reason says which), :current (it succeeded
-    # for its present input), :given_up (it failed as often as allowed for
-    # that input) or :run. The block returns the step's record as it stands
-    # afterwards. records: the record of a step by its name.
+    # for its present input), :restore (it had succeeded for its present
+    # input and waited since for a step that is done now), :given_up (it
+    # failed as often as allowed for that input) or :run. The block returns
+    # the step's record as it stands afterwards. records: the record of a
+    # step by its name.
     # only: the steps whose verdict is asked for (a survey of some steps);
     # the record of any other counts as it is, and its input is not read.
     def walk(context, force, records, only: nil)
@@ -198,6 +228,7 @@ module Imports
           fingerprint = held(record, step) || step.fingerprint
           verdict =
             if record&.succeeded? && record.input_fingerprint == fingerprint && !force.include?(record.name) then :current
+            elsif record && waited?(record, step_class, fingerprint) && !force.include?(record.name) then :restore
             elsif record && given_up?(record, fingerprint, force) then :given_up
             else :run
             end
@@ -235,8 +266,34 @@ module Imports
       record.update!(status: "skipped", blocked_reason: nil, error: nil, result: { "details" => step.carried_details }.compact_blank)
     end
 
-    def wait(record, reason)
+    # The record keeps its input and its result: what #waited? reads. Not
+    # the record of a step a person asked to run again (forced): it loses
+    # its input, as after a decision that makes a step due, so that the
+    # step runs once the one it waits for is done, whoever starts that run
+    # and without having to remember the wish.
+    def wait(record, reason, forced: false)
+      record.update!(input_fingerprint: nil) if forced && record.input_fingerprint
       record.update!(status: "blocked", blocked_reason: reason, error: nil) unless record.blocked? && record.blocked_reason == reason
+    end
+
+    # Whether the record is one that succeeded for the present input and
+    # was then made to wait by #wait, for a step this one requires: the
+    # reason names such a step, the input is the one recorded, and the
+    # result is a whole outcome. Only a success leaves one: a run that
+    # starts a step empties its result first, and so does a skip, so a
+    # record that failed, was blocked for a reason of its own or never ran
+    # has none.
+    def waited?(record, step_class, fingerprint)
+      return false unless record.blocked? && fingerprint.present? && record.input_fingerprint == fingerprint
+      return false unless step_class.required.any? { |name| record.blocked_reason == "waiting_for_#{name}" }
+
+      OUTCOME.all? { |part| record.result[part].is_a?(Array) } && record.finished_at.present?
+    end
+
+    # The record stands again as it stood before the wait. Nothing is
+    # executed: the step succeeded for exactly this input.
+    def restore(record)
+      record.update!(status: "succeeded", blocked_reason: nil)
     end
 
     # No uncontrolled retries: after the last attempt the step stays failed
@@ -270,8 +327,24 @@ module Imports
       # and the step is not tried again by itself.
       @supplier_refused = true
       failed(record, e, FeedSettings.import_step_max_attempts)
+    rescue Images::ChangedError => e
+      review_again(e.image) ? block(record, PICTURE_CHANGED, attempts) : failed(record, e, attempts)
     rescue StandardError => e
       failed(record, e, attempts)
+    end
+
+    # A photo of the product is no longer the file its content review
+    # approved, by its bytes and by what the origin says (Images::ReviewedFile):
+    # the review's record no longer holds for its input, as after a
+    # decision that makes a step due, and the next run reviews the files
+    # the supplier has now. Only for an image of this product, whose lock
+    # the run holds, and only where a review stands. Whether it was so.
+    def review_again(image)
+      return false unless image.product_id == @prepared.supplier_product&.id
+
+      due = ImportStep.where(prepared_product_id: @prepared.id, name: Steps::ReviewImages.step_name, status: "succeeded").update_all(input_fingerprint: nil)
+      EventLog.info("import.review_due", prepared_product: @prepared.id, image: image.id) if due.positive?
+      due.positive?
     end
 
     # Whether the product is held now, as the database has it: a step may

@@ -67,6 +67,13 @@ RSpec.describe "Creating a product while its version lines are due" do
       expect(described_class::CREATED_WITH - described_class::STEP_NAMES).to be_empty
     end
 
+    it "names the lines before the content review where both are due (#120)" do
+      lettered.supplier_product.images.first.update!(content_hash: "another")
+
+      expect([ pipeline(lettered).due?("version_lines"), pipeline(lettered).due?("image_review") ]).to eq([ true, true ])
+      expect(pipeline(lettered).due_for_creation).to eq("version_lines")
+    end
+
     it "asks about that step alone: whatever is due before it, and without reading another step's input" do
       first = described_class::STEP_NAMES.first
       lettered.steps.find_by!(name: first).update_columns(input_fingerprint: "0" * 64)

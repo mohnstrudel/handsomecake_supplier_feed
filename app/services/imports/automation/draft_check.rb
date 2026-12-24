@@ -259,6 +259,9 @@ module Imports
       # of the products nothing else holds back: it reads the step's input.
       # A dry run made while the step is due is blocked for the same
       # (Shopify::Push); this holds where the step became due after it.
+      # The content review is asked about in the same way (#120): a later
+      # step of the same run may have found a picture that is not the
+      # reviewed file, and the optional one leaves the product ready.
       def preparation_refusal(prepared)
         step = Imports::Pipeline.new(prepared, now: now).due_for_creation or return nil
         refuse("preparation_due", "The step \"#{step}\" of its preparation is due: the run prepares it first, and creates no product without what the step writes.")

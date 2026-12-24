@@ -6,9 +6,12 @@ class FakeWorkspace
   # files: image id => bytes; failures: image id => error raised on fetch;
   # unreadable: ids whose file is not an image; fingerprints: image id =>
   # the visual fingerprint of its file (an Images::Fingerprint or its text),
-  # otherwise one worked out from the file's hash (FakeWorkspace.fingerprint).
-  def initialize(files: {}, failures: {}, unreadable: [], fingerprints: {})
+  # otherwise one worked out from the file's hash (FakeWorkspace.fingerprint);
+  # origins: image id => the ETag its response states, as the header has it
+  # (none where an image is not named).
+  def initialize(files: {}, failures: {}, unreadable: [], fingerprints: {}, origins: {})
     @files = files
+    @origins = origins
     @failures = failures
     @unreadable = unreadable
     @fingerprints = fingerprints
@@ -46,7 +49,10 @@ class FakeWorkspace
       sha256 = Digest::SHA256.hexdigest(bytes)
       image.update_columns(sha256: sha256, sha256_at: Time.current)
       @downloads << image.id
-      Images::Workspace::Entry.new(image: image, path: file("original-#{image.id}", bytes), sha256: sha256, byte_size: bytes.bytesize)
+      Images::Workspace::Entry.new(
+        image: image, path: file("original-#{image.id}", bytes), sha256: sha256, byte_size: bytes.bytesize,
+        origin_hash: Images::ReviewedFile.origin_hash(@origins[image.id])
+      )
     end
   end
 

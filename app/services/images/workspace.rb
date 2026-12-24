@@ -8,12 +8,16 @@ module Images
   # in it are gone when the block ends.
   #
   #   Images::Workspace.open(supplier) do |workspace|
-  #     entry = workspace.fetch(image)                      # original + SHA-256
+  #     entry = workspace.fetch(image)                      # original + SHA-256 + the origin's hash
   #     small = workspace.rendition(entry, max_side: 768)   # JPEG for a model
   #     print = workspace.fingerprint(entry)                # Images::Fingerprint
   #   end
   class Workspace
-    Entry = Data.define(:image, :path, :sha256, :byte_size)
+    # origin_hash: the hash the origin stated for the file, where the
+    # response had one (Images::ReviewedFile).
+    Entry = Data.define(:image, :path, :sha256, :byte_size, :origin_hash) do
+      def initialize(origin_hash: nil, **rest) = super
+    end
     Rendition = Data.define(:path, :width, :height, :sha256, :max_side)
 
     def self.open(supplier, **options)
@@ -43,7 +47,7 @@ module Images
           download
         end
         @downloads << image.id
-        Entry.new(image: image, path: path, sha256: result.sha256, byte_size: result.byte_size)
+        Entry.new(image: image, path: path, sha256: result.sha256, byte_size: result.byte_size, origin_hash: result.origin_hash)
       end
     end
 

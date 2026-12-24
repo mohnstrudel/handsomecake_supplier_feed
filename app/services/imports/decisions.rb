@@ -140,6 +140,13 @@ module Imports
     end
 
     # decision: "approved", "excluded" or nil to take a decision back.
+    #
+    # The decision is about the reviewed file. An image that was held back
+    # was not looked at while its file changed (Ai::Tasks::ReviewGallery):
+    # where nothing says that the file is still the reviewed one, an image
+    # that becomes approved is due for the content review again, which
+    # judges the file that is there now. Nothing is created until then
+    # (Imports::Pipeline#due_for_creation).
     def decide_image(image, decision)
       own!(image, @prepared.images)
       raise Error, (decision == "approved" && image.approval_refusal) || "Unknown decision." unless image.decision_allowed?(decision)
@@ -149,7 +156,9 @@ module Imports
 
         image.decide(decision, by: @by).save!
         freed = free_place(image)
-        { "image" => image.product_image_id, "sha256" => image.sha256, "decision" => decision || "withdrawn", "reviewed" => image.reviewed_status, "freed" => freed }.compact
+        again = image.approved? && !Images::ReviewedFile.unchanged?(image, image.product_image)
+        @prepared.steps.where(name: Steps::ReviewImages.step_name).update_all(input_fingerprint: nil) if again
+        { "image" => image.product_image_id, "sha256" => image.sha256, "decision" => decision || "withdrawn", "reviewed" => image.reviewed_status, "freed" => freed, "review_again" => (true if again) }.compact
       end
     end
 
@@ -773,6 +782,11 @@ module Imports
       field = PLACES.values.find { |name| @prepared.public_send(name) == image.sha256 } or return nil
       release_place(field)
       @prepared.save!
+      # The step's record no longer says what the product has: it chooses
+      # again, also where its input is back to what it was (the decision
+      # taken back before a run), and no wait brings the record back as it
+      # was (Imports::Pipeline, a record that only waited).
+      @prepared.steps.where(name: STEP_OF.fetch(field)).update_all(input_fingerprint: nil)
       PLACES.key(field)
     end
 

@@ -161,6 +161,24 @@ analysis excluded as no statue.
   of earlier steps, the fields a person locked. A step that succeeded for that
   fingerprint is not run again. A step's own results are never part of its
   fingerprint.
+* **A wait keeps the record.** A step that waits because a step it requires
+  was not done (`waiting_for_<step>`) keeps the input its record was taken
+  with and what it reported. Once that step is done and the input is the
+  same, the record stands again as it was: nothing is executed, nobody is
+  asked, nothing is written (#120). Before, such a step ran again, which
+  was free only while the same question was in the result cache: a record
+  of version 2 of the analysis was asked the present question and paid
+  for, a description was written again with the wording in use now, and a
+  product prepared before the image order had its images ordered. A record
+  that failed, was blocked for a reason of its own or was skipped before
+  it waited runs as before, and so does one whose input changed
+  meanwhile. Two records never stand again: that of a step a person asked
+  to run again, also where that run could only let the step wait (the
+  record loses its input there, so that the step runs once the one it
+  requires is done, whoever starts that run), and that of a step whose
+  output a decision has emptied (a person left out the image the image
+  order had placed: the decision empties the record's input, as a
+  decision that makes a step due does).
 * **What changes a fingerprint** is a change of the supplier data or a
   correction by a person. A new exchange rate does not: nothing is repriced
   because a day passed. A new prompt version does not either: such a change
@@ -216,7 +234,7 @@ analysis excluded as no statue.
 | Status | Meaning | Next run |
 | --- | --- | --- |
 | `succeeded` | Done for this input. Its report (review reasons, exclusions, notes) is stored in `import_steps.result`. | Skipped while the input stays the same. |
-| `blocked` | Cannot run now. `blocked_reason` says why: `ai_disabled`, `ai_not_configured`, `ai_budget`, `ai_account`, `ai_price_unknown`, `ai_product_budget`, `no_exchange_rate`, `successor_busy` (a join by itself waits: the product of the shop is being worked on, or a person is at it), or `waiting_for_<step>`. | Tried again. Waiting is not an attempt. |
+| `blocked` | Cannot run now. `blocked_reason` says why: `ai_disabled`, `ai_not_configured`, `ai_budget`, `ai_account`, `ai_price_unknown`, `ai_product_budget`, `no_exchange_rate`, `successor_busy` (a join by itself waits: the product of the shop is being worked on, or a person is at it), `picture_changed` (a photo the step was to show a model is no longer the file the content review approved: the review is due again, see "A picture that changed"), or `waiting_for_<step>`. | Tried again. Waiting is not an attempt. A step that only waited for another and has the same input stands again as it was, without being run. |
 | `failed` | Ended with an error (stored without secrets). | Tried again, `IMPORT_STEP_MAX_ATTEMPTS` times (default 3) for the same input. Then it waits for a person or for a changed input. |
 | `skipped` | An earlier step excluded the product. | Runs when the exclusion is gone. |
 
@@ -358,7 +376,11 @@ nothing follows from it),
 `variants_below_minimum`, `price_kept`, `manual_shipping_unused` (the
 supplier's price fell under 1000 USD: a tier names the shipping again, and
 the shipping a person entered is kept but does not count; see "Prices"),
-`images_excluded`, `release_date_assumed`, `theme_in_sku`, `number_in_sku`
+`images_excluded`, `images_not_fetched` (the file of an image the product
+has a verdict of could not be fetched or read in this run of the content
+review, and the verdict stands as it was: what holds an image back always,
+an approval only where nothing says that the file changed; nothing
+follows; see "A picture that changed"), `release_date_assumed`, `theme_in_sku`, `number_in_sku`
 (the product is numbered, in the SKU and the title, because a product of the
 shop a person said is another statue has its SKU or its title; see "Names,
 title and SKU").
@@ -381,7 +403,7 @@ order"):
 | --- | --- | --- |
 | `image_order_chosen` | image_order | The shop's first two images differ from the supplier's first two approved ones. The detail names both and why: "First in the shop: #3 (the whole statue, centred). On hover: #4 (a closer view of the first)." Where the choice is the supplier's own order, there is no note. |
 | `image_place_gone` | image_order | A place a person set named a file no approved image has any more (the supplier replaced or removed it): it was handed back and chosen again. |
-| `image_order_kept` | image_order | Nothing was placed first and the supplier's order stays: no photo shows the whole statue, or most of it centred, for sure; the model refused, or its answer was cut off or garbled; or a photo is gone or changed since its review. Never a reason for a review (owner, 2026-12-16). |
+| `image_order_kept` | image_order | Nothing was placed first and the supplier's order stays: no photo shows the whole statue, or most of it centred, for sure; the model refused, or its answer was cut off or garbled; or a photo is gone at the supplier or cannot be read. Never a reason for a review (owner, 2026-12-16). |
 
 ## What a person decides
 
@@ -401,7 +423,7 @@ runs inside a decision and no model is asked.
 | `pause` | No run works on the product, whoever starts it, until it is released. An open successor proposal of the product, on either side, lapses in the same transaction (`listing_paused`, `product_paused`; owner, 2026-12-14; see "When a proposal lapses"). |
 | `exclude` | Rules the product out (`manual_exclusion`) until it is released. An open successor proposal of the product lapses as with a pause (`listing_excluded`, `product_excluded`). |
 | `release` | Ends a pause or a person's exclusion. It does not touch what a step excluded. It opens no successor proposal that lapsed: the new listing's step `successor` is due, and its next run proposes the pair again where the rule still names it. |
-| `decide_image` | Approves or leaves out an image, or takes that back. See "Images". An image that is no longer approved frees the place of the image order it holds, also one a person set, unless another copy of the same file stays approved; the log entry names it (`"freed" => "first"`), and the admin interface queues a run that chooses again. Taking the decision back does not bring the place back. |
+| `decide_image` | Approves or leaves out an image, or takes that back. See "Images". An image that is no longer approved frees the place of the image order it holds, also one a person set, unless another copy of the same file stays approved; the log entry names it (`"freed" => "first"`), and the admin interface queues a run that chooses again. Taking the decision back does not bring the place back. An image that becomes approved while the listing does not say that its file is still the reviewed one makes the content review due again (`"review_again" => true`; docs/AI.md, "A verdict that stands"). |
 | `place_image` | Sets the first or the second image of a new product in the shop (`first`, `second`) to an approved image and locks that place; the step `image_order` keeps it and chooses the other around it (see "The image order"). Refused for an image that is not approved and for a product the shop has. Where the other place holds the same image, that place is freed: the newer word wins. `correct` refuses the two fields. |
 | `correct_version_lines` | Sets what a letter of the variants stands for, for the labels the form names (see "What the letters stand for"): each line that differs is set and locked alone, the log entry names their labels. A line of more than 80 characters, or a label no active variant holds, refuses the whole form. An emptied line is a person's too: the description gets none for that letter, and no note asks for it. Each line keeps the variants its label was on (`details.held_by`); a line given again as it is counts only where its label has moved to other variants since, and confirms it. |
 | `unlock_version_line` | Hands one line back: the step `version_lines` writes it again on the next run, also when its input is what it was before. The text stays until then, but for a line whose label is on other variants than when it was written: that one is emptied at once. |
@@ -1361,7 +1383,14 @@ scheduled run's dry run alike, and `DraftCheck` refuses the write for the
 same where the step became due after the run's dry run. This asks about
 that step alone, with the records as they are: another step that is due
 holds no creation back, as before, and a product without a letter, whose
-record the deploy wrote, is not held back at all. The push of a product
+record the deploy wrote, is not held back at all. The one other step asked
+about this way is the content review (#120, `Imports::Pipeline::REVIEW`):
+the product's images are sent with the creating write, and none is sent
+that the review has to look at again. Its record stays a success until a
+run gets to it, and the step that found a picture that is not the reviewed
+file may be the optional image order, whose wait leaves the product
+`ready`: without the guard the scheduled run made a draft of it in the
+same run. The push of a product
 the shop has is not blocked by it.
 
 **The page.** The panel "What the letters stand for" under the
@@ -1641,6 +1670,11 @@ to the model that writes the description where the text in use says so
 
 * An image that shows too much (for example uncovered genitals) is left out;
   the product goes on with the others.
+* **A verdict the product has only ever gets stricter by a later run**,
+  unless the picture is proven to be another (#120; `AI.md`, "A verdict
+  that stands"): an exclusion, a possible minor and a person's decision to
+  leave an image out are lifted by no run, whatever bytes arrive, whatever
+  a model answers the second time and whichever download fails.
 * **A product the review left few images of waits for a person** (owner,
   2026-12-11; [issue #26](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/26),
   question 6): the review excluded at least one image, and fewer than half
@@ -1697,6 +1731,111 @@ to the model that writes the description where the text in use says so
 
 The review is keyed by the hash of the file: an image that was reviewed once
 is not downloaded or asked about again, in this product or any other.
+
+### A picture that changed
+
+The supplier's CDN compresses a file again after it was first asked for:
+the same picture arrives with other bytes, and with the hash of the origin
+it had before (#120). Whether a fetched file is the one a verdict is of is
+one rule (`Images::ReviewedFile`; [`AI.md`](AI.md), "The reviewed file"):
+the reviewed bytes, or the origin's hash the verdict keeps
+(`prepared_images.origin_hash`) stated by the response. A file that passes
+is the reviewed picture: it is shown under the SHA-256 it was reviewed
+under, so no input of a step, no cached answer, no place of the image
+order and no fingerprint moves, and nothing is asked twice.
+
+A file that does not pass is not known to be the reviewed picture, and it
+is never shown to a model unreviewed. The step that was to show it (the analysis, the variant
+question, the description, the image order) sends nothing and has not
+failed:
+
+1. the pipeline makes the record of `image_review` due, as a decision makes
+   a step due (its input fingerprint is emptied; `import.review_due`), and
+2. the step waits with `picture_changed`. No attempt is counted.
+
+The next run reviews the files the supplier has now, and a verdict the
+product has only ever gets stricter by it, unless the picture is proven to
+be another ([`AI.md`](AI.md), "A verdict that stands"):
+
+* A picture that was only compressed again keeps its verdict and the
+  SHA-256 it was reviewed under. Nobody is asked.
+* A picture proven to be another (at the address its verdict was taken
+  at, the origin states another hash than for the reviewed file) is looked
+  at by the model as a new one. Another address proves nothing: the same
+  image is listed at another rendition for a reading, with other bytes and
+  another hash.
+* An approved image whose file is neither (other bytes, and the verdict or
+  the response names no hash of the origin, or the image is at another
+  address) is looked at as a file nobody reviewed. Whatever comes of it is
+  no less strict than "approved".
+* A verdict that holds an image back (excluded, undecided, left out by a
+  person) stands wherever the picture is not proven to be another. Its file
+  is not even looked at then: other bytes, another rendition and a second
+  answer of a model lift no exclusion, a product's least of all.
+* A file that cannot be fetched or read is no finding. What holds an image
+  back stands as it was, and the step notes it (`images_not_fetched`). An
+  approval stands the same way only where nothing says that the file
+  changed: the image is at the reviewed address, and the listing's hash is
+  not another than the origin's (where one of the two is unknown: not
+  another than the listing stated at the review), and a file that arrived
+  unread is the reviewed one. Otherwise nobody reviewed what the address
+  has now, and the image is a person's case (`manual_review` with
+  `download_failed` or `unreadable_image`, the product `review` with
+  `images_need_review`), as an image the product has no verdict of is.
+  "Prepare again" reviews it once the host answers, and fetches the file
+  for that whatever the last download was.
+* The same file listed twice has one verdict: the strictest the product
+  has of these bytes.
+
+So an approved picture the supplier replaced by a file that cannot be read
+ends as a person's case in the run that reviews it, and no run goes round:
+before, the review kept the approval, the next step found another file and
+made the review due again, for good.
+
+The steps after the review go on in that same run, with the files
+the review saw. The product is `waiting` meanwhile, and the scheduled run
+takes it up by itself (`due_step`). Where the content review cannot run (no
+budget, model work off), the product waits for it like any other. The
+listing comparison is the exception, as before: a photo of either listing
+that is not the reviewed file is a photo that could not be had, and the
+pair is a person's case (`photos_unavailable`), never a join.
+
+What it means for a product of the shop while a step waits or has failed:
+its plan is blocked (`not_ready`), so nothing is created, completed or
+activated and a draft of the scheduled run is not activated; a maintenance
+run still lowers the stock, offers the owner's own units and ends a
+discount; a refill, a price, a cost and a warehouse location wait.
+
+**The deploy of #120** runs three migrations and asks nobody. The first
+adds four columns to `prepared_images`: what a row knows of its file
+(`origin_hash`, `reviewed_url`, `listed_hash`) and the file that is known
+of (`seen_sha256`). The second gives a verdict the address it was taken
+at, the listing's `content_hash` as what the listing stated then, and the
+same as its origin hash, where the record of `image_review` succeeded for
+the input as it is now (what that proves, and the two cases it does not,
+are in `AI.md`, "The reviewed file"). A verdict it gives nothing, because
+its record does not hold for the input as it is, has no reviewed address:
+an approval among them is fetched at its next review, and ends there if
+that download fails. The third gives the steps that had failed with "changed
+at the supplier after its content review" their attempts back, so that
+the scheduled run takes these products up, at its own rate
+(`IMPORT_AUTOMATION_LIMIT` products a run, those worked on longest ago
+first) and within the budgets. What that costs, per product:
+
+| Question | When | Estimate (`AI.md`) |
+| --- | --- | --- |
+| the analysis | always: the failed attempt left no answer | 0.09 to 0.10 cent |
+| the description and its translations (one request for both languages) | nearly always: a new analysis describes the photos in other words (`visual_summary`, `features`), and both are part of the description's input | with the analysis 0.2 to 0.25 cent at `gpt-6-luna`, or 1.0 to 1.4 cents where the descriptions are written by `gpt-6.1-terra` |
+| the variant question | where it was the step that had failed, or its input moved | 0.3 to 0.5 cent with text alone, 1.0 to 1.4 cents with photos |
+| the franchise names, the image framing (a product not in the shop only) | only where the new analysis names another franchise or character, or the approved photos changed | the framing 0.05 cent for six photos; the names are a short text question |
+| the content review | only for an approved image without an origin hash whose file arrives with other bytes: one sheet per nine images, and a closer look per doubtful one. Its SHA-256 then moves, and the analysis reads the new one | 0.05 cent a sheet |
+
+So about three questions for a product (the analysis, the description, the
+translations), a quarter of a cent with the models as configured and up to
+1.4 cents with the dearer model for the descriptions, and the variant
+question on top where it had failed: at most about 3 cents. A hundred
+products are 25 cents to about USD 3. A product whose own budget of 30 days
+is used up waits (`ai_product_budget`).
 
 **The visual fingerprint.** The review stores the visual fingerprint
 (`Images::Fingerprint`, `prepared_images.visual_hash`) of every file it
@@ -1782,7 +1921,8 @@ first.
 | Model work off, a budget used up, no key | the step waits (`ai_disabled`, `ai_budget`, …) like every model step, and the product is `ready` without it: the shop keeps the supplier's order meanwhile, and the page says so | no |
 | The provider answers with an error (a 5xx, a timeout), or the image host fails | the step fails and is tried again like every step; the product is `ready` without it | once |
 | The model refuses, or its answer is cut off or garbled | nothing placed, the supplier's order stays; note `image_order_kept` | once |
-| A photo is gone at the supplier, or changed since its review | the same: note `image_order_kept`; the product does not fail | no |
+| A photo is gone at the supplier | the same: note `image_order_kept`; the product does not fail | no |
+| A photo changed since its review | the step waits (`picture_changed`) and the content review is due again ("A picture that changed"); the product is `ready` without the step, and a push waits for the review (`preparation_due`) | no |
 | The image host refuses (401, 403, robots) | the run ends, as for every step that fetches images (rule 7) | no |
 | No approved image, or one | nothing to place | no |
 | No photo fits as first, or nothing sure | nothing placed; note `image_order_kept` | yes |
@@ -2203,8 +2343,9 @@ of the current version, by ID: a row with the same file elsewhere gives
 its fingerprint without a request; otherwise the file is fetched through
 `Images::Download` (the supplier's `Http::Client`, its allow-list, robots
 policy and the image host's rate) into a temporary file, with
-`record: false`, so that no supplier row is written. A file whose hash is
-not the row's changed since the review, and nothing is stored. It prints
+`record: false`, so that no supplier row is written. A file that is not
+the one the row's verdict is of (`Images::ReviewedFile`: by its bytes, or
+by the origin's hash) changed since the review, and nothing is stored. It prints
 what it made, what it took from another row, what was gone, changed,
 unreadable or failed to arrive, the last ID (for `AFTER`) and how many are
 left; a refusal by the image host ends it with status 1 (`AGENTS.md`,
@@ -2620,7 +2761,7 @@ a person:
 | `not_a_creation` | Its dry run would not create it. |
 | `step_not_planned` | A step of its dry run could not be planned: Seal without exactly one rule of the name, a group this app cannot fill, or Seal could not be asked. |
 | `draft_would_lack` | Its dry run noted something other than `selling_plan_through_seal` and `other_statue_in_shop` (`DraftCheck::NOTES_THAT_PASS`, an allow-list): a missing translation, metafield, type or warehouse location, an instalment plan a person adds, a missing scope, a studio the shop lacks (decision E), a new listing that is sold out, or any note added later. |
-| `preparation_due` | A step whose result is sent with the creating write would run now (`Imports::Pipeline#due_for_creation`: the lines of the letters, #117): the run prepares the product first and creates nothing without what the step writes. Asked for a product nothing else but its turn (the row below) holds back; a dry run made while the step is due is blocked for the same and shows as `dry_run_blocked`. |
+| `preparation_due` | A step whose result is sent with the creating write would run now (`Imports::Pipeline#due_for_creation`: the lines of the letters, #117; the content review, #120, where a step found a picture that is not the reviewed file or the listing's images changed): the run prepares the product first and creates nothing without what the step writes. Asked for a product nothing else but its turn (the row below) holds back; a dry run made while the step is due is blocked for the same and shows as `dry_run_blocked`. |
 | `side_distance` | It is a side product whose turn has not come: the run passes it over, and creates it once three main products went out or a day passed ("The distance of side products"). |
 
 The write rests on a dry run of this run: the product's latest push where
@@ -3473,6 +3614,17 @@ in the code and has tests; a different decision is a small change.
   "Specifications" is not sent. A listing prepared before #96 whose
   proposal holds is not read again; `bin/rails imports:variant_evidence`
   counts the waiting listings with lines before and after the deploy.
+* A picture the supplier replaces under the same address is noticed when a
+  step fetches it, or when the synchronisation asks for its `ETag` again
+  (after `IMAGE_CHECK_TTL`, 30 days): until then the shop, which fetches
+  the supplier's address itself, may show a file no review saw. A response
+  without an `ETag` is told by its bytes alone, so that a file compressed
+  again counts as changed there and is reviewed again. The same picture in
+  two products is reviewed once only while both arrive with the same bytes.
+  A listing comparison that could not fetch a photo before #120 stays a
+  person's case. The description's input (and version 2 of the analysis')
+  still names the squished description with its payment plan and shipping
+  table: a new price there makes those steps due.
 * The analysis sees the first five approved photos only: a version, a part or
   another product shown further back in the gallery is not seen. A concern
   the model does not raise is seen by nobody; `bin/rails imports:concerns
