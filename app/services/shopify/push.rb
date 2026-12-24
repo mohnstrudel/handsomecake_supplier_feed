@@ -32,7 +32,9 @@ module Shopify
   #    what may keep it from reading now (the scheduled run's limit).
   # 2. The plan. Whatever blocks it ends the push; nothing is sent. Where
   #    the listing was read again and the preparation is due again, that
-  #    blocks too (preparation_due): a push prepares nothing.
+  #    blocks too (preparation_due): a push prepares nothing. So do the
+  #    lines of the letters (the step "version_lines") while they are due
+  #    for a product that would be created.
   # 3. An entry the shop lacks and the import may create (a studio).
   # 4. A product the shop does not have is created as a draft, with its
   #    variants, starting stock and metafields, and linked at once.
@@ -160,7 +162,7 @@ module Shopify
       # Lowering the stock and the owner's own units need no plan that is ready.
       return maintenance(plan) if @maintain
 
-      check_preparation
+      check_preparation(plan)
       return finish("blocked", plan) if plan.blocked? || blocked?
       return activation(plan) if @activate
 
@@ -305,17 +307,28 @@ module Shopify
     # A listing that was read again may have changed in what the
     # preparation made of it. A push prepares nothing and asks no model:
     # where a step is due again it says so and creates nothing.
-    def check_preparation
-      return unless @reading&.read&.any?
-
+    #
+    # Nor is a product created while the lines of its letters are due
+    # (#117), whether or not a listing was read: they are sent with the
+    # description of the creating write, and a product the shop has is
+    # completed, never written again (Imports::Pipeline::CREATED_WITH).
+    def check_preparation(plan)
+      pipeline = Imports::Pipeline.new(@prepared, now: @now.call)
       # The optional steps are not waited for: without them the shop gets
       # what the supplier states (the image order: the supplier's order).
-      due = Imports::Pipeline.new(@prepared, now: @now.call).due_step(required_only: true) or return
-      blocker(
-        "preparation_due",
-        "The supplier's listing was read again for the starting stock, and the preparation is due again (step \"#{due}\"): what would be created may no longer " \
-        "be what the listing says. Prepare the product again (\"Prepare again\"), then read the shop again."
-      )
+      if @reading&.read&.any? && (due = pipeline.due_step(required_only: true))
+        blocker(
+          "preparation_due",
+          "The supplier's listing was read again for the starting stock, and the preparation is due again (step \"#{due}\"): what would be created may no longer " \
+          "be what the listing says. Prepare the product again (\"Prepare again\"), then read the shop again."
+        )
+      elsif plan.target.nil? && (due = pipeline.due_for_creation)
+        blocker(
+          "preparation_due",
+          "The preparation is due (step \"#{due}\"): what it writes is sent with the write that creates the product, and nothing adds it afterwards. " \
+          "Prepare the product again (\"Prepare again\"), then read the shop again."
+        )
+      end
     end
 
     # A write the app has no scope for would be refused halfway.

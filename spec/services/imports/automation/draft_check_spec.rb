@@ -66,6 +66,12 @@ RSpec.describe Imports::Automation::DraftCheck do
       "not_a_creation" => ->(prepared) { dry_run(prepared, action: "complete", steps: [ { "name" => "sales_channels", "status" => "planned" } ]) },
       "step_not_planned" => ->(prepared) { dry_run(prepared, steps: created + [ { "name" => "selling_plan", "status" => "skipped" } ]) },
       "draft_would_lack" => ->(prepared) { dry_run(prepared, problems: [ note("translation_missing") ]) },
+      # A step whose result is created with the product would run now (spec/services/imports/version_lines_creation_spec.rb).
+      "preparation_due" => lambda do |prepared|
+        allow(Imports::Pipeline).to receive(:new).and_wrap_original do |original, row, **options|
+          original.call(row, **options).tap { |pipeline| allow(pipeline).to receive(:due_for_creation).and_return("version_lines") if row.id == prepared.id }
+        end
+      end,
       # The distance of side products (#121), with a main franchise and a side product that went out an hour ago.
       "side_waited_out" => ->(prepared) { DraftWait.create!(prepared_product: prepared, import_run: a_run, waiting_since: now - 14.days) },
       "side_distance" => ->(_prepared) { }

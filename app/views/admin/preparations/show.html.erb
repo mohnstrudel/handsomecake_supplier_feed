@@ -52,6 +52,7 @@
           <%= render "details", prepared: prepared, busy: busy %>
           <%= render "variants", prepared: prepared, variants: @variants, busy: busy %>
           <%= render "descriptions", prepared: prepared, busy: busy %>
+          <% if @version_labels.any? %><%= render "version_lines", prepared: prepared, labels: @version_labels, written: @version_lines_written, busy: busy %><% end %>
         </div>
       </div>
 
@@ -78,7 +79,7 @@
         </section>
       </div>
 
-      <%= render "savebar", variants: @variants, busy: busy %>
+      <%= render "savebar", variants: @variants, lines: @version_labels.any?, busy: busy %>
     </div>
   <% end %>
 

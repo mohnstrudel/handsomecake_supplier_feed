@@ -171,4 +171,72 @@ RSpec.describe Imports::CorrectionForm do
       expect(form.attributes).to eq("edition" => "Maid")
     end
   end
+
+  describe "the lines that say what a variant's letter stands for (#117)" do
+    before do
+      %w[A B Combo].each { |edition| create(:prepared_variant, prepared_product: prepared, edition: edition) }
+      prepared.version_lines.create!(label: "A", text: "Tokomaki")
+      prepared.reload
+    end
+
+    def lines_form(input, options = {}) = described_class.for_version_lines(prepared, input, **options)
+
+    it "yields the texts that differ, squished, and nil for a line that is emptied" do
+      form = lines_form("A" => " Tokomaki ", "B" => "Sufolaki  the\nyounger", "Combo" => " ")
+
+      expect(form).to be_valid
+      expect(form.attributes).to eq("B" => "Sufolaki the younger")
+      expect(lines_form("A" => "").attributes).to eq("A" => nil)
+    end
+
+    it "refuses a line of more than 80 characters and never cuts it" do
+      form = lines_form("A" => "T" * 81, "B" => "S" * 80)
+
+      expect(form.errors).to eq([ "Line A: at most 80 characters (it has 81)." ])
+      expect(form.attributes).to eq("B" => "S" * 80)
+    end
+
+    it "reads only the labels a variant holds, and only what was submitted" do
+      form = lines_form("C" => "Mirokami", "Exclusive" => "Extra bust", "B" => [ "no text" ])
+
+      expect(form).to be_valid
+      expect(form.attributes).to be_empty
+      expect(lines_form({}).attributes).to be_empty
+    end
+
+    # A tab that is older than a run: the preparation changed a line since
+    # the page showed it. Saving another field must not lock that one.
+    it "leaves a field alone that is as the page showed it, whatever the row holds by now" do
+      prepared.version_lines.find_by!(label: "A").update!(text: "Tokomaki the Elder")
+      prepared.reload
+
+      stale = lines_form({ "A" => "Tokomaki", "B" => "Sufolaki" }, shown: { "A" => "Tokomaki", "B" => "" })
+      typed = lines_form({ "A" => "Tokomaki!", "B" => "" }, shown: { "A" => "Tokomaki", "B" => "" })
+
+      expect(stale.attributes).to eq("B" => "Sufolaki")
+      expect(typed.attributes).to eq("A" => "Tokomaki!")
+      # Without what the page showed, the row is what a field is compared with.
+      expect(lines_form("A" => "Tokomaki").attributes).to eq("A" => "Tokomaki")
+      # Spaces the browser sent are no change, and a field that was emptied is one.
+      expect(lines_form({ "A" => " Tokomaki " }, shown: { "A" => "Tokomaki" }).attributes).to be_empty
+      expect(lines_form({ "A" => "" }, shown: { "A" => "Tokomaki" }).attributes).to eq("A" => nil)
+    end
+
+    it "confirms a person's line whose letter moved only where the form says so" do
+      mine = prepared.version_lines.find_by!(label: "A")
+      mine.correct("text" => "The elder sister")
+      mine.update!(details: { "held_by" => %w[gone] })
+      prepared.reload
+      same = { "A" => "The elder sister" }
+
+      expect(lines_form(same, shown: same).attributes).to be_empty
+      expect(lines_form(same, shown: same, keep: %w[B]).attributes).to be_empty
+      expect(lines_form(same, shown: same, keep: %w[A]).attributes).to eq(same)
+      expect(lines_form(same, shown: same, keep: "A").attributes).to eq(same)
+      # A line that is not outdated is not touched by the mark.
+      mine.update!(details: { "held_by" => Imports::VersionLines.holders(prepared.active_variants.to_a, "A") })
+      prepared.reload
+      expect(lines_form(same, shown: same, keep: %w[A]).attributes).to be_empty
+    end
+  end
 end

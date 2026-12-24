@@ -22,7 +22,7 @@ module Imports
       # else holds it.
       CODES = %w[
         not_ready old_at_first_sight in_shop attempted person_at person_write_failed successor_open variant_values_from_model
-        no_dry_run dry_run_blocked not_a_creation step_not_planned draft_would_lack side_waited_out side_distance
+        no_dry_run dry_run_blocked not_a_creation step_not_planned draft_would_lack preparation_due side_waited_out side_distance
       ].freeze
       # A side product that waited out its 14 days: the run creates it no
       # more, and a person decides (owner, 2026-12-24: "Und aus der
@@ -38,7 +38,7 @@ module Imports
       # What each reason says, in a few words, on the pages that count them.
       LABELS = {
         "would_create" => "would be created", "in_shop" => "the shop has it", "attempted" => "attempted before",
-        "person_at" => "a person is at it", "person_write_failed" => "a person's write failed", "successor_open" => "a successor is proposed",
+        "person_at" => "a person is at it", "person_write_failed" => "a person's write failed", "successor_open" => "a successor is proposed", "preparation_due" => "its preparation is due",
         "variant_values_from_model" => "a model named a variant's value", "no_dry_run" => "no dry run", "dry_run_blocked" => "its dry run is blocked",
         "not_a_creation" => "its dry run would not create", "step_not_planned" => "a step could not be planned", "draft_would_lack" => "the draft would lack something",
         WAITED_OUT => "side product that waited #{Spacing::WAIT_LIMIT.in_days.to_i} days, yours to decide", DISTANCE => "side product, its turn has not come"
@@ -109,7 +109,7 @@ module Imports
         return refuse("variant_values_from_model", "A model named an edition or a colour of a variant (IMPORT_AUTOMATION_MODEL_VARIANTS is off).") if model_values?(prepared)
         return refuse("no_dry_run", "It has no dry run.") unless preview&.dry_run?
 
-        dry_run_refusal(preview) || turn_refusal(prepared, gate)
+        dry_run_refusal(preview) || preparation_refusal(prepared) || turn_refusal(prepared, gate)
       end
 
       # The same, for the write itself: and its dry run is the run's own
@@ -182,6 +182,17 @@ module Imports
       # it left in the shop is the person's to settle.
       def person_write_failed?(prepared)
         prepared.shop_pushes.written.where(status: "failed").where.not(started_by: BY).exists?
+      end
+
+      # A step whose result is sent with the creating write, where a run
+      # would execute it now (Imports::Pipeline::CREATED_WITH: the lines of
+      # the letters, #117): the run prepares the product first. Asked last but for the turn,
+      # of the products nothing else holds back: it reads the step's input.
+      # A dry run made while the step is due is blocked for the same
+      # (Shopify::Push); this holds where the step became due after it.
+      def preparation_refusal(prepared)
+        step = Imports::Pipeline.new(prepared, now: now).due_for_creation or return nil
+        refuse("preparation_due", "The step \"#{step}\" of its preparation is due: the run prepares it first, and creates no product without what the step writes.")
       end
 
       def successor_open?(prepared)
