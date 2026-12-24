@@ -359,6 +359,10 @@ RSpec.describe "Admin shop section", type: :request do
       expect(form).to be_nil
       expect(main_action).to be_nil
       expect(html.at_css("#shop").text.squish).to include("Push & activate: step 1 of 4", "waiting for the worker")
+      # The four steps in a line, the one under way marked in words a screen reader has, too.
+      steps = html.css("#shop ol.ladder > li")
+      expect(steps.map { |step| step.at_css(".ladder-number").text }).to eq(%w[1 2 3 4])
+      expect(steps.map { |step| step["aria-current"] }).to eq([ "step", nil, nil, nil ])
       request.claim!
       get tab(prepared)
       expect(html.at_css("#shop").text.squish).to include("Push & activate: step 1 of 4", "reading the shop…")

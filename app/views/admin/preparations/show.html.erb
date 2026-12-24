@@ -65,19 +65,19 @@
           <%= render "variants", prepared: prepared, variants: @variants, stock: @shop.stock_rows.index_by { |row| row.variant.prepared_variant_id }, busy: busy %>
           <%= render "descriptions", prepared: prepared, busy: busy %>
           <% if @version_labels.any? %><%= render "version_lines", prepared: prepared, labels: @version_labels, written: @version_lines_written, refused: @refused_lines.to_h, busy: busy %><% end %>
-          <div id="successors" class="scroll-mt-4 empty:hidden"><%= render "successors", successors: @successors, prepared: prepared, product: @product if @successors.any? %></div>
+          <div id="successors" class="grid scroll-mt-4 grid-cols-1 gap-6.5 empty:hidden"><%= render "successors", successors: @successors, prepared: prepared, product: @product if @successors.any? %></div>
           <%= render "shop", shop: @shop %>
           <section class="card">
-            <h2 class="card-title">Supplier listings</h2>
+            <h2 class="card-title px-5">Supplier listings</h2>
             <ul class="divide-y divide-line pb-1 text-sm">
               <% prepared.sources.each do |source| %>
-                <li class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2">
+                <li class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-5 py-2">
                   <%= badge source.role, (source.primary? ? :good : :neutral) %>
-                  <%= link_to "Product #{source.product_id}", admin_product_path(source.product_id), class: "flex-none font-medium text-primary hover:underline" %>
+                  <%= link_to "Product #{source.product_id}", admin_product_path(source.product_id), class: "product-link flex-none" %>
                   <span class="min-w-0 text-xs wrap-anywhere text-muted"><%= source.source_url %></span>
                 </li>
               <% end %>
-              <% if prepared.sources.empty? %><li class="px-4 py-3 text-muted">The supplier's listing no longer exists.</li><% end %>
+              <% if prepared.sources.empty? %><li class="px-5 py-3 text-muted">The supplier's listing no longer exists.</li><% end %>
             </ul>
           </section>
           <%= render "steps", prepared: prepared, steps: steps, busy: busy %>

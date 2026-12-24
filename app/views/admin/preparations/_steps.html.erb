@@ -9,21 +9,21 @@
   <summary><%= icon "chevron-right" %><h2>Steps and technical details</h2><% if pressing.any? %> <%= badge "#{pressing.size} to look at", :warn %><% end %></summary>
   <%= form_with url: run_admin_product_preparation_path(@product), method: :post do %>
     <% if pressing.any? %>
-      <div class="overflow-x-auto"><table class="min-w-full text-sm"><tbody class="divide-y divide-line"><%= render partial: "step", collection: pressing, locals: { disabled: disabled } %></tbody></table></div>
+      <div><table class="step-table"><tbody class="divide-y divide-line"><%= render partial: "step", collection: pressing, locals: { disabled: disabled } %></tbody></table></div>
     <% end %>
     <% if folded.any? %>
       <details class="disclosure border-t border-line py-1">
-        <summary class="mx-4"><%= icon "chevron-right" %><%= succeeded == folded.size ? "#{pluralize(folded.size, 'step')} succeeded" : "#{pluralize(folded.size, 'more step')} (#{succeeded} succeeded)" %></summary>
-        <div class="mt-1 overflow-x-auto"><table class="min-w-full text-sm"><tbody class="divide-y divide-line"><%= render partial: "step", collection: folded, locals: { disabled: disabled } %></tbody></table></div>
+        <summary class="mx-5"><%= icon "chevron-right" %><%= succeeded == folded.size ? "#{pluralize(folded.size, 'step')} succeeded" : "#{pluralize(folded.size, 'more step')} (#{succeeded} succeeded)" %></summary>
+        <div class="mt-1"><table class="step-table"><tbody class="divide-y divide-line"><%= render partial: "step", collection: folded, locals: { disabled: disabled } %></tbody></table></div>
       </details>
     <% end %>
-    <% if steps.empty? %><p class="px-4 py-6 text-center text-sm text-muted">No step has run yet.</p><% end %>
+    <% if steps.empty? %><p class="px-5 py-6 text-center text-sm text-muted">No step has run yet.</p><% end %>
     <% if steps.any? %>
-      <div class="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2.5">
+      <div class="flex flex-wrap items-center gap-3 border-t border-line px-5 py-2.5">
         <%= submit_tag "Run selected steps again", class: "btn btn-secondary btn-sm", disabled: disabled %>
         <span class="text-xs text-muted">A model's answer to an unchanged question comes from the cache and costs nothing.</span>
       </div>
-      <p class="border-t border-line px-4 py-2.5 text-xs text-muted" id="copy-step-hint">
+      <p class="border-t border-line px-5 py-2.5 text-xs text-muted" id="copy-step-hint">
         "copy" writes the English description with the <%= link_to "instructions in use", admin_description_instructions_path, class: "font-medium text-primary hover:underline" %>,
         and the translations follow it. A description you corrected is locked: running the step leaves it as it is.
       </p>

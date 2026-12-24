@@ -7,7 +7,7 @@
 <dl class="label-strip product-label">
   <div class="product-label-wide"><dt>Franchise</dt><dd><%= franchise || nothing %></dd></div>
   <div class="product-label-wide"><dt>Studio</dt><dd><%= studio || nothing %></dd></div>
-  <div class="product-label-small"><dt>Scale</dt><dd><%= head.scales.join(", ").presence || nothing %></dd></div>
+  <div class="product-label-scale"><dt>Scale</dt><dd><%= head.scales.join(", ").presence || nothing %></dd></div>
   <div class="product-label-small"><dt>Edition</dt><dd><%= head.edition_size ? pluralize(number_with_delimiter(head.edition_size), "piece") : nothing %></dd></div>
   <div class="product-label-wide">
     <dt>At the supplier</dt>
