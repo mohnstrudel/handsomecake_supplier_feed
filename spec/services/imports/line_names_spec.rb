@@ -53,8 +53,28 @@ RSpec.describe Imports::LineNames do
     expect(names.kept?("with LED", "mit LED")).to be(true)
     ace = names(characters: "Ace")
     expect(ace.kept?("Ace bust", "Buste d'Ace")).to be(true)
-    expect(ace.kept?("Place for Ace", "Un socle")).to be(false)
+    expect(ace.kept?("base with Ace", "Un socle")).to be(false)
     expect(ace.kept?("Space suit", "Raumanzug")).to be(true)
+  end
+
+  # A name of ordinary words (#117, review of 2026-12-24): demanded only
+  # where it surely stands as a name, else a right translation would be lost.
+  it "asks for no name that may be the words themselves" do
+    piece = names(title: "One Piece Nami Red", characters: "Nami & Red", franchises: [ "One Piece" ])
+    expect(piece.kept?("one piece swimsuit", "Einteiliger Badeanzug")).to be(true)
+    expect(piece.kept?("One Piece Swimsuit", "Einteiliger Badeanzug")).to be(true)
+    expect(piece.kept?("Red dress", "Rotes Kleid")).to be(true)
+    expect(piece.kept?("with Red dress", "mit rotem Kleid")).to be(true)
+    expect(piece.kept?("head of Nami", "Kopf")).to be(false)
+
+    angel = names(title: "Angel", characters: "Angel & Dark Angel", franchises: [])
+    { "Angel wings" => "Engelsflügel", "with angel wings" => "mit Engelsflügeln", "Extra Angel Wings" => "Zusätzliche Engelsflügel", "dark angel wings" => "dunkle Engelsflügel" }
+      .each { |line, text| expect(angel.kept?(line, text)).to be(true), line }
+    expect(angel.kept?("wings of Angel", "Flügel")).to be(false)
+    expect(angel.kept?("Dark Angel wings", "Flügel")).to be(false)
+    expect(angel.kept?("Dark Angel wings", "Dark-Angel-Flügel")).to be(true)
+    # A name written small in the title is one as it is written there.
+    expect(names(characters: "miHoYo Kiana").kept?("bust of miHoYo Kiana", "Büste")).to be(false)
   end
 
   it "reads a prepared product: its listing's title, its character and both names of its franchise" do

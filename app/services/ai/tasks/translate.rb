@@ -4,13 +4,16 @@ module Ai
     # as complete only if every part of the English text has its
     # counterpart; that is checked here.
     #
-    # lines: the texts of the version lines that are words and no names
+    # lines: the version lines that are words and no names, [[label, text], …]
     # (#117; Imports::Steps::TranslateDescription says which), asked for with
     # the description in the same call. A language's lines count only where
     # code finds nothing against any of them (#lines): one that fails leaves
     # that language without, whatever became of its description.
     class Translate
-      # lines: { language => { English line => its translation } }, only the
+      # A word that is no word of the other languages.
+      ENGLISH = /\b(?:with|without|and)\b/i
+
+      # lines: { language => { label => its translation } }, only the
       # languages whose lines passed. A result without lines asked for has none.
       Result = Data.define(:translations, :incomplete, :refusal, :cached, :lines) do
         def initialize(lines: {}, **) = super
@@ -39,22 +42,40 @@ module Ai
 
       private
 
+      # Each line is answered under its label: exactly the labels that were
+      # sent, each once.
       def lines_of(output, lines, names)
         return {} if lines.empty?
 
         Prompts::Translation::LANGUAGES.keys.filter_map do |language|
-          answer = output[language]
-          said = Array(answer.is_a?(Hash) ? answer["lines"] : nil).map { |line| line.to_s.squish }
-          [ language, lines.zip(said).to_h ] if said.size == lines.size && said.map(&:downcase).uniq.size == said.size && lines.zip(said).all? { |line, text| passes?(line, text, names) }
+          said = said_in(output[language])
+          next unless said && said.map(&:first).sort == lines.map(&:first).sort
+
+          said = said.to_h
+          [ language, said ] if apart?(lines, said) && lines.all? { |label, line| passes?(line, said[label], names) }
         end.to_h
       end
 
+      def said_in(answer)
+        entries = answer["lines"] if answer.is_a?(Hash)
+        return nil unless entries.is_a?(Array) && entries.all?(Hash)
+
+        entries.map { |entry| [ entry["label"].to_s.squish, entry["text"].to_s.squish ] }
+      end
+
+      # Two lines have the same words only where their English lines do.
+      def apart?(lines, said)
+        lines.group_by { |label, _line| said[label].downcase }.values.all? { |same| same.map { |_label, line| line.downcase }.uniq.one? }
+      end
+
       # A translated line is short, names no price (Ai::MoneyAmounts, and a
-      # currency word beside a number, as in the supplier's own lines),
-      # invents no number and keeps every name the English line has.
+      # currency word beside a number, as in the supplier's own lines), has
+      # the numbers of the English line in the same digits, no fewer and no
+      # others, keeps every name that surely stands in it, and is not the
+      # English line itself where that has a word only English has.
       def passes?(line, text, names)
         text.present? && text.size <= Prompts::Translation::LINE_LIMIT && MoneyAmounts.find(text).empty? && !text.match?(Imports::ListingDescription::CURRENCY) &&
-          (text.scan(/\d+/) - line.scan(/\d+/)).empty? && (names.nil? || names.kept?(line, text))
+          text.scan(/\d+/).sort == line.scan(/\d+/).sort && (names.nil? || names.kept?(line, text)) && !(text.casecmp?(line) && line.match?(ENGLISH))
       end
 
       def tidy(text)

@@ -7,6 +7,7 @@ module Imports
   #   names.name?("Kim Dokja")               # => true: the title or the character has it
   #   names.name?("Extra Kim Dokja Bust")    # => false: "extra" and "bust" are words
   #   names.kept?("Extra Kim Dokja Bust", "Zusätzliche Kim-Dokja-Büste")   # => true
+  #   names.kept?("one piece swimsuit", "Einteiliger Badeanzug")           # => true: no name stands there, whatever the franchise
   #
   # Pure: it compares words and asks nobody. In doubt a line is no name: it
   # is then translated, and the translation is told to keep names.
@@ -18,6 +19,9 @@ module Imports
       VariantPair::TRADE + VariantPair::NOUNS + VariantPair::NEGATIONS + VariantPair::ONLY + VariantPair::SALE + VariantPair::SIZES + VariantPair::SET_WORDS +
       VariantPair::GROUP + VariantProposal::SCOPE_WORDS + [ VariantPair::WITH, VariantPair::YES ]
     ).uniq.freeze
+    # Words a name may be made of that are words of any line too: "One
+    # Piece" the franchise, "One Piece Swimsuit" the swimsuit.
+    COUNTED = %w[one two three four five six seven eight nine ten first second third piece].freeze
 
     # values: the shop's entries (ShopValues), for a caller that reads many products.
     def self.for(prepared, product = prepared.supplier_product, values: ShopValues.new)
@@ -27,7 +31,8 @@ module Imports
 
     # characters: the prepared character, "Kim Dokja & Yoo Joonghyuk" for several.
     def initialize(title:, characters:, franchises:, values:)
-      @names = [ *characters.to_s.split(VariantPair::JOIN), *franchises ].map { |name| words(name) }.reject(&:empty?).uniq
+      @written = [ *characters.to_s.split(VariantPair::JOIN), *franchises ].map { |name| tokens(name) }.reject(&:empty?).uniq
+      @names = @written.map { |name| name.map(&:last) }.uniq
       @known = (words(title) + @names.flatten).uniq
       @values = values
     end
@@ -42,14 +47,39 @@ module Imports
       @names.include?(found) || ((found - @known).empty? && !found.intersect?(WORDS) && !found.intersect?(shop_words))
     end
 
-    # Whether every whole name of a character or the franchise the line has
-    # is in its translation too. An ending may follow ("Kim Dokjas Büste").
+    # Whether every name of a character or the franchise that surely stands
+    # in the line (#stands?) is in its translation too. An ending may follow
+    # ("Kim Dokjas Büste"). In doubt nothing is asked of the translation.
     def kept?(text, translation)
-      line, other = [ text, translation ].map { |said| "-#{words(said).join('-')}" }
-      @names.map { |name| "-#{name.join('-')}" }.all? { |name| !"#{line}-".include?("#{name}-") || other.include?(name) }
+      line = tokens(text)
+      other = "-#{words(translation).join('-')}"
+      @written.all? { |name| !stands?(name, line) || other.include?("-#{name.map(&:last).join('-')}") }
     end
 
     private
+
+    # Whether the name stands in the line as a name: whole, written with the
+    # capitals it has, and nothing else it could be. A name of several words
+    # is one ("Extra Kim Dokja Bust"); a single word only behind the first
+    # word of a line whose other words are written small ("with Angel
+    # wings", not "Angel wings"). Never a name with a word any line may have:
+    # a colour or an edition of the shop, a word of the trade, a number.
+    def stands?(name, line)
+      slugs = name.map(&:last)
+      return false if slugs.intersect?(WORDS) || slugs.intersect?(COUNTED) || slugs.intersect?(shop_words)
+
+      (0..line.size - name.size).any? do |at|
+        found = line[at, name.size]
+        next false unless found.map(&:last) == slugs && found.zip(name).all? { |(said, _), (written, _)| !capital?(written) || capital?(said) }
+
+        name.size > 1 || (at.positive? && capital?(found.first.first) && (line - found).none? { |said, _| capital?(said) })
+      end
+    end
+
+    def capital?(word) = word.match?(/\A\p{Lu}/)
+
+    # [[as written, compared], …]
+    def tokens(text) = text.to_s.gsub(Names::APOSTROPHES, " ").split(/[^\p{L}\p{N}]+/).map { |word| [ word, Names.slug(word) ] }.reject { |_word, slug| slug.empty? }
 
     # An apostrophe parts two words: "le buste d'Ace" has "Ace".
     def words(text) = Names.slug(text.to_s.gsub(Names::APOSTROPHES, " ")).split("-")

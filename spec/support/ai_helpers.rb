@@ -117,15 +117,17 @@ module AiHelpers
     end
   end
 
-  # The lines a translation request carries (#117), in their order.
-  def translation_lines(body) = openai_text(body).scan(/^Line \d+: (.+)$/).flatten
+  # The lines a translation request carries (#117), in their order; and with
+  # the labels they have there, [[label, line], …].
+  def translation_labels(body) = openai_text(body).scan(/^Line (\S+): (.+)$/)
+  def translation_lines(body) = translation_labels(body).map(&:last)
 
   # The sample translation, and with it each line asked about: as lines has
   # it ({ "with LED" => { "de" => "mit LED", "fr" => "avec LED" } }), else as
   # it is written, which is what a model answers for a name.
   def openai_translation(body, lines = {})
-    asked = translation_lines(body)
-    answer = SAMPLE_TRANSLATION.to_h { |language, text| [ language, asked.any? ? text.merge("lines" => asked.map { |line| lines.dig(line, language) || line }) : text ] }
+    asked = translation_labels(body)
+    answer = SAMPLE_TRANSLATION.to_h { |language, text| [ language, asked.any? ? text.merge("lines" => asked.map { |label, line| { "label" => label, "text" => lines.dig(line, language) || line } }) : text ] }
     openai_http(openai_answer(answer))
   end
 
