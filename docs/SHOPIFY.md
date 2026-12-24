@@ -2703,6 +2703,10 @@ Where it is not offered, the page says why in one sentence that ends in
 what to do (`PushAndActivate.refusal`), and where that sentence names the
 button "Read the shop (dry run)" or the stock, the page's main action is
 that dry run (`PushAndActivate.next_step`, `Shopify::Overview#chain_next`).
+Under the sentence of a run that ended (below) it is said only where that
+sentence sends to no dry run itself (`Overview#chain_refusal_said?`): a
+sentence that ends in "Click "Activate" in a minute" is followed by why
+the button is not there, where the product changed meanwhile.
 
 *Confirmed* by that button: one form in the section "Shop", with one
 `btn-danger` button that names the shop's domain, shown a second time as

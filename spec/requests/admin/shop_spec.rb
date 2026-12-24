@@ -582,6 +582,28 @@ RSpec.describe "Admin shop section", type: :request do
       end
     end
 
+    it "says why the button its last sentence names is not there, where the product changed after the run ended" do
+      prepared = read_by_the_schedule
+      get tab(prepared)
+      shop.images_arrive("PROCESSING")
+      click(prepared)
+      work
+      sentence = "The product was created as a draft. The draft was not activated: the shop is still processing its images. Click \"Activate\" in a minute."
+
+      get tab(prepared)
+      expect(outcome).to eq(sentence)
+      expect(form.at_css("button[type='submit']").text.squish).to eq("Activate in #{ShopifyHelpers::SHOP}")
+      expect(html.at_css("#push-and-activate-refusal")).to be_nil
+
+      # The shop's location gets another name: the plan is another, and the dry run of the activation no longer shows it.
+      ShopReference.where(kind: "location").update_all(name: "Another Warehouse")
+      get tab(prepared)
+      expect(outcome).to eq(sentence)
+      expect(form).to be_nil
+      expect(html.at_css("#push-and-activate-refusal").text.squish).to eq("“Push & activate” is not offered. #{Shopify::PushAndActivate::CHANGED}")
+      expect(html.css("button[form='main-action-form']").map { |button| button.text.squish }).to eq([ "Read the shop (dry run)" ])
+    end
+
     it "does not activate a new product whose starting stock did not read back: the page names the variant and leads to the stock" do
       prepared = read_by_the_schedule
       get tab(prepared)
@@ -599,6 +621,8 @@ RSpec.describe "Admin shop section", type: :request do
       expect(form).to be_nil
       expect(main_action).to be_nil
       expect(html.css("button[form='main-action-form']").map { |button| button.text.squish }).to eq([ "Check stock and prices" ])
+      # The sentence above sends to the stock itself: it is not said twice.
+      expect(html.at_css("#push-and-activate-refusal")).to be_nil
       expect(html.at_css("details#step-by-step")["open"]).not_to be_nil
     end
   end

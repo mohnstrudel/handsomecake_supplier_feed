@@ -97,6 +97,17 @@ module Shopify
     # What the refusal tells a person to do first, where that is one of the
     # page's dry runs: :read (the shop, for a push) or :stock.
     def chain_next = (PushAndActivate.next_step(chain.refusal) if released? && configured?)
+    # Whether the page says why the button is not offered, beside what the
+    # last "Push & activate" came to (outcome, or nil). Not for an active
+    # product, which needs no word on why nothing is activated; and not
+    # where the outcome sends a person to a dry run itself. Where it names
+    # a button to click instead ("Activate", say) and that button is not
+    # offered by now, the page says why and what to do.
+    def chain_refusal_said?(outcome)
+      refusal = chain.refusal
+      refusal.present? && refusal != PushAndActivate::ACTIVE && (outcome.nil? || PushAndActivate.next_step(outcome).nil?)
+    end
+
     def chain_under_way = pending.detect(&:combined?)
 
     # [the number of the step under way, its words], for a request under way.

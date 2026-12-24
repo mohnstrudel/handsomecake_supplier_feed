@@ -52,6 +52,30 @@ RSpec.describe Shopify::Overview do
     end
   end
 
+  describe "why the button is not offered" do
+    let(:read) { Shopify::PushAndActivate::READ }
+
+    it "is said where no sentence of a last run stands, or where that sentence sends to no dry run; never for an active product" do
+      with_env(released) do
+        push(status: "blocked", problems: [ { "code" => "title_in_shop", "detail" => "…", "blocks" => true } ])
+        expect(overview.chain.refusal).to eq(Shopify::PushAndActivate::IN_THE_WAY)
+        expect(overview.chain_refusal_said?(nil)).to be(true)
+        expect(overview.chain_refusal_said?("The draft was not activated: the shop is still processing its images. Click \"Activate\" in a minute.")).to be(true)
+        expect(overview.chain_refusal_said?("Nothing was written: the shop could not be read (a request failed). #{read}")).to be(false)
+        expect(overview.chain_refusal_said?("… #{Shopify::PushAndActivate::STOCK_NEXT}")).to be(false)
+
+        push
+        expect(overview.chain.refusal).to be_nil
+        expect(overview.chain_refusal_said?(nil)).to be(false)
+
+        prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7001", origin: "created", linked_by: by)
+        push(action: "activate", shopify_product_id: "gid://shopify/Product/7001", product_status: "ACTIVE")
+        expect(overview.chain.refusal).to eq(Shopify::PushAndActivate::ACTIVE)
+        expect(overview.chain_refusal_said?(nil)).to be(false)
+      end
+    end
+  end
+
   describe "what the last \"Push & activate\" came to" do
     it "is said while the row it ended with is the product's latest push, and no longer after another" do
       basis = push(started_by: Imports::Automation::BY)
