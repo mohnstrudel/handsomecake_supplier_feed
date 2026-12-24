@@ -517,9 +517,13 @@ successor panel, the section "Shop", the steps and the supplier's listings
   strip for one image.
 * **The open points** (`_open_points`, `#open-points`): excluded, to
   settle, the model's findings (each concern on its line) and technical
-  errors, each with its hint and a link to the field or section that
-  settles it (`Admin::ImportsHelper::REASON_SECTIONS`); the accepted ones
-  folded.
+  errors. Each says in plain words what is missing and for which variant,
+  below it in the muted colour the one thing to do, and has a link to the
+  field or section that settles it (`Admin::ImportsHelper::REASON_SECTIONS`;
+  the sentences: `PlainWords`, #118, `docs/IMPORT.md`, "What a person
+  reads"). The code, the step and the stored text are folded under
+  "Technical details" (`admin/shared/_stored`); the accepted ones and the
+  notes are folded too.
 * **The details** (`_details`): under the heading, one line that a value
   a person changes is locked and that no later run and no model overwrites
   it until it is unlocked; every field of the product, each with its
@@ -577,7 +581,7 @@ successor panel, the section "Shop", the steps and the supplier's listings
 
 **The section "Shop"** (`_shop`, `#shop`; PR 4b) is a section of cards.
 Every condition in it is the one `Shopify::Overview` gave before, every
-sentence is word for word what it was, and it asks the shop nothing: it
+sentence of "Push & activate" is #97's, the others are plain since #118, and it asks the shop nothing: it
 shows what the jobs recorded. Its first card, "Shop", reads from top to
 bottom in the order a person acts:
 
@@ -585,7 +589,7 @@ bottom in the order a person acts:
 | --- | --- | --- |
 | The status | "Link": which product of the shop this is, how it was found, by whom, its status when it was last read, and "Remove link" for a product the shop had; the scheduled run's rows (`#scheduled-draft`, `#scheduled-activation`); what is being read or written; a request that never finished or was not taken up, as a `note` | |
 | The action (`#shop-action`) | What the last "Push & activate" came to (`#push-and-activate-outcome`: a good badge "Active in the shop" with the time, else a `note` with one sentence that says what was sent and ends in what to do, in the error colour after a write that failed). Then "Push & activate" (#97) where `Shopify::Overview#chain_offered?` says so: one form (`#push-and-activate-form`) with three hidden fields (the push shown, the plan's digest, the shop's domain), one `btn-danger` button that names the domain ("Push & activate in <domain>", "Complete & activate in <domain>", "Activate in <domain>") and one sentence on what it does; else why not, in a sentence that ends in what to do (`#push-and-activate-refusal`: "“Push & activate” is not offered. …", or a `note` in the error colour after a write in doubt; under the sentence of a run that ended only where that sentence neither sends to a dry run nor ends in the reason itself, `Shopify::Overview#chain_refusal_said?`). A sentence names only buttons the page has, by their labels, and a button that comes later as "is offered". While it runs, the status above says "Push & activate: step n of 4" with the step's words. A stock in doubt (`#stock-in-doubt`) as a `note` | "Step by step" (`#step-by-step`), open where "Push & activate" is not offered: the write where the latest dry run offers one, a link to the page that confirms it ("Push into the shop…", "Activate the draft…", "Write the stock and prices…"), only where `Shopify::Overview#pushable?` says so, else why not; and the dry runs in one row, each a secondary button with the `title` it had. "What the dry runs do": the three sentences that stood beside the buttons |
-| "Pushes" | The latest push (`_push`): dry run or write, what for, for whom, when, its steps in a line, what stood in the way, each blocker with a link to where it is settled while the push still shows the product as it is (#97), and its notes. Under the steps, what a step said for itself, one line each ("selling plan: Seal is not configured (SEAL_API_TOKEN): …"): in the error colour for a step that failed or was refused, in the review colour for one that was skipped; a sentence of "Push & activate" that says something is done by hand quotes these words. It is what the action above rests on | "What it would send": the list of the confirmation page (`admin/shop/_sends`), for a latest dry run with steps. "Earlier pushes": the four before it |
+| "Pushes" | The latest push (`_push`): dry run or write, what for, for whom, when, what stood in the way in plain sentences (`PlainWords::Pushes`, #118), each blocker with what to do and a link to where it is settled while the push still shows the product as it is (#97), and its notes. The steps in a line, the codes and the stored texts are folded under "Technical details". Under the head, what a step said for itself, one line each ("selling plan: Seal is not configured (SEAL_API_TOKEN): …"): in the error colour for a step that failed or was refused, in the review colour for one that was skipped; a sentence of "Push & activate" that says something is done by hand quotes these words. It is what the action above rests on | "What it would send": the list of the confirmation page (`admin/shop/_sends`), for a latest dry run with steps. "Earlier pushes": the four before it |
 | "What the shop has" | The products the latest reading found, with "This is the product" and "Another statue": one table with its roles written out, laid out as a table from 40rem and stacked below it (the product, then what it was found by, its SKU, what was decided and the two buttons under one another), so that no button is off the screen | |
 | "Said to be other statues" | The list, with "Take back" while the product has no link | |
 

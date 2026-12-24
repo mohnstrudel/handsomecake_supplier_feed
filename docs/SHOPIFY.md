@@ -582,7 +582,8 @@ then reads that product and prints the additions instead of the plan.
 | Sales channels | All the shop has. |
 | Selling plan | For a pre-order: the group "Partial Payments", and the way into it (`via`): `shopify` for a group this app created, `seal` for a group of Seal Subscriptions, nothing for a group of an app the import knows no way into. |
 
-A problem either blocks or is a note:
+A problem either blocks or is a note (what the page says for each: "What a
+person reads", under [In the admin interface](#in-the-admin-interface)):
 
 | Code | Blocks | Meaning |
 | --- | --- | --- |
@@ -2799,6 +2800,115 @@ leads to the list with that filter (`Admin::ShopLinks::DRY_RUNS`:
 rules. A write after the dry run, or a dry run of an activation or a
 maintenance run, leaves a product out of these numbers.
 
+### What a person reads
+
+The page shows for every blocker and every note of a push a plain sentence
+and one thing to do (#118), as for the reasons of the preparation
+([`IMPORT.md`](IMPORT.md), "What a person reads", which says how and why the
+stored text stays as it is): `PlainWords::Pushes` makes it when the page is
+drawn, from the stored problem. The code and the stored text are under
+"Technical details" of the push, and in `bin/rails shopify:push`, which
+prints them as before.
+
+What is settled by a button or a field of this page does not ask for a dry
+run, because it follows by itself (above); what is settled in Shopify, or
+with "Re-fetch details", names the button that reads the shop again for the
+kind of push: "Read the shop (dry run)", "Check the draft for activation
+(dry run)" or "Check stock and prices (dry run)". A sentence that quotes the
+codes of a dry run ("Push & activate", the scheduled run's checks) names
+their labels.
+
+With a made-up example each (`spec/support/plain_words_examples.rb`; the
+specs hold this table against the code), for a dry run of a push:
+
+| Code | Label | What the page says |
+| --- | --- | --- |
+| `on_hold` | Paused or excluded | A person paused this product. Press "Release". |
+| `not_ready` | Not ready yet | This product is not ready for the shop yet. Do what stands under "What was found" first, then press "Read the shop (dry run)". |
+| `preparation_due` | Has to be prepared again | Something about the listing or the product changed, so it has to be prepared again first. Press "Prepare again". |
+| `no_variant` | No variant to sell | No variant of this product can be sold. Press "Re-fetch details" on the tab "Supplier data" to see whether the supplier has one again. |
+| `sku_missing` | SKU missing | "Regular / 1:6" has no SKU. Enter it under "Variants & pricing". |
+| `price_missing` | Price missing | "Regular / 1:6" has no price. Enter it under "Variants & pricing". |
+| `cost_missing` | Cost missing | The shipping cost of "Regular / 1:4" is missing, so the app does not know what it costs you. Enter "Shipping EUR" under "Variants & pricing". The app does not know what "Regular / 1:6" costs you, because the supplier's price is missing. Press "Re-fetch details" on the tab "Supplier data", then "Prepare again". |
+| `option_value_missing` | Edition, colour or scale missing | "B: Sufolaki" has no edition, but other variants have one. Choose it under "Variants & pricing". |
+| `variants_indistinct` | Variants look the same | Some variants look the same: they have the same edition, scale and colour. Give each its own edition, scale or colour under "Variants & pricing". |
+| `stock_undecided` | Starting stock not known | The app does not know whether the supplier still has "Regular / 1:6", so it cannot set a starting stock. Press "Re-fetch details" on the tab "Supplier data" and wait until it is done, then press "Read the shop (dry run)". |
+| `title_missing` | Title missing | This product has no title. Enter it in the field "Title" and save. |
+| `description_missing` | Description missing | This product has no description. Write it under "Descriptions" and save. |
+| `no_image` | No image approved | No image of this product is approved. Press "Approve" at a good image in the "Gallery". |
+| `studio_missing` | Studio missing | This product has no studio. Enter it in the field "Studio / manufacturer" and save. |
+| `references_missing` | The shop's entries are not known | The app does not know the shop's editions, franchises and other entries yet. Press "Read the shop's entries again" under "Variants & pricing". |
+| `references_outdated` | The shop's entries are too old | What the app knows of the shop's editions, franchises and other entries is too old. Press "Read the shop's entries again" under "Variants & pricing". |
+| `shop_not_read` | The shop could not be read | The app could not read all products of the shop, so it cannot tell whether the shop has this one already. Wait a few minutes, then press "Read the shop (dry run)". |
+| `skus_not_read` | The shop could not be read | The app could not find out whether the shop uses these SKUs already. Wait a few minutes, then press "Read the shop (dry run)". |
+| `sku_in_shop` | SKU already in the shop | The shop already has the SKU studio-2-radahn: "Elden Ring - Radahn \| 1:6 Resin Statue \| by Studio 2". Decide under "What the shop has": "This is the product" or "Another statue". |
+| `title_in_shop` | Title already in the shop | The shop already has a product with this title. Decide under "What the shop has": "This is the product" or "Another statue". |
+| `similar_in_shop` | Maybe in the shop already | The shop already has a product that looks like this one: "Elden Ring - Malenia Blade of Miquella \| 1:6 Resin Statue \| by Studio 1". Decide under "What the shop has": "This is the product" or "Another statue". |
+| `sku_of_other_statue` | SKU of another statue | "Elden Ring - Messmer" in the shop has the SKU this product would get. Two products cannot share one. Press "Prepare again": it then gets a SKU of its own. |
+| `title_of_other_statue` | Title of another statue | "Elden Ring - Messmer \| 1:6 Resin Statue \| by Way Studio" in the shop has the title this product would get. Press "Prepare again": it then gets a title of its own. |
+| `product_category_missing` | Shopify's category not found | A new product needs Shopify's category "Arts & Entertainment > Hobbies & Creative Arts > Collectibles", and the app did not find exactly one with this name. Press "Read the shop's entries again" under "Variants & pricing". If it stays like this, the app itself has to be changed. |
+| `scale_not_in_shop` | Scale not in the shop | The shop has no scale "1:7". Create it in Shopify with exactly this name, then press "Read the shop's entries again". Or choose another scale under "Variants & pricing". |
+| `edition_not_in_shop` | Edition not in the shop | The shop has no editions "Regular A" and "Regular B". Create them in Shopify with exactly these names, then press "Read the shop's entries again". Or choose another edition under "Variants & pricing". |
+| `color_not_in_shop` | Colour not in the shop | The shop has no colour "Teal". Create it in Shopify with exactly this name, then press "Read the shop's entries again". Or choose another colour under "Variants & pricing". |
+| `franchise_not_in_shop` | Franchise not in the shop | The shop has no franchise "Elden Ring". Create it on the page "Franchises", or in Shopify with exactly this name. After that, press "Read the shop's entries again". |
+| `warehouse_location_not_in_shop` | Warehouse location not in the shop | The shop has no warehouse location "China". Create it in Shopify with exactly this name, then press "Read the shop's entries again". |
+| `no_sales_channel` | No sales channel | The app knows no sales channel of the shop. Press "Read the shop's entries again" under "Variants & pricing". |
+| `stock_location_unclear` | Location of the stock not clear | The app cannot tell where the stock belongs. It needs exactly one active location of your own. Check the locations in Shopify (Settings, Locations), then press "Read the shop's entries again" under "Variants & pricing". |
+| `shop_product_missing` | No longer in the shop | This product is no longer in the shop. The app does not create it a second time. If it was deleted on purpose, press "Exclude from the import" under "More". |
+| `scopes_missing` | The app lacks a permission | The shop does not allow the app to do everything this needs (missing: "write_products"). Approve the app's new version in Shopify, then press "Read the shop (dry run)". |
+| `preview_outdated` | Something changed since the dry run | Something changed after the dry run, so nothing was written. Press "Read the shop (dry run)". |
+| `nothing_to_activate` | Not in the shop yet | The shop does not have this product yet. Press "Read the shop (dry run)". |
+| `nothing_to_maintain` | Not in the shop yet | The shop does not have this product yet, so there is no stock to keep. Press "Read the shop (dry run)". |
+| `not_created_by_import` | Not created by the app | The shop had this product before the app. The app does not change whether customers see it. Change its status in Shopify. |
+| `not_a_draft` | Not a draft | In the shop this product is "archived", and the app only activates drafts. If you want to activate it from here, set it to "Draft" in Shopify, then press "Read the shop (dry run)". |
+| `draft_incomplete` | The draft lacks something | The draft in the shop still lacks the images and a sales channel. Press "Read the shop (dry run)". It says what a push adds. |
+| `draft_differs` | The draft is different | The draft in the shop is not the same as this page. Different: the images. Change it here or in Shopify, then press "Read the shop (dry run)". |
+| `images_not_ready` | Images not ready | The shop is still working on the images of the draft. Wait a minute, then press "Read the shop (dry run)". |
+| `chain_outdated` | Something changed meanwhile | Something changed after the click, so "Push & activate" stopped. Press "Read the shop (dry run)". |
+| `chain_out_of_time` | It took too long | "Push & activate" took too long and stopped. Press "Read the shop (dry run)". |
+| `product_busy` | Somebody else was working on it | Something else was working on this product, so "Push & activate" stopped. Press "Read the shop (dry run)". |
+| `push_not_released` | Pushes are switched off | Pushes from this page are switched off. An owner switches them on under "Settings". |
+| `push_not_confirmed` | Nobody confirmed this push | The app could not tell who confirmed this push, or the shop or the product changed. Nothing was sent. Press "Read the shop (dry run)", then confirm again. |
+| `starting_stock_zero` | Starts with stock 0 | "Regular / 1:6" starts with stock 0, because the supplier is sold out. |
+| `other_statue_in_shop` | Another statue in the shop | The shop has "Elden Ring - Messmer \| 1:6 Resin Statue \| by Dragon Studio". You said that is another statue. |
+| `similar_beside_link` | Another product looks like this one | The shop has another product that looks like this one: "Elden Ring - Impaler \| Resin Statue \| by Dragon Studio". Say whether it is another statue: "What the shop has", button "Another statue". |
+| `product_type_open` | No product type | The app found no fitting product type, so it stays empty in the shop. |
+| `metafield_undefined` | A field the shop does not have | The shop does not have the field: "release date". It is left out. |
+| `metafield_type` | A field of another kind | In the shop this field is of another kind: "scale". It is left out. |
+| `metafield_choice` | A value the shop does not offer | The shop does not offer "Polystone" for the field "material", so it is left out. |
+| `studio_to_create` | New studio | The shop does not have the studio "Draft Studio" yet. It is created together with the product. |
+| `warehouse_location_open` | No warehouse location | It is not known where the goods are, so the warehouse location stays empty. |
+| `translation_missing` | Translation missing | There is no French text. Customers read the English one. |
+| `selling_plan_group_missing` | No instalment plan | The shop has no instalment plan "Partial Payments", so the product gets none. |
+| `selling_plan_through_seal` | Instalment plan through Seal | The app adds the product to the instalment plan in Seal. |
+| `selling_plan_by_hand` | Instalment plan by hand | The app cannot add the product to the instalment plan "Pre-order". Add it by hand in the app that runs the instalment plan. |
+| `variant_not_in_shop` | Variant not in the shop | The shop's product lacks the variant "Regular / 1:6". The app does not add variants to it. |
+| `own_sku_replaced` | SKU replaced | The SKU dragon-studio-messmer becomes dragon-studio-messmer-2.0. |
+| `assumption_not_added` | An assumed value is not added | The release date 2027-12-24 is only assumed, so it is not added to the shop's product. |
+| `image_failed` | The shop could not use an image | The shop could not use 1 of 2 images. Look at the images in Shopify, and remove or replace what is broken. |
+| `images_processing` | Images still in work | The shop is still working on the images. Wait a minute, then press "Read the shop (dry run)". |
+| `still_missing` | Still missing in the shop | After the push the shop still lacks the images and the German title. Press "Read the shop (dry run)". |
+| `differs_after_write` | Different in the shop | The shop shows something else than this page for: the price, the crossed-out price or the cost. Change it here or in Shopify. |
+| `stock_not_recorded` | Stock not kept by the app | The app cannot tell some variants of the shop's product apart, so it does not keep their stock. Give each variant its SKU in Shopify, then press "Check stock and prices (dry run)". |
+| `already_active` | Active already | Customers can see this product already. |
+| `channels_pending` | Not visible everywhere yet | The product is active. It is not visible yet in: Point of Sale. |
+| `plan_blocked` | Only a part can be written | Something is in the way of this product, so nothing is refilled. The app still lowers the stock where it has to. Press "Read the shop (dry run)". It says what is in the way. |
+| `values_left` | Only the stock | This run only looks after the stock. Price, cost and discounts stay as they are. |
+| `stock_not_taken_over` | Stock not taken over | The shop had this product before the app, so the app does not touch its stock. |
+| `stock_location_changed` | The stock's location changed | The app keeps the stock of dragon-studio-messmer at another location than the shop's one now, so it writes nothing. Check the locations in Shopify (Settings, Locations). |
+| `stock_item_missing` | Variant unknown in the shop | The shop no longer knows the variant dragon-studio-messmer, so its stock is not written. Look at the product's variants in Shopify. |
+| `stock_not_at_location` | No stock at the location | The shop keeps no stock of dragon-studio-messmer at its location, so nothing is written. Switch the location on for this variant in Shopify. |
+| `refill_waits` | Refill waits | dragon-studio-messmer should be refilled, but something is in the way of this product. Press "Read the shop (dry run)". It says what is in the way. |
+| `successor_proposed` | Stock waits for your decision | The stock of dragon-studio-messmer stays as it is, because the supplier may have listed this statue again. Decide that under "A successor listing". |
+| `supplier_unknown` | The supplier's stock is not known | The app does not know whether the supplier still has dragon-studio-messmer, so the stock stays as it is. Press "Re-fetch details" on the tab "Supplier data", then press "Check stock and prices (dry run)". |
+| `price_kept` | Price kept | The price of dragon-studio-messmer is higher in the shop than here. A price never goes down by itself, so it stays. |
+| `discount_variant_missing` | Discount for a missing variant | The shop no longer has the variant dragon-studio-messmer, so its discount is not written. End the discount under "Discounts". |
+| `compare_at_in_shop` | A discount made by hand | dragon-studio-messmer already has a crossed-out price in the shop, so your discount does not start. Remove the crossed-out price in Shopify, then press "Check stock and prices (dry run)". |
+| `discount_not_below_price` | Discount too large | The discount of dragon-studio-messmer is not smaller than its price, so it is not written. Enter a smaller amount under "Discounts". |
+| `discount_changed_in_shop` | Discount changed in the shop | Somebody changed the price or the crossed-out price of dragon-studio-messmer in the shop. The app does not overwrite that. Set them in Shopify to 1470.00 and 1520.00 (crossed out) again, then press "Check stock and prices (dry run)". |
+| `still_in_instalment_plan` | Still in the instalment plan | The goods are in stock now, and the product is still in the instalment plan "Pre-order". If it should not be there any more, take it out in Seal. |
+| `stock_changed_meanwhile` | Stock changed meanwhile | The shop's stock of dragon-studio-malenia changed while the app was working (maybe a sale), so nothing was written. Press "Check stock and prices (dry run)". |
+
 ### Pushing from the admin interface
 
 Off until the owner switches it on (`SHOPIFY_ADMIN_PUSH_ENABLED`, see
@@ -3097,8 +3207,8 @@ begins with what that push sent ("The product was created as a draft." or
 | It ends | The sentence | The page's next step |
 | --- | --- | --- |
 | Active: the status read back | "Active in the shop", with the time | none; "Check stock and prices" as before |
-| Its dry run found something in the way | "Nothing was written: reading the shop again found something in the way (<codes>), named in the push below. Settle it, then read the shop (the button "Read the shop (dry run)")." | the place where the first blocker is settled |
-| Its dry run noted something new, planned a step the page had not shown, or gave another plan | "Nothing was written: reading the shop again noted something the page had not shown (<codes>). The button now rests on this dry run, which shows what it would send: click it if that is right." (or "planned a step the page had not shown (<steps>)", "gave another plan than the page showed") | the button, on that dry run: "Push & activate in <domain>", or "Complete & activate…" for a draft. Where the button is not offered on it (a scope the shop has not granted, say), the sentence ends in why and what to do instead |
+| Its dry run found something in the way | "Nothing was written: reading the shop again found something in the way (<their labels>), named in the push below. Settle it, then read the shop (the button "Read the shop (dry run)")." | the place where the first blocker is settled |
+| Its dry run noted something new, planned a step the page had not shown, or gave another plan | "Nothing was written: reading the shop again noted something the page had not shown (<their labels>). The button now rests on this dry run, which shows what it would send: click it if that is right." (or "planned a step the page had not shown (<steps>)", "gave another plan than the page showed") | the button, on that dry run: "Push & activate in <domain>", or "Complete & activate…" for a draft. Where the button is not offered on it (a scope the shop has not granted, say), the sentence ends in why and what to do instead |
 | Its dry run named something no push adds | "Nothing was written. The app cannot add everything the plan names, so the button would leave a draft it could not activate: <the step's words> Create the draft under "Step by step", settle that by hand, then read the shop (…)." | "Push into the shop…" under "Step by step" |
 | Its dry run could not read the shop | "Nothing was written: the shop could not be read (a request failed). Read the shop (the button "Read the shop (dry run)"): where that dry run finds nothing in the way, "Push & activate" is offered again from it." | "Read the shop (dry run)" |
 | Its dry run could not ask Seal | "Nothing was written. The dry run could not find out everything a push would send (selling plan: <Seal's error>). Read the shop again (…): once that dry run reads it all, the button is offered from it." | "Read the shop (dry run)" |
@@ -3112,7 +3222,7 @@ begins with what that push sent ("The product was created as a draft." or
 | The shop is still processing images | "The product was created as a draft. The draft was not activated: the shop is still processing its images. Click "Activate" in a minute." | "Activate in <domain>" |
 | The draft is not what the plan says (`draft_differs`) | "The draft was not activated: it is not what the plan says, and the push below names what differs. Settle that in the shop or in the prepared product, then check the draft again (the button "Check the draft for activation (dry run)"): where that dry run finds nothing in the way, "Activate" is offered from it." | "See what differs" |
 | The draft lacks something (`draft_incomplete`) | "The draft was not activated: it still lacks something the plan names, and the push below names it. Read the shop (…): that dry run says whether a push adds it, or what is done by hand." | "Read the shop (dry run)" |
-| Another blocker of the activation (`not_a_draft`, …) | "The draft was not activated: reading it again found something in the way (<codes>), named in the push below. Settle it, then read the shop (the button "Read the shop (dry run)")." | the dry run |
+| Another blocker of the activation (`not_a_draft`, …) | "The draft was not activated: reading it again found something in the way (<their labels>), named in the push below. Settle it, then read the shop (the button "Read the shop (dry run)")." | the dry run |
 | The activation's dry run could not read the shop | "The draft was not activated: the shop could not be read for it (a request failed). Read the shop (…)" | "Read the shop (dry run)" |
 | The activation's dry run noted something new or gave another plan | "The draft was not activated: reading it again noted something the page had not shown (<codes>). "Activate" now rests on this dry run: click it if that is right." | "Activate in <domain>" |
 | A person activated the product meanwhile | "The shop's product is active already: nothing was sent, and there is nothing to do." | none |
