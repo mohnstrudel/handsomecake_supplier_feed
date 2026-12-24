@@ -25,6 +25,21 @@ module InventoryHelpers
   def inventory_row_of(shop_variant, **options)
     inventory_row(shop_variant.number, product: shop_variant.shop_product.number, sku: shop_variant.sku, **options)
   end
+
+  # Two complete walks of the supplier's catalogue that bear a basis
+  # (CatalogWalk.absence_walks): the older began three days ago, the newer
+  # yesterday. Returns [ older, newer ].
+  def catalogue_walks(supplier, older: 3.days.ago, newer: 1.day.ago)
+    [ older, newer ].map { |start| create(:catalog_walk, :complete, supplier: supplier, started_at: start, completed_at: start + 5.hours) }
+  end
+
+  # A card with this title, last seen by that walk. Made-up titles only.
+  def catalogue_card(title, id:, walk:, **attributes) = create(:catalog_card, walk: walk, external_id: id.to_s, title: title, **attributes)
+
+  # A product of the shop as the comparison takes it (OlderProducts::Classes::Product): older, not known to the import, first read a week ago.
+  def older_product(id, title, vendor: "Nimbus Studio", kept: false, linked: false, first_read_at: 7.days.ago)
+    OlderProducts::Classes::Product.new(id: "gid://shopify/Product/#{id}", title: title, vendor: vendor, kept: kept, linked: linked, first_read_at: first_read_at)
+  end
 end
 
 RSpec.configure { |config| config.include InventoryHelpers }

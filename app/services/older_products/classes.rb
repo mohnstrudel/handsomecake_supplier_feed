@@ -1,0 +1,234 @@
+require "digest"
+
+module OlderProducts
+  # The class of each older product of the shop, compared with the
+  # supplier's catalogue (#51, the revised plan of 2026-12-23, section (a);
+  # docs/SHOPIFY.md, "The older products and the supplier's catalogue").
+  # Worked out anew each time from what it is given: the products of the
+  # complete reading of the shop, the catalogue's cards, and what a person
+  # said. It stores nothing, asks no model, the shop or the supplier, and
+  # knows no score.
+  #
+  #   not_suppliers     a person said so of the product's vendor
+  #   left_out          a person left the product out
+  #   still_listed      exactly one card of the catalogue fits the title (Fit),
+  #                     that card fits no other product of the shop and
+  #                     belongs to none, and no other card of the studio is
+  #                     near; or a person said which card it is
+  #   no_longer_listed  the catalogue has shown the studio, and no card it
+  #                     shows of that studio is near the name; or a person
+  #                     said that none of the cards is the product
+  #   not_clear         everything else
+  #
+  # What may later set a stock to 0 is no_longer_listed, so in doubt the
+  # answer is not_clear. The code says no_longer_listed only
+  #   * on a basis (Catalogue#basis?: two complete walks of the last 30
+  #     days); without one the code says nothing of any product;
+  #   * of a title that has the form, whose vendor is the studio it names;
+  #   * of a studio a walk has ever kept a card of under this spelling: a
+  #     studio the catalogue never showed may be spelled differently there;
+  #   * of a product a reading of the shop found before the older walk
+  #     began: one first read later may be of a listing newer than the
+  #     walks, which no card shows yet.
+  #
+  # A person's word stays as it was written, and counts while what it rested
+  # on is still so. It no longer counts, and the product is not_clear with
+  # the reason, where
+  #   title_changed  the title or the vendor was changed in the shop since
+  #                  (by its letters and digits: spacing, case and
+  #                  punctuation are no change);
+  #   card_gone      the card that was chosen is no longer shown by the
+  #                  catalogue;
+  #   card_taken     that card was chosen for another product as well, or
+  #                  the import linked its listing to another product;
+  #   new_card       a card of the studio is near the name that was not
+  #                  among those the person was shown;
+  #   no_basis       the catalogue has no basis now.
+  # A product left out, and a vendor that is not this supplier's, rest on
+  # nothing of the catalogue and stay whatever changes.
+  class Classes
+    CLASSES = %w[still_listed no_longer_listed not_clear left_out not_suppliers].freeze
+
+    # A product of the shop as the reading found it. kept: the import keeps
+    # the stock of one of its variants. linked: the import knows which
+    # listing it is. Compared is an older product the import does not know:
+    # neither kept nor linked. first_read_at: ShopProductSighting.
+    Product = Data.define(:id, :title, :vendor, :kept, :linked, :first_read_at) do
+      def compared = !kept && !linked
+    end
+
+    # klass, and why (reason). by: "code", or "person" where a word of a
+    # person gives the class. candidates: the cards near the name, those
+    # that fit first. card: the card the product is, where it is still
+    # listed. decision: the product's latest word, also where it no longer
+    # counts (lapsed). vendor_decision: the word about its vendor that
+    # holds. others: the other products of the shop the card fits. unseen:
+    # the IDs of the candidates the person was not shown.
+    # basis: whether the catalogue has one, so that a card can be chosen.
+    Verdict = Data.define(:product, :klass, :reason, :by, :basis, :candidates, :fitting, :card, :decision, :vendor_decision, :others, :unseen) do
+      def lapsed? = klass == "not_clear" && decision.present?
+      def decided? = by == "person"
+
+      # What the page showed of the product: a save that finds another
+      # signature leaves the row alone.
+      def signature
+        Digest::SHA256.hexdigest([ product.id, product.title, product.vendor, klass, reason, candidates.map(&:external_id).sort.join(","), decision&.id ].join("\n"))[0, 24]
+      end
+    end
+
+    attr_reader :catalogue
+
+    # linked: { a listing's ID at the supplier => true } for the listings
+    # the import linked to a product of the shop.
+    def initialize(products, catalogue:, vendors: VendorDecision.standing, decisions: OlderProductDecision.latest, linked: nil)
+      @products = products
+      @catalogue = catalogue
+      @vendors = vendors
+      @decisions = decisions
+      @linked = linked
+    end
+
+    # { the shop's ID of a product => Verdict }, of the compared products.
+    def verdicts = @verdicts ||= @products.select(&:compared).to_h { |product| [ product.id, verdict(product) ] }
+
+    def [](id) = verdicts[id]
+    def ids(klass) = verdicts.select { |_, verdict| verdict.klass == klass }.keys
+    def ids_for(reason) = verdicts.select { |_, verdict| verdict.reason == reason }.keys
+    def counts = CLASSES.index_with { |klass| verdicts.count { |_, verdict| verdict.klass == klass } }
+    # { why a product is not clear => how many }
+    def reasons = verdicts.values.select { |verdict| verdict.klass == "not_clear" }.map(&:reason).tally
+
+    # The older products the import knows which listing they are: not compared here.
+    def known_to_import = @products.count { |product| product.linked && !product.kept }
+
+    # Whether another product's word names this card, or the import linked
+    # its listing to a product of the shop.
+    def taken?(card, product) = linked.key?(card.external_id) || (chosen.fetch(card.external_id, []) - [ product.id ]).any?
+
+    private
+
+    def verdict(product)
+      word = @vendors[product.vendor]
+      return build(product, "not_suppliers", :vendor, by: "person", vendor_decision: word) if word&.not_suppliers
+
+      decision = standing(product)
+      return build(product, "left_out", :left_out, by: "person", decision: decision) if decision&.left_out?
+      return build(product, "not_clear", :no_basis, decision: decision) unless @catalogue.basis?
+      return by_code(product) unless decision
+
+      lapse = lapse_of(decision, product)
+      if lapse
+        build(product, "not_clear", lapse, decision: decision, unseen: near(product).map(&:external_id) - decision.candidates)
+      elsif decision.card?
+        build(product, "still_listed", :decided, by: "person", decision: decision, card: @catalogue.card(decision.card_external_id))
+      else
+        build(product, "no_longer_listed", :decided, by: "person", decision: decision)
+      end
+    end
+
+    def by_code(product)
+      subject = subjects.fetch(product.id)
+      return build(product, "not_clear", subject.problem) if subject.problem
+
+      fitting = fits(product)
+      return build(product, "not_clear", :several_cards) if fitting.size > 1
+
+      if fitting.one?
+        card = fitting.first
+        others = fitted.fetch(card.external_id) - [ product.id ]
+        return build(product, "not_clear", :card_for_several, others: others) if others.any?
+        return build(product, "not_clear", :card_taken) if taken?(card, product)
+        return build(product, "not_clear", :near_cards) if near(product).size > 1
+
+        return build(product, "still_listed", :one_card, card: card)
+      end
+      return build(product, "not_clear", :near_cards) if near(product).any?
+      return build(product, "not_clear", :studio_unknown) unless @catalogue.known?(subject.key)
+      return build(product, "not_clear", :new_in_shop) unless product.first_read_at && product.first_read_at < @catalogue.since
+
+      build(product, "no_longer_listed", :no_card)
+    end
+
+    # Why a word no longer counts, or nil.
+    def lapse_of(decision, product)
+      return :title_changed unless same?(decision.product_title, product.title) && same?(decision.vendor, product.vendor)
+
+      if decision.card?
+        card = decision.supplier_id == @catalogue.supplier.id ? @catalogue.card(decision.card_external_id) : nil
+        return :card_gone unless card
+        return :card_taken if taken?(card, product)
+      end
+      :new_card if (near(product).map(&:external_id) - decision.candidates).any?
+    end
+
+    def build(product, klass, reason, by: "code", decision: nil, vendor_decision: nil, card: nil, others: [], unseen: [])
+      candidates = %w[not_suppliers left_out].include?(klass) ? [] : near(product)
+      Verdict.new(
+        product: product, klass: klass, reason: reason.to_s, by: by, basis: @catalogue.basis?, candidates: candidates, fitting: fits(product).map(&:external_id), card: card,
+        decision: decision, vendor_decision: vendor_decision, others: others.map { |id| by_id.fetch(id) }, unseen: unseen
+      )
+    end
+
+    # The product's latest word, unless it took the one before back.
+    def standing(product)
+      decision = @decisions[product.id]
+      decision unless decision&.taken_back?
+    end
+
+    def same?(one, other) = Imports::Names.title_key(one) == Imports::Names.title_key(other)
+
+    def by_id = @by_id ||= @products.index_by(&:id)
+    def subjects = @subjects ||= @products.to_h { |product| [ product.id, Fit.subject(title: product.title, vendor: product.vendor) ] }
+
+    # The cards the catalogue shows of the product's studio that are near
+    # its name: those that fit first, then by their titles.
+    def near(product) = compared(product).first
+    def fits(product) = compared(product).last
+
+    # [ the near cards, those of them that fit ]
+    def compared(product)
+      @compared ||= {}
+      @compared[product.id] ||= begin
+        subject = subjects.fetch(product.id)
+        near = []
+        fit = []
+        @catalogue.cards(subject.keys).each do |card|
+          rest = beyond(card, subject.keys)
+          next unless Fit.near?(card.reading, subject, rest)
+
+          near << card
+          fit << card if Fit.fits?(card.reading, subject, rest)
+        end
+        fit = fit.sort_by { |card| [ card.title.to_s, card.external_id ] }
+        [ fit + (near - fit).sort_by { |card| [ card.title.to_s, card.external_id ] }, fit ]
+      end
+    end
+
+    # A card's words beyond the studio: the same for every product of a studio.
+    def beyond(card, keys)
+      @beyond ||= {}
+      @beyond[[ card.external_id, keys ]] ||= Fit.remember([ :rest, card.title, keys ]) { Fit.beyond(card.reading, keys) }
+    end
+
+    # { a card's ID => the products of the shop it fits }, the products the
+    # import keeps or knows included.
+    def fitted
+      @fitted ||= @products.each_with_object(Hash.new { |hash, key| hash[key] = [] }) do |product, index|
+        fits(product).each { |card| index[card.external_id] << product.id }
+      end
+    end
+
+    # { a card's ID => the compared products whose latest word names it }
+    def chosen
+      @chosen ||= @products.select(&:compared).each_with_object({}) do |product, index|
+        decision = standing(product)
+        (index[decision.card_external_id] ||= []) << product.id if decision&.card? && decision.supplier_id == @catalogue.supplier&.id
+      end
+    end
+
+    def linked
+      @linked ||= PreparedProductSource.joins(:product).joins(prepared_product: :shop_product).where(products: { supplier_id: @catalogue.supplier&.id })
+                                       .distinct.pluck("products.external_id").compact.index_with(true)
+    end
+  end
+end
