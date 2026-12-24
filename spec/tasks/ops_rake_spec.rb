@@ -594,8 +594,11 @@ RSpec.describe "rake ops:check" do
       "Qwxzjk" => "it has no @",
       "qwxzjk@zjkqwx.example, zjkqwx@zjkqwx.example" => "more than one is read from it, enter one (a name with a comma needs quotes around the name)",
       "Qwxzjk, Zjkqwx <qwxzjk@zjkqwx.example>" => "more than one is read from it, enter one (a name with a comma needs quotes around the name)",
-      "qwxzjk@" => "enter an address, or a name and an address in angle brackets",
-      "Qwxzjk <qwxzjk@zjkqwx.example" => "enter an address, or a name and an address in angle brackets"
+      "Dr. Qwxzjk, Zjkqwx <qwxzjk@zjkqwx.example>" => "more than one is read from it, enter one (a name with a comma needs quotes around the name)",
+      "Dr. Qwxzjk, Zjkqwx" => "it has no @",
+      "Qwxzjk: Zjkqwx <qwxzjk@zjkqwx.example>" => "enter an address, or a name and an address in angle brackets; a name with a comma or a colon needs quotes around it",
+      "qwxzjk@" => "enter an address, or a name and an address in angle brackets; a name with a comma or a colon needs quotes around it",
+      "Qwxzjk <qwxzjk@zjkqwx.example" => "enter an address, or a name and an address in angle brackets; a name with a comma or a colon needs quotes around it"
     }.each do |value, fault|
       it "names the fault of the MAIL_FROM #{value.inspect}, and shows no part of it" do
         output = check(mail_on.merge("MAIL_FROM" => value))

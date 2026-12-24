@@ -719,7 +719,7 @@ module Ops
       elsif value.exclude?("@") then "it has no @"
       elsif FeedSettings.mail_from_entries.many?
         "more than one is read from it, enter one (a name with a comma needs quotes around the name)"
-      else "enter an address, or a name and an address in angle brackets"
+      else "enter an address, or a name and an address in angle brackets; a name with a comma or a colon needs quotes around it"
       end
     end
 

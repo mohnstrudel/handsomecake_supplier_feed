@@ -154,10 +154,11 @@ module FeedSettings
   end
 
   # Whether a mail can be sent from MAIL_FROM: exactly one address is read
-  # from it. The value is only read, never repaired (#62).
+  # from it. The value is only read, never repaired (#62). For some names
+  # with a dot and a comma the gem gives nil beside what it reads.
   def mail_from_usable?
     entries = mail_from_entries
-    entries.one? && entries.first.match?(URI::MailTo::EMAIL_REGEXP)
+    entries.size == 1 && entries.first.to_s.match?(URI::MailTo::EMAIL_REGEXP)
   end
 
   def mail_configured? = smtp_settings.present?
