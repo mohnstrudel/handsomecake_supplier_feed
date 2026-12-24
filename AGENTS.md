@@ -1891,6 +1891,12 @@ Read `docs/SHOPIFY.md` first.
   * write a number that is not a compare-and-set against the number the run
     has just read (`changeFromQuantity`): a sale in between makes the write
     fail, it is never overwritten;
+  * send a stock write that was not recorded on the variant first
+    (`ShopVariant#stock_sent!`), write for a variant whose last write has no
+    answer before a reading settled it, let a webhook settle it, or count a
+    raise as not arrived where the shop's number changed since: units that
+    may have been sold are never offered again (built for #51, not the
+    owner's words; docs/SHOPIFY.md, "A write without an answer");
   * refill a variant that still has units on offer, or refill without a
     reading of the supplier's listing of the last
     `STOCK_REFILL_READING_MINUTES` (an older one is read again first,
@@ -1920,6 +1926,9 @@ Read `docs/SHOPIFY.md` first.
     figure"; `SuccessorCandidate#holds_stock?`). A title alone holds no
     stock. The owner's own units come first all the same. The stock code
     never compares photos or titles itself;
+  * lower a variant its listing no longer has while that listing is open or
+    could not be read (`Stock::Supply::DROPPED`): it follows the product's
+    primary listing only where that is closed or gone;
   * add a 0 after a reading that failed; a way for a person to keep the
     stock of a closed listing on offer other than a purchase; or a starting
     stock, and so a new product, for a closed listing
@@ -2166,13 +2175,18 @@ Read `docs/SHOPIFY.md` first.
   not what the page showed is left alone and named. `give_stock_back` undoes
   what the import changed and nothing else: what the shop had at the
   take-over less what was sold since, never more than it had, written by a
-  maintenance run as `put_back`. The ledger counts from a variant's latest
+  maintenance run as `put_back`, and sent again only where the shop refused
+  it. The ledger counts from a variant's latest
   take-over on (`StockEntry.counting`). Do not add
-  * a take-over without a person's tick, a tick set beforehand, or one on a
+  * a take-over without a person's tick, a tick set beforehand, a "Tick all"
+    that ticks a product whose proposed own units are more than the shop
+    offers, or one on a
     number older than 30 minutes;
   * a 0 as the proposal where the export does not say so;
   * a write to the shop, a dry run or a queued write from the page or its
     save, or limits of its own beside the scheduled run's;
+  * a second `put_back` after a lost answer, by the scheduled run or by a
+    person's;
   * an undo by code, by a schedule or for a product the import created; one
     that writes a price, or puts back more than the shop had;
   * a second reader of what counts as offered;

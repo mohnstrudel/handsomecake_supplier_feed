@@ -1257,6 +1257,7 @@ than two without own units) is cut back.
 | `listing_closed` | the listing closed or is gone (like `sold_out`) | 0 |
 | `put_back` | a person gave the stock back ([Giving the stock back](#giving-the-stock-back)); no other reason counts then | what the shop had at the take-over, less what was sold since |
 | `successor_proposed` | the listing closed, is gone or sold out, and a successor listing is proposed for the product that holds the stock (a closed pre-order's, or one with an agreeing photo) | nothing |
+| `answer_open` | the last write got no answer from the shop, and its number was not read since ([A write without an answer](#a-write-without-an-answer)) | nothing |
 | `supplier_unknown` | the listing was never read, not within `STOCK_SUPPLIER_MAX_AGE_HOURS` (72), or its last reading failed | nothing |
 | `not_read` | what the shop has is not known | nothing |
 
@@ -1280,6 +1281,14 @@ prepared variant, in this order:
 * pre-order or in stock: **delivers**, with the units the supplier states,
   where it states some;
 * anything else: unknown.
+
+The supplier can take a variant out of a listing; its row goes, and with it
+the base of the prepared variant, whether add-ons are left or not. Such a variant follows the product's
+primary listing where that is closed or gone: own units, otherwise 0. While
+that listing is open, or its last reading failed, what the supplier has of the
+variant is unknown and its stock stays. The product's page says so, and "Shop
+import", `stock:status` and the daily report count these variants (`dropped`;
+`Stock::Supply::DROPPED`).
 
 A refusal by the supplier (401, 403, 451, robots.txt, a challenge) stops
 the run before anything is recorded on the listing, so the listing stays as
@@ -1569,6 +1578,32 @@ What counts as offered are the rows from the variant's latest take-over on
 (`StockEntry.counting`): one taken over again after an undo starts clean.
 Without a take-over every row counts.
 
+### A write without an answer
+
+A request can be lost after the shop took it: the app then does not know
+whether its number is there. So each stock write is recorded on the variant
+before it is sent (`ShopVariant#stock_sent!`) and taken back once the shop
+answered: with a ledger row where it took the write, with none where it
+refused it (a sale in between, a token it turned down). Without an answer
+nothing more is written for the variant until a reading of the shop, at least
+a minute later, settles it. A webhook does not: it may come late.
+
+| The reading shows | What the app makes of it |
+| --- | --- |
+| a number older than the write (by a minute or more) | Nothing arrived. The rule decides anew. |
+| after a raise: more than before it | It arrived: the ledger gets its row, with `answer: lost`. |
+| after a raise: as much as before, or less, and changed since | Not known: it may have arrived and been sold. It is entered as above, so its units count as sold and are not offered a second time. |
+| after a lowering: more than it asked for | The rule decides anew, from the number that is there. |
+| after a lowering: as few as it asked for, or fewer | Not known: the units may have been sold. No ledger row, so they count as sold. |
+| after a `put_back`: anything | It is sent once and never again. The stock is the shop's; a person sets the number in Shopify if needed. |
+
+Where it is not known, the app may offer too few of the owner's units, never
+units that were sold. The product's page names the write and says what to do:
+units that are still there are recorded as a purchase. The simulation
+(`take_over_simulation_spec.rb`) loses one write in three.
+
+
+
 ### Purchases
 
 **Who fills them: a person, until StoreMate is connected** (owner,
@@ -1770,7 +1805,9 @@ has no tick and no field, and the page says so.
   with own units exactly these are offered (`Stock::Policy`, asked as a run
   asks it);
 * a remark where StoreMate has more free units than the shop offers: one may
-  have been sold and not booked yet. That is how one unit would count twice;
+  have been sold and not booked yet. That is how one unit would count twice.
+  The number stays proposed, and "Tick all on this page" leaves the product
+  out: it needs a tick of its own;
 * a remark where the shop sells the variant at 0 too, or does not count its
   stock: a 0 does not stop the sale there. The import changes neither.
 
@@ -1810,7 +1847,9 @@ behind a product taken over that is on offer, then those at 0
 **What the app cannot see.** Sales are read from the shop's numbers. Where
 somebody else raises a number (a cancelled order, a person, another program),
 a sale behind it stays hidden. "Shop import" and the daily report count the
-variants whose number is above what the app last wrote. A number the app and
+variants whose number is above what the app
+last wrote. A number a person types in Shopify looks like units that came back,
+and the app cannot tell the two apart. A number the app and
 another program both write is stopped after six writes a day (`restless`).
 
 ### Giving the stock back
@@ -1821,17 +1860,21 @@ what the app changed and nothing else**: the shop gets what it had at the
 take-over, less what was sold since (`Stock::Policy.put_back`), never below 0
 and never more than it had. With 5 in the shop, cut to 2, and one sold: 4.
 
-* Where the app changed nothing, the stock is the shop's again at once.
+* Where the app changed nothing, the stock is the shop's again at once: by the
+  ledger, by the shop's number read after the app's last write, and with no
+  write [without an answer](#a-write-without-an-answer).
 * Otherwise the next maintenance run writes the number, a person's or the
   scheduled run's, as a compare-and-set, and enters it in the ledger as
-  `put_back`. Until then the variant is still kept, the rule no longer
+  `put_back`. It is sent again only where the shop refused it. Until then the variant is still kept, the rule no longer
   applies to it, and the page says "given back, not written yet". It is also
   done once the shop shows that number by itself.
 * The units stated at the take-over no longer count (their purchase is
   voided). Other purchases stay recorded. No purchase is entered while it is
   being given back.
 * Not written: a price, a discount, anything else of the product. The link
-  and the pairs stay, so it can be taken over again.
+  and the pairs stay, so it can be taken over again. The link cannot be
+  removed: the ledger's rows belong to it and are never deleted. So a wrong
+  listing is not corrected this way; its stock then stays the shop's.
 * Refused for a product the app created, and, for one taken in for its stock
   alone, while it has a discount: the regular price has to be back first.
 
