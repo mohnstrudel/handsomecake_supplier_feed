@@ -1786,8 +1786,10 @@ step has not written them, the product is on hold (`stock_only` too), or a
 line that is words has no German or French one: the app translates no line of
 a product the shop has, so a person writes it. "Take the release back"
 (`withdraw_version_lines`) ends it; what the shop has by then stays there.
-The scheduled run, the maintenance run and a task without a confirmed dry run
-write none of this, and a product nobody released is not even asked for its
+A release allows one addition per language, and keeps what became of it
+beside the lines: the panel says whether the shop has them, or why a push does
+not add them. The scheduled run, the maintenance run and the task
+`shopify:push` write none of this, and a product nobody released is not even asked for its
 description.
 
 *The photos of such a product* are asked about only by the button "Ask the
@@ -1796,17 +1798,22 @@ approved photos that were not asked for it yet, while model work is on. It is
 one question to a model, within the budgets, and costs money; the button says
 so. The next run of the step asks and empties the wish
 (`version_photos_asked_at`). Nothing waits for it: where model work is off, a
-budget is used up or the question failed, the note says why, and the button
+budget is used up or the question failed in whatever way, the product stays as
+it was, the note says why, and the button
 is offered again. The lines it gives need a person's German and French words,
 and a release, like every other.
 
 *Shop import's filter "Letters not explained in the shop"*
 (`letters=unexplained`, `Admin::UnexplainedLetters`, the one reader of the
 rows and of the tabs' numbers): products of the shop with a lettered variant
-whose last description the app sent does not name every letter, and of which
-no reading found that the shop's text says something about the versions. The
-shop is not asked for it, so a description a person wrote in Shopify counts as
-not explaining them until a dry run after a release has read it.
+whose description there does not say what every letter stands for, as far as
+the app knows: from the last reading of a released product, in every language
+the shop has the description in, else from the last description the app sent
+(one whose answer was lost counts where the shop was read afterwards, and one
+the shop did not show does not). A text that only names a letter somehow
+explains nothing: the product stays in the list. The shop is not asked for it,
+so a description a person wrote in Shopify counts as not explaining the
+letters until a dry run after a release has read it.
 
 **No creation while the lines are due.** Nothing adds the lines to a
 product once the shop has it, so no product is created while the step

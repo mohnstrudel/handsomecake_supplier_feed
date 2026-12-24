@@ -812,8 +812,26 @@ person released ([`IMPORT.md`](IMPORT.md), "Products the shop has"):
   way is left alone (`version_lines_in_shop`): a person's words, and an
   earlier block of the import's own with another line in it. **A changed line
   replaces nothing**: it is changed in Shopify. A text whose end is not closed
-  gets nothing, and a block a person took out in Shopify is not added again
-  until the lines are released anew.
+  gets nothing, and neither does one that has HTML and no word
+  (`<p>&nbsp;</p>`): the push says so. A text the shop does not have at all is
+  written by the completion, the lines included.
+* *Naming is read widely.* A letter names a version where it begins a line or
+  fills an element (`<strong>A</strong> Kim`, "B Yoo", "• A - …", "A→ …"),
+  stands in brackets, before a colon, beside "version", "set" and the like, or
+  beside another letter ("A & B"); so does a line of at most four words with
+  "versions", "variants" or "editions". Not: "Edition" in a specification
+  cell, "A-grade paint", the letters of a size ("30 (A) x 20 (B)"), or a
+  sentence that begins with "A". In doubt it names: nothing is added, the push
+  says why, and the product stays in the filter of Shop import.
+* *Once per language and release*, by recorded facts
+  (`prepared_products.version_lines_release`, "done"). A language counts from
+  the moment its block is sent, also where the answer was lost, and once a
+  reading saw the block there; only a refusal by the shop takes it back. A
+  language that counts never gets the block again under this release, whoever
+  took it out (`version_lines_removed`): the release is taken back and given
+  anew for that. A first release starts with what the creation or a completion
+  had sent. The same column keeps what the last reading found ("found"): the
+  panel and the filter of Shop import read it.
 * *Every language or none.* Shopify keeps the translations of a text that
   changed and marks them as outdated (`Translation.outdated`; a translation is
   registered against the digest of the text it is of). So right after the
@@ -825,17 +843,28 @@ person released ([`IMPORT.md`](IMPORT.md), "Products the shop has"):
   the English one does not, or the shop's main language is not English.
 * *Only what was confirmed.* A write needs a dry run a person confirmed, and
   its texts have to be those the dry run listed; otherwise the push stops
-  before it sends anything (`description_changed_in_shop`). The texts are
-  read once more right before the update, since Shopify has no
+  before it sends anything (`description_changed_in_shop`, or
+  `lines_no_longer_released` where the release does not hold any more).
+  The texts are read once more right before the update, and those of the other
+  languages once more right before they are registered, since Shopify has no
   compare-and-set for a description. A run without a confirmed dry run and
-  the scheduled run leave them out (`version_lines_not_confirmed`). "Push &
-  activate" ends where the text is not the one the page showed.
+  the scheduled run leave them out (`version_lines_not_confirmed`). **So does
+  the task `shopify:push`**: its dry run lists the lines, since it reads what a
+  push from the page would add, and its write leaves them out, whatever its
+  `CONFIRM` says. They are added from the product's page alone. "Push &
+  activate" ends where the text is not the one the page showed, and the page
+  shows it unfolded above its button, since the click is the confirmation.
 * *Read back.* Every language has to show the text that was sent and not be
   outdated, else the push is `incomplete`. Where the English text was taken
   and the translations were not, the next confirmed push finishes them, but
-  only over the very texts the first one started from.
-* A draft with released lines that are not written yet is not activated
-  (`draft_incomplete`). For a product nobody released, no run asks for the
+  only over the very texts the first one started from. Where it cannot, since
+  a text or a line changed, the push names the language and the lines, and a
+  person brings it up to date in Shopify.
+* A draft that lacks released lines is not activated (`draft_incomplete`),
+  also where no push can add them or the release does not hold any more: the
+  note beside it says why, and what to do. Taking the release back lets it be
+  activated without them. Lines that were there and that a person took out
+  hold nothing up. For a product nobody released, no run asks for the
   description, writes one or says anything about it.
 
 *What the app cannot see:* a translation for one market alone (it would need
@@ -3243,6 +3272,7 @@ specs hold this table against the code), for a dry run of a push:
 | `stock_undecided` | Starting stock not known | The app does not know whether the supplier still has "Regular / 1:6", so it cannot set a starting stock. Press "Re-fetch details" on the tab "Supplier data" and wait until it is done, then press "Read the shop (dry run)". |
 | `title_missing` | Title missing | This product has no title. Enter it in the field "Title" and save. |
 | `description_changed_in_shop` | Description changed in the shop | Somebody changed the description in the shop after the dry run, so nothing was written. Press "Read the shop (dry run)". If it finds something to write, press "Push into the shop…" and confirm. |
+| `lines_no_longer_released` | Lines no longer released | The lines of the letters are no longer released, so nothing was written. Look at them under "What the letters stand for" and release them again. Press "Read the shop (dry run)". If it finds something to write, press "Push into the shop…" and confirm. |
 | `description_missing` | Description missing | This product has no description. Write it under "Descriptions" and save. |
 | `no_image` | No image approved | No image of this product is approved. Press "Approve" at a good image in the "Gallery". |
 | `studio_missing` | Studio missing | This product has no studio. Enter it in the field "Studio / manufacturer" and save. |
@@ -3296,6 +3326,7 @@ specs hold this table against the code), for a dry run of a push:
 | `assumption_not_added` | An assumed value is not added | The release date 2027-12-24 is only assumed, so it is not added to the shop's product. |
 | `version_lines_in_shop` | The shop explains the letters already | The shop's description says something about the versions already. The app leaves it as it is. If it does not say what each letter stands for, change it in Shopify. |
 | `version_lines_not_added` | Lines of the letters not added | The lines of the letters are not added, because the German description in the shop belongs to an earlier English one. Bring it up to date in Shopify. Press "Read the shop (dry run)". If it finds something to write, press "Push into the shop…" and confirm. |
+| `version_lines_removed` | Lines of the letters not in the shop | The app sent the lines of the letters once, but the shop's English and German descriptions do not have them now. The app does not add them a second time. If you want them there, take the release back under "What the letters stand for" and release them again. |
 | `version_lines_release_outdated` | Released lines no longer fit | The lines of the letters changed after they were released, or they cannot be sent now, so none is added. Look at them under "What the letters stand for" and release them again. |
 | `version_lines_not_confirmed` | Lines of the letters left out | The lines of the letters are left out: only a push from this page adds them. |
 | `description_rewritten` | Description saved in another form | The shop changed the form of the description when it saved it. Its words are the same. |

@@ -1831,7 +1831,15 @@ Read `docs/SHOPIFY.md` first.
   * a write that leaves a language the shop has the description in, published
     or not, outdated, without its lines, or with the prepared text instead of
     the shop's own words;
-  * a block somebody took out in Shopify, added again without a new release.
+  * a second addition for a language under one release: once the app sent the
+    block for it, also where the answer was lost, or a reading saw it there,
+    only a new release allows it again
+    (`Imports::VersionLineRelease#done`, written before the block is sent);
+    nor a rule that tells from the steps of a push what happened;
+  * an activation of a draft that lacks released lines, also where no push
+    can add them;
+  * a narrower reading of what names a letter without an example in the spec:
+    in doubt a text names it, and a person is told.
 * **A draft is activated by a run of its own, and only as it was planned**
   (owner, 2026-12-10). `Shopify::Push` with `activate` sends the status
   `ACTIVE` and nothing else, in the task, in `ShopPushJob` (alone, or as
