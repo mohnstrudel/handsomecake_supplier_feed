@@ -22,5 +22,9 @@ Rails.application.config.filter_parameters += [
   # StoreMate's exports as a person uploads them (#107): the files, whose
   # names Rails would log with the parameters, and the names of StoreMate's
   # warehouses.
-  /\A(purchases_file|sales_file|warehouses)\z/
+  /\A(purchases_file|sales_file|warehouses)\z/,
+  # The line a person pastes on the page "Stock file" (#51): meant is a
+  # header, but a row of data could be pasted by mistake. The line is no
+  # secret once it was taken; the names of its columns are then in the table.
+  /\Aheader_line\z/
 ]

@@ -112,8 +112,9 @@ it works.
 | `app/services/stock/`, `app/services/stock/storemate/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `storemate_upload.rb`, `storemate_purchase.rb`, `storemate_warehouse.rb`, `app/controllers/admin/storemate_uploads_controller.rb`, `storemate_warehouses_controller.rb`, `app/views/admin/storemate_uploads/`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `NotFoundCheck` (a listing that was not found, read again once an answer counts), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`); StoreMate's purchases export as a person uploads it (`Storemate::Export`, `Units`, `UnlinkedSales`, `Table`, `Intake`, `Lock`: read in the request, kept without a customer's data; `Storemate::Holdings`: the free units per variant, for the page "Purchases" and the proposal at a take-over; tables `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
 | `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb`, `app/services/shopify/auto_preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. `AutoPreview`: the dry run a person's POST queues without a click (#97). `app/services/shopify/push_and_activate.rb`: "Push & activate" (#97), the dry run, the push and the activation of one product as one request, run by `ShopPushJob` with its clients; when it is offered, its steps and how each ends. |
-| `app/services/shopify/inventory.rb`, `app/jobs/shop_inventory_job.rb`, `app/models/shop_inventory_reading.rb`, `shop_inventory_item.rb`, `app/services/admin/inventory_list.rb`, `app/controllers/admin/shop_inventory_controller.rb`, `app/helpers/admin/inventory_helper.rb`, `app/views/admin/shop_inventory/` | The page "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's inventory"): `Shopify::Inventory` (every variant of the shop with its product, whether it sells without stock, and its numbers at the stock location: queries only, complete or an error), `ShopInventoryJob` (the reading a person's button queues, with a client built to read; it keeps a complete reading and nothing of another), tables `shop_inventory_readings` (one row a reading, kept) and `shop_inventory_items` (the variants of the complete one, replaced by the next), `Admin::InventoryList` (the one reader of the variants and of the reading the page shows: the rows, the tabs' numbers, the figures), and the page, whose controller asks the readings' table itself only for the reading under way and the last that was not kept. Nothing here writes to the shop, and nothing else reads what a reading stores. |
+| `app/services/shopify/inventory.rb`, `app/jobs/shop_inventory_job.rb`, `app/models/shop_inventory_reading.rb`, `shop_inventory_item.rb`, `app/services/admin/inventory_list.rb`, `app/controllers/admin/shop_inventory_controller.rb`, `app/helpers/admin/inventory_helper.rb`, `app/views/admin/shop_inventory/` | The page "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's inventory"): `Shopify::Inventory` (every variant of the shop with its product, whether it sells without stock, and its numbers at the stock location: queries only, complete or an error), `ShopInventoryJob` (the reading a person's button queues, with a client built to read; it keeps a complete reading and nothing of another), tables `shop_inventory_readings` (one row a reading, kept) and `shop_inventory_items` (the variants of the complete one, replaced by the next), `Admin::InventoryList` (the one reader of the variants and of the reading the page shows: the rows, the tabs' numbers, the figures), and the page, whose controller asks the readings' table itself only for the reading under way and the last that was not kept. Nothing here writes to the shop, and nothing else reads what a reading stores; the list hands it to the comparison and to the stock file, the next two rows. |
 | `app/services/older_products/`, `app/models/older_product_decision.rb`, `vendor_decision.rb`, `shop_product_sighting.rb`, `app/controllers/admin/inventory_decisions_controller.rb`, `inventory_vendors_controller.rb`, `app/helpers/admin/older_products_helper.rb`, `app/views/admin/shop_inventory/_comparison.html.erb`, `_verdict.html.erb`, `app/views/admin/inventory_vendors/` | The shop's older products compared with the supplier's catalogue (#51, the second pull request of its revised plan; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): `Fit` (what a shop title and a card's title say, and whether a card is of the studio, near the name or fits the whole title; pure), `Catalogue` (the basis of two complete walks, the cards the catalogue shows, the studios it has ever shown), `Classes` (the class of each product with its reason, worked out anew each time and stored nowhere: still listed, no longer listed, not clear, left out, not this supplier's), `Decisions` (the one writer of a person's words), tables `older_product_decisions` and `vendor_decisions` (rows only added; the latest of a product or a vendor holds) and `shop_product_sightings` (when a reading first found a product), the panel and the verdict of the page "Shop inventory" with their words (`Admin::OlderProductsHelper`), the save of a page's decisions, and the vendors' page. `Admin::InventoryList` hands the comparison the reading's products and takes the classes back for its tabs. Nothing here writes to the shop, asks a model or sends a request. |
+| `app/services/inventory_files/`, `app/services/stock/storemate/shop_units.rb`, `app/models/inventory_file.rb`, `inventory_file_row.rb`, `inventory_header.rb`, `inventory_confirmation.rb`, `app/controllers/admin/inventory_files_controller.rb`, `app/helpers/admin/inventory_files_helper.rb`, `app/views/admin/inventory_files/` | The stock file (#51, the third pull request of its revised plan; docs/SHOPIFY.md, "The stock file"): the CSV a person downloads and imports in Shopify, which sets the products classed "no longer listed" to the owner's own free units, otherwise to 0. `Plan` (which variants, which numbers, what is left out and why, what holds a file back; from `Admin::InventoryList`, `Stock::Storemate::Holdings` and the database), `Maker` (the one writer of a file and of a person's "I have looked": every condition again, under locks), `Csv` (the columns and the cells; pure), `Header` (the first line of the shop's own export, as a person pastes it; pure), `Reversal` (the undo of a file), `Check` (what a later reading says about the latest file; the job of the reading calls it), `Refused` (why there is no file), `Stock::Storemate::ShopUnits` (the owner's units of every variant of the shop, and where they are in doubt), tables `inventory_files`, `inventory_file_rows`, `inventory_headers` and `inventory_confirmations`, and the pages with their words. Nothing here writes to the shop, sends a request or queues a job. |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/imports/decisions.rb`, `correction_form.rb`, `app/controllers/admin/preparations_controller.rb`, `imports_controller.rb`, `franchises_controller.rb`, `app/jobs/product_preparation_job.rb` | A person's work on prepared products: `Imports::Decisions` (the only way a decision is made, logged), the form values, the admin tabs, and the job a run is queued as. |
@@ -1724,7 +1725,8 @@ Read `docs/SHOPIFY.md` first.
     `shop_inventory_items`; #51): complete or not kept, replaced by the
     next, and read by that list alone, which hands the reading's products
     to the comparison with the supplier's catalogue (the rule on the older
-    products below). No plan, dry run, write, link or
+    products below) and its variants to the stock file, which a person
+    imports (the rule after it). No push plan, dry run, write, link or
     take-over reads it, and `Shopify::ExistingProducts` never does
     (`spec/services/shopify/inventory_readers_spec.rb`). A person starts
     such a reading; do not add one on a schedule, a second reader of its
@@ -1930,8 +1932,8 @@ Read `docs/SHOPIFY.md` first.
   since (`products`, read only), by their titles alone (`OlderProducts::Fit`:
   studios by `Imports::Names.studio_key`, names by their words and
   `Imports::Successors::Titles`), and works the classes out anew for every
-  request: nothing stores a class. "No longer listed" will set stock to 0
-  (the file of the next pull request), so the code says it only where all
+  request: nothing stores a class. "No longer listed" sets stock to 0
+  (the stock file, the next rule), so the code says it only where all
   of this holds: two complete walks of the last 30 days that bear it
   (`CatalogWalk.absence_walks`); a title of the form "… | by Studio" whose
   studio is the vendor; a studio a walk has ever kept a card of under that
@@ -1996,6 +1998,55 @@ Read `docs/SHOPIFY.md` first.
     the database, and a walk and a reading start as they did;
   * a word in the glue, studio or material words (`Fit::DESCRIPTION`), or a
     form of title, without an example in `spec/services/older_products/fit_spec.rb`.
+* **The stock file is a person's import** (owner, 2026-12-23, as the
+  revised plan of #51 gives it; docs/SHOPIFY.md, "The stock file"): made
+  from a complete reading and the classes, downloaded, never sent by the
+  app. `On hand (new)` is the owner's free units plus committed plus
+  unavailable, `On hand (current)` the reading's, a row only where they
+  differ. `InventoryFiles::Maker` checks every condition when the file is
+  made, under locks and from one reading, and again at the download. As
+  built: a reading and an export of StoreMate of at most 24 hours; a
+  variant whose units are in doubt is left out with its reason and keeps
+  its number; every unit that names no product of the shop is looked at by a
+  person, page by page, before any file; the columns have the names of the
+  shop's own export, whose first line a person pastes; the whole file waits
+  for a try with one product that the next reading found as the file said,
+  and for a person who looked through the class and at the listings the app
+  cannot read. Do not add
+  * a row for a variant the import keeps, for a product that is not classed
+    "no longer listed", or for another supplier's;
+  * a file without `On hand (current)`, or with another number there than
+    the reading's;
+  * an upload to Shopify by the app, a request, a job or a schedule for it;
+  * a class "no longer listed" from fewer than two complete walks, from a
+    model or from a score; a vendor marked by code;
+  * a 0 for a variant whose units are not known: no export, one that is
+    old, half loaded or has a warehouse without a decision gives no file,
+    and a doubt of `Stock::Storemate::ShopUnits::DOUBTS` no row;
+  * a unit of the owner's from an export older than the reading, or without
+    the file of sold and not linked units, or with one that has its header
+    alone and no person's word for that upload;
+  * a way around the try or a person's look, one of the two given by code,
+    or one that goes on counting for another shop, another location, other
+    columns or names of them (`Csv::FORMAT`, `Header#columns`), after a
+    later try that failed or an undo of it, or for an entry the person was
+    not shown, one that has more units by now included;
+  * a save that says a person looked at more than the page showed, or a
+    look at units before the shop was read completely;
+  * a spelling of a column that is not the shop's export's, a guess for one
+    that is missing there, or a row of data kept, shown or logged from what
+    was pasted;
+  * a condition that only the page checks, or an age as a setting;
+  * a cell changed so that a spreadsheet program does not run it: the row
+    is left out and named; or a column that is always empty and that
+    Shopify takes from a file (`Bin name`, `HS Code`, `COO`);
+  * a file, a row or a confirmation changed or deleted, but for what a
+    later reading found and a person's word about it (`InventoryFile`,
+    `Check`);
+  * an undo that puts a number back where the shop has another than the
+    file's, or for a variant the import keeps by now;
+  * a class, a decision, a link, a purchase or a stock entry from a file or
+    its check.
 * **StoreMate's export is counted unit by unit, and a person confirms it**
   (#107; docs/SHOPIFY.md, "StoreMate's export"). A unit is free where no
   sale is linked to it and its warehouse counts; the warehouse for goods
@@ -2017,7 +2068,8 @@ Read `docs/SHOPIFY.md` first.
   * a match by title, by a SKU two variants have or one of another product
     of the shop than the row names, or of a deactivated variant;
   * units sold without a variant subtracted by code, without the owner's
-    word, or a proposal where a warehouse has no decision;
+    word, or a proposal where a warehouse has no decision (the stock file
+    subtracts none either: it leaves the variant out);
   * a purchase, a take-over, a stock entry, a push, a job, a run or a
     request from an upload or its confirmation;
   * an upload on a schedule, or a reading of StoreMate by itself (#21).

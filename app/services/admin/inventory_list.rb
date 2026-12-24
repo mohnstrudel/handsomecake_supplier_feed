@@ -20,6 +20,9 @@ module Admin
   # tabs, a filter by the reason a product is not clear, the verdict beside
   # each product, and the vendors of the vendors' page. The classes are
   # worked out anew for every request and stored nowhere.
+  #
+  # The stock file is worked out from the list as well (#variants and the
+  # comparison, handed to InventoryFiles; docs/SHOPIFY.md, "The stock file").
   class InventoryList
     # The classes of the comparison, each with its words, in the order of their tabs.
     CLASS_WORDS = {
@@ -65,6 +68,20 @@ module Admin
     end
 
     Figures = Data.define(:products, :variants, :kept, :continuing, :untracked, :without_stock, :not_stocked)
+
+    # A variant of the reading as the stock file takes it
+    # (InventoryFiles::Plan), with whether the import keeps its stock or
+    # knows its product.
+    Variant = Data.define(:product_id, :variant_id, :handle, :title, :position, :sku, :options, :policy, :tracked, :stocked, :available, :on_hand, :committed, :kept, :linked) do
+      def continues? = policy == "CONTINUE"
+      # What is on hand and neither available nor committed (damaged, set aside, …); nil where the location does not stock the variant.
+      def unavailable = (on_hand - available - committed if stocked)
+      def option_values
+        values = options.filter_map { |option| option["value"] }
+        values.join(" / ") unless values == [ "Default Title" ] || values.empty?
+      end
+    end
+    VARIANT_COLUMNS = %i[shopify_product_id shopify_variant_id handle product_title position sku options inventory_policy tracked stocked available on_hand committed].freeze
 
     # A vendor of the compared products, for the vendors' page: how many of
     # them it has, how many cards the catalogue shows of the studio (nil
@@ -131,6 +148,16 @@ module Admin
     # products the import does not know: the reading's products, handed to
     # OlderProducts::Classes with the catalogue as it stands.
     def comparison = @comparison ||= OlderProducts::Classes.new(shop_products, catalogue: OlderProducts::Catalogue.of_shop)
+
+    # Every variant of the reading, whatever the filters: what the stock file
+    # and the check after its import are worked out from (InventoryFiles).
+    def variants
+      @variants ||= begin
+        kept = kept_variants.pluck(:shopify_variant_id).to_set
+        linked = ShopProduct.pluck(:shopify_product_id).to_set
+        items.order(:id).pluck(*VARIANT_COLUMNS).map { |row| Variant.new(*row, kept.include?(row[1]), linked.include?(row[0])) }
+      end
+    end
 
     # The vendors of the compared products, and those a word holds for, by their names.
     def vendors

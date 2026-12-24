@@ -42,6 +42,9 @@ RSpec.describe "The frame of the admin interface", type: :request do
     "admin/shop#confirm" => "Products",
     "admin/shop_inventory#show" => "Shop inventory",
     "admin/inventory_vendors#show" => "Shop inventory",
+    "admin/inventory_files#index" => "Shop inventory",
+    "admin/inventory_files#show" => "Shop inventory",
+    "admin/inventory_files#units" => "Shop inventory",
     "admin/sync_runs#index" => "Supplier syncs",
     "admin/sync_runs#show" => "Supplier syncs",
     "admin/import_runs#index" => "Scheduled runs",
@@ -57,7 +60,10 @@ RSpec.describe "The frame of the admin interface", type: :request do
   }.freeze
 
   # GET routes under /admin that are no page of the frame, each with its reason.
-  OUTSIDE = { "admin/sessions#new" => "the sign-in page: its own layout, no navigation" }.freeze
+  OUTSIDE = {
+    "admin/sessions#new" => "the sign-in page: its own layout, no navigation",
+    "admin/inventory_files#download" => "a stock file as a download, no page (#51)"
+  }.freeze
 
   let(:admin) { create_owner(email: "anna.schmidt@example.com", password: AdminHelpers::ADMIN_PASSWORD) }
   let(:supplier) { create(:fnc_supplier) }
@@ -91,6 +97,16 @@ RSpec.describe "The frame of the admin interface", type: :request do
     [ listing, prepared.reload, ShopPush.sole ]
   end
 
+  # A stock file as it was kept (#51).
+  def stock_file(upload)
+    reading = store_inventory([ inventory_row(1) ])
+    file = InventoryFile.create!(kind: "one_product", made_by: "owner@example.com", shop_domain: reading.shop_domain, format: InventoryFiles::Csv::FORMAT, reading: reading, header: export_header, storemate_upload: upload,
+                                 location_id: reading.location_id, location_name: reading.location_name, rows_count: 1)
+    file.rows.create!(shopify_product_id: "gid://shopify/Product/1", shopify_variant_id: "gid://shopify/ProductVariant/1", handle: "made-up-hero-1", product_title: "Made-up Hero",
+                      free_units: 0, available: 2, committed: 0, unavailable: 0, on_hand_current: 2, on_hand_new: 0)
+    file
+  end
+
   # The address of every page, by controller and action.
   def addresses
     listing, _prepared, dry_run = prepared_with_dry_run
@@ -110,6 +126,9 @@ RSpec.describe "The frame of the admin interface", type: :request do
       "admin/shop#confirm" => "#{push_admin_product_shop_path(listing)}?preview=#{dry_run.id}",
       "admin/shop_inventory#show" => admin_shop_inventory_path,
       "admin/inventory_vendors#show" => admin_shop_inventory_vendors_path,
+      "admin/inventory_files#index" => admin_shop_inventory_files_path,
+      "admin/inventory_files#units" => units_admin_shop_inventory_files_path,
+      "admin/inventory_files#show" => admin_shop_inventory_file_path(stock_file(upload)),
       "admin/sync_runs#index" => admin_sync_runs_path,
       "admin/sync_runs#show" => admin_sync_run_path(run),
       "admin/import_runs#index" => admin_import_runs_path,

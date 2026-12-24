@@ -127,6 +127,26 @@ Rails.application.routes.draw do
       # Both write the two tables of those words and nothing else.
       resource :vendors, only: %i[show update], controller: "inventory_vendors"
       resource :decisions, only: :create, controller: "inventory_decisions"
+      # The file for Shopify's own inventory import (#51; docs/SHOPIFY.md,
+      # "The stock file"): made here, downloaded and imported by a person.
+      # Nothing here sends it anywhere or writes to the shop.
+      resources :files, only: %i[index show create], controller: "inventory_files" do
+        collection do
+          # The units of StoreMate no product of the shop is found for, page by page.
+          get :units
+          # A person looked at what the code cannot decide.
+          post :looked_at
+          # The first line of the shop's own export: how it spells the columns.
+          post :header
+        end
+        member do
+          get :download
+          # The file that puts back what was there before this one.
+          post :reverse
+          # A person says why other variants changed since the file was made.
+          post :confirm_others
+        end
+      end
     end
     # The scheduled runs of the import, as they recorded themselves. Nothing
     # here starts one: Heroku Scheduler does, in the stage the owner set.

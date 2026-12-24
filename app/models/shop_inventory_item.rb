@@ -8,7 +8,8 @@
 # the variant at another location only (stocked: false).
 #
 # Never changed once written; deleted when a later reading replaces its
-# reading. Read by the page "Shop inventory" alone (Admin::InventoryList).
+# reading. Read by the page "Shop inventory" alone (Admin::InventoryList),
+# which hands the variants to the stock file (InventoryFiles).
 class ShopInventoryItem < ApplicationRecord
   belongs_to :reading, class_name: "ShopInventoryReading", foreign_key: :shop_inventory_reading_id, inverse_of: :items
 

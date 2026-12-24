@@ -1,0 +1,26 @@
+<%# locals: (header:) -%>
+<%# How the shop's own export spells its columns: a person pastes its first line once (InventoryFiles::Header). -%>
+<section class="card mt-5" id="columns">
+  <h2 class="card-title">Your shop's columns</h2>
+  <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+    <% if header %>
+      <p class="note note-success">Saved by <%= header.saved_by %> <%= timestamp(header.created_at) %>. The file uses the names of your own export.</p>
+    <% else %>
+      <p class="max-w-3xl">Shopify finds the columns of a file by their names. So that they are spelled as in your shop, paste the first line of an export of yours once.</p>
+    <% end %>
+    <%= tag.details open: header.nil? do %>
+      <summary class="cursor-pointer font-semibold"><%= header ? "Paste another line" : "Paste the first line" %></summary>
+      <ol class="mt-2 max-w-3xl list-decimal space-y-1 pl-5">
+        <li>In Shopify, open Products › Inventory, click “Export”, choose “All states” and “All variants”.</li>
+        <li>Open the file and copy its first line, the one with the names of the columns. In Excel or Numbers, copy the first row, and do not save the file there.</li>
+        <li>Paste it here.</li>
+      </ol>
+      <%= form_with url: header_admin_shop_inventory_files_path, method: :post, class: "mt-3 max-w-3xl space-y-2" do %>
+        <label class="field-label">First line of the export
+          <%= text_area_tag :header_line, nil, rows: 3, class: "field mt-1 block w-full font-mono text-xs", id: nil, required: true, spellcheck: false, autocomplete: "off" %></label>
+        <%= tag.button "Save the names", type: "submit", class: "btn #{header ? 'btn-secondary' : 'btn-primary'}" %>
+        <p class="text-xs text-muted">Only the names of the columns are kept. A line with products is refused.</p>
+      <% end %>
+    <% end %>
+  </div>
+</section>

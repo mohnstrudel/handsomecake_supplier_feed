@@ -1,0 +1,16 @@
+<%# locals: (plan:) -%>
+<%# The class the file is made from: a person looks through it before the whole file. -%>
+<% count = plan.no_longer_listed.size %>
+<section class="card mt-5" id="looked-at-products">
+  <h2 class="card-title">The products it is about</h2>
+  <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+    <p class="max-w-3xl"><%= pluralize(number_with_delimiter(count), "product") %> <%= count == 1 ? "is" : "are" %> “No longer listed”. A product that is there by mistake would stop selling. Look through <%= link_to "the list", admin_shop_inventory_path(tab: "no_longer_listed", anchor: "list"), class: "underline" %> before you make the whole file, and leave out what does not belong there.</p>
+    <% if plan.looked_at?("products") %>
+      <% row = InventoryConfirmation.latest("products") %>
+      <p class="note note-success"><%= row.confirmed_by %> looked through <%= pluralize(number_with_delimiter(row.shown_count), "product") %> <%= timestamp(row.created_at) %>. This counts until another product is added to the list.</p>
+    <% else %>
+      <%= button_to "I have looked through #{count == 1 ? 'this product' : "these #{number_with_delimiter(count)} products"}", looked_at_admin_shop_inventory_files_path,
+            params: { kind: "products", digest: InventoryFiles::Maker.digest(plan.shown("products")) }, class: "btn btn-secondary" %>
+    <% end %>
+  </div>
+</section>

@@ -17,7 +17,12 @@ RSpec.describe "The readers of the shop's stored inventory" do
   # page's too (#51, the second pull request): its two actions and the
   # vendors' page ask the list, which hands the comparison the products.
   COMPARISON = %w[app/controllers/admin/inventory_decisions_controller.rb app/controllers/admin/inventory_vendors_controller.rb app/helpers/admin/older_products_helper.rb].freeze
-  VIEWS = %r{\Aapp/views/admin/(shop_inventory|inventory_vendors)/}
+  # The stock file (#51, the third pull request) is worked out from the list,
+  # and the job asks what a reading says about the latest one. Its writer
+  # holds the reading the list has; its rows name the reading they rest on.
+  STOCK_FILE = %w[app/controllers/admin/inventory_files_controller.rb app/helpers/admin/inventory_files_helper.rb].freeze
+  STOCK_FILE_MODELS = %w[app/models/inventory_file.rb app/models/inventory_file_row.rb app/models/inventory_confirmation.rb app/models/inventory_header.rb].freeze
+  VIEWS = %r{\Aapp/views/admin/(shop_inventory|inventory_vendors|inventory_files)/}
 
   def sources
     @sources ||= %w[app lib config db/seeds.rb].flat_map { |root| File.file?(Rails.root.join(root)) ? [ Rails.root.join(root) ] : Rails.root.glob("#{root}/**/*.{rb,erb,rake,yml,js}") }
@@ -37,7 +42,9 @@ RSpec.describe "The readers of the shop's stored inventory" do
   it "finds the stored rows named by the page's own files and by no other" do
     stored = naming(/ShopInventoryReading|ShopInventoryItem|shop_inventory_readings|shop_inventory_items/)
 
-    expect(without_views(stored)).to eq([ CONTROLLER, JOB, *MODELS, LIST ].sort)
+    expect(without_views(stored)).to eq([ CONTROLLER, JOB, *MODELS, LIST, "app/models/inventory_file.rb" ].sort)
+    # The file's row names its reading, and reads nothing of it.
+    expect(sources.fetch("app/models/inventory_file.rb").scan(/^.*ShopInventoryReading.*$/)).to all(match(/\A  belongs_to /))
   end
 
   it "has one reader of the variants a reading stores: the page's list" do
@@ -47,7 +54,8 @@ RSpec.describe "The readers of the shop's stored inventory" do
   end
 
   it "has one caller of the list, of the job and of the reading of the shop" do
-    expect(without_views(naming(/InventoryList/))).to eq([ CONTROLLER, *COMPARISON, LIST ].sort)
+    expect(without_views(naming(/InventoryList/))).to eq([ CONTROLLER, *COMPARISON, LIST, JOB, STOCK_FILE.first ].sort)
+    expect(sources.fetch(JOB).scan(/^.*InventoryList.*$/).map(&:strip)).to eq([ "InventoryFiles::Check.note!(Admin::InventoryList.new({}, reading: reading)) if kept" ])
     expect(naming(/ShopInventoryJob/)).to eq([ CONTROLLER, JOB ].sort)
     expect(naming(/Shopify::Inventory\b|\bInventory\.new/)).to eq([ JOB ])
     expect(sources.fetch(CONTROLLER).scan(/ShopInventoryJob\.\w+/)).to eq(%w[ShopInventoryJob.perform_later])
@@ -61,10 +69,21 @@ RSpec.describe "The readers of the shop's stored inventory" do
   end
 
   it "keeps the reading out of everything that plans, writes, links or takes over" do
-    writers = sources.keys.grep(%r{\Aapp/services/(shopify|stock|imports|discounts|seal|reports|daily|ops)/|\Aapp/jobs/|\Alib/tasks/|\Aapp/models/}) - [ READING, JOB, *MODELS ]
+    writers = sources.keys.grep(%r{\Aapp/services/(shopify|stock|imports|discounts|seal|reports|daily|ops)/|\Aapp/jobs/|\Alib/tasks/|\Aapp/models/}) - [ READING, JOB, *MODELS, *STOCK_FILE_MODELS ]
 
     expect(writers.size).to be > 100
     writers.each { |path| expect(sources.fetch(path)).not_to match(/ShopInventory|shop_inventory|InventoryList|Shopify::Inventory\b/), path }
+  end
+
+  it "keeps the stock file out of everything that writes to the shop: no caller but its page, and the job for the check" do
+    files = sources.keys.grep(%r{\Aapp/services/inventory_files/})
+
+    expect(files.size).to eq(7)
+    expect(without_views(naming(/InventoryFiles::|InventoryFile\b|InventoryFileRow|InventoryConfirmation|InventoryHeader|inventory_files\b/)) - files)
+      .to eq([ JOB, *STOCK_FILE.first(1), *STOCK_FILE_MODELS, "app/helpers/admin/navigation_helper.rb", "config/routes.rb" ].sort)
+    (files + STOCK_FILE + STOCK_FILE_MODELS + %w[app/services/stock/storemate/shop_units.rb]).each do |path|
+      expect(sources.fetch(path)).not_to match(/allow_mutations|allow_writes|Mutations|mutation\b|Seal::|Http::Client|Shopify::Client|perform_later|perform_now|StockEntry|Purchase\.(create|new)|ShopPush/), path
+    end
   end
 
   it "builds no writing client and sends no document that changes the shop" do

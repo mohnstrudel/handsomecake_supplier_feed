@@ -228,7 +228,8 @@ RSpec.describe OlderProducts::Decisions do
     end
 
     it "has two callers, the two actions of the page, and each writes nothing else and starts nothing" do
-      callers = sources.select { |_, text| code(text).include?("OlderProducts::Decisions") }.keys
+      # The stock file names the lock alone: no decision is written while a file is made.
+      callers = sources.select { |_, text| code(text).gsub("OlderProducts::Decisions::LOCK", "").include?("OlderProducts::Decisions") }.keys
 
       expect(callers).to eq(%w[app/controllers/admin/inventory_decisions_controller.rb app/controllers/admin/inventory_vendors_controller.rb])
       (%w[app/services/older_products/decisions.rb app/services/older_products/classes.rb app/services/older_products/catalogue.rb app/services/older_products/fit.rb] +
