@@ -215,6 +215,15 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
       expect(prepared.review_reasons.map { |entry| entry["code"] }).to eq(%w[translation_refused])
       expect(asked.size).to eq(2)
     end
+
+    it "asks no second time where there was no line in the question" do
+      pipeline(->(_body) { openai_http(openai_refusal) })
+      prepared = run(named)
+
+      expect(prepared.review_reasons.map { |entry| entry["code"] }).to eq(%w[translation_refused])
+      expect(asked.size).to eq(1)
+      expect(AiRequest.where(purpose: "translation").count).to eq(1)
+    end
   end
 
   describe "a person's words" do

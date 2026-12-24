@@ -146,6 +146,14 @@ RSpec.describe Imports::Decisions, "version lines" do
       expect(decisions.correct_version_lines({}, "de" => { "A" => "Der Alte" })).to be(true)
       expect(line.reload.translation_outdated?("de")).to be(false)
       expect(line.reload.translation("de")).to eq("Der Alte")
+      decisions.correct_version_lines("A" => "The eldest")
+      expect(decisions.correct_version_lines({}, "de" => { "A" => "" })).to be(true)
+      expect(line.reload.translations).to eq("fr" => { "text" => "Le Tokomaki", "of" => "Tokomaki" })
+    end
+
+    it "is at most 80 characters long, whoever writes it" do
+      expect(PreparedVersionLine.new(prepared_product: prepared, label: "B", translations: { "fr" => { "text" => "T" * 80, "of" => "x" } })).to be_valid
+      expect(PreparedVersionLine.new(prepared_product: prepared, label: "B", translations: { "fr" => { "text" => "T" * 81, "of" => "x" } })).not_to be_valid
     end
 
     it "empties one: the English words stand there, and the empty field is the person's" do

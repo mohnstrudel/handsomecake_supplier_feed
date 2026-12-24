@@ -441,6 +441,7 @@ RSpec.describe Imports::VersionLines, "the line of an Exclusive that comes from 
   it "says nothing where the supplier words the tiers itself, offers another number of choices, or offers no second option" do
     worded = rule(given("Regular", "EX"), tier: %w[Regular EX], option: "Edition")
     expect(worded.pair_sets).to be_nil
+    expect(worded.extra).to be_nil
     expect(worded.lines.map(&:label)).to eq(%w[A B])
 
     choices = rule(given("No", "Extra bust"), tier: [ "No", "Extra bust", "Extra head" ])

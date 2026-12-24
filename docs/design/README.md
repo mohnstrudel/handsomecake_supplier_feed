@@ -541,8 +541,9 @@ successor panel, the section "Shop", the steps and the supplier's listings
   #117): under the descriptions, only for a product one of whose variants
   holds a letter. A card with a row per label ("A", "B", "Combo",
   "Exclusive") and in it one `field` per language: the English one, whose
-  label is the letter, then "German" and "French"; three beside each other
-  from 64 rem, below it one under the other. Beside each label the origin
+  label is the letter, across the card, and
+  below it "German" and "French", beside each other from 40 rem and one
+  under the other on a phone, so that a line of some length is read whole. Beside each label the origin
   mark (a star at a translated line, none at an English one: no model
   writes it; a lock with "Unlock" at a person's), under each field a line
   of muted text that says where it is from. An empty field of another
