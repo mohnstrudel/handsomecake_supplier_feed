@@ -186,6 +186,17 @@ module Admin
       redirect_to admin_product_preparation_path(@product), notice: [ notices.fetch(params[:state]), reading ].compact.join(" ")
     end
 
+    # Main or side for this product alone, or as its franchise again
+    # (#121). Nothing is run for it and nothing is sent.
+    def standing
+      changed = decisions.set_standing(text_param(:standing))
+      return redirect_to(admin_product_preparation_path(@product, anchor: "field-franchise"), notice: "Nothing was changed.") unless changed
+
+      reading = Imports::Standing.of(@prepared.reload)
+      said = @prepared.standing ? "This product now counts as a #{reading.value} product, whatever its franchise is." : "This product follows its franchise again: it counts as a #{reading.value} product."
+      redirect_to admin_product_preparation_path(@product, anchor: "field-franchise"), notice: "#{said} A dry run you made before must be made again before you push."
+    end
+
     def review
       if params[:state] == "flag"
         decisions.flag(text_param(:note))

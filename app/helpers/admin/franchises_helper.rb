@@ -77,6 +77,16 @@ module Admin
       row.push&.created? && row.entry.present? && row.entry.name != row.franchise.name
     end
 
+    # What the form preselects for a franchise nobody sorted, and from
+    # what (#121): the number of the shop's products of it in the latest
+    # reading. A hint, in words that say so.
+    def standing_proposal(row)
+      proposed = row.proposed_standing
+      return "Proposed: #{proposed}. The shop's products of it are not known here." if row.shop_products.nil?
+
+      "Proposed: #{proposed}. The shop has #{pluralize(row.shop_products, 'product')} of it."
+    end
+
     private
 
     # The entry's row comes from a reading of the shop, not from the

@@ -29,6 +29,9 @@ module Imports
     # an image (#place_image), never with a correction.
     PLACES = { "first" => "first_image_sha256", "second" => "second_image_sha256" }.freeze
 
+    # What the log says where a product has no standing of its own (#121).
+    AS_FRANCHISE = "as its franchise".freeze
+
     # What a join the import makes by itself may rest on (Successors::Verdict).
     AUTOMATIC_CARRIERS = %w[same_title identical_photos similar_photos model].freeze
 
@@ -137,6 +140,13 @@ module Imports
     end
 
     # decision: "approved", "excluded" or nil to take a decision back.
+    #
+    # The decision is about the reviewed file. An image that was held back
+    # was not looked at while its file changed (Ai::Tasks::ReviewGallery):
+    # where nothing says that the file is still the reviewed one, an image
+    # that becomes approved is due for the content review again, which
+    # judges the file that is there now. Nothing is created until then
+    # (Imports::Pipeline#due_for_creation).
     def decide_image(image, decision)
       own!(image, @prepared.images)
       raise Error, (decision == "approved" && image.approval_refusal) || "Unknown decision." unless image.decision_allowed?(decision)
@@ -146,7 +156,9 @@ module Imports
 
         image.decide(decision, by: @by).save!
         freed = free_place(image)
-        { "image" => image.product_image_id, "sha256" => image.sha256, "decision" => decision || "withdrawn", "reviewed" => image.reviewed_status, "freed" => freed }.compact
+        again = image.approved? && !Images::ReviewedFile.unchanged?(image, image.product_image)
+        @prepared.steps.where(name: Steps::ReviewImages.step_name).update_all(input_fingerprint: nil) if again
+        { "image" => image.product_image_id, "sha256" => image.sha256, "decision" => decision || "withdrawn", "reviewed" => image.reviewed_status, "freed" => freed, "review_again" => (true if again) }.compact
       end
     end
 
@@ -221,6 +233,24 @@ module Imports
         was = @prepared.hold
         @prepared.update!(hold: nil, hold_note: nil)
         { "was" => was }
+      end
+    end
+
+    # Sets the product apart from its franchise (#121): "main" or "side",
+    # or nil for "as its franchise" again. A person's word alone: no step
+    # writes it, it is no prepared field and has no lock, like a hold. It is
+    # in no step's input and is never sent to the shop; Imports::Standing
+    # reads it. Returns whether anything changed.
+    def set_standing(standing)
+      standing = standing.to_s.strip.presence
+      raise Error, "Choose \"as its franchise\", main or side." unless standing.nil? || Standing::VALUES.include?(standing)
+
+      change("set_standing") do
+        was = @prepared.standing
+        next nil if was == standing
+
+        @prepared.update!(standing: standing)
+        { "standing" => standing || AS_FRANCHISE, "was" => was || AS_FRANCHISE }
       end
     end
 
@@ -752,6 +782,11 @@ module Imports
       field = PLACES.values.find { |name| @prepared.public_send(name) == image.sha256 } or return nil
       release_place(field)
       @prepared.save!
+      # The step's record no longer says what the product has: it chooses
+      # again, also where its input is back to what it was (the decision
+      # taken back before a run), and no wait brings the record back as it
+      # was (Imports::Pipeline, a record that only waited).
+      @prepared.steps.where(name: STEP_OF.fetch(field)).update_all(input_fingerprint: nil)
       PLACES.key(field)
     end
 

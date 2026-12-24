@@ -67,6 +67,13 @@ RSpec.describe "Creating a product while its version lines are due" do
       expect(described_class::CREATED_WITH - described_class::STEP_NAMES).to be_empty
     end
 
+    it "names the lines before the content review where both are due (#120)" do
+      lettered.supplier_product.images.first.update!(content_hash: "another")
+
+      expect([ pipeline(lettered).due?("version_lines"), pipeline(lettered).due?("image_review") ]).to eq([ true, true ])
+      expect(pipeline(lettered).due_for_creation).to eq("version_lines")
+    end
+
     it "asks about that step alone: whatever is due before it, and without reading another step's input" do
       first = described_class::STEP_NAMES.first
       lettered.steps.find_by!(name: first).update_columns(input_fingerprint: "0" * 64)
@@ -188,9 +195,9 @@ RSpec.describe "Creating a product while its version lines are due" do
       expect(check.summary["would_create"]).to eq(1)
     end
 
-    it "names the reason on the pages that count them, and asks it last" do
+    it "names the reason on the pages that count them, and asks it last but for a side product's turn" do
       expect(described_class::LABELS.fetch("preparation_due")).to eq("its preparation is due")
-      expect(described_class::CODES.last).to eq("preparation_due")
+      expect(described_class::CODES.last(2)).to eq(%w[preparation_due side_distance])
       expect(described_class.filters).to include("preparation_due")
       # Another reason comes first: the step's input is read only for a product nothing else holds back.
       preview = own_dry_run(lettered, status: "blocked", problems: [ { "code" => "sku_in_shop", "detail" => "…", "blocks" => true } ])

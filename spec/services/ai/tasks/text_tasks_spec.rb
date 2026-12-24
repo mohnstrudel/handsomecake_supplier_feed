@@ -231,7 +231,7 @@ RSpec.describe Ai::Tasks do
         verdicts = gallery(%w[approved])
         changed = FakeWorkspace.new(files: { verdicts.first.image.id => "other bytes" })
 
-        expect { write_showing(verdicts, workspace: changed) }.to raise_error(Images::Error, /changed at the supplier after its content review/)
+        expect { write_showing(verdicts, workspace: changed) }.to raise_error(Images::ChangedError, /changed at the supplier after its content review/)
         expect(a_request(:post, AiHelpers::OPENAI_URL)).not_to have_been_made
         expect(AiRequest.count).to eq(0)
       end

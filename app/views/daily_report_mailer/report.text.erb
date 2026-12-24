@@ -253,7 +253,7 @@ The writes ended: <%= report_counts(drafts["write_stops"]) %>.
 <% end %>
 <% end %>
 <% if (waiting_drafts = drafts["waiting"]) %>
-Would be created now: <%= waiting_drafts["would_create"] %><%= "; waiting: #{report_counts(waiting_drafts['by_reason'])}" if waiting_drafts["by_reason"].present? %>.
+Would be created now: <%= waiting_drafts["would_create"] %><%= ". Waiting: #{report_draft_reasons(waiting_drafts['by_reason'])}" if waiting_drafts["by_reason"].present? %>.
 <% waiting_drafts.dig("next", "items").to_a.each do |item| %>
 * next: <%= report_line(item) %>
 <% end %>

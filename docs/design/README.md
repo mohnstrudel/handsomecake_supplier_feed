@@ -392,8 +392,9 @@ names itself (`data-cell`). The stylesheet chooses:
 3. a grid of cards where `<html>` carries `data-list="grid"`: two columns on
    a phone, as many of at least 200 px as fit elsewhere. A card shows the
    picture, the reason (Shop import) or what needs attention (catalog), the
-   name in two lines with the whole as its `title`, studio and franchise,
-   the price, the state, and one action; key, SKUs, the shop and the time
+   name in two lines with the whole as its `title`, studio and franchise
+   (and, in Shop import while a franchise is main, "main product" or "side
+   product", #121), the price, the state, and one action; key, SKUs, the shop and the time
    are on the product's page (`cards:hidden`). The order of a card is the
    stylesheet's (`cards:-order-*`): the keyboard reaches the name before the
    reason.
@@ -705,8 +706,8 @@ mockup does not show.
 
 One table of the directory, rebuilt with the tokens for #115: the franchise
 with its state, origin and number of products, its name and official name
-with its spellings and characters under them, its category, what the shop
-has, and what a person decides (a rename, a merge, "Confirm", and which
+with its spellings and characters under them, its category, main or side,
+what the shop has, and what a person decides (a rename, a merge, "Confirm", and which
 entry of the shop a franchise is).
 It reads the database only (`Admin::FranchiseList`); no request of the page
 contacts the shop.
@@ -714,8 +715,8 @@ contacts the shop.
 One markup in two layouts, chosen by the width of the card (`@container`,
 `@5xl:`), not of the window: a table with fixed columns where the card is
 64 rem wide or more (1440 px with the sidebar open), and narrower each
-franchise a block with its cells under one another, "Category" and "In the
-shop" under a small heading of their own. Nothing scrolls sideways at any
+franchise a block with its cells under one another, "Category", "Main or
+side" and "In the shop" under a small heading of their own. Nothing scrolls sideways at any
 width. The roles are written out (`role="table"`, `"row"`, `"cell"`), so
 that it stays a table for a screen reader, and the heading row is out of
 sight in the blocks, not out of reach.
@@ -723,6 +724,30 @@ sight in the blocks, not out of reach.
 * **Category**: the shop's category as text where the shop's products
   agree, otherwise a `<select>` of the shop's categories with "Save", and
   nothing to choose while the shop's entries were not read.
+* **Main or side** (#121): two radio buttons, "Main" and "Side", in a
+  `<fieldset>` whose legend names the franchise. They name the one form of
+  the table (`form="sorting-form"`), which stands above the table with its
+  one button, "Save the sorting", and holds nothing else; below a table of
+  more than eight rows the button stands a second time, for the same form.
+  Beside its radio buttons each row carries a hidden field of the same
+  form with what the page shows for it (`shown[<id>]`), so that a save
+  writes only what a person changed.
+  A franchise nobody sorted shows the badge "not sorted" and, in words, the
+  proposal the form preselects and the number it comes from; a sorted one
+  shows who chose it and when. A proposed franchise shows "chosen with
+  “Confirm”": its two radio buttons stand in the form of "Confirm". The
+  spec finds them by `data-standing`, `data-sorting-form`,
+  `data-not-sorted`, `data-proposal`, `data-sorted-by` and
+  `data-confirm-standing`. Above the form, one sentence says whether the
+  scheduled run keeps the distance of side products now and what to do
+  (`data-sorting-use`): no franchise is main yet; the run creates nothing
+  by itself at the moment, and why (its stage, no shop named, an
+  administrator's stop); or the rule. Once a franchise is main it adds
+  that a side product that waited 14 days stays a person's also if its
+  franchise is sorted as main afterwards, with a link to those products
+  in Shop import. A second sentence counts the franchises nobody sorted
+  that the form can save (`data-unsorted`), and a third the proposed ones,
+  which get main or side with "Confirm" (`data-sorted-with-confirm`).
 * **In the shop**: the entry's name, "No entry", "Not read", "Not linked
   yet" (the shop has the entry under a spelling of the franchise) or
   "Linked to an entry the shop no longer shows", and under it the latest

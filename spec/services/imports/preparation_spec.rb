@@ -1425,7 +1425,8 @@ RSpec.describe "Preparing a product for the shop" do
         expect(prepare(prepared, workspaces: refusing).ran).to be_empty
       end
 
-      it "do not include a file that changed at the supplier after its review: the step fails, and nothing is asked" do
+      # #120: the step has not failed; the content review is due again.
+      it "do not include a file that changed at the supplier after its review: nothing is asked, and the images are reviewed again" do
         product = listing
         prepared = prepare(product).prepared
         save_wording(photos: true)
@@ -1435,11 +1436,11 @@ RSpec.describe "Preparing a product for the shop" do
         result = prepare(prepared, workspaces: changed, force: %w[copy])
 
         expect(result).to have_attributes(supplier_refused: false, ran: %w[copy])
-        expect(copy_step(prepared)).to have_attributes(
-          status: "failed", attempts: 1, error: include("class" => "Images::Error", "message" => a_string_including("changed at the supplier after its content review"))
-        )
+        expect(copy_step(prepared)).to have_attributes(status: "blocked", blocked_reason: "picture_changed", attempts: 0, error: nil)
+        expect(prepared.steps.find_by(name: "image_review")).to have_attributes(status: "succeeded", input_fingerprint: nil)
         expect(openai_requests).to be_empty
-        expect(prepared.reload.state).to eq("failed")
+        expect(prepared.reload).to have_attributes(state: "waiting", copy: AiHelpers::SAMPLE_COPY)
+        expect(Imports::Pipeline.new(prepared, ai_blocker: nil).due_step).to eq("image_review")
       end
     end
 

@@ -169,7 +169,7 @@ RSpec.describe Ai::Tasks::AnalyzeProduct do
     approved = verdicts(%w[approved])
     changed = FakeWorkspace.new(files: { approved.first.image.id => "other bytes" })
 
-    expect { analyze(approved, workspace: changed) }.to raise_error(Images::Error, /changed at the supplier after its content review/)
+    expect { analyze(approved, workspace: changed) }.to raise_error(Images::ChangedError, /changed at the supplier after its content review/)
     expect(a_request(:post, AiHelpers::OPENAI_URL)).not_to have_been_made
   end
 

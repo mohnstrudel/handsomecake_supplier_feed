@@ -94,17 +94,19 @@ it works.
 | `app/services/http/` | `Client` (`for_supplier`, `for_service`), `UrlGuard` (SSRF), `RobotsTxt`, `RobotsPolicy`, `Throttle`. The only code that opens connections. |
 | `app/services/suppliers/` | `BaseAdapter`, `Registry` and one directory per supplier (`fnc/`: `Adapter`, `CatalogParser`, `ProductParser`, `VariantParser`, `ImageParser`, `PictureTime`, `PageDocument`). No database access here. |
 | `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
-| `app/services/images/`, `lib/tasks/images.rake` | `Download`: fetches a gallery image to a temporary file and records its SHA-256 (`record: false` leaves the row as it is). `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. `Fingerprint`: the visual fingerprint of a photo (a dHash and 48 colour values, `prepared_images.visual_hash`), made by `Processor#fingerprint` from the file the content review fetched, or by `bin/rails imports:fingerprints` (`Imports::Fingerprints`) for photos reviewed before. `Check` (`bin/rails images:check`): that work on the approved images of one listing, on the machine it runs on, without a model and keeping no file. |
+| `app/services/images/`, `lib/tasks/images.rake` | `Download`: fetches a gallery image to a temporary file and records its SHA-256 (`record: false` leaves the row as it is). `ReviewedFile`: whether a fetched file is the one a verdict is of, by its bytes or by the origin's hash, what proves a picture to be another (both hashes of the origin, at the address the verdict was taken at), and whether anything says that a file changed since its review (#120). `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. `Fingerprint`: the visual fingerprint of a photo (a dHash and 48 colour values, `prepared_images.visual_hash`), made by `Processor#fingerprint` from the file the content review fetched, or by `bin/rails imports:fingerprints` (`Imports::Fingerprints`) for photos reviewed before. `Check` (`bin/rails images:check`): that work on the approved images of one listing, on the machine it runs on, without a model and keeping no file. |
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Photos` (the approved photos a model is shown), `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. `ConcernEvidence`: the free count of `bin/rails imports:concerns`, and the analysis' answers of version 2 and version 3 side by side (#98). |
-| `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `variant_difference.rb`, `variant_completeness.rb`, `listing_description.rb`, `variant_evidence.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the model's description of each version says, from the photos and the supplier's description: tiers, level or nothing), `VariantDifference` (what the photos may name for versions of the same scope: an entry of the shop's editions, or colours; code's checks; #101), `VariantCompleteness` (check 12, complete and distinct: of a proposal, and of a person's values where `Imports::State` lets the variants' gap go with their decision; #116), `ListingDescription` (the lines of the supplier's description the question carries, cut by code; #96; the product analysis reads them too, #98), `VariantEvidence` (the free count of `bin/rails imports:variant_evidence`), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
+| `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `variant_difference.rb`, `variant_completeness.rb`, `variant_pair.rb`, `listing_description.rb`, `variant_evidence.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the model's description of each version says, from the photos and the supplier's description: tiers, level or nothing), `VariantDifference` (what the photos may name for versions of the same scope: an entry of the shop's editions, or colours; code's checks; #101), `VariantCompleteness` (check 12, complete and distinct: of a proposal, and of a person's values where `Imports::State` lets the variants' gap go with their decision; #116), `VariantPair` (two options that both give an edition, read by code as a tier and a which-one; #116), `ListingDescription` (the lines of the supplier's description the question carries, cut by code; #96; the product analysis reads them too, #98), `VariantEvidence` (the free count of `bin/rails imports:variant_evidence`), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
 | `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/image_order.rb`, `steps/order_images.rb`, `app/services/ai/prompts/image_framing.rb`, `app/services/ai/tasks/describe_framing.rb` | The first two images of a new product in the shop: the model's description of each approved photo (`ImageFraming`), the rule that picks the first and the second (`ImageOrder`), the one reader of the shop's order (`ImageOrder.arrange`, `PreparedProduct#shop_images`), the step `image_order`, and the two places on `prepared_products`. |
 | `app/services/imports/version_lines.rb`, `version_line_evidence.rb`, `steps/explain_versions.rb`, `app/models/prepared_version_line.rb`, `app/views/admin/preparations/_version_lines.html.erb` | What a letter of the variants stands for, as lines of the description (#117, part 1): `VersionLines` (the rule, pure code: the labels, each line's source and checks, the set's line, what the description shows), the step `version_lines`, table `prepared_version_lines` (one row per product and label, beside the description), `VersionLineEvidence` (the free count of `bin/rails imports:version_lines`), and the panel "What the letters stand for". |
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/models/scheduled_draft.rb`, `app/models/scheduled_maintenance.rb`, `app/models/automation_stop.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/controllers/admin/automation_stops_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), `Drafts` (the stages `drafts` and `activate`: creates new products as drafts; one attempt per product, table `scheduled_drafts`; an administrator's stop, table `automation_stops`), `DraftCheck` (why it does not create a product by itself), `Activations` (the stage `activate`: activates the run's own drafts; one attempt per product, table `scheduled_activations`, `app/models/scheduled_activation.rb`), `ActivationCheck` (which drafts, and why one waits), `Writer` (the third place that writes: builds the scheduled run's writing clients), `Maintenances` (keeps the stock where the owner released it; its attempts, table `scheduled_maintenances`), `MaintenanceCheck` (what calls for a maintenance run, and why a product waits), `Mode` (what the scheduled run may write now, for the pill of the dashboard and of Shop import's status bar: the stage and the releases, read through `Writer::RELEASES`; it decides nothing, and no run and no writer calls it), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/`, `app/services/admin/franchise_list.rb`, `app/views/admin/franchises/` | `Directory`: the shop's franchises, their spellings and characters, and the category a person files one under (#115: one of the shop's categories of the latest reading, `Shopify::References#categories`; the shop's own products come first). `Admin::FranchiseList`: what the page "Franchises" reads, from the database alone. `ShopEntry`: the one write of that page, the entry of a franchise a person confirmed (#115: a fresh and complete reading of the type under `Lock`, an entry of the name linked instead, `Similarity` for a similar one, `metaobjectCreate` once, the read-back); `app/jobs/franchise_push_job.rb`, the fourth place that builds a writing client, and its ledger, table `franchise_pushes` (`app/models/franchise_push.rb`); the row's words in `app/helpers/admin/franchises_helper.rb`. |
+| `app/services/imports/standing.rb`, `Franchises::Directory#sort`, `Imports::Decisions#set_standing` | Main or side (#121): `Imports::Standing`, the one reader of whether a prepared product is a main or a side product and whose word that is (the product's, its franchise's, or nobody's: not sorted and no franchise count as side); the sorting of the page "Franchises" (`franchises.standing`, with who and when; one form for the whole table) and the exception per product (`prepared_products.standing`, a decision). |
+| `app/services/imports/automation/spacing.rb`, `app/models/draft_wait.rb` | The distance of side products in the scheduled run (#121): `Spacing` (whether a side product may go now: after 3 main products, or a day after the last side one; from the database alone), and since when a side product waits for its turn (table `draft_waits`, written by `Drafts` alone, never changed). `DraftCheck` asks the distance last (`side_distance`) and, second, whether a product waited out its 14 days and is a person's (`side_waited_out`). |
 | `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
 | `app/services/stock/`, `app/services/stock/storemate/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `storemate_upload.rb`, `storemate_purchase.rb`, `storemate_warehouse.rb`, `app/controllers/admin/storemate_uploads_controller.rb`, `storemate_warehouses_controller.rb`, `app/views/admin/storemate_uploads/`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `NotFoundCheck` (a listing that was not found, read again once an answer counts), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`); StoreMate's purchases export as a person uploads it (`Storemate::Export`, `Units`, `UnlinkedSales`, `Table`, `Intake`, `Lock`: read in the request, kept without a customer's data; `Storemate::Holdings`: the free units per variant, for the page "Purchases" and the proposal at a take-over; tables `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
@@ -410,6 +412,89 @@ Read `docs/AI.md` first.
   image. The analysis, the description, the listing comparison and the
   image framing use it; a later task that shows a model photos uses it too. Do not turn a
   refusal, a missing answer or an error into an approval.
+* **Whether a fetched file is the reviewed one is one rule**
+  (`Images::ReviewedFile`, #120; docs/AI.md, "The reviewed file"): its
+  bytes have the reviewed SHA-256, or the verdict keeps the hash the origin
+  stated for the reviewed file (`prepared_images.origin_hash`) and the
+  response that delivered this file states the same, strong or weak. The
+  supplier's CDN compresses a file again: such a file is the reviewed
+  picture, shown under the SHA-256 it was reviewed under. Anything else is
+  not shown (`Images::ChangedError`): the pipeline makes the content
+  review due, and the step waits (`picture_changed`). Do not add
+  * a second way to tell the file (a size, a content type, a similar
+    fingerprint, a model's word), or a threshold;
+  * an origin hash from anything but a response that delivered the
+    reviewed bytes, or other bytes under the hash the row keeps: not the
+    listing's `content_hash`, which is up to `IMAGE_CHECK_TTL` old (the
+    one migration of #120 took it, where the review's record proves the
+    review ran with it); or a hash that two different files of a listing
+    share;
+  * a reader of `origin_hash`, `reviewed_url` or `listed_hash`
+    (`PreparedImage::FACTS`) past `PreparedImage#facts_hold?`, or a write
+    of one that leaves `seen_sha256` naming another file: they count for
+    the file they were written for and no other;
+  * an acceptance where the response states no hash, another one, or the
+    verdict keeps none, and the bytes differ;
+  * a rescue that leaves a changed photo out and asks with the others, or
+    that turns `Images::ChangedError` into a failure that is given up;
+  * a write of `prepared_images.sha256` because other bytes of the same
+    picture arrived: cached answers, step inputs, the image places and the
+    fingerprints are keyed by it.
+* **A verdict the product has only ever gets stricter by a run of the
+  content review, unless the picture is proven to be another; and nothing
+  is approved whose bytes were not reviewed, or of which no file is in
+  hand while the listing says that it changed** (the two reviews of #120;
+  docs/AI.md, "A verdict that stands"; `Ai::Tasks::ReviewGallery`). Proven
+  means: the image is at the address its verdict was taken at
+  (`prepared_images.reviewed_url`), and both hashes of the origin are
+  known and differ (`Images::ReviewedFile.another?`). Which picture a row
+  is of is the adapter's word (`product_images.image_key`, rule 8 of
+  "Adding or changing a supplier"): another address of the same key is
+  another rendition or other parameters, and proves nothing. An
+  exclusion, a reason of `PreparedImage::NEVER_APPROVED` and a person's
+  decision to leave an image out are lifted by no run without the proof; a
+  picture proven to be another is reviewed as a new one. A download that
+  fails, or a file that cannot be read, is no finding: what holds an image
+  back stands, and the step notes it (`images_not_fetched`). An approval
+  stands through it only where nothing says that the file changed
+  (`Images::ReviewedFile.unchanged?`: the reviewed address, and a hash of
+  the listing that is the origin's, or, where one of the two is unknown,
+  what the listing stated at the review), and where a file that arrived
+  unread is the reviewed one; otherwise the image is `manual_review` with
+  `download_failed` or `unreadable_image`, without a file and without a
+  person's approval. The strictest verdict the product has of a file
+  applies to every image of the gallery with these bytes.
+  `spec/services/imports/standing_verdict_spec.rb` has the table as the
+  product of its dimensions, each case asserted against the two
+  invariants; a new dimension or value gets its place there. Do not add
+  * a verdict of a run that is less strict than the one the product has,
+    by any path: a cached review, a duplicate in the gallery, new rules,
+    another model, a fallback;
+  * a proof of another picture from bytes alone, from a hash missing on
+    one side, from an address, a rendition, a size, a fingerprint or a
+    model, or a parser of an address outside the supplier's adapter;
+  * `download_failed`, `unreadable_image` or any other status a person
+    can approve in place of a verdict that holds an image back;
+  * an approval that stands without a file in hand at another address
+    than the reviewed one, with a hash of the listing that is another or
+    that appeared or went since the review, or on a row that keeps no
+    address; one that stands on a file that arrived, cannot be read and
+    is not the reviewed one; or a person's approval carried over to a
+    file they did not see;
+  * a verdict served from the listing's last download for a row that
+    says its file could not be had (`download_failed`,
+    `unreadable_image`): its file is fetched;
+  * a look at a file that holds an image back and is neither the reviewed
+    one nor proven another;
+  * a way for new rules, a new prompt or another model to lift a verdict:
+    relaxing a rule for verdicts taken before is the owner's decision,
+    and a change of its own;
+  * a milder verdict for an image than the product has of the same bytes
+    under another image, or a person's decision passed on to another
+    image;
+  * a write of a row whose verdict stands, but for where its file was
+    seen (`PreparedImage#seen_at`): not its decision, its SHA-256 or its
+    status.
 * **The analysis looks at the product; it does not sort versions** (the
   owner's wish, 2026-12-21, #98: "Das sollte nicht zum Issue werden, auch
   wenn auf den Bildern nicht mit Worten markiert ist, dass eins "regular"
@@ -563,6 +648,17 @@ Read `docs/IMPORT.md` first.
   `review`, `exclusion` and `notes`, or raises `Imports::Blocked` when it
   cannot run now. It does not set a state, skip another step or retry itself.
   A new reason code gets a row in `docs/IMPORT.md`.
+* **A wait keeps the record** (#120). A step that waited for a step it
+  requires and has the same input stands again as it was (`Pipeline`,
+  `:restore`): it is not executed. Do not let a wait empty a record's
+  result or input, and do not restore a record that failed, was blocked for
+  a reason of its own, was skipped or was forced. A forced step that can
+  only wait is the one exception to the first: its record loses its input,
+  so that the step runs once the one it requires is done. A decision that
+  resets what a step wrote empties that step's input fingerprint in the
+  same transaction (`Imports::Decisions`: `unlock`, `place_image`, and
+  `decide_image` where it frees a place of the image order), or the record
+  would stand again beside an output that is gone.
 * **No model call inside a transaction**, and none without
   `context.require_model!` before it: that is what keeps the import silent
   until the operator switched model work on (`IMPORT_AI_ENABLED`).
@@ -643,7 +739,19 @@ Read `docs/IMPORT.md` first.
   and `No LED` are names code gives by itself (`Imports::ShopValues`),
   each looked up in the latest reading before it is used. The editions an
   option of versions holds are read and not named in the step's input,
-  like the letters. Do not add
+  like the letters. Two options that both give an edition are put together
+  by code, before anybody is asked (owner, 2026-12-23, #116: "Kim Dokja
+  ohne DLC -> Regular A, Yoo Joon ohne DLC -> Regular B, Kim mit dem
+  BüstenDLC -> exclusive A, Yoo mit BüstenDLC -> exclusive B, combo ohne
+  DLC -> combo, combo mit DLC -> combo (exclusive)"; `Imports::VariantPair`;
+  docs/IMPORT.md, "Two options that both give an edition"): exactly two
+  options, one a tier (worded Regular, Deluxe or Exclusive, or an extra
+  that is there or not) and one a which-one (letters, names of the title,
+  an option called Figure or Character), by closed lists; a tier with a
+  letter (`Regular A`, `Exclusive B`) and for the set `Combo`, `Exclusive
+  Combo` or `Deluxe Combo` (as the owner's entry of 2026-12-23 is named,
+  else `Combo (Exclusive)` where the shop has that) are names code gives
+  by itself, each looked up first, origin `derived`. Do not add
   * a value that is not an entry of the latest reading: no built-in list,
     no setting;
   * a scale or a letter from a model, or a letter where a named edition or
@@ -728,7 +836,30 @@ Read `docs/IMPORT.md` first.
     reading after a letter for an option a variant of which holds another
     edition or colour, be it a letter, the shop's or a person's value (a
     first proposal: what the variants hold stays), or in the step's
-    earlier shapes, which read the values as before.
+    earlier shapes, which read the values as before;
+  * for two options put together (#116): a word in a list of
+    `Imports::VariantPair` without an example in the spec; a pair read by
+    a model or from the photos; a combined name that is not an entry of
+    the latest reading, or an entry created for the product; names for
+    some variants of a listing and not for the others; a third option read
+    by the rule, a colour option included; "With LED" / "No LED" as the
+    extra; a set that has anything but set words, the names and letters
+    of all the other values and what joins them, or a value that joins
+    names and is no such set read as one more figure; a value that does
+    not look like a name (a number the title does not have, a bracket, a
+    sign, a word of the trade or of the shop's editions and colours) read
+    as a figure; a negation read as
+    the extra being there, or the extra offered by itself read as a
+    version with it; a letter that differs from one the value may state in
+    any form (`Imports::VersionLines.letters_in`) or from the one the
+    description gives it; a letter that moves, or that differs between
+    the variants of one value, a person's edition among them; the pair for
+    a listing a variant of which
+    is the shop's or holds an edition or a colour the rule did not give
+    it, or while a doubt is open; a run that takes a name the rule gave
+    from a variant because the options are not read together any more; a
+    price added for the extra; or a line about what an `Exclusive` adds,
+    without the owner's word (question 1 of #116).
 * **The first two images of a new product are chosen among the
   supplier's, and nothing else is reordered** (owner, 2026-12-15, #80: new
   products only; a person sets the order with two buttons; without a
@@ -786,7 +917,9 @@ Read `docs/IMPORT.md` first.
   `Imports::DescriptionHtml` puts the lines after the features, escaped.
   They reach a new product with the description of the write that creates
   it, a person's or the scheduled run's, and no product is created while
-  the step is due (`Imports::Pipeline::CREATED_WITH`, `preparation_due`);
+  the step is due (`Imports::Pipeline::CREATED_WITH`, `preparation_due`),
+  nor while the content review is due again (`Imports::Pipeline::REVIEW`,
+  #120: no image is sent that the review has to look at again);
   a description the shop has is not changed by them. Do not add
   * a line in `copy` or `translations`, in a model's question, or written
     by a model (part 2 of #117 names the one checked phrase from the
@@ -803,7 +936,8 @@ Read `docs/IMPORT.md` first.
     deleted or overwritten because its letter moved;
   * a step in `Imports::Pipeline::CREATED_WITH` whose result is not part
     of the creating write, or that something adds to a product of the
-    shop afterwards: a creation waits for nothing else;
+    shop afterwards: a creation waits for nothing else but the content
+    review;
   * a review reason for a missing line, or a product that waits for one;
   * a line appended to a description or a translation the shop has (part
     4, after a person's release), or a write the lines start;
@@ -1043,6 +1177,74 @@ Read `docs/IMPORT.md` first.
   * the stage, `IMPORT_AUTOMATION_SHOP` or the switch in code, a seed, CI,
     a development environment, a migration or a default of the registry
     (specs set them against the stand-ins only).
+* **Main or side is a person's word** (#121; owner, 2026-12-23: "Ja, so
+  eine Einstellung pro Franchise finde ich gut."; the exception per product
+  is a proposal he did not object to; `docs/IMPORT.md`, "Main and side"). A
+  franchise is main or side by a person's save on the page "Franchises"
+  (`Franchises::Directory#sort`, and `#set_standing` with "Confirm"); a
+  product follows its franchise unless a person set it apart
+  (`Imports::Decisions#set_standing`); not sorted, and no franchise, count
+  as side. `Imports::Standing` is the one reader. A save of the sorting
+  writes a person's word only: the rows they changed against what the page
+  showed, and the proposal of a row nobody had sorted; a merge keeps the
+  remaining franchise's standing and gives it the merged one's where it
+  has none. Do not add
+  * a model, a count, a title, a character or a reading of the shop that
+    sorts a franchise or a product: the shop's number of products only
+    preselects the form, and is stored nowhere;
+  * a migration, a seed or a task that sets a standing, or
+    `Franchises::ShopSync` setting one;
+  * the standing as a prepared field, in a step's input, in the plan, the
+    API, the feeds or the MCP endpoint, or sent to the shop;
+  * a second reader of what a product counts as, or a save of the sorting
+    that runs a step, queues a job, changes a product's state or sends a
+    request;
+  * a save that writes a row the person left as their page showed it, or a
+    merge that drops a standing a person gave.
+* **A side product goes out with a distance, and what waited is a
+  person's** (#121; owner, 2026-12-23: "Und aus der Stau-Liste nichts
+  veröffentlichen, das entscheide ich dann manuell"; the numbers are
+  proposals he did not object to; `docs/IMPORT.md`, "The distance of side
+  products"). Once a person sorted a franchise as main, the scheduled run
+  creates a side product only where 3 main products were created after the
+  last side one, or no side product went out in the last 24 hours
+  (`Imports::Automation::Spacing`, over `shop_products` with the origin
+  `created`, the run's and people's, main or side read now through
+  `Imports::Standing`). `DraftCheck` asks it last (`side_distance`), and
+  `Drafts` passes such a product over and goes on. The first run that
+  passes a product over for the distance alone writes its row of
+  `draft_waits`; from 14 days after it the run creates the product no more
+  (`side_waited_out`), whatever the distance says: it is a person's,
+  product by product, until they push it, pause or exclude it, or mark
+  that product itself as main. It stays on its list until then, whatever
+  else is open (`side_waited_out` is asked second and names the other
+  reason), and the run makes no dry run of it. A person's push is never
+  held back. Do not add
+  * a product the shop had before counted, or an attempt without a known
+    outcome counted as a main product (as a side product it counts);
+  * the distance at the activation, or an activation held back for it,
+    without the owner's word;
+  * a draft the run creates because of the rule: it only holds back,
+    within the limits and every check of the drafts;
+  * a dry run, a reading of a listing, an attempt's row or a count against
+    a limit by `Drafts` for a product the distance holds back;
+  * a writer of `draft_waits` beside `Drafts`, a row changed, deleted or
+    opened again, or a wait written while another reason holds the product;
+  * a way back to the run for a product that waited out, other than a
+    person's push or that product itself marked as main: not its franchise
+    sorted as main, a merge, another franchise for the product, or any
+    other change in bulk; or a product that waited out created by the run
+    because the rule does not hold at the moment;
+  * a product that waited out dropped from its list because something else
+    is open, or a dry run of it made by the run;
+  * a sentence that says a product "went out" that was not created: a
+    product in line is in line, and an attempt without a known outcome is
+    an attempt;
+  * a person's push delayed, reordered or refused for the distance;
+  * a number that means "no distance" or "no end", or the numbers as
+    settings, without the owner's word;
+  * another reason asked after the distance, or a sentence of the two that
+    does not end in what to do.
 * **In the stage `activate` the scheduled run activates the drafts it
   created itself, once they have waited and are what was planned, and
   writes nothing else of them** (owner, 2026-12-17, #29: the fourth stage;

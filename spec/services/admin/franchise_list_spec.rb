@@ -25,6 +25,60 @@ RSpec.describe Admin::FranchiseList do
     expect(WebMock::RequestRegistry.instance.requested_signatures.hash).to be_empty
   end
 
+  # Main or side (#121): what the form preselects, and the order of the rows.
+  describe "main or side" do
+    def entry_of(name) = ShopReference.find_by!(kind: "entry", reference_type: "franchise", name: name)
+    def counted(name, tally) = entry_of(name).update!(data: entry_of(name).data.merge("categories" => tally))
+    def sorted(name, standing) = Franchises::Directory.new.set_standing(Franchise.find_by!(name: name), standing, by: "anna@example.com")
+
+    it "counts the shop's products of a franchise from the tally of the latest reading, and knows none where the reading has no entry" do
+      unknown = create(:franchise, name: "Sakamoto Days", status: "confirmed")
+
+      expect(row_of(Franchise.find_by!(name: "Elden Ring")).shop_products).to eq(3)
+      expect(row_of(Franchise.find_by!(name: "Deathnote")).shop_products).to eq(2)
+      expect(row_of(unknown).shop_products).to be_nil
+      entry_of("Re:Zero").update!(data: {})
+      expect(row_of(Franchise.find_by!(name: "Re:Zero")).shop_products).to eq(0)
+    end
+
+    it "proposes main from five products of the shop on, side below and where nothing is known, and stores nothing of it" do
+      counted("Elden Ring", "Computer Games" => 3, "Anime and Manga" => 2)
+      counted("Deathnote", "Computer Games" => 4)
+      unknown = create(:franchise, name: "Sakamoto Days", status: "confirmed")
+      rows = [ "Elden Ring", "Deathnote" ].map { |name| row_of(Franchise.find_by!(name: name)) } << row_of(unknown)
+
+      expect(rows.map { |row| [ row.shop_products, row.proposed_standing, row.standing, row.sorted? ] })
+        .to eq([ [ 5, "main", "main", false ], [ 4, "side", "side", false ], [ nil, "side", "side", false ] ])
+      expect(Franchise.where.not(standing: nil)).to be_empty
+    end
+
+    it "shows a person's word where there is one, whatever the shop's number would propose" do
+      counted("Elden Ring", "Computer Games" => 40)
+      sorted("Elden Ring", "side")
+      sorted("Deathnote", "main")
+
+      expect(row_of(Franchise.find_by!(name: "Elden Ring"))).to have_attributes(standing: "side", proposed_standing: "main", sorted?: true)
+      expect(row_of(Franchise.find_by!(name: "Deathnote"))).to have_attributes(standing: "main", proposed_standing: "side", sorted?: true)
+    end
+
+    it "counts what is not sorted, and knows a main franchise only where a person said so" do
+      expect(described_class.new).to have_attributes(unsorted: 3, any_main?: false)
+      sorted("Elden Ring", "side")
+      expect(described_class.new).to have_attributes(unsorted: 2, any_main?: false)
+      sorted("Deathnote", "main")
+      expect(described_class.new).to have_attributes(unsorted: 1, any_main?: true)
+    end
+
+    it "lists proposals first, then franchises without an entry, then those nobody sorted, then the rest, each by name" do
+      sorted("Elden Ring", "main")
+      sorted("Deathnote", "side")
+      create(:franchise, name: "Zeta", status: "proposed")
+      create(:franchise, name: "Sakamoto Days", status: "confirmed", standing: "main", standing_set_by: "anna@example.com", standing_set_at: Time.current)
+
+      expect(described_class.new.rows.map { |row| row.franchise.name }).to eq([ "Zeta", "Sakamoto Days", "Re:Zero", "Deathnote", "Elden Ring" ])
+    end
+  end
+
   it "names the shop's entries with a similar name for a franchise without an entry, and none for one that has its entry" do
     near = shop_entry(901, "Sakamoto Day")
     franchise = create(:franchise, name: "Sakamoto Days", status: "confirmed")

@@ -251,20 +251,35 @@ module Imports
         runs
       end
 
-      # The IDs of the ready products whose dry run is due, in the order to make them.
+      # The IDs of the ready products whose dry run is due, in the order to
+      # make them. Two kinds of side products do not stand in the way of
+      # the others (#121): one that waited out its days gets no dry run from
+      # the run any more (it is a person's, and their button makes one), and
+      # one the run passed over for the distance comes after every other
+      # product, so that its daily dry run never costs a changed product its
+      # place within the run's limit.
       def due_ids
-        changed = PreparedProduct.where(state: "ready", hold: nil).pluck(:id, :updated_at).to_h
+        changed = PreparedProduct.where(state: "ready", hold: nil).where.not(id: DraftCheck.waited_out(@now.call).select(:id)).pluck(:id, :updated_at).to_h
         return [] if changed.empty?
 
         ids = changed.keys
+        passed_over = passed_over_among(ids)
         latest = ShopPush.latest_of(ShopPush.where(prepared_product_id: ids)).select(:id, :prepared_product_id, :dry_run, :action, :created_at, :problems).index_by(&:prepared_product_id)
         prepared = ImportStep.where(prepared_product_id: ids).group(:prepared_product_id).maximum(:finished_at)
         decided = ImportDecision.where(prepared_product_id: ids).group(:prepared_product_id).maximum(:created_at)
         ids.select { |id| due?(latest[id], [ changed[id], prepared[id], decided[id] ].compact.max) }
-           .sort_by { |id| [ latest[id] ? 1 : 0, latest[id]&.created_at || Time.at(0), id ] }
+           .sort_by { |id| [ passed_over.include?(id) ? 1 : 0, latest[id] ? 1 : 0, latest[id]&.created_at || Time.at(0), id ] }
       end
 
       private
+
+      # The side products among them that the run passed over for the
+      # distance and that are not in the shop: they have a wait, and count
+      # as side now (Imports::Standing).
+      def passed_over_among(ids)
+        PreparedProduct.where(id: ids).where(id: DraftWait.select(:prepared_product_id)).where.not(id: ShopProduct.select(:prepared_product_id))
+                       .includes(:franchise).select { |prepared| Imports::Standing.of(prepared).side? }.to_set(&:id)
+      end
 
       def due?(latest, changed_at)
         return true if latest.nil? || !latest.dry_run? || latest.maintenance? || latest.activation?

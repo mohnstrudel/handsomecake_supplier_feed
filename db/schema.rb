@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_200100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -273,6 +273,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
     t.check_constraint "sale_price_eur IS NULL OR sale_price_eur > 0::numeric AND sale_price_eur < regular_price_eur", name: "discounts_sale_below_regular"
   end
 
+  create_table "draft_waits", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.bigint "import_run_id", null: false
+    t.datetime "waiting_since", null: false
+    t.datetime "created_at", null: false
+    t.index ["import_run_id"], name: "index_draft_waits_on_import_run_id"
+    t.index ["prepared_product_id"], name: "index_draft_waits_on_prepared_product_id", unique: true
+  end
+
   create_table "exchange_rates", force: :cascade do |t|
     t.string "base_currency", limit: 3, null: false
     t.string "quote_currency", limit: 3, null: false
@@ -343,8 +352,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
     t.string "category"
     t.string "category_set_by"
     t.datetime "category_set_at"
+    t.string "standing"
+    t.string "standing_set_by"
+    t.datetime "standing_set_at"
     t.index "lower((name)::text)", name: "index_franchises_on_lower_name", unique: true
     t.index ["shopify_metaobject_id"], name: "index_franchises_on_shopify_metaobject_id", unique: true, where: "(shopify_metaobject_id IS NOT NULL)"
+    t.check_constraint "(standing IS NULL) = (standing_set_by IS NULL) AND (standing IS NULL) = (standing_set_at IS NULL)", name: "franchises_standing_says_who"
+    t.check_constraint "standing IS NULL OR (standing::text = ANY (ARRAY['main'::character varying, 'side'::character varying]::text[]))", name: "franchises_standing_known"
     t.check_constraint "status::text = ANY (ARRAY['confirmed'::character varying::text, 'proposed'::character varying::text])", name: "franchises_status_known"
   end
 
@@ -506,6 +520,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
     t.string "decided_by"
     t.datetime "decided_at"
     t.string "visual_hash"
+    t.string "origin_hash"
+    t.text "reviewed_url"
+    t.string "listed_hash"
+    t.string "seen_sha256", limit: 64
     t.index ["image_review_id"], name: "index_prepared_images_on_image_review_id"
     t.index ["prepared_product_id", "position"], name: "index_prepared_images_on_prepared_product_id_and_position"
     t.index ["prepared_product_id", "product_image_id"], name: "index_prepared_images_uniqueness", unique: true
@@ -569,6 +587,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
     t.string "listing_sold_out_by"
     t.string "first_image_sha256", limit: 64
     t.string "second_image_sha256", limit: 64
+    t.string "standing"
     t.index ["franchise_id"], name: "index_prepared_products_on_franchise_id"
     t.index ["import_key"], name: "index_prepared_products_on_import_key", unique: true
     t.index ["state"], name: "index_prepared_products_on_state"
@@ -578,6 +597,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
     t.check_constraint "first_image_sha256 IS NULL OR second_image_sha256 IS NULL OR first_image_sha256::text <> second_image_sha256::text", name: "prepared_products_image_places_differ"
     t.check_constraint "hold IS NULL OR (hold::text = ANY (ARRAY['paused'::character varying, 'excluded'::character varying, 'joined'::character varying]::text[]))", name: "prepared_products_hold_known"
     t.check_constraint "second_image_sha256 IS NULL OR second_image_sha256::text ~ '^[0-9a-f]{64}$'::text", name: "prepared_products_second_image_is_a_file"
+    t.check_constraint "standing IS NULL OR (standing::text = ANY (ARRAY['main'::character varying, 'side'::character varying]::text[]))", name: "prepared_products_standing_known"
     t.check_constraint "state::text = ANY (ARRAY['new'::character varying::text, 'waiting'::character varying::text, 'failed'::character varying::text, 'review'::character varying::text, 'ready'::character varying::text, 'excluded'::character varying::text])", name: "prepared_products_state_known"
   end
 
@@ -1431,6 +1451,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
   add_foreign_key "catalog_walks", "suppliers"
   add_foreign_key "description_instructions", "description_instructions", column: "reused_from_id"
   add_foreign_key "discounts", "shop_variants", on_delete: :restrict
+  add_foreign_key "draft_waits", "import_runs", on_delete: :restrict
+  add_foreign_key "draft_waits", "prepared_products", on_delete: :cascade
   add_foreign_key "franchise_aliases", "franchises", on_delete: :cascade
   add_foreign_key "franchise_characters", "franchises", on_delete: :cascade
   add_foreign_key "franchise_pushes", "franchises", on_delete: :nullify
