@@ -513,7 +513,9 @@ RSpec.describe DailyReportMailer do
       text, html = parts(with_section(waited, day: Date.new(2026, 12, 15)))
       expect(text).to include("SIDE PRODUCTS 1 side product waited 14 days and is yours to decide")
       expect(html).to include("Side products 1 side product waited 14 days and is yours to decide")
-      [ text, html ].each { |body| expect(body).not_to match(/for (its|their) turn|main franchise|not sorted|creates no products/) }
+      # The same while no franchise is main.
+      without_main = parts(with_section(waited.merge("in_force" => false, "franchises_not_sorted" => nil), day: Date.new(2026, 12, 16)))
+      [ text, html, *without_main ].each { |body| expect(body).not_to match(/for (its|their) turn|main franchise|not sorted|creates no products/) }
     end
 
     it "renders a stored report of version 10, which has no such section" do
