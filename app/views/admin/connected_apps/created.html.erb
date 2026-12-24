@@ -1,5 +1,5 @@
 <% content_for :title, "#{@app.name} registered" %>
-<%= render layout: "admin/shared/page_header", locals: { title: "#{@app.name} is registered", note: "Enter these values in the app. It has no access yet: that comes with the sign-in you start there." } do %><% end %>
+<%= render layout: "admin/shared/page_header", locals: { title: "#{@app.name} is registered", note: "It has no access yet: that comes with the sign-in you start in the app." } do %><% end %>
 
 <div class="card mt-5 max-w-[46rem] p-4">
   <% if @client_secret %>

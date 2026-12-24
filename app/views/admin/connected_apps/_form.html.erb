@@ -32,7 +32,7 @@
       </label>
       <label class="choice mt-1 flex items-start text-sm">
         <%= form.radio_button :client_type, "public", checked: !app.confidential, class: "mt-0.5" %>
-        <span>Public client <span class="text-muted">(no secret, PKCE only: for apps that cannot store one)</span></span>
+        <span>Public client <span class="text-muted">(no password, for an app that cannot keep one)</span></span>
       </label>
     </fieldset>
   <% end %>

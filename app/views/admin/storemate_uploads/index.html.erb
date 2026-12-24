@@ -8,7 +8,7 @@
 <section class="card mt-5" id="upload">
   <h2 class="card-title">Upload an export</h2>
   <%= form_with url: admin_storemate_uploads_path, method: :post, multipart: true, class: "space-y-3 px-4 pb-4" do |form| %>
-    <p class="max-w-3xl text-sm text-muted">Make both exports in StoreMate right before you upload them.</p>
+    <p class="max-w-3xl text-sm text-muted">Make both exports in StoreMate right before you upload them. At most <%= Stock::Storemate::Table::MAX_BYTES / 1.megabyte %> MB a file.</p>
     <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
       <label class="field-label min-w-0 max-w-full">Purchases export (CSV)
         <%= file_field_tag :purchases_file, accept: ".csv,text/csv", required: true, class: "field mt-1 block w-full max-w-sm font-normal" %></label>
@@ -18,7 +18,7 @@
     </div>
     <details class="disclosure text-xs text-muted">
       <summary><%= icon "chevron-right" %>What is kept of the files</summary>
-      <p class="mt-1 max-w-3xl">At most 20 MB. Kept of each purchase: its number, StoreMate's and the shop's numbers of the product and the variant, their titles, the SKU, the date, the order reference, the amount, and per warehouse how many units have a sale. Customers, sales, tracking numbers and the file itself are not kept.</p>
+      <p class="mt-1 max-w-3xl">Kept of each purchase: its number, StoreMate's and the shop's numbers of the product and the variant, their titles, the SKU, the date, the order reference, the amount, and per warehouse how many units have a sale. Customers, sales, tracking numbers and the file itself are not kept.</p>
     </details>
   <% end %>
 </section>

@@ -6,7 +6,7 @@
   <% walk = row.walk %>
   <section class="card mt-5" id="catalogue-walk-<%= row.supplier.slug %>" aria-labelledby="catalogue-walk-title-<%= row.supplier.slug %>">
     <h2 class="card-title" id="catalogue-walk-title-<%= row.supplier.slug %>">Catalogue walk <span class="text-sm font-normal text-muted"><%= row.supplier.slug %></span></h2>
-    <p class="card-subtitle">The app reads the supplier's whole catalogue once, from its lists, to learn which listings are no longer there. It opens no product page, changes no product and puts nothing new into the feeds.</p>
+    <p class="card-subtitle">Two complete walks through the supplier's whole catalogue tell the app which listings are gone, and which of the shop's older products the supplier still has. A walk reads the catalogue's lists alone: it opens no product page, changes no product and puts nothing new into the feeds.</p>
     <div class="space-y-3 px-4 pb-4 text-sm text-ink">
       <% if walk.nil? %>
         <p class="text-muted">No walk yet.</p>
@@ -31,16 +31,16 @@
           <% end %>
         </p>
         <% if walk.last_error && !walk.complete? %>
-          <p class="note <%= walk.blocked? ? "note-error" : "note-review" %>">Last error: <span class="font-mono"><%= walk.last_error %></span>, <%= timestamp(walk.last_error_at) %><%= ", #{walk.errors_in_a_row} slices in a row" if walk.errors_in_a_row > 1 %>.</p>
+          <p class="note <%= walk.blocked? ? "note-error" : "note-review" %>">Last error: <span class="font-mono"><%= walk.last_error %></span>, <%= timestamp(walk.last_error_at) %><%= ", #{walk.errors_in_a_row} portions in a row" if walk.errors_in_a_row > 1 %>.</p>
         <% end %>
         <dl class="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 xl:grid-cols-5">
           <div><dt class="label-text">Pages read</dt><dd class="font-medium tabular-nums" id="walk-pages-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.pages_read) %></dd></div>
           <div><dt class="label-text">Cards</dt><dd class="font-medium tabular-nums" id="walk-cards-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.cards_seen) %><% if walk.stated_total %> <span class="font-normal text-muted">of <%= number_with_delimiter(walk.stated_total) %> the catalogue states</span><% end %></dd></div>
-          <div><dt class="label-text">Lowest ID reached</dt><dd class="font-medium tabular-nums" id="walk-lowest-<%= row.supplier.slug %>"><%= walk.lowest_id || "—" %></dd></div>
+          <div><dt class="label-text">Oldest listing number reached</dt><dd class="font-medium tabular-nums" id="walk-lowest-<%= row.supplier.slug %>"><%= walk.lowest_id || "—" %></dd></div>
           <% if walk.cards_not_kept.positive? %>
             <div><dt class="label-text">Cards not kept</dt><dd class="font-medium tabular-nums" id="walk-not-kept-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.cards_not_kept) %> <span class="font-normal text-muted">no ID could be read</span></dd></div>
           <% end %>
-          <div><dt class="label-text">Slices</dt><dd class="font-medium tabular-nums"><%= walk.slices %><% if walk.restarts.positive? %> <span class="font-normal text-muted">(<%= walk.restarts %> from the first page again)</span><% end %></dd></div>
+          <div><dt class="label-text">Portions read</dt><dd class="font-medium tabular-nums"><%= walk.slices %><% if walk.restarts.positive? %> <span class="font-normal text-muted">(<%= walk.restarts %> from the first page again)</span><% end %></dd></div>
         </dl>
       <% end %>
 
@@ -66,10 +66,10 @@
           “Not on the catalogue” is said of nothing: that takes two complete walks of the last <%= CatalogWalk::CURRENT_FOR.in_days.to_i %> days that began at the same address, were told how many listings there are and kept every card.
         <% end %>
       </p>
-      <details class="disclosure text-xs text-muted">
-        <summary><%= icon "chevron-right" %>How a walk is started</summary>
-        <p class="mt-1">Started, stopped and resumed by <span class="break-all font-mono">bin/rails "suppliers:catalogue[<%= row.supplier.slug %>]"</span>. The hourly synchronisation reads it on after its own run.</p>
-      </details>
+      <p class="text-xs text-muted" id="walk-command-<%= row.supplier.slug %>">
+        A person starts, stops and resumes a walk on the app: <span class="break-all font-mono">bin/rails "suppliers:catalogue[<%= row.supplier.slug %>]"</span> with START=yes, STOP=yes or RESUME=yes, and BY=&lt;who&gt;.
+        The hourly synchronisation reads it on after its own run.
+      </p>
     </div>
   </section>
 <% end %>

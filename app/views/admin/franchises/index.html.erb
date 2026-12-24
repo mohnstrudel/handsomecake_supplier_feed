@@ -11,20 +11,21 @@
     <% if @list.creates? %>
       A franchise the shop has no entry for stops every push of its products. The red button of a row creates the entry in the live shop
       <span class="font-mono font-semibold wrap-anywhere"><%= @list.domain %></span>, with the name the button shows and nothing else.
+      Afterwards add its collection in Shopify, as for the shop's other franchises.
     <% else %>
       A franchise the shop has no entry for stops every push of its products. The app creates none: <%= @list.not_creating %>. Create the entry in Shopify (Content, Metaobjects),
       then open a product's page and press “Read the shop's entries again”.
     <% end %>
   </p>
+  <p class="mt-2 max-w-3xl">The products of a franchise the AI proposed wait in review until you confirm it, rename it, or say that it is one the shop already has.</p>
   <details class="disclosure mt-2 text-xs text-muted">
     <summary><%= icon "chevron-right" %>What the names, the category and the button do</summary>
     <div class="mt-1 max-w-3xl space-y-1.5">
-      <p>The name is what stands in a product title; the official name is the full title, used in descriptions. A franchise a model proposed keeps its
-        products in review until you confirm it, rename it, or say that it is one the shop already has. The category is the one the shop files the
+      <p>The name is what stands in a product title; the official name is the full title, used in descriptions. The category is the one the shop files the
         franchise under: a product gets its category and its product type from it, unless the shop's own products of the franchise say another.</p>
       <% if @list.creates? %>
         <p>Before an entry is created the shop is read first: an entry of that name or of a known spelling is linked
-          and not created again, and the request is sent once and not repeated when it fails. The entry's collection is added in Shopify, as for the shop's other franchises.</p>
+          and not created again, and the request is sent once and not repeated when it fails.</p>
       <% end %>
     </div>
   </details>

@@ -32,7 +32,7 @@
             <tr role="row">
               <th role="columnheader" scope="col">Variant</th><th role="columnheader" scope="col" class="number">Units</th><th role="columnheader" scope="col" class="number">Free</th><th role="columnheader" scope="col" class="number">With a sale</th>
               <th role="columnheader" scope="col" class="number">Sold, not linked</th>
-              <% if list == "proposed" %><th role="columnheader" scope="col" class="number">Proposal</th><th role="columnheader" scope="col" class="number">Owed</th>
+              <% if list == "proposed" %><th role="columnheader" scope="col" class="number">Proposal</th><th role="columnheader" scope="col" class="number">Sold beyond the free units</th>
               <% else %><th role="columnheader" scope="col" class="number">Counted</th><th role="columnheader" scope="col" class="number">Sold in the shop</th><th role="columnheader" scope="col" class="number">Own units</th><% end %>
               <th role="columnheader" scope="col">Left out</th>
             </tr>
@@ -52,7 +52,7 @@
                 <td role="cell" class="number" data-label="Sold, not linked"><%= holding.unlinked_sales || "not known" %></td>
                 <% if list == "proposed" %>
                   <td role="cell" class="number font-semibold" data-label="Proposal"><%= holding.proposal || "—" %></td>
-                  <td role="cell" class="number" data-label="Owed"><%= holding.owed %></td>
+                  <td role="cell" class="number" data-label="Sold beyond the free units"><%= holding.owed %></td>
                 <% elsif holding.shop_variant.managed? %>
                   <td role="cell" class="number" data-label="Counted"><%= holding.counted %></td>
                   <td role="cell" class="number" data-label="Sold in the shop"><%= holding.sold_in_shop || "not read" %></td>

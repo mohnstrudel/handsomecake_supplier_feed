@@ -1,5 +1,5 @@
 <% content_for :title, "Connected apps" %>
-<%= render layout: "admin/shared/page_header", locals: { title: "Connected apps", note: "Apps such as ChatGPT that may read your products here. They can change nothing." } do %>
+<%= render layout: "admin/shared/page_header", locals: { title: "Connected apps", note: "Apps such as ChatGPT that may read the supplier's listings here. They do not see the shop's products, and they can change nothing." } do %>
   <%= link_to "Register an app", new_admin_connected_app_path, class: "btn btn-primary" %>
 <% end %>
 
@@ -34,7 +34,7 @@
           <tr role="row">
             <td role="cell">
               <div class="text-base font-semibold wrap-anywhere"><%= app.name %></div>
-              <div class="text-xs text-muted"><%= app.confidential ? "client secret" : "public client (PKCE only)" %> · registered <%= timestamp(app.created_at) %></div>
+              <div class="text-xs text-muted"><%= app.confidential ? "client secret" : "public client, no password" %> · registered <%= timestamp(app.created_at) %></div>
             </td>
             <td role="cell" class="cell-wide min-w-40 font-mono text-xs wrap-anywhere" data-label="Client ID"><%= app.uid %></td>
             <td role="cell" class="cell-wide min-w-40 font-mono text-xs wrap-anywhere" data-label="Redirect URI"><%= safe_join(app.redirect_uri.to_s.split, tag.br) %></td>
