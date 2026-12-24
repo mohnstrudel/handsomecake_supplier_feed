@@ -324,8 +324,9 @@ RSpec.describe "A verdict the product has of an image" do
       model_says(%w[excluded exposed_genitals])
       prepared = prepare(listing, workspaces: workspaces(files: same)).prepared
       expect(prepared.images.reload.map(&:status)).to eq(%w[excluded excluded])
-      # No review of the present versions has the file: it is judged again, once for both images.
+      # No review of the present versions has the file, and no answer is in the cache: it is judged again, once for both images.
       ImageReview.delete_all
+      AiResult.delete_all
       model_says("approved")
       openai_requests.clear
 
