@@ -5,19 +5,27 @@ module Admin
   # filter "Letters not explained in the shop" of Shop import. The one
   # reader of it: the rows and the numbers on the tabs take the same IDs.
   #
-  # It reads the database and asks nobody. What the shop's description says
-  # is known from what the app sent last (ShopPush#steps), and from a dry run
-  # that found the shop's text names the letters already. A description
-  # nobody but the shop knows is not explained as far as the app can tell.
+  # It reads the database and asks nobody. Where a person released the lines,
+  # the last reading of the shop says it, of every language the shop has the
+  # description in (Imports::VersionLineRelease#found). Else it is known from
+  # what the app sent last (ShopPush#steps). A text that only names a letter
+  # somehow does not explain it, and the product stays in the list; a
+  # description nobody but the shop knows is not explained as far as the app
+  # can tell.
   class UnexplainedLetters
     LETTERED = Imports::VersionLineEvidence::LETTERED
     SENT = "COALESCE(step->'variables'->'input'->>'descriptionHtml', step->'variables'->'product'->>'descriptionHtml')".freeze
 
+    PRIMARY = Shopify::ReleasedLines::PRIMARY
+    # What of a push the answer needs: the step, whether the shop could not be read after it, and the texts.
+    COLUMNS = [
+      "step->>'name'", "step->>'status'", "shop_pushes.steps @> '[{\"name\": \"shop\", \"status\": \"failed\"}]'", SENT, "step->'about'->'before'",
+      "CASE WHEN step->>'name' = '#{Shopify::ReleasedLines::TRANSLATIONS_STEP}' THEN step->'variables'->'translations' END", "shop_pushes.problems"
+    ].freeze
+
     def self.ids = new.ids
 
-    def ids
-      products.reject { |prepared| known?(prepared) || explained?(prepared) }.map(&:id)
-    end
+    def ids = products.reject { |prepared| explained?(prepared) }.map(&:id)
 
     private
 
@@ -29,29 +37,44 @@ module Admin
 
     def letters(prepared) = prepared.active_variants.filter_map { |variant| Imports::VersionLines.letter_of(variant.edition) }.uniq
 
-    # Whether the text that was sent last says what each letter stands for.
+    # Whether every description the shop is known to have says what each letter stands for.
     def explained?(prepared)
-      text = sent[key(prepared)] or return false
-      lines = Shopify::ReleasedLines.visible(text)
-      letters(prepared).all? { |letter| lines.any? { |line| line.match?(/\A#{letter}: \S/) } }
+      read = prepared.version_lines_release.to_h
+      return read["found"]["explained"] if read["shop_product"] == prepared.shop_product.shopify_product_id && read["found"].to_h.key?("explained")
+
+      texts = sent[[ prepared.id, prepared.shop_product.shopify_product_id ]] or return false
+      texts.key?(PRIMARY) && texts.values.all? { |text| text.present? && Shopify::ReleasedLines.explains?(text, letters(prepared)) }
     end
 
-    # Whether a reading of the shop found versions in its own text.
-    def known?(prepared) = noted.include?(key(prepared))
-
-    def key(prepared) = [ prepared.id, prepared.shop_product.shopify_product_id ]
-
-    # { [prepared product, shop's product] => the last description a write sent }
+    # { [prepared product, shop's product] => { language => the text its last
+    # write sent, nil where the shop did not show it afterwards } }. A
+    # write whose answer was lost counts where the shop was read afterwards.
+    # A push of released lines names every language that has a description;
+    # of any other the English text stands for all of them.
     def sent
-      @sent ||= pushes.written.joins("CROSS JOIN LATERAL jsonb_array_elements(shop_pushes.steps) AS step")
-                      .where("step->>'status' = 'ok'").where("#{SENT} IS NOT NULL").order(:id)
-                      .pluck(:prepared_product_id, :shopify_product_id, Arel.sql(SENT)).to_h { |prepared, product, text| [ [ prepared, product ], text ] }
+      @sent ||= rows.each_with_object({}) do |(prepared, product, name, status, unread, english, before, translations, problems), found|
+        texts = found[[ prepared, product ]] ||= {}
+        if status == "ok" || !unread
+          texts[PRIMARY] = english if english
+          before.to_h.each_key { |language| texts[language] = nil unless language == PRIMARY } if name == Shopify::ReleasedLines::STEP
+          Array(translations).each { |entry| texts[entry["locale"]] = entry["value"] } if name == Shopify::ReleasedLines::TRANSLATIONS_STEP
+        end
+        missing(problems).each { |language| texts[language] = nil }
+      end
     end
 
-    def noted
-      @noted ||= pushes.where("problems @> ?", [ { code: "version_lines_in_shop" } ].to_json).pluck(:prepared_product_id, :shopify_product_id).to_set
+    # The languages a push found without what it sent.
+    def missing(problems)
+      problems.to_a.select { |problem| problem["code"] == "still_missing" }.filter_map do |problem|
+        problem["detail"].to_s[/\A#{Shopify::ReleasedLines::FIELD}: the (\w+) description/, 1] || (PRIMARY if problem["detail"].to_s.start_with?("product.descriptionHtml:"))
+      end
     end
 
-    def pushes = ShopPush.where(prepared_product_id: products.map(&:id))
+    def rows
+      ShopPush.written.where(prepared_product_id: products.map(&:id)).joins("CROSS JOIN LATERAL jsonb_array_elements(shop_pushes.steps) WITH ORDINALITY AS entry(step, place)")
+              .where("step->>'status' IN ('ok', 'failed')").where("#{SENT} IS NOT NULL OR (step->>'name' = ? AND step->'variables' IS NOT NULL)", Shopify::ReleasedLines::TRANSLATIONS_STEP)
+              .order(:id, Arel.sql("place"))
+              .pluck(:prepared_product_id, :shopify_product_id, *COLUMNS.map { |sql| Arel.sql(sql) })
+    end
   end
 end

@@ -1,7 +1,7 @@
 <%# The lines of a product the shop has (#117; docs/IMPORT.md, "Products the shop has"): exactly the text that would be added to each language, the release of it, its withdrawal, and the one paid question about its photos. It reads the database: the whole text with the shop's own in front is what the dry run lists. %>
 <div class="mt-5 border-t border-line pt-4" id="version-lines-release">
   <h3 class="part-title">The description in the shop</h3>
-  <p class="mt-1 text-sm text-ink"><%= version_lines_release_state(release) %></p>
+  <p class="mt-1 text-sm text-ink"><%= version_lines_release_state(release, prepared) %></p>
   <% if release.refusal %>
     <p class="mt-1 text-sm text-muted">These lines cannot be released yet. <%= release.refusal %></p>
   <% else %>

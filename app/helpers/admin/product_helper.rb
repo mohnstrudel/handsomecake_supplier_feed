@@ -221,11 +221,19 @@ module Admin
 
     # What becomes of the released lines of a product the shop has, as one
     # sentence (docs/IMPORT.md, "Products the shop has"). release:
-    # Imports::VersionLineRelease.
-    def version_lines_release_state(release)
+    # Imports::VersionLineRelease, whose facts say what the last reading of
+    # the shop found.
+    def version_lines_release_state(release, prepared = nil)
       return "Not released: no push sends these lines." unless release.released?
       return "The lines changed after #{release.by} released them, so no push sends them. Look at them, then release them again." unless release.same?
       return "Released by #{release.by}, but no push sends them now: #{release.refusal}" if release.refusal
+
+      return "Released by #{release.by}. The shop's description has these lines." if release.complete?
+
+      why = release.found["problems"].to_a.reject { |problem| problem["code"] == "version_lines_release_outdated" }
+      if why.any?
+        return [ "Released by #{release.by}, but a push does not add #{release.done.value?(Imports::VersionLineRelease::THERE) ? 'them everywhere' : 'them'}.", *PlainWords::Pushes.call(why, prepared: prepared).map(&:says) ].join(" ")
+      end
 
       "Released by #{release.by}. A push from this page adds them, once you have seen the whole text of its dry run."
     end

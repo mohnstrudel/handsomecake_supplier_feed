@@ -38,6 +38,8 @@ RSpec.describe "Admin release of version lines", type: :request do
     %w[A B].each { |edition| shop.entries << { "id" => "gid://shopify/Metaobject/#{edition.ord}", "handle" => edition.downcase, "displayName" => edition, "type" => "edition" } }
     Shopify::ReferenceSync.call(client: shopify_client)
     Shopify::Push.new(by: admin.email, client: shopify_client(allow_mutations: true), seal: Seal::Client.new(token: nil), write: true, sleeper: ->(_) { }).call(prepared).then { |push| raise push.problems.inspect if shop.products.empty? }
+    # Created before the app wrote lines: its creation says nothing of them.
+    prepared.shop_pushes.update_all(steps: [])
     shop.product["descriptionHtml"] = own
     %w[de fr].each { |locale| shop.translations[shop.product["id"]][locale]["body_html"] = "<p>#{locale}</p>" }
     shop.join_group(shop.product["id"], { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments" })
@@ -107,6 +109,41 @@ RSpec.describe "Admin release of version lines", type: :request do
     expect(shop.mutations.map(&:first)).to eq(%w[UpdateProduct RegisterTranslations])
     expect(shop.product["descriptionHtml"]).to start_with(own).and end_with("<li>B: Sufolaki</li>\n</ul>")
     expect(ShopPush.recent.first).to have_attributes(status: "done", dry_run: false)
+  end
+
+  def preview!
+    perform_enqueued_jobs(only: ShopPreviewJob)
+    post "/admin/products/#{listing.id}/shop/preview"
+    perform_enqueued_jobs(only: ShopPreviewJob)
+    get tab
+  end
+
+  it "shows the whole text unfolded beside \"Complete & activate\", whose click is the confirmation, and that the lines are there afterwards" do
+    release!
+    preview!
+
+    beside = page.at_css("form#push-and-activate #chain-released-texts, #shop-action form #chain-released-texts")
+    expect(beside.text.squish).to include("This also adds the lines of the letters you released", "English, added at the end:", "The whole English text afterwards")
+    expect(beside.css("details").map { |entry| entry["open"] }).to eq([ "" ] * 3)
+
+    preview = ShopPush.recent.first
+    post "/admin/products/#{listing.id}/shop/push", params: { preview_id: preview.id, shop: ShopifyHelpers::SHOP }
+    perform_enqueued_jobs(only: ShopPushJob)
+    get tab
+    expect(panel.text).to include("Released by anna@example.com. The shop's description has these lines.")
+    expect(panel.text).not_to include("adds them")
+  end
+
+  it "says in the panel why a push adds nothing, as the last reading found it" do
+    shop.product["descriptionHtml"] = "<p>&nbsp;</p>"
+    release!
+    preview!
+    expect(panel.text.squish).to include("but a push does not add them. The lines of the letters are not added, because the shop's description has only empty code and no words.")
+
+    shop.product["descriptionHtml"] = "<p>Version A has a lamp.</p>"
+    preview!
+    expect(panel.text.squish).to include("The shop's description says something about the versions already.")
+    expect(panel.text).not_to include("A push from this page adds them")
   end
 
   it "has none of it for a product taken in for its stock alone" do
