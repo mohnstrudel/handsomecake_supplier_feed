@@ -45,6 +45,10 @@
       </div>
     <% end %>
 
+    <% shop.stock_rows.each do |row| %>
+      <% if (lost = stock_answer_text(row.variant)) %><p class="note note-review mx-5 mb-4" data-answer-lost="<%= row.variant.id %>"><span class="font-mono text-xs font-medium"><%= row.sku %></span>: <%= lost %></p><% end %>
+    <% end %>
+
     <% if (holds = shop.successor_holds).any? %>
       <p class="note note-info mx-5 mb-4">
         A successor listing is proposed for this product: the stock stays as it is and is not refilled until that is decided

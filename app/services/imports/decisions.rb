@@ -315,7 +315,7 @@ module Imports
         raise Error, "The app created this product in the shop, so the link stays." if link.created?
         # What the import knows of the variants' stock rests on the link.
         if link.shop_variants.any? { |variant| variant.managed? || variant.stock_entries.exists? || variant.purchases.exists? }
-          raise Error, "The app keeps the stock of this product, or purchases were entered for it, so the link stays."
+          raise Error, "The app keeps the stock of this product or kept it before, or purchases were entered for it, so the link stays."
         end
         # A discount rests on the variant it is for, and so does the price a run put back.
         raise Error, "A discount was entered for this product, so the link stays." if link.shop_variants.any? { |variant| variant.discounts.exists? }
@@ -485,7 +485,7 @@ module Imports
         today = FeedSettings.business_day(now)
         taken = observed.map do |variant|
           own = whole(units[variant.id], "Enter how many units of #{variant.sku || variant.shopify_variant_id} you have yourself: a whole number, 0 or more.")
-          variant.update!(managed_since: now, managed_by: @by, purchases_count_from: today + 1, location_id: location)
+          variant.update!(managed_since: now, managed_by: @by, purchases_count_from: today + 1, location_id: location, stock_sent: nil, stock_sent_at: nil)
           variant.stock_entries.create!(
             reason: "take_over", quantity_before: nil, quantity_after: variant.shop_available, change: variant.shop_available, location_id: location,
             recorded_by: @by, details: { "read_at" => variant.shop_read_at.utc.iso8601(6) }, created_at: now
@@ -501,7 +501,7 @@ module Imports
     # every variant of the product the import keeps: the units stated at the
     # take-over no longer count, no rule applies any more, and the shop gets
     # back what it had less what was sold since (Stock::Policy.put_back).
-    # Where the import changed nothing, the stock is the shop's at once;
+    # Where the import changed nothing (ShopVariant#as_taken_over?), the stock is the shop's at once;
     # otherwise the next maintenance run writes the number, a person's or the
     # scheduled run's within its limits, and the stock is the shop's then.
     #
@@ -525,11 +525,12 @@ module Imports
           variant.lock!
           had = variant.had_at_take_over or raise Error, "The app does not know what the shop had of #{variant.sku || variant.shopify_variant_id} before, so it cannot give the stock back."
           changed = variant.offered - had
+          at_once = variant.as_taken_over?
           variant.purchases.standing.where(source: "take_over").find_each { |purchase| purchase.void!(by: @by, now: now) }
           variant.update!(giving_back_since: now, giving_back_by: @by)
           back = variant.decision(nil).target
-          variant.given_back! if changed.zero?
-          { "shop_variant" => variant.shopify_variant_id, "shop_had" => had, "changed_by_app" => changed, "puts_back" => (back unless changed.zero?) }.compact
+          variant.given_back! if at_once
+          { "shop_variant" => variant.shopify_variant_id, "shop_had" => had, "changed_by_app" => changed, "puts_back" => (back unless at_once) }.compact
         end
         { "variants" => given }
       end

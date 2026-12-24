@@ -42,6 +42,11 @@ module Shopify
   # no rule: the run undoes what the import changed, once, and the stock is
   # the shop's again. It needs neither the supplier nor a plan.
   #
+  # A stock write is recorded on the variant before it is sent, committed on
+  # its own, and taken back once the shop answered. One without an answer
+  # is never simply sent again: a later reading settles it
+  # (ShopVariant#stock_sent!).
+  #
   # Told `values: false`, it sends the stock and nothing else: no price,
   # cost, warehouse location or discount is asked for, and the note
   # values_left says so. The scheduled run keeps the stock that way where
@@ -68,7 +73,9 @@ module Shopify
     KEYS = "0c6b1f4e-8a52-4d1b-9f37-6e2a9d0b5c18".freeze
 
     # One mutation the run would send, and what follows when the shop accepted it.
-    Intent = Data.define(:name, :document, :variables, :payload, :about, :after) do
+    Intent = Data.define(:name, :document, :variables, :payload, :about, :after, :before) do
+      def initialize(before: nil, **rest) = super
+
       def comparable = [ name, Document.name(document), JSON.parse(JSON.generate(variables.except("key"))) ]
     end
 
@@ -121,8 +128,16 @@ module Shopify
         blocker("preview_outdated", "The stock or the values the shop has are not what the preview showed (a sale, a purchase, a new reading): check again.")
         return finish("blocked", nil)
       end
-      intents.each { |intent| (answer = mutate(intent.name, intent.document, intent.variables, intent.payload, about: intent.about)) && intent.after&.call(answer) }
+      intents.each { |intent| send_intent(intent) }
       finish(maintained(state.id, location), nil)
+    end
+
+    # after gets the shop's answer, or nil where it refused and wrote nothing;
+    # where the answer is not known, nothing follows.
+    def send_intent(intent)
+      intent.before&.call
+      answer = mutate(intent.name, intent.document, intent.variables, intent.payload, about: intent.about)
+      intent.after&.call(answer) if answer || @steps.last["status"] == "refused" || @refused_unheard
     end
 
     # What waits for a plan nothing blocks, and what does not: the price of
@@ -234,12 +249,21 @@ module Shopify
       quantity = { "inventoryItemId" => variant.inventory_item_id, "locationId" => location, "quantity" => decision.target, "changeFromQuantity" => available }
       variables = { "input" => { "name" => "available", "reason" => "correction", "quantities" => [ quantity ] }, "key" => Digest::UUID.uuid_v5(KEYS, "#{@run_id}/#{variant.inventory_item_id}") }
       about = { "sku" => label(variant), "rule" => decision.reason, "from" => available, "to" => decision.target }
-      Intent.new(name: "stock", document: Mutations::SET_STOCK, variables: variables, payload: "inventorySetQuantities", about: about, after: lambda do |_answer|
-        variant.stock_entries.create!(
+      Intent.new(name: "stock", document: Mutations::SET_STOCK, variables: variables, payload: "inventorySetQuantities", about: about,
+                 before: -> { variant.stock_sent!(from: available, to: decision.target, reason: ENTRY_REASONS.fetch(decision.reason), run_id: @run_id, by: @by, now: @now.call) }, after: lambda do |answer|
+        ShopVariant.transaction do
+          variant.stock_answered!
+          enter(variant, decision, available, location) if answer
+        end
+      end)
+    end
+
+    # The ledger's row of a write the shop accepted.
+    def enter(variant, decision, available, location)
+      variant.stock_entries.create!(
           reason: ENTRY_REASONS.fetch(decision.reason), quantity_before: available, quantity_after: decision.target, change: decision.target - available,
           location_id: location, run_id: @run_id, recorded_by: @by, details: { "rule" => decision.reason }, created_at: @now.call
-        )
-      end)
+      )
     end
 
     # --- price, cost, warehouse location ------------------------------------------
@@ -267,7 +291,7 @@ module Shopify
         about = { "variants" => variants.map { |variant| variant.except("id").merge("sku" => state.variants.detect { |shop| shop["id"] == variant["id"] }&.dig("sku")).merge(discounts[variant["id"]]&.about.to_h) } }
         written = discounts.values.select { |write| write.input.any? }
         intents << Intent.new(name: "prices", document: Mutations::UPDATE_VARIANTS, variables: { "productId" => state.id, "variants" => variants }, payload: "productVariantsBulkUpdate", about: about,
-                              after: (->(_answer) { record_discounts(written) } if written.any?))
+                              after: (->(answer) { record_discounts(written) if answer } if written.any?))
       end
       return intents unless link.created? && ready
 

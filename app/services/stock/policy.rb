@@ -63,6 +63,7 @@ module Stock
       "listing_closed" => "the listing closed or is gone: like sold out",
       "successor_proposed" => "a successor listing is proposed: the stock stays and is not refilled until that is decided",
       "put_back" => "the stock is given back: what the app had changed is undone",
+      "answer_open" => "the shop did not answer the last write: its number has to be read first",
       "supplier_unknown" => "what the supplier has is not known",
       "not_read" => "what the shop has is not known"
     }.freeze
@@ -114,6 +115,10 @@ module Stock
       sold = [ offered - available, 0 ].max
       decision([ had - sold, 0 ].max, "put_back", nil, sold)
     end
+
+    # A write was sent and the shop's answer is not known: nothing is written
+    # before a reading said more (ShopVariant#stock_unanswered?).
+    def unanswered = decision(nil, "answer_open")
 
     def held?(supplier) = supplier.successor_proposed && HELD.include?(supplier.kind)
 

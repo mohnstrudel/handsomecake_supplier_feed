@@ -126,6 +126,86 @@ RSpec.describe "The stock of taken-over products over many runs" do
     end
   end
 
+  # One write in three gets no answer: the shop took it, or it never arrived. Units are sold at once
+  # afterwards, so that the next reading may show the number the write started from. Whatever is raised by
+  # then never puts a unit on sale again that was sold, and a stock is put back once at most.
+  [ 5, 23, 77, 104, 311 ].each do |seed|
+    it "never offers a sold unit again where answers are lost (world #{seed})" do
+      random = Random.new(seed)
+      items = {}
+      products = nil
+      lost = Hash.new(0)
+      wrong = []
+      put_backs = Hash.new(0)
+      undoing = false
+      travel_to(start) do
+        had = Array.new(6) { |index| [ "Hero#{index}", { "hero#{index}" => random.rand(0..5) } ] }.to_h
+        products = waiting_products(had, supplier: supplier)
+        products.each { |name, prepared| had[name].each { |sku, units| items[sku] = Item.new(sku: sku, prepared: prepared, had: units, own: random.rand(0..6), sold: 0, told: :delivers) } }
+        read_waiting
+        take_over(*products.values, own: items.transform_values(&:own))
+      end
+      original = shop.method(:set_stock)
+      sell = lambda do |item, chance|
+        next if random.rand(chance).positive? || !(offered = shop.stock_of(item.sku)).positive?
+
+        units = random.rand(3).zero? ? random.rand(1..offered) : offered
+        shop.sell(item.sku, units)
+        item.sold += units
+      end
+      shop.define_singleton_method(:set_stock) do |variables|
+        sent = variables.dig("input", "quantities").sole
+        item = items.values.detect { |one| ShopVariant.find_by!(sku: one.sku).inventory_item_id == sent["inventoryItemId"] }
+        from, to = sent.values_at("changeFromQuantity", "quantity")
+        fate = random.rand(6)
+        put_backs[item.sku] += 1 if undoing
+        lost[fate.zero? ? :never_arrived : :arrived] += 1 if fate < 2
+        raise Faraday::ConnectionFailed, "never arrived" if fate.zero?
+
+        mine = item.own - item.sold
+        # The owner's units that are left; or, from 0 and while the supplier delivers, two of the supplier's.
+        most = undoing ? item.had - item.sold : [ mine, (2 if from.zero? && item.told == :delivers) ].compact.max
+        wrong << [ item.to_h.except(:prepared), from, to ] if to > from && to > most
+        answer = original.call(variables)
+        raise Faraday::ConnectionFailed, "lost" if fate == 1
+
+        answer
+      end
+      reader = ->(ids) { Product.where(id: ids).update_all(last_scraped_at: Time.current) && [] }
+      keep = lambda do |at|
+        travel_to(at) do
+          items.each_value do |item|
+            maintain(item.prepared, reader: reader)
+            sell.call(item, 2)
+          end
+        end
+      end
+
+      50.times do |round|
+        travel_to(start + ((round + 1) * 4).hours - 20.minutes) do
+          items.each_value do |item|
+            sell.call(item, 3)
+            item.told = %i[delivers sold_out].sample(random: random) if random.rand(6).zero?
+            item.prepared.supplier_product.update_columns(last_scraped_at: Time.current, **KINDS.fetch(item.told))
+            next unless random.rand(10).zero? && FeedSettings.business_day >= variant_of(item.sku).purchases_count_from
+
+            Imports::Decisions.new(item.prepared.reload, by: "owner@example.com").record_purchase(variant_of(item.sku), quantity: 3, purchased_on: FeedSettings.business_day)
+            item.own += 3
+          end
+        end
+        keep.call(start + ((round + 1) * 4).hours)
+      end
+      expect(lost.values_at(:arrived, :never_arrived)).to all(be > 5)
+
+      undoing = true
+      travel_to(start + 204.hours) { items.each_value { |item| give_back(item.prepared) } }
+      4.times { |round| keep.call(start + (205 + round).hours) }
+      expect(wrong).to eq([])
+      expect(put_backs.values).to all(be <= 1)
+      expect(ShopVariant.managed.count).to eq(0)
+    end
+  end
+
   it "overwrites no sale that comes between its reading and its write, and is right again once a person or the next run looked" do
     products = travel_to(start) do
       waiting_products({ "Mira" => { "mira" => 6 } }, supplier: supplier).tap do |made|

@@ -1207,11 +1207,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
     t.datetime "updated_at", null: false
     t.datetime "giving_back_since"
     t.string "giving_back_by"
+    t.jsonb "stock_sent"
+    t.datetime "stock_sent_at"
     t.index ["inventory_item_id"], name: "index_shop_variants_on_inventory_item_id", unique: true
     t.index ["prepared_variant_id"], name: "index_shop_variants_on_prepared_variant_id", unique: true
     t.index ["shop_product_id"], name: "index_shop_variants_on_shop_product_id"
     t.index ["shopify_variant_id"], name: "index_shop_variants_on_shopify_variant_id", unique: true
     t.check_constraint "(giving_back_since IS NULL) = (giving_back_by IS NULL) AND (giving_back_since IS NULL OR managed_since IS NOT NULL)", name: "shop_variants_given_back_while_managed"
+    t.check_constraint "(stock_sent IS NULL) = (stock_sent_at IS NULL)", name: "shop_variants_stock_sent_has_a_time"
     t.check_constraint "(shop_read_at IS NULL) = (shop_read_via IS NULL)", name: "shop_variants_reading_has_its_source"
     t.check_constraint "basis::text = ANY (ARRAY['created'::character varying, 'paired'::character varying]::text[])", name: "shop_variants_basis_known"
     t.check_constraint "inventory_item_id::text ~ '^gid://shopify/InventoryItem/[0-9]+$'::text", name: "shop_variants_item_is_an_inventory_item"
