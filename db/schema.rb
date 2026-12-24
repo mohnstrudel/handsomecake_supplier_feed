@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_300000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -444,6 +444,74 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_300000) do
     t.index ["prepared_product_id", "name"], name: "index_import_steps_on_prepared_product_id_and_name", unique: true
     t.index ["status", "name"], name: "index_import_steps_on_status_and_name"
     t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'running'::character varying::text, 'succeeded'::character varying::text, 'failed'::character varying::text, 'blocked'::character varying::text, 'skipped'::character varying::text])", name: "import_steps_status_known"
+  end
+
+  create_table "inventory_confirmations", force: :cascade do |t|
+    t.string "kind", null: false
+    t.jsonb "shown", default: [], null: false
+    t.integer "shown_count", null: false
+    t.string "confirmed_by", null: false
+    t.datetime "created_at", null: false
+    t.index ["kind", "id"], name: "index_inventory_confirmations_on_kind_and_id"
+    t.check_constraint "kind::text = ANY (ARRAY['listings'::character varying, 'units'::character varying]::text[])", name: "inventory_confirmations_kind_known"
+    t.check_constraint "shown_count > 0", name: "inventory_confirmations_shows_something"
+  end
+
+  create_table "inventory_file_rows", force: :cascade do |t|
+    t.bigint "inventory_file_id", null: false
+    t.string "shopify_product_id", null: false
+    t.string "shopify_variant_id", null: false
+    t.string "handle", null: false
+    t.string "product_title", null: false
+    t.jsonb "options", default: [], null: false
+    t.string "sku"
+    t.integer "free_units"
+    t.integer "available", null: false
+    t.integer "committed", null: false
+    t.integer "unavailable", null: false
+    t.integer "on_hand_current", null: false
+    t.integer "on_hand_new", null: false
+    t.string "outcome"
+    t.integer "on_hand_read"
+    t.integer "available_read"
+    t.integer "committed_read"
+    t.index ["inventory_file_id", "shopify_variant_id"], name: "index_inventory_file_rows_once_per_file", unique: true
+    t.check_constraint "free_units IS NULL OR free_units >= 0 AND on_hand_new = (free_units + committed + unavailable)", name: "inventory_file_rows_number_follows"
+    t.check_constraint "on_hand_current <> on_hand_new", name: "inventory_file_rows_change_something"
+    t.check_constraint "outcome IS NULL OR (outcome::text = ANY (ARRAY['as_said'::character varying, 'not_changed'::character varying, 'other'::character varying, 'gone'::character varying]::text[]))", name: "inventory_file_rows_outcome_known"
+    t.check_constraint "shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "inventory_file_rows_product_is_a_product"
+    t.check_constraint "shopify_variant_id::text ~ '^gid://shopify/ProductVariant/[0-9]+$'::text", name: "inventory_file_rows_variant_is_a_variant"
+  end
+
+  create_table "inventory_files", force: :cascade do |t|
+    t.string "kind", null: false
+    t.string "made_by", null: false
+    t.string "shop_domain", null: false
+    t.integer "format", null: false
+    t.bigint "shop_inventory_reading_id", null: false
+    t.bigint "storemate_upload_id"
+    t.bigint "reverse_of_id"
+    t.string "location_id", null: false
+    t.string "location_name", null: false
+    t.integer "rows_count", null: false
+    t.jsonb "beside", default: {}, null: false
+    t.integer "postponed", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.jsonb "others"
+    t.bigint "checked_reading_id"
+    t.datetime "checked_at"
+    t.integer "others_changed_count"
+    t.jsonb "others_changed", default: [], null: false
+    t.string "others_confirmed_by"
+    t.datetime "others_confirmed_at"
+    t.index ["reverse_of_id"], name: "index_inventory_files_on_reverse_of_id"
+    t.check_constraint "(checked_at IS NULL) = (checked_reading_id IS NULL) AND (checked_at IS NULL) = (others_changed_count IS NULL)", name: "inventory_files_checked_has_its_result"
+    t.check_constraint "(kind::text = 'reverse'::text) = (reverse_of_id IS NOT NULL)", name: "inventory_files_reverse_names_its_file"
+    t.check_constraint "(kind::text = 'reverse'::text) = (storemate_upload_id IS NULL)", name: "inventory_files_units_have_their_export"
+    t.check_constraint "(others_confirmed_at IS NULL) = (others_confirmed_by IS NULL)", name: "inventory_files_confirmed_says_who"
+    t.check_constraint "kind::text = ANY (ARRAY['one_product'::character varying, 'whole'::character varying, 'reverse'::character varying]::text[])", name: "inventory_files_kind_known"
+    t.check_constraint "location_id::text ~ '^gid://shopify/Location/[0-9]+$'::text", name: "inventory_files_location_is_a_location"
+    t.check_constraint "rows_count > 0", name: "inventory_files_says_something"
   end
 
   create_table "oauth_access_grants", force: :cascade do |t|
@@ -1492,6 +1560,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_300000) do
   add_foreign_key "image_reviews", "ai_requests", on_delete: :nullify
   add_foreign_key "import_decisions", "prepared_products", on_delete: :cascade
   add_foreign_key "import_steps", "prepared_products", on_delete: :cascade
+  add_foreign_key "inventory_file_rows", "inventory_files"
+  add_foreign_key "inventory_files", "inventory_files", column: "reverse_of_id"
+  add_foreign_key "inventory_files", "shop_inventory_readings"
+  add_foreign_key "inventory_files", "shop_inventory_readings", column: "checked_reading_id"
+  add_foreign_key "inventory_files", "storemate_uploads"
   add_foreign_key "oauth_access_grants", "admin_users", column: "resource_owner_id", on_delete: :cascade
   add_foreign_key "oauth_access_grants", "oauth_applications", column: "application_id", on_delete: :cascade
   add_foreign_key "oauth_access_tokens", "admin_users", column: "resource_owner_id", on_delete: :cascade
