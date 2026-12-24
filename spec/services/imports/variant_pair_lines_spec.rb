@@ -44,18 +44,19 @@ RSpec.describe "The lines of the letters two options give" do
     prepared = run(listing({ "DLC" => extra }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk", "Both" ] }))
 
     expect(editions(prepared)).to eq(names)
-    expect(rows(prepared)).to eq("A" => [ "Kim Dokja", "option", "supplier" ], "B" => [ "Yoo Joonghyuk", "option", "supplier" ], "Combo" => [ "A and B", "letters", "derived" ])
-    expect(prepared.version_lines_for).to eq([ [ "A", "Kim Dokja" ], [ "B", "Yoo Joonghyuk" ], [ "Combo", "A and B" ] ])
-    expect(record(prepared).details).to include("letters" => %w[A B], "option" => "Version", "lines" => { "A" => "option", "B" => "option", "Combo" => "letters" }, "missing" => [])
+    expect(rows(prepared)).to eq("A" => [ "Kim Dokja", "option", "supplier" ], "B" => [ "Yoo Joonghyuk", "option", "supplier" ], "Combo" => [ "A and B", "letters", "derived" ],
+                                  "Exclusive" => [ "Extra Kim Dokja Bust", "option", "supplier" ])
+    expect(prepared.version_lines_for).to eq([ [ "A", "Kim Dokja" ], [ "B", "Yoo Joonghyuk" ], [ "Combo", "A and B" ], [ "Exclusive", "Extra Kim Dokja Bust" ] ])
+    expect(record(prepared).details).to include("letters" => %w[A B], "option" => "Version", "lines" => { "A" => "option", "B" => "option", "Combo" => "letters", "Exclusive" => "option" }, "missing" => [])
     expect(note(prepared)).to be_nil
     expect(prepared).to have_attributes(state: "ready", eligibility: "eligible")
 
     read_shop_references
     plan = Shopify::ProductPlan.call(prepared)
-    expect(versions(plan.product["descriptionHtml"])).to eq("<h4>Versions</h4>\n<ul>\n  <li>A: Kim Dokja</li>\n  <li>B: Yoo Joonghyuk</li>\n  <li>Combo: A and B</li>\n</ul>")
+    expect(versions(plan.product["descriptionHtml"])).to eq("<h4>Versions</h4>\n<ul>\n  <li>A: Kim Dokja</li>\n  <li>B: Yoo Joonghyuk</li>\n  <li>Combo: A and B</li>\n  <li>Exclusive: Extra Kim Dokja Bust</li>\n</ul>")
     expect(plan.translations.to_h { |translation| [ translation["locale"], versions(translation["descriptionHtml"]) ] }).to eq(
-      "de" => "<h4>Versionen</h4>\n<ul>\n  <li>A: Kim Dokja</li>\n  <li>B: Yoo Joonghyuk</li>\n  <li>Combo: A und B</li>\n</ul>",
-      "fr" => "<h4>Versions</h4>\n<ul>\n  <li>A: Kim Dokja</li>\n  <li>B: Yoo Joonghyuk</li>\n  <li>Combo: A et B</li>\n</ul>"
+      "de" => "<h4>Versionen</h4>\n<ul>\n  <li>A: Kim Dokja</li>\n  <li>B: Yoo Joonghyuk</li>\n  <li>Combo: A und B</li>\n  <li>Exclusive: Extra Kim Dokja Bust</li>\n</ul>",
+      "fr" => "<h4>Versions</h4>\n<ul>\n  <li>A: Kim Dokja</li>\n  <li>B: Yoo Joonghyuk</li>\n  <li>Combo: A et B</li>\n  <li>Exclusive: Extra Kim Dokja Bust</li>\n</ul>"
     )
     expect(openai_requests.map { |body| openai_schema(body) }).not_to include("variant_options")
   end
@@ -123,12 +124,85 @@ RSpec.describe "The lines of the letters two options give" do
     expect(run(named).version_lines_for).to eq([ [ "A", "Kim Dokja with the sword" ], [ "B", "Yoo Joonghyuk, the regressor" ] ])
   end
 
+  # What an "Exclusive" adds, from the option to the description (owner,
+  # 2026-12-23, #117): it follows the supplier's words and the editions.
+  describe "the line of an Exclusive" do
+    def pair(extra: "Extra Kim Dokja Bust") = listing({ "DLC" => [ "No", extra ] }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk" ] })
+    def exclusive(prepared) = prepared.reload.version_lines_for.to_h["Exclusive"]
+    def due(prepared) = Imports::Pipeline.new(PreparedProduct.find(prepared.id), ai_blocker: nil).due?("version_lines")
+    def decisions(prepared) = Imports::Decisions.new(prepared.reload, by: "owner@example.com")
+
+    it "follows the supplier's words, and goes where they name no extra any more" do
+      product = pair
+      prepared = run(product)
+      expect(exclusive(prepared)).to eq("Extra Kim Dokja Bust")
+      expect(due(prepared)).to be(false)
+
+      with = product.variants.select { |variant| variant.options["DLC"] != "No" }
+      with.each { |variant| variant.update!(options: variant.options.merge("DLC" => "Extra Kim Dokja head")) }
+      expect(due(prepared)).to be(true)
+      prepare(prepared.reload)
+      expect(exclusive(prepared)).to eq("Extra Kim Dokja head")
+
+      with.each { |variant| variant.update!(options: variant.options.merge("DLC" => "With DLC")) }
+      prepare(prepared.reload)
+      expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B" ])
+      expect(prepared.reload.version_lines_for.map(&:first)).to eq(%w[A B])
+      # Nobody has to write one: the note is for letters.
+      expect(note(prepared)).to be_nil
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "goes where the supplier offers a second extra: the editions stay, and their words are no longer read as one extra" do
+      product = pair
+      prepared = run(product)
+      create(:product_variant, product: product, variant_key: "v9", name: "Extra sword | Kim Dokja", options: { "DLC" => "Extra sword", "Version" => "Kim Dokja" }, full_price: BigDecimal("400"))
+      prepare(prepared.reload)
+
+      expect(editions(prepared)).to match_array([ "Regular A", "Regular B", "Exclusive A", "Exclusive B", nil ])
+      expect(exclusive(prepared)).to be_nil
+    end
+
+    it "follows a person's editions: gone where Exclusive is no longer the extra's, back once the edition is handed back" do
+      prepared = run(pair)
+      variant = prepared.variants.find_by!(variant_key: "v0")
+      decisions(prepared).correct_variant(variant, { "edition" => "Exclusive C" })
+      expect(due(prepared)).to be(true)
+      prepare(prepared.reload)
+      expect(exclusive(prepared)).to be_nil
+
+      decisions(prepared).unlock("edition", variant: variant.reload)
+      prepare(prepared.reload)
+      expect(editions(prepared).first).to eq("Regular A")
+      expect(exclusive(prepared)).to eq("Extra Kim Dokja Bust")
+    end
+
+    it "keeps a person's line, locked alone, whatever the supplier's words are" do
+      product = pair
+      prepared = run(product)
+      decisions(prepared).correct_version_lines("Exclusive" => "with a second bust")
+      product.variants.each { |variant| variant.update!(options: variant.options.merge("DLC" => "Extra head")) unless variant.options["DLC"] == "No" }
+      prepare(prepared.reload)
+
+      expect(prepared.reload.version_lines_for.to_h).to include("A" => "Kim Dokja", "Exclusive" => "with a second bust")
+      expect(prepared.version_lines.select { |row| row.locked?("text") }.map(&:label)).to eq(%w[Exclusive])
+    end
+
+    it "is due by itself where only who gave the editions changed" do
+      prepared = run(pair)
+      expect(due(prepared)).to be(false)
+
+      prepared.variants.where("edition LIKE 'Exclusive%'").each { |variant| variant.update!(field_origins: variant.field_origins.merge("edition" => "manual")) }
+      expect(due(prepared)).to be(true)
+    end
+  end
+
   it "names what it reads of the pair in the step's input: only where a set is the pair's" do
     with_set = run(listing({ "DLC" => extra }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk", "Set of two" ] }))
     without = run(listing({ "DLC" => extra }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk" ] }, external_id: "two", character: "Kim Dokja and Yoo Joonghyuk"))
     input = ->(prepared) { Imports::Steps::ExplainVersions.new(Imports::Context.new(prepared: prepared, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)).input }
 
-    expect(input.call(with_set)).to include("pair_sets" => [ "Set of two" ])
+    expect(input.call(with_set)).to include("pair_sets" => [ "Set of two" ], "extra" => "Extra Kim Dokja Bust")
     expect(input.call(without)).not_to have_key("pair_sets")
     expect(Imports::Pipeline.new(with_set.reload, ai_blocker: nil).due_step).to be_nil
   end
@@ -215,13 +289,13 @@ RSpec.describe Imports::VersionLines, "with two options that are put together (#
   end
 
   it "has a version of its own for the rule with the pair" do
-    expect(described_class::VERSION).to eq("2026-12-24.2")
+    expect(described_class::VERSION).to eq("2026-12-24.3")
   end
 
   it "takes the set of a richer tier for a set, under the label of Combo, and no other edition that ends so" do
     expect([ "Exclusive Combo", "Deluxe Combo", "exclusive  combo", "Deluxe Combo (both)", "Combo", "Combo (Exclusive)" ].map { |edition| described_class.set?(edition) }).to all(be(true))
     expect([ "Regular Combo", "Naughty Combo", "Exclusive Combination", "Exclusive", "Exclusive A", "The Exclusive Combo" ].map { |edition| described_class.set?(edition) }).to all(be(false))
-    expect(described_class.labels([ "Regular A", "Regular B", "Exclusive Combo" ])).to eq(%w[A B Combo])
+    expect(described_class.labels([ "Regular A", "Regular B", "Deluxe Combo" ])).to eq(%w[A B Combo])
     expect(described_class.letter_of("Exclusive Combo")).to be_nil
 
     variants = [ "Regular A", "Exclusive A", "Combo", "Exclusive Combo" ].each_with_index.map { |edition, index| described_class::Variant.new(variant_key: "v#{index}", edition: edition, options: {}) }
@@ -296,5 +370,111 @@ RSpec.describe Imports::VersionLines, "with two options that are put together (#
     found = rule(mine, figures)
     expect(found.pair_sets).to be_nil
     expect(texts(found)).not_to have_key("Combo")
+  end
+end
+
+# What an "Exclusive" adds that comes from an extra (owner, 2026-12-23, #117
+# on question 1 of #116): "Exclusive: Extra Kim Dokja Bust", beside the lines
+# of A and B.
+RSpec.describe Imports::VersionLines, "the line of an Exclusive that comes from an extra" do
+  before do
+    store_shop_values(
+      editions: [ "Combo", "Exclusive Combo", "Regular", "Deluxe", "Exclusive", "Naughty" ] + %w[Regular Deluxe Exclusive].product(%w[A B C]).map { |name| name.join(" ") }, colours: %w[Red]
+    )
+  end
+
+  # editions: { [ tier value, figure value ] => [ edition, origin ] or an edition the rule gave }.
+  def rule(editions, tier: [ "No", "Extra Kim Dokja Bust" ], option: "DLC", figures: [ "Kim Dokja", "Yoo Joonghyuk" ], pair: true, supplier: [], description: "")
+    variants = editions.each_with_index.map do |((one_tier, one), edition), index|
+      name, origin = Array(edition)
+      described_class::Variant.new(variant_key: "v#{index}", edition: name, options: { option => one_tier, "Figure" => one }, origin: origin || "derived")
+    end
+    read = Imports::VariantPair.new(options: { option => tier, "Figure" => figures }, title: "Some Studio 1:6 Pair", values: Imports::ShopValues.new)
+    described_class.new(
+      variants: variants, description: Imports::ListingDescription.new(description), offered: tier.product(figures).map { |one_tier, one| { option => one_tier, "Figure" => one } },
+      supplier: supplier, pair: (read if pair && read.read?)
+    )
+  end
+
+  # The editions the rule gives: Regular without the extra, Exclusive with it.
+  def given(without, with, figures = [ "Kim Dokja", "Yoo Joonghyuk" ])
+    [ [ without, "Regular" ], [ with, "Exclusive" ] ].flat_map { |value, tier| figures.zip(%w[A B]).map { |one, letter| [ [ value, one ], "#{tier} #{letter}" ] } }.to_h
+  end
+
+  def words(with, without: "No", **options) = rule(given(without, with), tier: [ without, with ], **options).lines.to_h { |line| [ line.label, line.text ] }["Exclusive"]
+
+  it "says the supplier's own words for the extra, after the letters and the set, from the option they are in" do
+    editions = given("No", "Extra Kim Dokja Bust").merge([ "No", "Both" ] => "Combo", [ "Extra Kim Dokja Bust", "Both" ] => "Exclusive Combo")
+    found = rule(editions, figures: [ "Kim Dokja", "Yoo Joonghyuk", "Both" ])
+
+    expect(found.labels).to eq(%w[A B Combo Exclusive])
+    expect(found.lines.map { |line| [ line.label, line.text ] }).to eq([ [ "A", "Kim Dokja" ], [ "B", "Yoo Joonghyuk" ], [ "Combo", "A and B" ], [ "Exclusive", "Extra Kim Dokja Bust" ] ])
+    expect(found.lines.last).to have_attributes(source: "option", origin: "supplier", details: { "option" => "DLC", "value" => "Extra Kim Dokja Bust" })
+    expect(found.missing).to be_empty
+  end
+
+  it "keeps the words as they are, but for the filler words" do
+    {
+      "Extra bust" => "Extra bust", "Bonus head ver." => "Bonus head", "With extra head" => "With extra head", "DLC Kim Dokja bust" => "DLC Kim Dokja bust",
+      "Extra head and sword" => "Extra head and sword", "add-on sword" => "add-on sword"
+    }.each { |value, text| expect(words(value)).to eq(text), value }
+  end
+
+  it "says nothing where the words name no extra: each word of the list" do
+    [
+      "Yes", "DLC", "With DLC", "Extra", "With bonus", "Add-on", "The DLC", "Bonus included", "Extra include", "DLC includes", "DLC including", "Bonus item", "Extra items", "Bonus gift",
+      "Bonus gifts", "Extra part", "Extra parts", "DLC content", "Extra contents", "DLC and bonus", "DLC version", "Extra A"
+    ].each do |value|
+      expect(rule(given("No", value), tier: [ "No", value ]).lines.map(&:label)).to eq(%w[A B]), value
+    end
+    # Every word of the closed list has its example above.
+    said = [ "yes with the dlc extra bonus addon and included include includes including item items gift gifts part parts content contents" ].flat_map(&:split)
+    expect(described_class::NO_EXTRA).to match_array(said)
+  end
+
+  it "says nothing that a line may not say, and nothing with a word for a tier" do
+    [ "Extra limited bust", "Bonus store exclusive bust", "Extra #{'very ' * 16}long bust", "Extra deposit bust", "Bonus Deluxe bust", "Extra EX head", "Bonus head from Fanatic" ].each do |value|
+      expect(words(value, supplier: [ "Fanatic" ])).to be_nil, value
+    end
+  end
+
+  it "says nothing where the supplier words the tiers itself, offers another number of choices, or offers no second option" do
+    worded = rule(given("Regular", "EX"), tier: %w[Regular EX], option: "Edition")
+    expect(worded.pair_sets).to be_nil
+    expect(worded.lines.map(&:label)).to eq(%w[A B])
+
+    choices = rule(given("No", "Extra bust"), tier: [ "No", "Extra bust", "Extra head" ])
+    expect(choices.extra).to be_nil
+    expect(rule(given("No", "Extra bust"), tier: [ "No", "Extra bust" ], pair: false).extra).to be_nil
+
+    alone = described_class::Variant.new(variant_key: "v0", edition: "Exclusive", options: { "DLC" => "Extra bust" }, origin: "supplier")
+    expect(described_class.new(variants: [ alone ], description: Imports::ListingDescription.new("")).lines).to be_empty
+  end
+
+  it "says nothing where a person means something else by the word, or set every edition" do
+    extra = [ "Extra Kim Dokja Bust", "Yoo Joonghyuk" ]
+    given = given("No", "Extra Kim Dokja Bust")
+
+    # On a variant without the extra, whatever the form.
+    [ "Exclusive C", "Exclusive", "Combo (Exclusive)" ].each do |edition|
+      expect(rule(given.merge([ "No", "Yoo Joonghyuk" ] => [ edition, "manual" ])).extra).to be_nil, edition
+    end
+    expect(rule(given.transform_values { |edition| [ edition, "manual" ] }).extra).to be_nil
+    expect(rule(given.transform_values { |edition| edition.sub("Exclusive", "Deluxe") }).labels).to eq(%w[A B])
+    # Another edition for one variant with the extra: what the others add is as true as before.
+    expect(rule(given.merge(extra => [ "Deluxe B", "manual" ])).extra).to eq("Extra Kim Dokja Bust")
+    expect(rule(given.merge(extra => [ "Exclusive C", "manual" ])).extra).to eq("Extra Kim Dokja Bust")
+  end
+
+  it "has the label where a letter or the set stands with the tier, held by every variant of the tier" do
+    expect(described_class.labels([ "Regular A", "Exclusive A" ])).to eq(%w[A Exclusive])
+    expect(described_class.labels([ "A", "Exclusive Combo" ])).to eq(%w[A Combo Exclusive])
+    expect(described_class.labels([ "A", "Combo (Exclusive)" ])).to eq(%w[A Combo Exclusive])
+    expect(described_class.labels([ "A", "Exclusive" ])).to eq(%w[A])
+    expect(described_class.labels([ "Regular A", "Deluxe Combo" ])).to eq(%w[A Combo])
+    expect(described_class.labels([ "Exclusive", "Regular" ])).to eq([])
+
+    held = [ "Exclusive A", "Regular A", "Exclusive Combo", "Exclusive", "Combo (Exclusive)", "Combo" ].each_with_index.map { |edition, index| described_class::Variant.new(variant_key: "v#{index}", edition: edition, options: {}) }
+    expect(described_class.holders(held, "Exclusive")).to eq(%w[v0 v2 v3 v4])
   end
 end

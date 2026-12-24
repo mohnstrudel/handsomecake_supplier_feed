@@ -41,6 +41,8 @@ module Imports
       # that a later change of the rule makes no such product due. Where a
       # set is the set of two options that are put together (#116), that is
       # named too: it rests on the shop's entries and the listing's title.
+      # So are the supplier's words for the extra the "Exclusive" editions
+      # stand for, where they do: that rests on who gave the editions too.
       def input
         lettered = rule.letters.any?
         {
@@ -49,7 +51,7 @@ module Imports
           "offered" => rule.offered,
           "description" => { "worded" => rule.worded, "labels" => rule.labelled_letters },
           "locked" => prepared.version_lines.select { |row| row.locked?("text") }.map { |row| [ row.label, row.text, row.details.to_h["held_by"] ] }.sort_by(&:first)
-        }.merge({ "pair_sets" => rule.pair_sets }.compact)
+        }.merge({ "pair_sets" => rule.pair_sets, "extra" => rule.extra }.compact)
       end
 
       # The marker of the migration holds only while no variant holds a
