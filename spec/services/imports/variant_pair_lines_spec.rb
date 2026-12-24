@@ -103,7 +103,7 @@ RSpec.describe "The lines of the letters two options give" do
     described.update!(description: "A: Kim Dokja with the sword\nB: Yoo Joonghyuk in the black coat")
     prepared = run(described)
     expect(prepared.version_lines_for).to eq([ [ "A", "Kim Dokja with the sword" ], [ "B", "Yoo Joonghyuk in the black coat" ], [ "Combo", "A and B" ] ])
-    expect(note(prepared)).to be_nil
+    expect(note(prepared)["detail"]).to start_with("The description does not say what \"Exclusive\" adds")
   end
 
   # Second review of #116: a letter that is a figure of a tier is never
@@ -132,7 +132,7 @@ RSpec.describe "The lines of the letters two options give" do
     def due(prepared) = Imports::Pipeline.new(PreparedProduct.find(prepared.id), ai_blocker: nil).due?("version_lines")
     def decisions(prepared) = Imports::Decisions.new(prepared.reload, by: "owner@example.com")
 
-    it "follows the supplier's words, and goes where they name no extra any more" do
+    it "follows the supplier's words, and goes with a note where they name no extra any more" do
       product = pair
       prepared = run(product)
       expect(exclusive(prepared)).to eq("Extra Kim Dokja Bust")
@@ -148,9 +148,17 @@ RSpec.describe "The lines of the letters two options give" do
       prepare(prepared.reload)
       expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B" ])
       expect(prepared.reload.version_lines_for.map(&:first)).to eq(%w[A B])
-      # Nobody has to write one: the note is for letters.
-      expect(note(prepared)).to be_nil
+      # Rather no line than a wrong one: a note asks a person, and nothing waits.
+      expect(note(prepared)["detail"]).to eq(
+        "The description does not say what \"Exclusive\" adds: the supplier calls the extra \"With DLC\", which names no thing code is sure of. Write the line under \"What the letters stand for\"."
+      )
       expect(prepared.state).to eq("ready")
+      decisions(prepared).correct_version_lines("Exclusive" => "Extra head")
+      prepare(prepared.reload)
+      expect(note(prepared)).to be_nil
+      decisions(prepared).correct_version_lines("Exclusive" => "")
+      prepare(prepared.reload)
+      expect(note(prepared)).to be_nil
     end
 
     it "goes where the supplier offers a second extra: the editions stay, and their words are no longer read as one extra" do
@@ -289,7 +297,7 @@ RSpec.describe Imports::VersionLines, "with two options that are put together (#
   end
 
   it "has a version of its own for the rule with the pair" do
-    expect(described_class::VERSION).to eq("2026-12-24.3")
+    expect(described_class::VERSION).to eq("2026-12-24.4")
   end
 
   it "takes the set of a richer tier for a set, under the label of Combo, and no other edition that ends so" do
@@ -420,16 +428,50 @@ RSpec.describe Imports::VersionLines, "the line of an Exclusive that comes from 
     }.each { |value, text| expect(words(value)).to eq(text), value }
   end
 
-  it "says nothing where the words name no extra: each word of the list" do
+  # The positive rule (#117, review of 2026-12-24): a line only where the
+  # words end with a thing of the closed list.
+  it "says what the extra is for each thing of the list, and nothing where the words do not end with one" do
+    things = %w[
+      statue figure figurine chibi bust busts head heads headsculpt sculpt sculpts body bodies face faces faceplate faceplates hand hands arm arms leg legs hair wig
+      base bases stand stands pedestal platform backdrop background diorama throne weapon weapons sword swords blade blades katana dagger spear axe scythe bow gun guns rifle staff shield
+      cape capes cloak coat jacket robe scarf mask masks helmet helmets hat crown glasses horns wing wings tail tails armor armour outfit outfits clothes dress skirt kimono uniform swimsuit bikini
+      effect effects flame flames aura light lights lighting lamp led print prints poster posters card cards plaque nameplate badge keychain sticker stickers artbook
+    ]
+    expect(described_class::THINGS).to match_array(things)
+    things.each { |thing| expect(words("Extra Kim Dokja #{thing}")).to eq("Extra Kim Dokja #{thing}"), thing }
+
+    [ "Extra set", "Bonus content pack", "Extra Kim Dokja", "Bonus accessories", "Extra bust of Kim", "Extra bust thirty", "Bonus surprise box", "Extra smile" ].each { |value| expect(words(value)).to be_nil, value }
+  end
+
+  it "says nothing with a word of the trade anywhere, though the words end with a thing: each word of the list" do
+    trade = %w[
+      fee fees charge charges charged surcharge pay paid buy buyer buyers order orders ordered purchase purchased purchases customer customers worth value valued
+      usd dollar dollars eur euro euros gbp pound pounds cny rmb yuan jpy yen tba tbd tbc announced announcement soon coming later unknown random mystery surprise blind
+      for from if when every each any all our your you while supplies supply last lasts quantities first contact ask details please read see description page picture pictures photo photos image images link
+    ]
+    expect(described_class::TRADE_TALK).to match_array(trade)
+    trade.each { |word| expect(words("Extra #{word} bust")).to be_nil, word }
+
+    [
+      "Extra fee", "Extra charge", "Extra bust fifty usd", "Extra bust worth fifty dollars", "Bonus TBA", "Bonus TBD", "Bonus to be announced", "Bonus coming soon", "Extra bust while supplies last",
+      "Bonus bust for first orders", "Extra bust with purchase", "Bonus: contact us for details", "Extra: please read description", "Bonus, see pictures", "Bonus for the statue"
+    ].each { |value| expect(words(value)).to be_nil, value }
+  end
+
+  # A person then writes the line; the step notes it.
+  it "says which words of the supplier for the extra no line was made of" do
+    expect(rule(given("No", "Extra fee"), tier: [ "No", "Extra fee" ]).unnamed_extra).to eq("Extra fee")
+    expect(rule(given("No", "Extra bust"), tier: [ "No", "Extra bust" ]).unnamed_extra).to be_nil
+    expect(rule(given("Regular", "EX"), tier: %w[Regular EX], option: "Edition").unnamed_extra).to be_nil
+  end
+
+  it "says nothing where the words name no extra" do
     [
       "Yes", "DLC", "With DLC", "Extra", "With bonus", "Add-on", "The DLC", "Bonus included", "Extra include", "DLC includes", "DLC including", "Bonus item", "Extra items", "Bonus gift",
       "Bonus gifts", "Extra part", "Extra parts", "DLC content", "Extra contents", "DLC and bonus", "DLC version", "Extra A"
     ].each do |value|
       expect(rule(given("No", value), tier: [ "No", value ]).lines.map(&:label)).to eq(%w[A B]), value
     end
-    # Every word of the closed list has its example above.
-    said = [ "yes with the dlc extra bonus addon and included include includes including item items gift gifts part parts content contents" ].flat_map(&:split)
-    expect(described_class::NO_EXTRA).to match_array(said)
   end
 
   it "says nothing that a line may not say, and nothing with a word for a tier" do

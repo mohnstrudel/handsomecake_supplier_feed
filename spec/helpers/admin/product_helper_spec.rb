@@ -180,8 +180,8 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       expect(helper.line_translation_source(nil, "de")).to eq("Empty: as shown in grey.")
     end
 
-    it "says of an Exclusive without a line that the supplier names no extra, and asks for nothing" do
-      nothing = "The supplier's words name no extra that “Exclusive” stands for: the description gets no line for it. Write one where a customer should read what it adds."
+    it "says of an Exclusive without a line that code is not sure what the extra is" do
+      nothing = "The supplier's words name no thing code is sure of for the extra “Exclusive” stands for: the description gets no line for it. Write the line."
 
       expect(helper.version_line_source(nil, label: "Exclusive")).to eq(nothing)
       expect(helper.version_line_source(PreparedVersionLine.new(label: "Exclusive"))).to eq(nothing)

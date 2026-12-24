@@ -108,6 +108,8 @@ module Imports
         missing = letters.reject { |letter| rows[letter]&.locked?("text") || rows[letter]&.text.present? }
         notes = []
         notes << reason("version_lines_missing", missing_detail(missing)) if missing.any?
+        unnamed = rule.unnamed_extra unless rows[VersionLines::EXCLUSIVE]&.locked?("text")
+        notes << reason("version_lines_missing", unnamed_detail(unnamed)) if unnamed
         notes << reason("version_lines_outdated", outdated_detail(outdated)) if outdated.any?
         translations = outdated_translations(rows)
         notes << reason("version_lines_outdated", outdated_translations_detail(translations)) if translations.any?
@@ -125,6 +127,11 @@ module Imports
         one = lines.one?
         "A person wrote the #{one ? 'line' : 'lines'} of #{lines.to_sentence} for another English line than there is now: #{one ? 'it is' : 'they are'} kept and not sent. " \
           "Under \"What the letters stand for\", confirm #{one ? 'it' : 'them'}, change #{one ? 'it' : 'them'} or unlock #{one ? 'it' : 'them'}."
+      end
+
+      def unnamed_detail(words)
+        "The description does not say what \"#{VersionLines::EXCLUSIVE}\" adds: the supplier calls the extra \"#{words.truncate(PreparedVersionLine::LIMIT)}\", which names no thing code is sure of. " \
+          "Write the line under \"What the letters stand for\"."
       end
 
       def missing_detail(letters)

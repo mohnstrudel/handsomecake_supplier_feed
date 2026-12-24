@@ -32,9 +32,9 @@ module Imports
   # And beside them what an "Exclusive" adds that comes from an extra
   # (owner, 2026-12-23, #117 on question 1 of #116: "Exclusive: Extra Kim
   # Dokja Bust"): the supplier's own words for that extra, only where the
-  # pair rule made the edition from them (#extra). Nothing where the words
-  # name no extra ("Yes", "With DLC"), and no note: the letters are what
-  # needs explaining.
+  # pair rule made the edition from them (#extra), and only where the words
+  # surely name a thing (#names_extra?). Else no line, and the step notes
+  # it, as for a letter ("Yes", "With DLC", "Extra fee").
   #
   # Where two options of the listing are a tier and a which-one (#116;
   # Imports::VariantPair) and the which-one option tells the letters apart,
@@ -48,7 +48,7 @@ module Imports
   # step notes it.
   class VersionLines
     # Part of the step's input: raise it with every change of the rule.
-    VERSION = "2026-12-24.3".freeze
+    VERSION = "2026-12-24.4".freeze
     LIMIT = PreparedVersionLine::LIMIT
     # The label of a set's line.
     COMBO = "Combo".freeze
@@ -62,10 +62,27 @@ module Imports
     # An edition of that tier: alone, with a letter ("Exclusive A"), or its
     # set ("Exclusive Combo", "Combo (Exclusive)").
     EXCLUSIVE_TIER = /\A(?:#{Regexp.escape(EXCLUSIVE)}\b|combo\s*\(#{Regexp.escape(EXCLUSIVE)}\))/i
-    # Words that name no extra, beside those for an extra itself
-    # (VariantPair::NOUNS): "With DLC", "Yes", "Bonus included", "Extra
-    # gift". A closed list, each with an example in the spec.
-    NO_EXTRA = (VariantPair::NOUNS + %w[with yes the and include included includes including item items gift gifts part parts content contents]).freeze
+    # The things an extra can be: the words for it end with one ("Extra Kim
+    # Dokja Bust", "Bonus head and sword"). A closed list, each with an
+    # example in the spec; a word that is missing here costs a line, which
+    # the step then notes, and never publishes a wrong one. Not in it, as
+    # they name nothing: item, gift, part, content, set, pack, accessories.
+    THINGS = %w[
+      statue figure figurine chibi bust busts head heads headsculpt sculpt sculpts body bodies face faces faceplate faceplates hand hands arm arms leg legs hair wig
+      base bases stand stands pedestal platform backdrop background diorama throne weapon weapons sword swords blade blades katana dagger spear axe scythe bow gun guns rifle staff shield
+      cape capes cloak coat jacket robe scarf mask masks helmet helmets hat crown glasses horns wing wings tail tails armor armour outfit outfits clothes dress skirt kimono uniform swimsuit bikini
+      effect effects flame flames aura light lights lighting lamp led print prints poster posters card cards plaque nameplate badge keychain sticker stickers artbook
+    ].freeze
+    # Words of the trade: a text with one of them anywhere says something
+    # of the sale, the price or the listing, or leaves open what the extra
+    # is, also where it ends with a thing ("Fee for the bust", "Random
+    # head"). Beside SHOP_TALK and the cut, which hold for every line. A
+    # closed list, each with an example in the spec.
+    TRADE_TALK = %w[
+      fee fees charge charges charged surcharge pay paid buy buyer buyers order orders ordered purchase purchased purchases customer customers worth value valued
+      usd dollar dollars eur euro euros gbp pound pounds cny rmb yuan jpy yen tba tbd tbc announced announcement soon coming later unknown random mystery surprise blind
+      for from if when every each any all our your you while supplies supply last lasts quantities first contact ask details please read see description page picture pictures photo photos image images link
+    ].freeze
     # A set's value that names its members, between them: "A+B", "A & B",
     # "A and B", "A, B and C".
     BETWEEN = /\s*(?:\+|&|,|\band\b)\s*/i
@@ -368,8 +385,9 @@ module Imports
       @extra = (@pair.with_extra if made && exclusive.all? { |variant| variant.options[@pair.tier].to_s.squish == @pair.with_extra.squish })
     end
 
-    # A line per letter, the set's, and what an "Exclusive" adds. Two letters with the same words are
-    # not told apart by them: neither gets a line.
+    # A line per letter, the set's, and what an "Exclusive" adds. Two
+    # letters with the same words are not told apart by them: neither gets a
+    # line.
     def lines
       @lines ||= begin
         found = letters.filter_map { |letter| line(letter) }
@@ -377,6 +395,10 @@ module Imports
         [ *(found - twice), set_line, extra_line ].compact
       end
     end
+
+    # The supplier's words for the extra where no line says what the
+    # "Exclusive" adds: a person's to write.
+    def unnamed_extra = (extra if lines.none? { |line| line.label == EXCLUSIVE })
 
     # The letters nothing says the meaning of.
     def missing = letters - lines.map(&:label)
@@ -494,7 +516,9 @@ module Imports
       Line.new(label: EXCLUSIVE, text: text, source: "option", origin: "supplier", details: { "option" => @pair.tier, "value" => extra })
     end
 
-    def names_extra?(words) = (words - NO_EXTRA).any? { |word| word.match?(/[a-z]{2}/) } && !words.intersect?(VariantProposal::SCOPE_WORDS)
+    # Whether the words surely name a thing: they end with one, and none of
+    # them is a word of the trade or of a tier.
+    def names_extra?(words) = THINGS.include?(words.last) && !words.intersect?(TRADE_TALK) && !words.intersect?(VariantProposal::SCOPE_WORDS)
 
     # The members of a set. Where its value names letters ("A+B"): those,
     # in its order, at least two, none twice, each one a letter the

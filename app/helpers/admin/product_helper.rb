@@ -298,7 +298,7 @@ module Admin
     # (Imports::VersionLines#extra).
     def nothing_says(label)
       if label == Imports::VersionLines::EXCLUSIVE
-        return "The supplier's words name no extra that “Exclusive” stands for: the description gets no line for it. Write one where a customer should read what it adds."
+        return "The supplier's words name no thing code is sure of for the extra “Exclusive” stands for: the description gets no line for it. Write the line."
       end
 
       "Nothing says it: neither the supplier's option values nor a labelled line of its description. Write the line."
