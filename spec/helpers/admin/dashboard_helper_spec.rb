@@ -1,9 +1,11 @@
 require "rails_helper"
 
-# The words of the dashboard (#77, PR 2; docs/design/README.md, "The
-# dashboard"): the mode pill (owner, decisions H and M), the entries of the
-# status line (decision N), the rows of "Needs attention" (decision Q), the
-# date pill (decision J) and a budget's bar.
+# The words of the dashboard (#77, PR 2; #111, step 2; docs/design/README.md,
+# "The dashboard"): the rows of "Waits for a person" (owner, decision Q), the
+# business day (decision J), the tile "Automation", what happens next to a
+# stock the supplier no longer covers, and a budget's bar; and the mode pill
+# (decisions H and M) and the entries (decision N) of Shop import's status
+# line.
 RSpec.describe Admin::DashboardHelper, type: :helper do
   let(:now) { Time.utc(2026, 12, 18, 11, 0) }
 
@@ -172,18 +174,6 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
     end
   end
 
-  describe "#status_tone" do
-    def entries(*states) = states.map { |state| Admin::StatusLine::Entry.new(state: state, at: nil, run: nil) }
-
-    it "is bad where an entry failed, a warning where one is partly done, out of date or unknown, and good otherwise" do
-      expect(helper.status_tone(entries("ok", "ok", "ok"))).to eq(:good)
-      expect(helper.status_tone(entries("ok", "off", "off"))).to eq(:good)
-      %w[partial stale unknown].each { |state| expect(helper.status_tone(entries("ok", state, "ok"))).to eq(:warn) }
-      expect(helper.status_tone(entries("stale", "failed", "unknown"))).to eq(:bad)
-      expect(described_class::STATUS_WORDS.keys).to eq(described_class::STATUS_DOTS.keys).and eq(%i[good warn bad])
-    end
-  end
-
   describe "#attention_rows" do
     let(:catalog) { instance_double(Admin::CatalogNumbers, needs_review: 48, unknown_price: 1, missing_images: 2, failed: 3) }
     let(:shop) do
@@ -191,7 +181,7 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
                                           side_waited_out: 8, main_franchise?: true, franchises?: true, franchises_not_sorted: 9)
     end
 
-    it "gives the eleven rows in their order, each with its number, the list that shows it, an icon and a tone" do
+    it "gives the eleven rows in their order, each with its number, the list that shows it and names to be read" do
       rows = helper.attention_rows(catalog, shop)
 
       expect(rows.map { |row| [ row.label, row.number, row.path ] }).to eq([
@@ -207,8 +197,7 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
         [ "Missing images", 2, "/admin/products?flag=missing_images" ],
         [ "Details not read", 3, "/admin/products?status=failed" ]
       ])
-      expect(rows.map(&:icon) - Admin::IconHelper::ICONS.keys).to eq([])
-      expect(rows.map(&:tone) - described_class::ICON_TILES.keys).to eq([])
+      expect(rows.map(&:reason)).to eq(Admin::AttentionNames::LISTS.keys)
     end
 
     it "leaves a row with 0 out, and has no row where nothing needs attention" do
@@ -256,30 +245,164 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
     end
   end
 
-  describe "#business_day_pill" do
-    it "shows the business day, which is the next day from 23:00 UTC in winter, with the zone in its title and nothing for the browser to shift" do
-      pill = node(helper.business_day_pill(Time.utc(2026, 12, 18, 23, 30))).at_css("span.pill")
-      time = pill.at_css("time")
+  describe "#attention_name" do
+    it "names a product by its character, else its title, else its key, a listing by its title and a franchise by its name, each a link to its page" do
+      prepared = create(:prepared_product, supplier_product: create(:product), character: "Tide Warden", title: "Saga - Tide Warden | by A Studio")
+      page = "/admin/products/#{prepared.supplier_product.id}/preparation"
+      listing = create(:product, original_title: "【PRE-ORDER】Ember Knight")
+      franchise = create(:franchise, name: "Saga")
 
-      expect(time.text).to eq("19 Dec 2026")
-      expect(time.to_h).to eq("datetime" => "2026-12-19")
-      expect(pill["title"]).to eq("Business day (Europe/Berlin)")
-      expect(pill.at_css("svg[aria-hidden='true']")).to be_present
-      expect(text(helper.business_day_pill(Time.utc(2026, 12, 18, 22, 59)))).to eq("18 Dec 2026")
+      expect(node(helper.attention_name(prepared)).at_css("a").to_h).to eq("class" => "names-link", "href" => page)
+      expect(text(helper.attention_name(prepared))).to eq("Tide Warden")
+      prepared.character = nil
+      expect(text(helper.attention_name(prepared))).to eq("Saga - Tide Warden | by A Studio")
+      prepared.title = nil
+      expect(helper.prepared_name(prepared)).to eq(prepared.import_key)
+      expect(node(helper.attention_name(listing)).at_css("a").to_h).to include("href" => "/admin/products/#{listing.id}", "title" => "【PRE-ORDER】Ember Knight")
+      expect(text(helper.attention_name(listing))).to eq("Ember Knight")
+      expect(node(helper.attention_name(franchise)).at_css("a")["href"]).to eq("/admin/franchises#franchise-#{franchise.id}")
+    end
+  end
+
+  describe "#next_for_stock" do
+    def mode(*releases, held: nil) = Imports::Automation::Mode.new(stage: "dry_run", unknown: nil, released: releases, held: held)
+    def numbers(ended = false) = instance_double(Admin::AutomationNumbers, stock_ended?: ended)
+    def said(mode, ended: false, turn: :next, refusal: nil)
+      check = instance_double(Imports::Automation::MaintenanceCheck, to_zero_refusal: refusal, to_zero_turn: turn)
+      helper.next_for_stock(check, :prepared, :entry, mode, numbers(ended))
     end
 
-    # local_time_controller.js writes the day of a time as "03 Dec 2026, 19:47" (en-GB, two digits): the pill beside it
-    # reads the same (spec/javascript/local_time_controller_source_spec.rb has the controller's side).
-    it "writes the day as the times beside it are written: two digits, the month's short name, the year" do
-      expect(text(helper.business_day_pill(Time.utc(2026, 12, 3, 18, 47)))).to eq("03 Dec 2026")
-      expect(text(helper.business_day_pill(Time.utc(2026, 5, 9, 12, 0)))).to eq("09 May 2026")
+    it "gives the reason it waits in the check's words, before anything else" do
+      expect(said(mode(:stock), refusal: Imports::Automation::MaintenanceCheck::Refusal.new(code: "person_at", detail: "Paused by a person."))).to eq("Paused by a person.")
+    end
+
+    it "says what the scheduled run does and when, as the check says its turn" do
+      expect(said(mode(:stock))).to eq("The next scheduled run sets it to 0.")
+      expect(said(mode(:stock), turn: :coming)).to eq("A coming scheduled run sets it to 0 (at most 10 products a run).")
+      with_environment("IMPORT_AUTOMATION_STOCK_PER_RUN" => "1") { expect(said(mode(:stock), turn: :coming)).to eq("A coming scheduled run sets it to 0 (at most 1 product a run).") }
+      expect(said(mode(:stock), turn: :tomorrow)).to eq("Today's limit of stock writes is used up. A scheduled run sets it to 0 from tomorrow on.")
+      expect(said(mode(:stock), ended: true)).to end_with("goes on tomorrow.")
+    end
+
+    it "says what a person presses where the scheduled run writes no stock now" do
+      [ mode, mode(:draft), mode(:stock, held: :stopped) ].each do |silent|
+        expect(said(silent)).to eq('Press "Check stock and prices (dry run)" on its page.')
+      end
+    end
+  end
+
+  # What came of the last scheduled run, from every count it keeps: what went wrong or waits is said, and never with a check.
+  describe "a scheduled run's counts" do
+    def run(status = "done", **counts) = ImportRun.new(stage: "dry_run", status: status, started_at: now - 20.minutes, counts: ImportRun::COUNTS.index_with(0).merge(counts.stringify_keys))
+    def feed(run, state = "ok") = helper.feeds(status(run, state)).second
+    def status(run, state)
+      ok = ->(at_run = nil) { Admin::StatusLine::Entry.new(state: "ok", at: now, run: at_run) }
+      instance_double(Admin::StatusLine, sync: ok.call, run: Admin::StatusLine::Entry.new(state: state, at: now, run: run), shop: ok.call)
+    end
+    def parts(run, state = "ok") = feed(run, state).parts.map { |part| [ part.words, part.tone ] }
+
+    it "words every count there is, but for three that say how much work another one was" do
+      expect(described_class::RUN_COUNTS.keys).to match_array(ImportRun::COUNTS)
+      expect(described_class::RUN_COUNTS.select { |_, (kind, *)| kind == :silent }.keys).to eq(%w[steps_run ai_requests listings_read])
+      expect(described_class::RUN_COUNTS.values.map(&:first).uniq - described_class::RUN_KINDS.keys).to contain_exactly(:done, :wrong, :silent)
+    end
+
+    # By their names: a new column that fails, breaks off, is blocked, waits or is left has to be on the right side.
+    ImportRun::COUNTS.each do |name|
+      kind = case name
+      when /_(failed|incomplete)\z/ then [ :bad, "dash-warn" ]
+      when /_(blocked|waiting|left|spaced)\z/ then [ :warn, "dash-review" ]
+      when "steps_run", "ai_requests", "listings_read" then next
+      else [ :good, "dash-ok" ]
+      end
+
+      it "says #{name}, #{kind.first == :good ? "with a check" : "in #{kind.first == :bad ? "red" : "amber"} with the triangle and without a check, also beside what went well"}" do
+        shown = parts(run(name => 3)).sole
+        expect(shown.first).to match(/\b3\b/)
+        expect(shown.second).to eq(kind.first)
+        beside = feed(run(name => 3, "listings_new" => 5))
+        html = helper.safe_join(beside.parts.map { |part| helper.feed_part(part) })
+        expect(node(html).at_css(".#{kind.second} svg").to_html).to include(node(helper.icon(kind.first == :good ? "check" : "triangle-exclamation-point")).at_css("path")["d"])
+        next if kind.first == :good
+
+        expect(beside.tone).to eq(kind.first)
+        expect(node(html).css(".dash-ok")).to be_empty
+        expect(beside.words).to include("5 prepared")
+      end
+    end
+
+    it "puts what went wrong first, then what is blocked, waits or was left, and adds up what says the same" do
+      expect(parts(run(listings_new: 2, products_again: 1, dry_runs_create: 4, dry_runs_nothing: 1, stock_written: 1, stock_incomplete: 1, stock_failed: 2, dry_runs_blocked: 1, listings_waiting: 12, drafts_spaced: 1, stock_left: 1))).to eq([
+        [ "2 stock writes failed, 1 stock write did not end as planned", :bad ], [ "Blocked: 1 dry run", :warn ],
+        [ "Waiting: 12 new listings, 1 side product until its turn", :warn ], [ "Left for now: 1 stock", :warn ], [ "3 prepared, 5 dry runs, 1 stock write", nil ]
+      ])
+    end
+
+    it "says that nothing was due only of a run that counted nothing and ended well" do
+      expect(parts(run)).to eq([ [ "nothing was due", :good ] ])
+      expect(parts(run(dry_runs_create: 2))).to eq([ [ "2 dry runs", :good ] ])
+      expect(parts(run("time_box"), "partial")).to eq([ [ "ran out of time", :warn ] ])
+      expect(parts(run("running"))).to eq([ [ "running now", nil ] ])
+      expect(parts(run("blocked", stock_failed: 1), "failed")).to eq([ [ "blocked", :bad ], [ "1 stock write failed", :bad ] ])
+      expect(parts(run(stock_waiting: 2), "stale")).to eq([ [ "out of date", :warn ], [ "Waiting: 2 stocks", :warn ] ])
+      # Off: told, and no alarm; and no check either.
+      expect(parts(run(stock_failed: 1, stock_written: 1), "off")).to eq([ [ "1 stock write failed", nil ], [ "1 stock write", nil ] ])
+    end
+
+    describe "the line over them" do
+      def verdict(run, state = "ok") = helper.overall_verdict(helper.feeds(status(run, state))).then { |part| [ part.words, part.tone ] }
+
+      it "is that everything is up to date, also where a run left something for the next one" do
+        expect(verdict(run)).to eq([ "Everything up to date.", :good ])
+        expect(verdict(run(listings_waiting: 3))).to eq([ "Everything up to date.", :good ])
+        expect(verdict(run("failed"), "off")).to eq([ "Everything up to date.", :good ])
+      end
+
+      it "names what is not, and is no check then" do
+        expect(verdict(run(stock_incomplete: 1))).to eq([ "Something went wrong in the last scheduled run.", :bad ])
+        expect(verdict(run("time_box"), "partial")).to eq([ "The last scheduled run ran out of time.", :warn ])
+        expect(verdict(run("interrupted"), "failed")).to eq([ "The last scheduled run was interrupted.", :bad ])
+        expect(verdict(run, "stale")).to eq([ "The scheduled run is out of date.", :warn ])
+        expect(verdict(nil, "unknown")).to eq([ "The scheduled run never ran.", :warn ])
+      end
+    end
+  end
+
+  describe "#cost_figure" do
+    it "has two decimals, and says of less than a cent that it is less" do
+      expect(%w[0 0.001 0.01 0.1412 12.345].map { |cost| helper.cost_figure(BigDecimal(cost)) }).to eq(%w[0.00 <0.01 0.01 0.14 12.35])
+    end
+  end
+
+  describe "#mode_sentence" do
+    it "words a kind of write it does not know yet by its key, rather than leave it out" do
+      mode = Imports::Automation::Mode.new(stage: "activate", unknown: nil, released: %i[draft price_rise], held: nil)
+      expect(text(helper.mode_sentence(mode))).to eq("The scheduled run creates drafts and writes: price rise.")
+    end
+  end
+
+  describe "#business_day_note" do
+    it "says the business day, which is the next day from 23:00 UTC in winter, with the zone in its title and nothing for the browser to shift" do
+      note = node(helper.business_day_note(Time.utc(2026, 12, 18, 23, 30))).at_css("span")
+
+      expect(note.text).to eq("Business day 19 Dec 2026")
+      expect(note.at_css("time").to_h).to eq("datetime" => "2026-12-19")
+      expect(note["title"]).to eq("Counted in Europe/Berlin")
+      expect(text(helper.business_day_note(Time.utc(2026, 12, 18, 22, 59)))).to eq("Business day 18 Dec 2026")
+    end
+
+    # local_time_controller.js writes the day of a time as "03 Dec 2026, 19:47" (en-GB, two digits): the day under the
+    # title reads the same (spec/javascript/local_time_controller_source_spec.rb has the controller's side).
+    it "writes the day as the times on the page are written: two digits, the month's short name, the year" do
+      expect(text(helper.business_day_note(Time.utc(2026, 12, 3, 18, 47)))).to end_with(" 03 Dec 2026")
+      expect(text(helper.business_day_note(Time.utc(2026, 5, 9, 12, 0)))).to end_with(" 09 May 2026")
     end
 
     it "follows BUSINESS_TIME_ZONE" do
-      pill = with_environment("BUSINESS_TIME_ZONE" => "America/New_York") { node(helper.business_day_pill(Time.utc(2026, 12, 19, 3, 0))).at_css("span.pill") }
+      note = with_environment("BUSINESS_TIME_ZONE" => "America/New_York") { node(helper.business_day_note(Time.utc(2026, 12, 19, 3, 0))).at_css("span") }
 
-      expect(pill.text).to eq("18 Dec 2026")
-      expect(pill["title"]).to eq("Business day (America/New_York)")
+      expect(note.text).to eq("Business day 18 Dec 2026")
+      expect(note["title"]).to eq("Counted in America/New_York")
     end
   end
 

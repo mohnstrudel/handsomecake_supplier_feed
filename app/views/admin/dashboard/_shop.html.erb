@@ -1,54 +1,41 @@
 <%# locals: (numbers:) -%>
-<%# The shop in numbers (Admin::ShopNumbers): what the database knows, nothing asked of the shop. A number links to the list of /admin/imports it counts; the statuses and the listings have no such list. "Ready, not in the shop yet" is a key figure at the top of the page. -%>
+<%# The shop in numbers (Admin::ShopNumbers) as a label strip: what the database knows, nothing asked of the shop. A number links to the list of
+    /admin/imports it counts; the statuses and the listings have no such list. "Ready, not in the shop" is in the strip at the top of the page. -%>
 <%
-  tile = "card p-4"
-  label = "label-text"
-  number = "rounded text-2xl font-bold tabular-nums text-ink hover:underline"
-  note = "mt-0.5 text-xs text-muted"
-  link = "rounded underline decoration-line-strong hover:text-ink"
   readings = numbers.readings
   order = %w[ACTIVE DRAFT]
   statuses = readings.statuses.sort_by { |status, _| [ order.index(status) || order.size, status ] }
+  cell = ->(id, label, value, path, note: nil, tone: nil) do
+    tag.div(id: id) do
+      safe_join([ tag.dt(label), tag.dd(link_to(number_with_delimiter(value), path, class: "number-link #{tone}", aria: { label: "#{number_with_delimiter(value)} #{label}" })), (tag.dd(note, class: "number-note") if note) ].compact)
+    end
+  end
 %>
-<section class="mt-8" aria-labelledby="shop-numbers">
-  <h2 id="shop-numbers" class="card-title p-0">Shop</h2>
-  <dl class="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-5">
-    <div class="<%= tile %> col-span-2" id="in-the-shop">
-      <dt class="<%= label %>">In the shop</dt>
-      <dd class="mt-1 flex flex-wrap items-baseline gap-x-3">
-        <%= link_to number_with_delimiter(numbers.in_shop), admin_imports_path(shop: "yes"), class: number %>
-        <%= link_to "#{number_with_delimiter(numbers.something_open)} with something open", admin_imports_path(shop: "open"),
-              class: "rounded text-sm underline #{numbers.something_open.positive? ? 'font-semibold text-review-ink decoration-review-strong' : 'text-muted decoration-line-strong'}",
-              title: "The latest push, a dry run or a write, was incomplete, blocked or failed" %>
-      </dd>
-      <dd class="<%= note %>">
-        <%= link_to "#{number_with_delimiter(numbers.created)} created by the import", admin_imports_path(shop: "created"), class: link %> ·
-        <%= link_to "#{number_with_delimiter(numbers.existing)} the shop had already", admin_imports_path(shop: "existing"), class: link %>
-      </dd>
+<section class="mt-6" aria-labelledby="shop-numbers">
+  <h3 id="shop-numbers" class="dash-strip-title">Shop</h3>
+  <dl class="label-strip numbers-strip numbers-strip-shop">
+    <%= cell.call("in-the-shop", "In the shop", numbers.in_shop, admin_imports_path(shop: "yes")) %>
+    <%= cell.call("something-open", "Something open", numbers.something_open, admin_imports_path(shop: "open"), note: "by the latest push", tone: ("text-review-ink" if numbers.something_open.positive?)) %>
+    <%= cell.call("created-by-the-import", "Created by the import", numbers.created, admin_imports_path(shop: "created")) %>
+    <%= cell.call("had-before", "The shop had already", numbers.existing, admin_imports_path(shop: "existing")) %>
+    <%= cell.call("prepared", "Prepared", numbers.prepared, admin_imports_path) %>
+    <%= cell.call("ready", "Ready", numbers.ready, admin_imports_path(state: "ready")) %>
+    <div class="number-wide" id="status-when-read">
+      <dt>Status when last read</dt>
+      <dd class="number-text"><%= statuses.any? ? statuses.map { |status, count| "#{number_with_delimiter(count)} #{status.downcase}" }.join(" · ") : "—" %></dd>
+      <% if readings.unread.positive? || readings.oldest %>
+        <dd class="number-note">
+          <% if readings.unread.positive? %><%= number_with_delimiter(readings.unread) %> not read yet<%= " · " if readings.oldest %><% end %>
+          <% if readings.oldest %>oldest reading <%= timestamp(readings.oldest) %><% end %>
+        </dd>
+      <% end %>
     </div>
-    <div class="<%= tile %>" id="status-when-read">
-      <dt class="<%= label %>">Status when last read</dt>
-      <dd class="mt-1 text-lg font-bold tabular-nums text-ink">
-        <%= statuses.any? ? statuses.map { |status, count| "#{number_with_delimiter(count)} #{status.downcase}" }.join(" · ") : "—" %>
-      </dd>
-      <dd class="<%= note %>">
-        <% if readings.unread.positive? %><%= number_with_delimiter(readings.unread) %> not read yet<%= " · " if readings.oldest %><% end %>
-        <% if readings.oldest %>oldest reading <%= timestamp(readings.oldest) %><% end %>
-      </dd>
-    </div>
-    <div class="<%= tile %>" id="prepared">
-      <dt class="<%= label %>">Prepared</dt>
-      <dd class="mt-1"><%= link_to number_with_delimiter(numbers.prepared), admin_imports_path, class: number %></dd>
-      <dd class="<%= note %>">
-        <%= link_to "#{number_with_delimiter(numbers.ready)} ready", admin_imports_path(state: "ready"), class: link %> ·
-        <%= link_to "#{number_with_delimiter(numbers.excluded)} excluded", admin_imports_path(state: "excluded"), class: link %>
-      </dd>
-    </div>
-    <div class="<%= tile %>" id="supplier-listings">
-      <dt class="<%= label %>">Supplier listings</dt>
-      <dd class="mt-1 text-2xl font-bold tabular-nums text-ink"><%= number_with_delimiter(numbers.listings) %></dd>
-      <dd class="<%= note %>">not delisted, excluded ones included</dd>
+    <%= cell.call("excluded", "Excluded", numbers.excluded, admin_imports_path(state: "excluded")) %>
+    <div id="supplier-listings">
+      <dt>Supplier listings</dt>
+      <dd class="number-text"><%= number_with_delimiter(numbers.listings) %></dd>
+      <dd class="number-note">not delisted, excluded ones included</dd>
     </div>
   </dl>
-  <p class="mt-2 text-xs text-muted">From the database: the links to the shop's products and what the pushes read, with its time. Nothing on this page asks the shop.</p>
+  <p class="mt-2 text-sm text-muted">From the database: the links to the shop's products and what the pushes read, with its time. Nothing on this page asks the shop.</p>
 </section>

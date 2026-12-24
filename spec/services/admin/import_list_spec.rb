@@ -78,6 +78,22 @@ RSpec.describe Admin::ImportList do
     end
   end
 
+  # The one filter value the dashboard added (#111): what is on offer though the supplier no longer delivers.
+  it "lists what is still on offer though the supplier no longer delivers, and says so on the chip" do
+    offered = stocked_product(managed: true, origin: "created", listing: { availability: "out_of_stock" })
+    started_with(offered.shop_variants.sole)
+    shop_stated(offered.shop_variants.sole, 1)
+    create(:prepared_product)
+
+    filtered = list("stock" => "to_zero")
+
+    expect(filtered.scope.map(&:id)).to eq([ offered.id ])
+    expect(filtered.state_counts.values.sum).to eq(1)
+    expect(filtered.active).to eq("stock" => "to_zero")
+    expect(filtered.first(3)).to eq([ offered ])
+    expect(list("stock" => "zero").active).to eq({})
+  end
+
   # Owner, decision W: the number on a tab is what a click on it lists.
   it "counts on every tab what a click on it lists, under every other filter that is set" do
     world

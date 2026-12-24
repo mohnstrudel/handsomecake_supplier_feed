@@ -1,0 +1,32 @@
+<%# locals: (rows:, names:, sorting_idle: false) -%>
+<%# What a person has to do something about (Admin::DashboardHelper#attention_rows): a row per reason above 0. The
+    reason is the link to the list that shows exactly its number; the names are the first three of that list
+    (Admin::AttentionNames). sorting_idle: no franchise is sorted as main (#121), so "Franchises not sorted" would be a
+    number that means nothing: one sentence says what is so and what to do, and stands in for "Nothing waits for a
+    person." where no row is. -%>
+<section class="card dash-tile" aria-labelledby="waits">
+  <h2 id="waits" class="<%= tape_title(rows.any?) %>">Waits for a person</h2>
+  <% if rows.any? %>
+    <table class="table-tile dash-table waits-table" role="table">
+      <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Why</th><th scope="col" role="columnheader" class="dash-wide">First of them</th><th scope="col" role="columnheader" class="dash-number">Count</th></tr></thead>
+      <tbody role="rowgroup">
+        <% rows.each do |row| %>
+          <% shown = names.of(row.reason) %>
+          <tr role="row" data-reason="<%= row.reason %>">
+            <td role="cell" class="waits-why"><%= link_to row.path, class: "waits-link" do %><span class="mark-wait"><%= row.label %></span><% end %></td>
+            <td role="cell" class="dash-wide dash-names"><%= safe_join(shown.map { |record| attention_name(record) }, ", ") %><% if row.number > shown.size %> <span class="whitespace-nowrap text-muted">and <%= number_with_delimiter(row.number - shown.size) %> more</span><% end %></td>
+            <td role="cell" class="dash-number dash-count"><%= number_with_delimiter(row.number) %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  <% elsif !sorting_idle %>
+    <p class="dash-none"><%= icon "check" %>Nothing waits for a person.</p>
+  <% end %>
+  <% if sorting_idle %>
+    <p class="<%= rows.any? ? "dash-foot dash-foot-line" : "dash-foot" %>" data-sorting-idle>
+      Side products are not spaced out: no franchise is marked as a main franchise yet.
+      <%= link_to "Mark your main franchises", admin_franchises_path(anchor: "sorting"), class: "dash-link" %> to change that.
+    </p>
+  <% end %>
+</section>

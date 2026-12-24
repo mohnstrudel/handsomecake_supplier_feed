@@ -17,14 +17,43 @@ module Stock
       def sku = variant.sku || variant.shopify_variant_id
     end
 
-    # The rows, one per variant of the shop the import knows, in the order of the variants.
+    # The rows, one per variant of the shop the import knows, in the order of
+    # the variants, with a fixed number of queries whatever their number.
     def self.rows(scope = ShopVariant.all, now: Time.current)
       variants = scope.includes(:prepared_variant).order(:id).to_a
       supply = Supply.new(now: now).for(variants.map(&:prepared_variant))
+      ledger = ShopVariant.ledger(variants.select(&:managed?).map(&:id))
       variants.map do |variant|
         supplier = supply.fetch(variant.prepared_variant_id)
-        Row.new(variant: variant, supplier: supplier, decision: (variant.decision(supplier) if variant.managed?))
+        Row.new(variant: variant, supplier: supplier, decision: (variant.decision(supplier, **ledger.fetch(variant.id)) if variant.managed?))
       end
+    end
+
+    # Of a scope of managed variants, those the stock rule may want fewer
+    # units of than the shop last stated: a first choice by the database, so
+    # that a page need not load every variant (#111). It may name too many,
+    # never too few, and it decides nothing: the rule (Stock::Supply,
+    # Stock::Policy) is asked about each of them (.rows). A stock is lowered
+    # only where there is one, and where it is over the cap, a listing behind
+    # the variant sold out, closed, is gone or states too few units for all
+    # who draw from it (every one counted, active or not: at least as many as
+    # the rule counts), or a purchase of the variant counts. A new way to lower a stock belongs in here too:
+    # spec/services/imports/automation/maintenance_check_spec.rb compares it
+    # with the rule asked about every variant.
+    def self.may_lower(scope)
+      scope.where("shop_variants.shop_available > 0").where(<<~SQL.squish, cap: Policy::CAP)
+        shop_variants.shop_available > :cap
+        OR EXISTS (SELECT 1 FROM purchases WHERE purchases.shop_variant_id = shop_variants.id AND purchases.voided_at IS NULL)
+        OR EXISTS (SELECT 1 FROM prepared_variant_sources
+                   JOIN product_variants ON product_variants.id = prepared_variant_sources.product_variant_id
+                   JOIN products ON products.id = product_variants.product_id
+                   WHERE prepared_variant_sources.prepared_variant_id = shop_variants.prepared_variant_id
+                     AND (products.delisted_at IS NOT NULL OR products.availability IN ('discontinued', 'out_of_stock') OR product_variants.availability = 'out_of_stock'
+                          OR COALESCE(product_variants.stock_quantity, products.stock_quantity) IS NOT NULL
+                             AND COALESCE(product_variants.stock_quantity, products.stock_quantity) < shop_variants.shop_available
+                             * (SELECT COUNT(*) FROM prepared_variant_sources drawing JOIN product_variants drawn ON drawn.id = drawing.product_variant_id
+                                WHERE drawn.product_id = products.id)))
+      SQL
     end
 
     # The numbers the admin interface shows: variants a maintenance run

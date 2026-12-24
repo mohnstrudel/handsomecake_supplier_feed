@@ -53,6 +53,13 @@ RSpec.describe "The stylesheet", type: :request do
     expect(declarations("body").join).to include("font-synthesis: none;")
   end
 
+  # The dashboard on a narrow phone (320 px) and with long names (#111, step 2).
+  it "breaks a long name inside its tile, and puts what came of a run under its name and the price under the state on a phone" do
+    expect(css).to match(/\.dash-name,\s*\.names-link,\s*\.latest-table \[data-cell="product"\]\s*\{\s*overflow-wrap: anywhere;/)
+    expect(css).to match(/\.dash-table\.feeds-table \[data-cell="result"\]\s*\{\s*grid-column: 1 \/ -1;/)
+    expect(css).to match(/@media \(width < 24rem\)\s*\{[^@]*\.dash-table\.latest-table \[data-cell="price"\]\s*\{\s*grid-column: 2 \/ -1;/)
+  end
+
   it "points at no other host and imports nothing at run time" do
     # Arrays, so that a failure shows what was found and not the stylesheet.
     expect(css.scan(%r{https?:[^\s"')]*}i)).to be_empty
@@ -97,9 +104,9 @@ RSpec.describe "The stylesheet", type: :request do
 
   # The dashboard (#77, PR 2; docs/design/README.md, "Components").
   it "holds the components of the dashboard" do
-    classes = %w[pill status-line status-dot status-dot-good status-dot-warn status-dot-bad stat stat-info stat-review stat-error stat-success
-                 stat-icon stat-label stat-value list-row icon-tile segmented segmented-item meter meter-full disclosure
-                 chart-plot chart-grid chart-label chart-label-today chart-bar chart-bar-today chart-gap chart-day] +
+    classes = %w[pill status-line stats stat stat-wait stat-label stat-value stat-note dash-columns dash-pair dash-tile dash-table dash-ladder
+                 numbers-strip number-link budgets list-row icon-tile segmented segmented-item meter meter-full disclosure
+                 chart-plot chart-grid chart-label chart-label-today chart-bar chart-bar-today chart-gap chart-day chart-value chart-floor] +
       %w[success review error info ai neutral].map { |tone| "icon-tile-#{tone}" }
 
     expect(classes.reject { |name| css.match?(/\.#{name}[\s,:{>\[]/) }).to be_empty
@@ -178,12 +185,13 @@ RSpec.describe "The stylesheet", type: :request do
     expect(line.last).to include('content: "Loading…";')
   end
 
-  # Owner, decision S: the dashboard's four key figures in two compact columns on a phone.
-  it "draws a key figure compact below 640 px, the tile above the label and the number smaller" do
-    block = css[/@media \(width < 40rem\)\s*\{\s*\.stat\s*\{.*?\n  \}/m]
+  # Owner, decision S: the figures of the dashboard's strip stand in two compact columns on a phone.
+  it "draws the strip's figures in two columns below 960 px, the first alone above them, and the numbers smaller" do
+    block = css[/@media \(width < 60rem\)\s*\{\s*\.stats\s*\{.*?\n  \}/m]
 
     expect(block).to be_present
-    expect(block).to include("flex-direction: column;", "font-size: 2.5rem;")
+    expect(block).to include("grid-template-columns: repeat(2, minmax(0, 1fr));", "font-size: 2.75rem;")
+    expect(declarations(".stats > li:first-child").join).to include("grid-column: 1 / -1;")
   end
 
   # From 768 px the entries of the status line stand in a row with a divider between two of them. Which entry
@@ -204,13 +212,11 @@ RSpec.describe "The stylesheet", type: :request do
     expect(declarations(".status-line > ul > li").first).not_to include("border")
   end
 
-  # A key figure is a white tile like every other; its tone is the disc behind the icon (#111).
-  it "draws each key figure's icon in its tone on that tone's soft disc, and its text in ink on the tile" do
-    %w[info review error success].each do |tone|
-      expect(declarations(".stat-#{tone}").join).to include("--stat-soft: var(--color-#{tone}-soft);", "--stat-ink: var(--color-#{tone}-ink);")
-    end
-    expect(declarations(".stat-icon").join).to include("background-color: var(--stat-soft);", "color: var(--stat-ink);")
+  # A figure is a white tile like every other; the first is on the tape's yellow while something waits (#111).
+  it "draws a figure in ink on a tile, and in ink on the tape's yellow where something waits" do
     expect(declarations(".stat").join).to include("background-color: var(--color-card);", "color: var(--color-ink);")
+    expect(declarations(".stat-wait").join).to include("var(--color-tape)")
+    expect(declarations(".stat-wait .stat-note").join).to include("color: var(--color-ink);")
     expect(declarations(".stat-value").join).to include("font-family: var(--font-display);")
   end
 

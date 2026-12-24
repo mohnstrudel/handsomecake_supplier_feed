@@ -1,0 +1,30 @@
+<%# locals: (entries:, products:, check:, mode:, numbers:, read_at:) -%>
+<%# What the shop still offers though the supplier sold out or closed the listing, as the stock rule says it
+    (Imports::Automation::MaintenanceCheck#to_zero): at most five products, and the link to the list that shows all of
+    them. Read from the database: the shop is not asked, and the foot says how old its numbers are. -%>
+<section class="card dash-tile" aria-labelledby="on-offer">
+  <h2 id="on-offer" class="<%= tape_title(entries.any?) %>">On offer, though the supplier no longer delivers</h2>
+  <% if entries.any? %>
+    <table class="table-tile dash-table offer-table" role="table">
+      <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Product</th><th scope="col" role="columnheader">At the supplier</th><th scope="col" role="columnheader" class="dash-number whitespace-nowrap">Shop offers</th><th scope="col" role="columnheader">What happens next</th></tr></thead>
+      <tbody role="rowgroup">
+        <% entries.first(products.size).each do |entry| %>
+          <% prepared = products.fetch(entry.prepared_id) %>
+          <tr role="row">
+            <td role="cell" data-cell="product"><%= link_to prepared_name(prepared), "#{prepared_product_path(prepared)}#shop", class: "dash-name", title: prepared.title %></td>
+            <td role="cell" data-cell="supplier"><span class="dash-warn md:whitespace-nowrap" title="<%= entry.details.join(" ") %>"><%= icon "triangle-exclamation-point" %><%= at_the_supplier(entry) %></span></td>
+            <td role="cell" data-cell="offers" class="dash-number dash-count"><%= number_with_delimiter(entry.offered) %><span class="dash-narrow"> on offer</span></td>
+            <td role="cell" data-cell="next"><%= next_for_stock(check, prepared, entry, mode, numbers) %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  <% elsif read_at %>
+    <p class="dash-none"><%= icon "check" %>None of the products whose stock the app keeps.</p>
+  <% end %>
+  <p class="dash-foot">
+    <% if read_at %>The shop's stock was read <%= timestamp(read_at) %>.<% else %>The shop's stock was never read, so this says nothing yet.<% end %>
+    <% if entries.any? %><%= link_to entries.one? ? "Show it in the list" : "Show all #{number_with_delimiter(entries.size)} in the list", admin_imports_path(stock: Imports::Automation::MaintenanceCheck::TO_ZERO), class: "dash-link", id: "on-offer-list" %>.<% end %>
+    Only products whose stock the app keeps are here. Older products the supplier no longer lists are in <%= link_to "Shop inventory", admin_shop_inventory_path(tab: "no_longer_listed"), class: "dash-link" %>. Two kinds are in neither: a product with a known listing whose stock nobody took over, and an older one whose listing is still there but sold out.
+  </p>
+</section>

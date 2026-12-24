@@ -63,6 +63,15 @@ module Stock
     # Which kinds a proposed successor marks (Stock::Policy::HELD holds them).
     PROPOSABLE = Policy::HELD
 
+    # What is read of a listing behind a variant: these columns and no whole
+    # rows, since a page asks about every variant at once and a listing's row
+    # is long (description, raw data).
+    Source = Data.define(:prepared_variant_id, :variant_id, :variant_availability, :variant_quantity, :product_id, :availability, :quantity, :read_at, :last_error, :delisted_at)
+    COLUMNS = %w[
+      prepared_variant_sources.prepared_variant_id product_variants.id product_variants.availability product_variants.stock_quantity
+      products.id products.availability products.stock_quantity products.last_scraped_at products.last_error products.delisted_at
+    ].freeze
+
     def initialize(now: Time.current, max_age: FeedSettings.stock_supplier_max_age_hours.hours)
       @now = now
       @max_age = max_age
@@ -70,7 +79,7 @@ module Stock
 
     def for(variants)
       variants = Array(variants)
-      sources = PreparedVariantSource.where(prepared_variant_id: variants.map(&:id)).includes(product_variant: :product).to_a
+      sources = PreparedVariantSource.where(prepared_variant_id: variants.map(&:id)).joins(product_variant: :product).order(:id).pluck(*COLUMNS).map { |values| Source.new(*values) }
       shares = sharing(sources)
       grouped = sources.group_by(&:prepared_variant_id)
       proposals = SuccessorCandidate.open.where(prepared_product_id: variants.map(&:prepared_product_id).uniq).select(:id, :prepared_product_id, :basis, :evidence).to_a
@@ -86,7 +95,7 @@ module Stock
     def combine(variant, sources, shares)
       return state(:unknown, nil, nil, "No listing of the supplier is behind the variant.") if sources.empty?
 
-      states = sources.map { |source| listing(source.product_variant, shares) }
+      states = sources.map { |source| listing(source, shares) }
       kind = PRECEDENCE.detect { |candidate| states.any? { |found| found.kind == candidate } }
       deciding = states.select { |found| found.kind == kind }
       read_at = states.map(&:read_at).then { |times| times.any?(&:nil?) ? nil : times.min }
@@ -106,42 +115,41 @@ module Stock
       state(kind, quantity, read_at, detail, listings, stale)
     end
 
-    def listing(supplier_variant, shares)
-      product = supplier_variant.product
-      read_at = product.last_scraped_at
-      own = [ product.id ]
-      if product.delisted?
-        return state(:closed, nil, read_at, "The listing is gone (since #{product.delisted_at.to_date.iso8601}).", own)
+    def listing(source, shares)
+      read_at = source.read_at
+      own = [ source.product_id ]
+      if source.delisted_at
+        return state(:closed, nil, read_at, "The listing is gone (since #{source.delisted_at.to_date.iso8601}).", own)
       end
-      return state(:unknown, nil, read_at, "The last reading of the listing failed.", own) if product.last_error.present?
-      return state(:closed, nil, read_at, "The listing is closed.", own) if product.availability == "discontinued"
+      return state(:unknown, nil, read_at, "The last reading of the listing failed.", own) if source.last_error.present?
+      return state(:closed, nil, read_at, "The listing is closed.", own) if source.availability == "discontinued"
       return state(:unknown, nil, nil, "The listing was never read.", own) if read_at.nil?
       return state(:unknown, nil, read_at, "The listing was last read on #{read_at.utc.iso8601}.", own, own) if read_at < @now - @max_age
 
-      stated, pool = stated(supplier_variant, product)
-      if supplier_variant.availability == "out_of_stock" || product.availability == "out_of_stock" || stated&.zero?
+      stated, pool = stated(source)
+      if source.variant_availability == "out_of_stock" || source.availability == "out_of_stock" || stated&.zero?
         return state(:sold_out, nil, read_at, "The supplier sold out.", own)
       end
-      unless DELIVERING.include?(product.availability)
-        return state(:unknown, nil, read_at, "The listing says nothing usable about its availability (#{product.availability}).", own)
+      unless DELIVERING.include?(source.availability)
+        return state(:unknown, nil, read_at, "The listing says nothing usable about its availability (#{source.availability}).", own)
       end
 
       share = stated && stated / shares.fetch(pool, 1)
       words = stated.nil? ? "states no number" : "states #{stated}#{" for #{shares.fetch(pool, 1)} variants" if shares.fetch(pool, 1) > 1}"
-      state(:can_deliver, share, read_at, "The supplier delivers (#{product.availability.tr('_', ' ')}) and #{words}.", own)
+      state(:can_deliver, share, read_at, "The supplier delivers (#{source.availability.tr('_', ' ')}) and #{words}.", own)
     end
 
     # The units the supplier states, and what they are stated for.
-    def stated(supplier_variant, product)
-      return [ supplier_variant.stock_quantity, [ :variant, supplier_variant.id ] ] unless supplier_variant.stock_quantity.nil?
-      return [ product.stock_quantity, [ :product, product.id ] ] unless product.stock_quantity.nil?
+    def stated(source)
+      return [ source.variant_quantity, [ :variant, source.variant_id ] ] unless source.variant_quantity.nil?
+      return [ source.quantity, [ :product, source.product_id ] ] unless source.quantity.nil?
 
       [ nil, nil ]
     end
 
     # How many active prepared variants draw from each stated number.
     def sharing(sources)
-      products = sources.map { |source| source.product_variant.product_id }.uniq
+      products = sources.map(&:product_id).uniq
       return {} if products.empty?
 
       drawing = PreparedVariantSource.joins(:prepared_variant, :product_variant)
