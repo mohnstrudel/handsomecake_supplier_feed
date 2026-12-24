@@ -164,10 +164,10 @@ RSpec.describe "The design tokens" do
   # The page "Shop inventory" (#51) names the tokens from its first line.
   it "finds no colour of Tailwind's own palette in the page of the shop's inventory" do
     palette = /\b(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
-    # With the comparison of the older products and the vendors' page (#51, the second pull request).
-    views = Rails.root.glob("app/views/admin/{shop_inventory,inventory_vendors}/*.erb")
+    # With the comparison of the older products and the vendors' page (#51, the second pull request), and the stock file's pages (the third).
+    views = Rails.root.glob("app/views/admin/{shop_inventory,inventory_vendors,inventory_files}/*.erb")
 
-    expect(views.size).to eq(8)
+    expect(views.size).to eq(17)
     expect(views.select { |file| file.read.match?(palette) }.map { |file| file.basename.to_s }).to eq([])
   end
 
@@ -184,7 +184,7 @@ RSpec.describe "The design tokens" do
   # (`gallery-thumb-flag`): a tone's soft surface with its ink, which is read on it.
   it "draws a note and the word on a small picture from a tone's soft surface and its ink" do
     code = stylesheet_code("components.css")
-    rules = { ".note-review" => "review", ".note-error" => "error", ".note-info" => "info", ".gallery-thumb-flag" => "review" }
+    rules = { ".note-success" => "success", ".note-review" => "review", ".note-error" => "error", ".note-info" => "info", ".gallery-thumb-flag" => "review" }
 
     rules.each do |selector, tone|
       rule = code[/^\s*#{Regexp.escape(selector)}\s*\{([^}]*)\}/m, 1]

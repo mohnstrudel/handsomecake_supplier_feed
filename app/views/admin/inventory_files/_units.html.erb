@@ -1,0 +1,16 @@
+<%# locals: (plan:) -%>
+<%# StoreMate's units no product of the shop can be found for, and rows of the export that could not be read: a person looks at them, page by page, before any file is made. -%>
+<% open = plan.unplaced_open.size %>
+<section class="card mt-5" id="looked-at-units">
+  <h2 class="card-title">Units without a product</h2>
+  <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+    <p class="max-w-3xl">The StoreMate export has <%= pluralize(number_with_delimiter(plan.unplaced.size), "entry") %> the app cannot match with any product of the shop, or cannot read. If one of them is a product the file sets to 0, you would stop selling units you have. So somebody has to look at every one, the most units first.</p>
+    <% if open.zero? %>
+      <p class="note note-success">All of them were looked at. An entry comes back when it is new or has more units, and one that cannot be read comes back with every export.</p>
+      <p><%= link_to "Show them", units_admin_shop_inventory_files_path(show: "all"), class: "btn btn-secondary" %></p>
+    <% else %>
+      <p><span class="font-semibold"><%= number_with_delimiter(open) %></span> of <%= number_with_delimiter(plan.unplaced.size) %> still to look at.</p>
+      <p><%= link_to "Look through them", units_admin_shop_inventory_files_path, class: "btn btn-primary" %></p>
+    <% end %>
+  </div>
+</section>

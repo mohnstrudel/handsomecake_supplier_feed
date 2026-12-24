@@ -1050,6 +1050,7 @@
     line-height: 1.375rem;
   }
 
+  .note-success { background-color: var(--color-success-soft); color: var(--color-success-ink); }
   .note-review { background-color: var(--color-review-soft); color: var(--color-review-ink); }
   .note-error { background-color: var(--color-error-soft); color: var(--color-error-ink); }
   .note-info { background-color: var(--color-info-soft); color: var(--color-info-ink); }

@@ -1,0 +1,16 @@
+<%# locals: (plan:) -%>
+<%# StoreMate's second file with its header alone names no time: a person says that no sale is open and that the files were made for this upload. -%>
+<section class="card mt-5" id="looked-at-sales">
+  <h2 class="card-title">No open sales</h2>
+  <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+    <p class="max-w-3xl">The second StoreMate file, uploaded <%= timestamp(plan.upload.created_at) %>, has no entry. It says that no sold unit waits for its link, and it does not say when it was exported. If it is an old file, a unit you have sold would be offered again.</p>
+    <% if plan.looked_at?("sales") %>
+      <% row = InventoryConfirmation.latest("sales") %>
+      <p class="note note-success"><%= row.confirmed_by %> said <%= timestamp(row.created_at) %> that this is right. This counts for this upload.</p>
+    <% else %>
+      <p class="max-w-3xl">If you are not sure, export both files anew in StoreMate and upload them.</p>
+      <%= button_to "I exported both files right before this upload, and no sale is open", looked_at_admin_shop_inventory_files_path,
+            params: { kind: "sales", digest: InventoryFiles::Maker.digest(plan.shown("sales")) }, class: "btn btn-secondary" %>
+    <% end %>
+  </div>
+</section>

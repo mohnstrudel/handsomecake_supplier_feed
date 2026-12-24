@@ -50,6 +50,18 @@ RSpec.describe "Admin authentication", type: :request do
     DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(audience: "for anyone.", action: "saved", saved_by: "owner@example.com"))
   end
 
+  # A stock file whose check found another variant changed (docs/SHOPIFY.md, "The stock file"): what a download would give away and a confirmation would change.
+  let!(:stock_file) do
+    reading = ShopInventoryReading.create!(requested_by: "owner@example.com", shop_domain: "test-shop.myshopify.com", state: "replaced", started_at: 1.hour.ago, finished_at: 1.hour.ago,
+                                           products_count: 1, variants_count: 1, location_id: "gid://shopify/Location/11", location_name: "Main Warehouse")
+    upload = StoremateUpload.create!(uploaded_by: "owner@example.com", state: "discarded")
+    InventoryFile.create!(kind: "one_product", made_by: "owner@example.com", shop_domain: "test-shop.myshopify.com", format: 1, reading: reading, header: InventoryHeader.create!(names: InventoryFiles::Csv::HEADERS, saved_by: "owner@example.com"), storemate_upload: upload, location_id: "gid://shopify/Location/11",
+                          location_name: "Main Warehouse", rows_count: 1, checked_reading: reading, checked_at: 1.minute.ago, others_changed_count: 1).tap do |file|
+      file.rows.create!(shopify_product_id: "gid://shopify/Product/7009", shopify_variant_id: "gid://shopify/ProductVariant/7109", handle: "confidential", product_title: "Confidential Statue Title",
+                        free_units: 0, available: 2, committed: 0, unavailable: 0, on_hand_current: 2, on_hand_new: 0, outcome: "as_said")
+    end
+  end
+
   # An uploaded export of StoreMate that waits for its confirmation, with a warehouse a person may decide about.
   let!(:storemate_upload) do
     StoremateUpload.create!(uploaded_by: "owner@example.com", purchases_count: 1).tap do |upload|
@@ -70,6 +82,10 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/imports
     /admin/shop_inventory
     /admin/shop_inventory/vendors
+    /admin/shop_inventory/files
+    /admin/shop_inventory/files/units
+    /admin/shop_inventory/files/:stock_file_id
+    /admin/shop_inventory/files/:stock_file_id/download
     /admin/import_runs
     /admin/franchises
     /admin/description_instructions
@@ -125,6 +141,11 @@ RSpec.describe "Admin authentication", type: :request do
     [ :patch, "/admin/shop_inventory/vendors" ],
     [ :put, "/admin/shop_inventory/vendors" ],
     [ :post, "/admin/shop_inventory/decisions" ],
+    [ :post, "/admin/shop_inventory/files" ],
+    [ :post, "/admin/shop_inventory/files/looked_at" ],
+    [ :post, "/admin/shop_inventory/files/header" ],
+    [ :post, "/admin/shop_inventory/files/:stock_file_id/reverse" ],
+    [ :post, "/admin/shop_inventory/files/:stock_file_id/confirm_others" ],
     [ :post, "/admin/automation_stop" ],
     [ :delete, "/admin/automation_stop" ],
     [ :patch, "/admin/franchises/sorting" ],
@@ -161,7 +182,7 @@ RSpec.describe "Admin authentication", type: :request do
     {
       ":product_id" => product, ":listing_id" => product, ":sync_run_id" => sync_run, ":app_id" => connected_app,
       ":franchise_id" => franchise, ":variant_id" => prepared_variant, ":image_id" => prepared_image, ":purchase_id" => purchase,
-      ":text_id" => description_text, ":candidate_id" => successor_candidate, ":upload_id" => storemate_upload
+      ":text_id" => description_text, ":candidate_id" => successor_candidate, ":upload_id" => storemate_upload, ":stock_file_id" => stock_file
     }.reduce(template) { |path, (placeholder, record)| path.sub(placeholder, record.id.to_s) }.sub(":key", "IMPORT_AUTOMATION")
   end
 
@@ -171,6 +192,10 @@ RSpec.describe "Admin authentication", type: :request do
     when "/admin/sync_runs" then { supplier: "fnc", mode: "incremental" }
     when "/admin/storemate_uploads" then { purchases_file: storemate_file(storemate_csv([ storemate_row(2) ])) }
     when %r{/confirmation\z} then { basis: Stock::Storemate::Holdings.new(storemate_upload).basis }
+    when "/admin/shop_inventory/files" then { kind: "one_product", product: "7009" }
+    when "/admin/shop_inventory/files/looked_at" then { kind: "units", seen: [ "digest" ] }
+    when "/admin/shop_inventory/files/header" then { header_line: InventoryFiles::Csv::HEADERS.join(",") }
+    when %r{/shop_inventory/files/:stock_file_id/confirm_others\z} then { reading: stock_file.checked_reading_id }
     when "/admin/storemate_warehouses" then { warehouses: { "0" => { name: "Confidential Shelf", counts: "true" } } }
     when %r{\A/admin/connected_apps} then { name: "Another app", redirect_uri: "https://chatgpt.com/connector/oauth/another" }
     when %r{/preparation/hold\z} then { state: "exclude", note: "No." }
@@ -214,7 +239,7 @@ RSpec.describe "Admin authentication", type: :request do
       shop: [ ShopProduct, OtherStatue, ShopPush, ShopPushRequest, FranchisePush ].map { |model| model.order(:id).map(&:attributes) },
       stock: [ ShopVariant, StockEntry, Purchase, Discount, StockWebhookEvent ].map { |model| model.order(:id).map(&:attributes) },
       storemate: [ StoremateUpload, StorematePurchase, StoremateWarehouse ].map { |model| model.order(:id).map(&:attributes) },
-      inventory: [ ShopInventoryReading, ShopInventoryItem ].map { |model| model.order(:id).map(&:attributes) },
+      inventory: [ ShopInventoryReading, ShopInventoryItem, InventoryFile, InventoryFileRow, InventoryConfirmation, InventoryHeader ].map { |model| model.order(:id).map(&:attributes) },
       description_instructions: DescriptionInstruction.order(:id).map(&:attributes),
       import_runs: ImportRun.order(:id).map(&:attributes),
       automation: [ AutomationStop, ScheduledDraft ].map { |model| model.order(:id).map(&:attributes) },
@@ -255,7 +280,7 @@ RSpec.describe "Admin authentication", type: :request do
         [ route.verb.downcase.to_sym, route.path.spec.to_s.delete_suffix("(.:format)") ]
       end
       listed = admin_pages.map { |path| [ :get, path ] } + admin_actions
-      normalised = listed.map { |verb, path| [ verb, path.sub(/:(product|sync_run|app|franchise|upload)_id/, ":id").sub(":listing_id", ":product_id") ] }
+      normalised = listed.map { |verb, path| [ verb, path.sub(/:(product|sync_run|app|franchise|upload|stock_file)_id/, ":id").sub(":listing_id", ":product_id") ] }
 
       expect(normalised).to match_array(routed)
     end
@@ -438,11 +463,14 @@ RSpec.describe "Admin authentication", type: :request do
       it "gives access to every admin page" do
         sign_in
 
-        admin_pages.each do |template|
+        # A stock file is given out only while it is up to date; this one is not, and its page says so.
+        (admin_pages - %w[/admin/shop_inventory/files/:stock_file_id/download]).each do |template|
           get path_for(template)
 
           expect(response).to have_http_status(:ok), "GET #{template} answered #{response.status}"
         end
+        get path_for("/admin/shop_inventory/files/:stock_file_id/download")
+        expect(response).to redirect_to("/admin/shop_inventory/files/#{stock_file.id}")
       end
 
       it "ignores letter case and surrounding spaces in the email address" do

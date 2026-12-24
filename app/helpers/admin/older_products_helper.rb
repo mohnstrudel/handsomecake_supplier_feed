@@ -14,7 +14,7 @@ module Admin
       "still_listed" => "The supplier still lists this figure: exactly one listing in the supplier's catalogue has the same studio and the same name, or you chose the listing yourself. There is nothing to do.",
       "no_longer_listed" => "The supplier no longer lists this figure: no listing of its studio in the supplier's catalogue has a word of the figure's name, or you said so yourself. " \
                             "The app cannot see when the supplier uses another name for the same figure. " \
-                            "A later step will use this list to set stock to 0, so please look through it: a product that is here by mistake would stop selling.",
+                            "The stock file is made from this list: it sets what customers can buy to your own free units, else 0. So please look through it: a product that is here by mistake would stop selling.",
       "not_clear" => "The app cannot tell whether the supplier still lists these. For each product, choose the right listing, say that the supplier no longer lists it, or leave it out. " \
                      "Until you choose, nothing changes for it.",
       "left_out" => "Products you left out. No later step touches them, whatever the supplier's catalogue shows, until you take that back.",
