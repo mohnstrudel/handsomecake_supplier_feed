@@ -149,6 +149,11 @@ module Admin
     # OlderProducts::Classes with the catalogue as it stands.
     def comparison = @comparison ||= OlderProducts::Classes.new(shop_products, catalogue: OlderProducts::Catalogue.of_shop)
 
+    # The products classed "still listed", whatever the filters, each with
+    # its variants and its verdict: what the page "Take in for the stock"
+    # works out from (OlderProducts::TakeIns).
+    def still_listed = groups(comparison.ids("still_listed"))
+
     # Every variant of the reading, whatever the filters: what the stock file
     # and the check after its import are worked out from (InventoryFiles).
     def variants

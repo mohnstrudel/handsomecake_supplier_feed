@@ -141,8 +141,9 @@ module Reports
 
       # The listings the import took in during the period, newest first (owner's
       # open decision, #23: what the import took in, not only what the shop got).
+      # A product the shop had, taken in for its stock alone, is none (#51).
       def new_products
-        scope = PreparedProduct.where(created_at: @period)
+        scope = PreparedProduct.prepared_for_shop.where(created_at: @period)
         products = scope.order(created_at: :desc, id: :desc).limit(NEW_PRODUCTS)
                         .select(:id, :state, :hold, :review_reasons, :exclusion_reasons, :created_at).includes(:shop_product, :variants).to_a
         ids = products.map(&:id)
@@ -202,7 +203,7 @@ module Reports
           "listings_old_at_first_sight" => Product.old_at_first_sight.where(first_seen_at: @period).count,
           "listings_changed" => changes.distinct.count(:product_id),
           "changes_by_kind" => changes.group(:change_type).distinct.count(:product_id).sort.to_h,
-          "prepared_taken_in" => PreparedProduct.where(created_at: @period).count,
+          "prepared_taken_in" => PreparedProduct.prepared_for_shop.where(created_at: @period).count,
           # Taken in before the period, and a step of it finished in the period.
           "prepared_again" => PreparedProduct.where(created_at: ...@start).where(id: ImportStep.where(finished_at: @period).select(:prepared_product_id)).count,
           "scheduled_runs" => runs.map(&:first).tally.sort.to_h,
@@ -252,7 +253,7 @@ module Reports
       # lacks. An excluded product is pushed no more and is left out.
       def missing_metadata
         rows = ShopPush.latest_of(ShopPush.where(action: Admin::ShopLinks::PUSHES)).where(METADATA_SQL)
-                       .where.not(prepared_product_id: PreparedProduct.in_state("excluded").select(:id))
+                       .where(prepared_product_id: PreparedProduct.prepared_for_shop.where.not(state: "excluded").select(:id))
                        .order("shop_pushes.prepared_product_id").pluck(:prepared_product_id, PROBLEM_CODES)
         codes = METADATA.filter_map do |code|
           ids = rows.filter_map { |id, found| id if found.include?(code) }
@@ -273,7 +274,7 @@ module Reports
             "by_reason" => steps.group(:name, :blocked_reason).count.sort.map { |(step, reason), count| { "step" => step, "reason" => reason, "count" => count } },
             "products" => capped(waiting_ids) { |id| named(id).merge("codes" => reasons.fetch(id, []).map(&:last).uniq) }
           },
-          "new" => PreparedProduct.in_state("new").count,
+          "new" => PreparedProduct.prepared_for_shop.in_state("new").count,
           "ready_not_in_shop" => {
             "total" => Admin::ShopNumbers.new.ready_not_in_shop,
             "dry_runs" => Admin::ShopLinks.dry_run_counts(ready),

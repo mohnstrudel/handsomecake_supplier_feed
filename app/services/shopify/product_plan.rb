@@ -25,7 +25,8 @@ module Shopify
     # What blocks the plan of a product a hold keeps every run off (PreparedProduct::HOLDS).
     HOLD_WORDING = {
       "paused" => "A person paused the product.", "excluded" => "A person excluded the product.",
-      "joined" => "The listing was joined into another product of the shop, which reads it now."
+      "joined" => "The listing was joined into another product of the shop, which reads it now.",
+      "stock_only" => "The product was taken in for its stock alone: nothing else of it is written."
     }.freeze
     # The prepared attribute of a variant and the name of its option in the shop.
     OPTIONS = { "edition" => "Edition", "scale" => "Scale", "color" => "Color" }.freeze

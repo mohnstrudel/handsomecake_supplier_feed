@@ -33,6 +33,7 @@ module PlainWords
     def not_ready
       return waits("This product is not ready for the shop yet.", "Do what the page asks for first.") if prepared.nil?
       return waits("This listing now belongs to another product of the shop.", "Go on with that product.") if prepared.joined?
+      return waits("This product was taken in for its stock only, so nothing else of it is written.", "There is nothing to do.") if prepared.stock_only?
       return waits("This product is #{prepared.paused? ? 'paused' : 'excluded by a person'}.", "Press \"Release\".") if prepared.held?
       if prepared.excluded?
         why = prepared.exclusion_reasons.first&.dig("code")

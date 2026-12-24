@@ -99,7 +99,8 @@ module Shopify
       ready = !plan.blocked?
       note("plan_blocked", plan_blocked(plan, link)) unless ready
       pairs = plan.variants.any? ? Completion.call(plan, state, references: references).variants : {}
-      Stock::Mapping.from_reading!(@prepared, plan, state, pairs) if pairs.any?
+      # Taken in for its stock alone (#51): a person said which variant is which, and one they left to the shop stays there.
+      Stock::Mapping.from_reading!(@prepared, plan, state, pairs) if pairs.any? && !@prepared.stock_only?
 
       intents = stock_intents(link.reload, location, ready) + (@values ? value_intents(link, plan, state, pairs, ready) : [])
       note("values_left", VALUES_LEFT) unless @values

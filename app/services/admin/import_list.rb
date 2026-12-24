@@ -20,7 +20,7 @@ module Admin
 
     # The words of the tabs, the selects and the chips, by value.
     STATE_WORDS = { "new" => "Taken in", "waiting" => "Waiting", "failed" => "Failed", "review" => "Review", "ready" => "Ready", "excluded" => "Excluded" }.freeze
-    HOLD_WORDS = { "paused" => "Paused", "excluded" => "Excluded by a person", "joined" => "Joined into a product of the shop" }.freeze
+    HOLD_WORDS = { "paused" => "Paused", "excluded" => "Excluded by a person", "joined" => "Joined into a product of the shop", "stock_only" => "Taken in for the stock only" }.freeze
     SHOP_WORDS = {
       "yes" => "In the shop", "created" => "Created by the app", "existing" => "In the shop before the app", "open" => "In the shop, something open",
       "no" => "Not in the shop", "would_create" => "Dry run: would create", "would_complete" => "Dry run: would add what is missing",
@@ -51,7 +51,7 @@ module Admin
     end
 
     # The prepared products the filters leave, newest change first.
-    def scope = ordered.includes(:franchise, :sources, variants: :supplier_variant)
+    def scope = ordered.includes(:franchise, :sources, *(:shop_product if everything?), variants: :supplier_variant)
 
     # The first of them, with what a link to each needs and no more: the
     # names beside a reason on the dashboard (Admin::AttentionNames).
@@ -60,7 +60,7 @@ module Admin
     # { state => count } of what every other filter that is set leaves: the
     # number on a tab is what a click on it lists (owner, decision W).
     # Without a filter these are Admin::ShopNumbers#states. One query.
-    def state_counts = @state_counts ||= conditions(PreparedProduct.all).group(:state).count
+    def state_counts = @state_counts ||= conditions(listed).group(:state).count
 
     def total = state_counts.values.sum
 
@@ -100,8 +100,15 @@ module Admin
 
     private
 
+    # A product taken in for its stock alone (#51; docs/SHOPIFY.md, "Taken in
+    # for the stock") is not prepared, and would stand among the products
+    # that wait for it. The list has it where it is asked for: by its hold,
+    # or by what the scheduled run keeps of the stock.
+    def everything? = @hold == "stock_only" || @stock.present?
+    def listed = everything? ? PreparedProduct.all : PreparedProduct.prepared_for_shop
+
     def ordered
-      conditions(PreparedProduct.all).then { |scope| @state ? scope.where(state: @state) : scope }.order(updated_at: :desc, id: :desc)
+      conditions(listed).then { |scope| @state ? scope.where(state: @state) : scope }.order(updated_at: :desc, id: :desc)
     end
 
     def known(value, values) = (value if value.is_a?(String) && values.include?(value))

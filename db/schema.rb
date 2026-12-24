@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_25_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_130000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -691,7 +691,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_120000) do
     t.check_constraint "eligibility::text = ANY (ARRAY['undecided'::character varying::text, 'eligible'::character varying::text, 'manual_review'::character varying::text, 'excluded'::character varying::text])", name: "prepared_products_eligibility_known"
     t.check_constraint "first_image_sha256 IS NULL OR first_image_sha256::text ~ '^[0-9a-f]{64}$'::text", name: "prepared_products_first_image_is_a_file"
     t.check_constraint "first_image_sha256 IS NULL OR second_image_sha256 IS NULL OR first_image_sha256::text <> second_image_sha256::text", name: "prepared_products_image_places_differ"
-    t.check_constraint "hold IS NULL OR (hold::text = ANY (ARRAY['paused'::character varying, 'excluded'::character varying, 'joined'::character varying]::text[]))", name: "prepared_products_hold_known"
+    t.check_constraint "hold IS NULL OR (hold::text = ANY (ARRAY['paused'::character varying, 'excluded'::character varying, 'joined'::character varying, 'stock_only'::character varying]::text[]))", name: "prepared_products_hold_known"
     t.check_constraint "second_image_sha256 IS NULL OR second_image_sha256::text ~ '^[0-9a-f]{64}$'::text", name: "prepared_products_second_image_is_a_file"
     t.check_constraint "standing IS NULL OR (standing::text = ANY (ARRAY['main'::character varying, 'side'::character varying]::text[]))", name: "prepared_products_standing_known"
     t.check_constraint "state::text = ANY (ARRAY['new'::character varying::text, 'waiting'::character varying::text, 'failed'::character varying::text, 'review'::character varying::text, 'ready'::character varying::text, 'excluded'::character varying::text])", name: "prepared_products_state_known"
@@ -1388,6 +1388,32 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_120000) do
     t.check_constraint "reason::text = ANY (ARRAY['starting_stock'::character varying, 'refill'::character varying, 'cut_back'::character varying, 'sold_out'::character varying, 'listing_closed'::character varying, 'own_goods'::character varying, 'take_over'::character varying]::text[])", name: "stock_entries_reason_known"
   end
 
+  create_table "stock_take_ins", force: :cascade do |t|
+    t.string "shopify_product_id", null: false
+    t.bigint "supplier_id", null: false
+    t.string "card_external_id", null: false
+    t.string "product_title", null: false
+    t.string "state", null: false
+    t.string "problem"
+    t.integer "units", default: 0, null: false
+    t.integer "failures", default: 0, null: false
+    t.jsonb "pairs", default: {}, null: false
+    t.jsonb "shown", default: {}, null: false
+    t.string "requested_by", null: false
+    t.datetime "requested_at", null: false
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["shopify_product_id"], name: "index_stock_take_ins_on_shopify_product_id", unique: true
+    t.index ["state", "units"], name: "index_stock_take_ins_on_state_and_units"
+    t.check_constraint "(finished_at IS NULL) = (state::text = ANY (ARRAY['asked'::character varying, 'confirmed'::character varying]::text[]))", name: "stock_take_ins_finished_when_done"
+    t.check_constraint "(state::text = 'refused'::text) = (problem IS NOT NULL)", name: "stock_take_ins_refused_says_why"
+    t.check_constraint "jsonb_typeof(pairs) = 'object'::text AND jsonb_typeof(shown) = 'object'::text", name: "stock_take_ins_record_shapes"
+    t.check_constraint "shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "stock_take_ins_product_is_a_product"
+    t.check_constraint "state::text <> 'confirmed'::text OR pairs <> '{}'::jsonb", name: "stock_take_ins_confirmed_has_pairs"
+    t.check_constraint "state::text = ANY (ARRAY['asked'::character varying, 'read'::character varying, 'confirmed'::character varying, 'taken_in'::character varying, 'refused'::character varying]::text[])", name: "stock_take_ins_state_known"
+  end
+
   create_table "stock_webhook_events", force: :cascade do |t|
     t.string "webhook_id", null: false
     t.string "inventory_item_id", null: false
@@ -1631,6 +1657,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_120000) do
   add_foreign_key "solid_queue_recurring_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_scheduled_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "stock_entries", "shop_variants", on_delete: :restrict
+  add_foreign_key "stock_take_ins", "suppliers"
   add_foreign_key "storemate_purchases", "storemate_uploads", on_delete: :cascade
   add_foreign_key "successor_candidates", "prepared_products", column: "successor_id", on_delete: :cascade
   add_foreign_key "successor_candidates", "prepared_products", on_delete: :cascade

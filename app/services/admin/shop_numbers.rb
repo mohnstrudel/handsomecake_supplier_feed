@@ -6,7 +6,8 @@ module Admin
   # "Shop" (ShopPush.latest_states, #status_of, #read_at). Shop import takes
   # its state counts, its successor proposals, its franchises to confirm and
   # the time of the stock's reading from here too, so that the two pages
-  # cannot count two ways.
+  # cannot count two ways. The products taken in for their stock alone (#51)
+  # are in none of these numbers: they are neither prepared nor pushed.
   class ShopNumbers
     # Of the products in the shop: how many had which status when a push
     # last read them ({ "ACTIVE" => 3, "DRAFT" => 1 }), how many no push has
@@ -32,7 +33,7 @@ module Admin
     def failed = states.fetch("failed", 0)
 
     # { "ready" => 5, "review" => 3, … }: one grouped query for every state.
-    def states = @states ||= PreparedProduct.group(:state).count
+    def states = @states ||= PreparedProduct.prepared_for_shop.group(:state).count
 
     # Prepared products with an open successor proposal, on either side.
     def successors_proposed = @successors_proposed ||= PreparedProduct.successor_proposed.count
@@ -81,7 +82,7 @@ module Admin
 
     def readings
       @readings ||= begin
-        links = ShopProduct.pluck(:prepared_product_id, :shopify_product_id)
+        links = ShopProduct.where(prepared_product_id: PreparedProduct.prepared_for_shop.select(:id)).pluck(:prepared_product_id, :shopify_product_id)
         states = ShopPush.latest_states(links.map(&:first))
         read = links.filter_map { |prepared, shop_id| states[prepared] if states[prepared]&.status_of(shop_id) }
         Readings.new(statuses: read.map(&:product_status).tally, unread: links.size - read.size, oldest: read.map(&:read_at).min)
@@ -90,6 +91,6 @@ module Admin
 
     private
 
-    def shop(filter) = (@shop ||= {})[filter] ||= ShopLinks.prepared(PreparedProduct.all, filter).count
+    def shop(filter) = (@shop ||= {})[filter] ||= ShopLinks.prepared(PreparedProduct.prepared_for_shop, filter).count
   end
 end
