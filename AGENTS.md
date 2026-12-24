@@ -1210,8 +1210,9 @@ Read `docs/SHOPIFY.md` first.
      same plan digest): the confirmed one, or for "Push & activate" one the
      job made for that person just before, which found nothing in the way,
      has the confirmed digest, and notes nothing and plans no step the
-     confirmed push did not show (`Shopify::PushAndActivate`, given the
-     job's clients). Checked again
+     confirmed push did not show as planned (`Shopify::PushAndActivate`,
+     given the job's clients; a write and the dry run of an activation
+     show no step, so "Activate" completes nothing). Checked again
      when the job runs, and for "Push & activate" before each of its
      writes: that the switch is still on, the person (`requested_by`, the
      session's e-mail address) is still an administrator, the product is
@@ -1488,28 +1489,51 @@ Read `docs/SHOPIFY.md` first.
   own, after the push was read back `done`: a person no longer looks at
   the draft in between, which is what the owner's wish gives up
   (2026-12-21: "das soll alles machen, anlegen, aktivieren"), and nothing
-  else of the conditions is. The rest is built as #97 asks. The chain is
-  stricter than `Shopify::Push` in two things, and changes neither there:
-  it does not activate a new product whose starting stock did not read
-  back, until a maintenance run wrote the stock and read back `done`; and
-  it is not offered for a draft with an image the shop could not process.
-  After a write that failed or has no known outcome (a doubt), it is
-  offered again only after a dry run a person asked for with the button
-  "Read the shop (dry run)", afterwards, that read the shop to the end:
-  not one nobody clicked for, not one of the stock, not one that found
-  the product's lock held or that the shop did not answer. What the page
-  says of a chain that ended is read from the steps of its rows
-  (`PushAndActivate.outcome`): never more than they say was sent, and
-  every sentence ends in what to do. Do not add a chain that starts
+  else of the conditions is. The rest is built as #97 asks, and after
+  its reviews (docs/SHOPIFY.md, "Pushing from the admin interface"). The
+  button is offered only where the chain, asked now with what is stored,
+  would not refuse the click, and every sentence of it ends in one next
+  step whose button is on the page
+  (`spec/requests/admin/push_and_activate_states_spec.rb` drives every end
+  through the POST and the jobs and checks both). The chain is stricter
+  than `Shopify::Push`, and changes nothing there: it does not activate a
+  new product whose starting stock is not known to be in the shop (the
+  creating push noted it, or never read the product back) until the shop
+  states, of every variant at its location and read after the creation,
+  the number the stock rule wants, whoever read it; nor a draft with an
+  image the shop could not process; nor one the creating push or a check
+  found to differ from the plan, until a later check of the draft finds no
+  difference; and it is not offered while the plan names something no
+  push adds (the instalment plan where Seal cannot be asked, say), a dry
+  run notes a scope the shop has not granted, or a dry run would send
+  again, unchanged, what the shop did not keep of the last write. A doubt
+  is a request whose answer is not known: a request that changes the shop
+  and failed, a run that broke, a request for a write without a recorded
+  outcome, an attempt of the scheduled run under way or failed. After
+  one, the chain is offered again only after a dry run a person asked
+  for with the button "Read the shop (dry run)", afterwards, that read
+  the shop to the end: not one nobody clicked for, not one of the stock,
+  not one that found the product's lock held or that the shop did not
+  answer. A request that only reads and failed, the shop's refusal and a
+  step that sent nothing are no doubt, and are said as what they are.
+  What the page says of a chain that ended is read from the steps of its
+  rows (`PushAndActivate.outcome`): never more than they say was sent,
+  and every sentence ends in what to do. Do not add a chain that starts
   without a person's click on that product; a second try, a job queued
   for later, a wait of its own or a timer for it (a push waits for the
   shop's images as it always did, and the chain adds nothing to that); a
   chain for a product the shop had, for a maintenance run or for several
   products; another way out of a doubt; a write of the chain that goes on
   past a blocker, another digest, or a note or a planned step the
-  confirmed push did not show; a list of notes that pass; or a sentence
-  of its outcome that says something was sent, queued or read that the
-  rows do not show.
+  confirmed push did not show as planned; "Complete & activate" on
+  anything but a dry run that shows its steps; a list of notes that pass;
+  a guard of the stock that reads a run's notes or status where the
+  shop's numbers say it; a button that is offered where the chain would
+  refuse it, or a sentence that names a button the page does not have; a
+  sentence of its outcome that says something was sent, queued or read
+  that the rows do not show, or that blames a request that was not sent;
+  or a spec of it whose rows are made by hand where the stand-in shop can
+  make them.
 * **The stock follows the owner's rule, and only the maintenance run writes
   it** (owner, 2026-12-08; `Stock::Policy`, docs/SHOPIFY.md, "Stock"): the
   owner's own units first; otherwise two on offer while the supplier
