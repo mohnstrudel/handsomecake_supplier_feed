@@ -377,8 +377,9 @@ supplier's price fell under 1000 USD: a tier names the shipping again, and
 the shipping a person entered is kept but does not count; see "Prices"),
 `images_excluded`, `images_not_fetched` (the file of an image the product
 has a verdict of could not be fetched or read in this run of the content
-review: the verdict stands as it was, and nothing follows; see "A picture
-that changed"), `release_date_assumed`, `theme_in_sku`, `number_in_sku`
+review, and the verdict stands as it was: what holds an image back always,
+an approval only where nothing says that the file changed; nothing
+follows; see "A picture that changed"), `release_date_assumed`, `theme_in_sku`, `number_in_sku`
 (the product is numbered, in the SKU and the title, because a product of the
 shop a person said is another statue has its SKU or its title; see "Names,
 title and SKU").
@@ -1329,7 +1330,14 @@ scheduled run's dry run alike, and `DraftCheck` refuses the write for the
 same where the step became due after the run's dry run. This asks about
 that step alone, with the records as they are: another step that is due
 holds no creation back, as before, and a product without a letter, whose
-record the deploy wrote, is not held back at all. The push of a product
+record the deploy wrote, is not held back at all. The one other step asked
+about this way is the content review (#120, `Imports::Pipeline::REVIEW`):
+the product's images are sent with the creating write, and none is sent
+that the review has to look at again. Its record stays a success until a
+run gets to it, and the step that found a picture that is not the reviewed
+file may be the optional image order, whose wait leaves the product
+`ready`: without the guard the scheduled run made a draft of it in the
+same run. The push of a product
 the shop has is not blocked by it.
 
 **The page.** The panel "What the letters stand for" under the
@@ -1698,20 +1706,38 @@ be another ([`AI.md`](AI.md), "A verdict that stands"):
 
 * A picture that was only compressed again keeps its verdict and the
   SHA-256 it was reviewed under. Nobody is asked.
-* A picture proven to be another (the origin states another hash than for
-  the reviewed file, or the image is at another address than the one its
-  verdict was taken at) is looked at by the model as a new one.
+* A picture proven to be another (at the address its verdict was taken
+  at, the origin states another hash than for the reviewed file) is looked
+  at by the model as a new one. Another address proves nothing: the same
+  image is listed at another rendition for a reading, with other bytes and
+  another hash.
 * An approved image whose file is neither (other bytes, and the verdict or
-  the response names no hash of the origin) is looked at as a file nobody
-  reviewed. Whatever comes of it is no less strict than "approved".
+  the response names no hash of the origin, or the image is at another
+  address) is looked at as a file nobody reviewed. Whatever comes of it is
+  no less strict than "approved".
 * A verdict that holds an image back (excluded, undecided, left out by a
   person) stands wherever the picture is not proven to be another. Its file
-  is not even looked at then: other bytes and a second answer of a model
-  lift no exclusion, a product's least of all.
-* A file that cannot be fetched or read is no finding. The verdict stands
-  as it was, and the step notes it (`images_not_fetched`). Only an image
-  the product has no verdict of becomes a person's case for it
-  (`download_failed`, `unreadable_image`).
+  is not even looked at then: other bytes, another rendition and a second
+  answer of a model lift no exclusion, a product's least of all.
+* A file that cannot be fetched or read is no finding. What holds an image
+  back stands as it was, and the step notes it (`images_not_fetched`). An
+  approval stands the same way only where nothing says that the file
+  changed: the image is at the reviewed address, and the listing's hash is
+  not another than the origin's (where one of the two is unknown: not
+  another than the listing stated at the review), and a file that arrived
+  unread is the reviewed one. Otherwise nobody reviewed what the address
+  has now, and the image is a person's case (`manual_review` with
+  `download_failed` or `unreadable_image`, the product `review` with
+  `images_need_review`), as an image the product has no verdict of is.
+  "Prepare again" reviews it once the host answers, and fetches the file
+  for that whatever the last download was.
+* The same file listed twice has one verdict: the strictest the product
+  has of these bytes.
+
+So an approved picture the supplier replaced by a file that cannot be read
+ends as a person's case in the run that reviews it, and no run goes round:
+before, the review kept the approval, the next step found another file and
+made the review due again, for good.
 
 The steps after the review go on in that same run, with the files
 the review saw. The product is `waiting` meanwhile, and the scheduled run
@@ -1728,11 +1754,16 @@ run still lowers the stock, offers the owner's own units and ends a
 discount; a refill, a price, a cost and a warehouse location wait.
 
 **The deploy of #120** runs three migrations and asks nobody. The first
-adds two columns to `prepared_images`. The second gives a verdict the
-address it was taken at and the listing's `content_hash` as its origin
-hash, where the record of `image_review` succeeded for the input as it is
-now (what that proves, and the two cases it does not, are in `AI.md`, "The
-reviewed file"). The third gives the steps that had failed with "changed
+adds four columns to `prepared_images`: what a row knows of its file
+(`origin_hash`, `reviewed_url`, `listed_hash`) and the file that is known
+of (`seen_sha256`). The second gives a verdict the address it was taken
+at, the listing's `content_hash` as what the listing stated then, and the
+same as its origin hash, where the record of `image_review` succeeded for
+the input as it is now (what that proves, and the two cases it does not,
+are in `AI.md`, "The reviewed file"). A verdict it gives nothing, because
+its record does not hold for the input as it is, has no reviewed address:
+an approval among them is fetched at its next review, and ends there if
+that download fails. The third gives the steps that had failed with "changed
 at the supplier after its content review" their attempts back, so that
 the scheduled run takes these products up, at its own rate
 (`IMPORT_AUTOMATION_LIMIT` products a run, those worked on longest ago
@@ -2618,7 +2649,7 @@ a person:
 | `not_a_creation` | Its dry run would not create it. |
 | `step_not_planned` | A step of its dry run could not be planned: Seal without exactly one rule of the name, a group this app cannot fill, or Seal could not be asked. |
 | `draft_would_lack` | Its dry run noted something other than `selling_plan_through_seal` and `other_statue_in_shop` (`DraftCheck::NOTES_THAT_PASS`, an allow-list): a missing translation, metafield, type or warehouse location, an instalment plan a person adds, a missing scope, a studio the shop lacks (decision E), a new listing that is sold out, or any note added later. |
-| `preparation_due` | A step whose result is sent with the creating write would run now (`Imports::Pipeline#due_for_creation`: the lines of the letters, #117): the run prepares the product first and creates nothing without what the step writes. Asked last, for a product nothing else holds back; a dry run made while the step is due is blocked for the same and shows as `dry_run_blocked`. |
+| `preparation_due` | A step whose result is sent with the creating write would run now (`Imports::Pipeline#due_for_creation`: the lines of the letters, #117; the content review, #120, where a step found a picture that is not the reviewed file or the listing's images changed): the run prepares the product first and creates nothing without what the step writes. Asked last, for a product nothing else holds back; a dry run made while the step is due is blocked for the same and shows as `dry_run_blocked`. |
 
 The write rests on a dry run of this run: the product's latest push where
 this run made it, at most 10 minutes ago (`Drafts::FRESH`), never one of an

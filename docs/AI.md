@@ -371,32 +371,74 @@ a verdict without an origin hash where the bytes differ. `Ai::Photos`,
 `bin/rails images:check` and `bin/rails imports:fingerprints` ask this rule
 and no other.
 
-Not known to be the reviewed file is not the same as another picture. A
-picture is **proven to be another** in two cases only:
+Not known to be the reviewed file is not the same as another picture.
+Which picture a row is of is the adapter's word: the key it gives an image,
+independent of the rendition (`product_images.image_key`; at this supplier
+the supplier's own image ID). A new upload has another key, another row and
+no verdict. Within a row, a picture is **proven to be another** in one case
+only (`Images::ReviewedFile.another?`):
 
+* the image is at the address its verdict was taken at
+  (`prepared_images.reviewed_url`), **and**
 * both hashes of the origin are known, the verdict's and the response's,
-  and they differ (`Images::ReviewedFile.another?`); or
-* the image is at another address than the one its verdict was taken at
-  (`prepared_images.reviewed_url`, written with every verdict of a review;
-  `other_address?`), and the file that arrives from it is not the reviewed
-  one by the rule above.
+  and they differ.
 
-Between the two lies what nothing proves: other bytes, and a hash of the
-origin missing on one side. The steps that show a photo treat all of it
+An address proves nothing. The adapter stores the original rendition of an
+image where a request confirmed it and the largest rendition of the page
+otherwise, so one image is, for a reading, at another address with other
+bytes and another hash; and the hashes of the origin speak of the file at
+one address. Until the second review of #120 another address counted as a
+proof, and a change of rendition lifted an exclusion in a simulation.
+
+Between the reviewed file and a picture proven to be another lies what
+nothing proves: other bytes, a hash of the origin missing on one side, an
+image at another address. The steps that show a photo treat all of it
 alike (not shown, the review due); the content review does not
 ([A verdict that stands](#a-verdict-that-stands)).
 
-The origin's hash a verdict keeps is that of the response which delivered
-the bytes the review looked at, and it stays with the row while the row's
-SHA-256 stays: a later response names nothing better. The listing's
-`content_hash` is never written in its place by a review: the
-synchronisation reads it at most every 30 days (`IMAGE_CHECK_TTL`), so it
-may be of a file the supplier has replaced since, and a verdict that took
-it would let that file, never reviewed, pass. A verdict the review knew by
-its hash and did not fetch a file for has no origin hash, and its bytes
-decide alone. A hash that two different files of one listing share names
-neither (a host that states one ETag for everything it serves): those
-verdicts keep none (`Images::ReviewedFile.shared`).
+**What a row knows of its file**, beyond its bytes, are three values
+(`PreparedImage::FACTS`):
+
+| Column | What it is | Written |
+| --- | --- | --- |
+| `origin_hash` | the hash the origin stated for the reviewed file | from the response that delivered the bytes the review looked at; from a later response that delivers the very bytes (the origin's present name for them, which a file compressed again will carry); never from the listing |
+| `reviewed_url` | the address the reviewed file was last seen at | with a verdict of a review, and whenever the reviewed file arrives, also where its verdict stands as it was |
+| `listed_hash` | what the listing stated for the image then (`content_hash`, none included) | with `reviewed_url` |
+
+They count only for the file they were written for: `seen_sha256` names
+it, and where it is not the row's `sha256` the three read as nothing
+(`PreparedImage#facts_hold?`). A process of the release before the columns
+writes another `sha256` and leaves them as they are; they must not go on
+speaking for that file.
+
+The listing's `content_hash` is never written as the origin's hash by a
+review: the synchronisation reads it at most every 30 days
+(`IMAGE_CHECK_TTL`), so it may be of a file the supplier has replaced
+since, and a verdict that took it would let that file, never reviewed,
+pass. A verdict the review knew by its hash and did not fetch a file for
+has no origin hash, and its bytes decide alone. A hash that two different
+files of one listing share names neither (a host that states one ETag for
+everything it serves): those verdicts keep none
+(`Images::ReviewedFile.shared`).
+
+**Whether anything says that a file changed**, for an image no file of
+which is in hand (`Images::ReviewedFile.unchanged?`). Nothing says so
+where the image is at the reviewed address and
+
+* the verdict keeps the origin's hash and the listing states one: the two
+  are the same; or
+* one of the two is unknown: the listing states what it stated when the
+  file was reviewed (`listed_hash`; none then and none now is the same
+  statement).
+
+Everything else is no evidence that nothing changed: another address, a
+verdict without an address, a hash of the listing that is another than the
+origin's, and, where a hash is missing on either side, one that appeared,
+went or became another since the review. This is the strict reading: the
+listing's row itself forgets its download only for a hash that became
+another (`ProductImage#file_replaced?`), and a listing whose hash was
+already another than the response's when the file was reviewed (a check
+older than a replaced file) counts as changed as well.
 
 Why the origin's hash can be trusted for this. The question is whether a
 wrong picture could be shown, not whether somebody forges a header: the
@@ -411,13 +453,18 @@ agrees, and the picture would be shown unreviewed; nothing measured at this
 host does that, and the rule would have to go back to bytes alone for a
 host that did.
 
-A verdict taken before the columns existed got its address and its origin
-hash by a migration, only where the record of the step `image_review`
-proves it: the record succeeded for the input as it is now, and that input
-names every image's address and `content_hash`. So the review last ran
-with this address and this hash, and no reading of the listing stated
-another since. Every other verdict has neither: its bytes decide alone,
-and nothing proves another picture by its address.
+A verdict taken before the columns existed got its address, the
+listing's hash and its origin hash by a migration, only where the record
+of the step `image_review` proves it: the record succeeded for the input
+as it is now, and that input names every image's address and
+`content_hash`. So the review last ran with this address and this hash,
+and no reading of the listing stated another since. Every other verdict
+has none of the three: its bytes decide alone, nothing proves another
+picture, and nothing says that its file did not change. The migration
+binds what it writes to the file (`seen_sha256`). What is left of the
+deploy's window: a process of the release before that writes another file
+for a row and then the first one again, while both releases run, would
+find the row's values counting again, for bytes they were true of.
 
 What that record does not prove is that the bytes the review judged were
 of the file that hash names. Two cases, which neither the change log (it
@@ -450,14 +497,23 @@ and its content review becomes due by itself.
 ### A verdict that stands
 
 The CDN delivers other bytes of the same picture, a model answers the same
-question in two ways, and a download fails now and then. None of that may
-undo what a review or a person found (#120). So a run of the content
-review replaces a verdict the product has only by one that is **as strict
-or stricter**, unless the picture is proven to be another
-([The reviewed file](#the-reviewed-file)), which is reviewed as a new one.
-An exclusion, a doubt a person can only answer by leaving the image out
-(`possible_minor`) and a person's decision to leave an image out are never
-lifted by a run without that proof.
+question in two ways, a download fails now and then, and one image is
+listed at another rendition for a reading. None of that may undo what a
+review or a person found, and none of it may leave an approval on a file
+nobody reviewed (#120). Two invariants hold for every verdict the product
+has and everything a run can find:
+
+1. **Nothing gets milder without proof.** A run replaces a verdict only by
+   one that is as strict or stricter, unless the picture is proven to be
+   another ([The reviewed file](#the-reviewed-file)), which is reviewed as
+   a new one. An exclusion, a doubt a person can only answer by leaving
+   the image out (`possible_minor`) and a person's decision to leave an
+   image out are never lifted by a run without that proof.
+2. **Nothing is approved whose bytes were not reviewed, or of which no
+   file is in hand while the listing says that it changed.** An approved
+   image is looked at again whenever its file is not known to be the
+   reviewed one, and where its file cannot be had the approval stands only
+   if nothing says that the file changed.
 
 The strictness, from least to most: approved; a person decides
 (`manual_review`); a person can only leave it out (`manual_review` with a
@@ -471,20 +527,32 @@ undecided by the review, or left out by a person.
 
 | What the run finds | A verdict that holds the image back | An approved image |
 | --- | --- | --- |
-| The file is not asked for | stands. It is asked for only where the answer could prove another picture (the verdict keeps the origin's hash, and the last download delivered other bytes), or where the present model, prompt and rules have not judged the reviewed file and something could tell that a file is the reviewed one (the origin's hash, or the reviewed bytes at the last download) | only where the last download delivered the reviewed bytes, the verdict keeps the origin's hash and a review of the present model, prompt and rules has the file: its verdict, no download |
-| The download fails, or the file cannot be read | stands, as it was; note `images_not_fetched` | stands, as it was; note `images_not_fetched` |
-| The reviewed file arrives (the same bytes, or other bytes and the origin's hash the verdict keeps), at whatever address | stands. Where the present versions have not judged it, it is judged under the SHA-256 it was reviewed under, and the stricter of what the review found then and finds now is the verdict. A person's decision to leave the image out stays with the row | the verdict of the present versions, under the SHA-256 it was reviewed under, where it is no less strict than what the review found before. A person's approval stays where the verdict still allows one (an image still undecided, and not for a possible minor) |
-| Other bytes arrive, and nothing is proven (the verdict or the response names no hash of the origin) | stands, and the file is not looked at | reviewed as a file nobody reviewed, under its own SHA-256; that verdict replaces the approval, a person's included |
-| Other bytes arrive, and the origin states another hash than for the reviewed file | another picture: reviewed as a new one, and that verdict replaces the old one and a person's decision | the same |
-| The image is at another address, and the file that arrives is not the reviewed one | another picture: reviewed as a new one. While its file cannot be fetched, the verdict the product has stands | the same |
+| The file is not asked for | stands. It is asked for only where something could tell that a file is the reviewed one (the verdict keeps the origin's hash, or the last download delivered the reviewed bytes), and not where nothing is to be learnt: the last download delivered the reviewed bytes, nothing says that the file changed, and a review of the present model, prompt and rules has the file | only where the last download delivered the reviewed bytes, nothing says that the file changed, the verdict keeps the origin's hash and a review of the present model, prompt and rules has the file: its verdict, no download |
+| The download fails | stands, as it was; note `images_not_fetched` | stands only where **nothing says that the file changed**: the image is at the reviewed address, and the listing's hash is not another (note `images_not_fetched`). Otherwise it is not approved: `manual_review` with `download_failed`, without a file, a person's approval gone; the product is `review` |
+| A file arrives that cannot be read | stands, as it was, whatever the hashes say; note `images_not_fetched` | stands only where nothing says that the file changed **and** the file that arrived is the reviewed one (its bytes, or the origin's hash the verdict keeps). Otherwise `manual_review` with `unreadable_image`, as above |
+| The reviewed file arrives (the same bytes, or other bytes and the origin's hash the verdict keeps), at whatever address | stands. Where the present versions have not judged it, it is judged under the SHA-256 it was reviewed under, and the stricter of what the review found then and finds now is the verdict. A person's decision to leave the image out stays with the row. The row notes the address the file arrived at | the verdict of the present versions, under the SHA-256 it was reviewed under, where it is no less strict than what the review found before. A person's approval stays where the verdict still allows one (an image still undecided, and not for a possible minor). The row notes the address |
+| Other bytes arrive, and nothing is proven: the verdict or the response names no hash of the origin, or the image is at another address than the reviewed one (another rendition, other parameters), whatever the hashes | stands, and the file is not looked at | reviewed as a file nobody reviewed, under its own SHA-256; that verdict replaces the approval, a person's included |
+| Other bytes arrive at the reviewed address, and the origin states another hash than for the reviewed file | another picture: reviewed as a new one, and that verdict replaces the old one and a person's decision, also where it is milder | reviewed as a file nobody reviewed, as in the row above |
+
+The strictest verdict the product has of a file applies to every image of
+the gallery with these bytes: an image listed a second time gets it,
+whatever new rules say of the file. A person's decision is about one image
+and is not passed on.
 
 A failed download is no finding, and least of all a reason a person may
-approve an image for: before #120's review, a `possible_minor` whose file
-timed out once became `download_failed`, which a person can approve. Only
-an image the product has no verdict of becomes `manual_review` with
-`download_failed` or `unreadable_image`; such a row is no verdict of a
-picture, and the image is reviewed as a new one once its file can be had.
-A person's word that such an image is left out stands like every other.
+approve an image for: before #120's first review, a `possible_minor` whose
+file timed out once became `download_failed`, which a person can approve.
+So what holds an image back stands through it. An approval is the other
+way round: before the second review it stood through a failed download
+also where the synchronisation had just read another hash or another
+address for the image, and the file that was there was shown to nobody. It
+ends there now, as it did before #120. Such a row, and that of an image
+the product has no verdict of, is `manual_review` with `download_failed`
+or `unreadable_image`: no verdict of a picture, and the image is reviewed
+as a new one at the next review that can have its file. A row without a
+file says that nothing is known of what the address has, so that review
+fetches the file whatever the listing's last download was. A person's word
+that such an image is left out stands like every other.
 
 What follows from it:
 
@@ -492,16 +560,32 @@ What follows from it:
   never milder. An exclusion that new rules would lift is lifted by nobody:
   a person cannot approve an excluded image either. If the owner ever
   relaxes a rule, the verdicts taken before need a decision of their own.
-* A verdict taken before the columns existed that holds an image back and
-  has no origin hash stands for good, whatever the supplier puts at that
-  address, until the image gets another address (a new upload does) or a
-  person decides. That is the strict side, chosen on purpose.
+* A verdict that holds an image back and has no origin hash stands for
+  good, whatever the supplier puts at that address, until a person
+  decides: nothing could tell its file. So does one whose image moved to
+  another address for good with a file that is not the reviewed one: the
+  proof needs the reviewed address. A new upload is another image, with
+  another key, another row and no verdict. That is the strict side, chosen
+  on purpose.
 * An approved image whose file arrives with other bytes and no proof either
-  way is paid for again (one question for the product's images of that
-  kind), and its SHA-256 moves, which makes the analysis due.
+  way, or at another rendition, is paid for again (one question for the
+  product's images of that kind), and its SHA-256 moves, which makes the
+  analysis due.
+* An approval can end on a failed download although the picture is the
+  same: where the listing's check stated no hash at the review and states
+  one now, or the other way round, or the image was listed at another
+  rendition when the download failed. A person then decides about an image
+  they have seen before, or "Prepare again" reviews it once the host
+  answers. That is the price of the second invariant.
 
-`spec/services/imports/standing_verdict_spec.rb` has the table, one example
-per pair.
+`spec/services/imports/standing_verdict_spec.rb` has the table as the
+product of its dimensions: the stored verdict (7), whether it keeps the
+origin's hash, the address (the reviewed one, other parameters, another
+rendition), what the listing stated then and states now (the same, a stale
+one, another, none, one that appeared, one that went), what the last
+download delivered, and what the fetch gives (failed; a file that can or
+cannot be read, by the hash of its response and its bytes). 5,712 cases,
+each asserted against the two invariants and against the table above.
 
 ### The content rules
 

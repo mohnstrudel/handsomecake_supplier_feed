@@ -94,7 +94,7 @@ it works.
 | `app/services/http/` | `Client` (`for_supplier`, `for_service`), `UrlGuard` (SSRF), `RobotsTxt`, `RobotsPolicy`, `Throttle`. The only code that opens connections. |
 | `app/services/suppliers/` | `BaseAdapter`, `Registry` and one directory per supplier (`fnc/`: `Adapter`, `CatalogParser`, `ProductParser`, `VariantParser`, `ImageParser`, `PictureTime`, `PageDocument`). No database access here. |
 | `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
-| `app/services/images/`, `lib/tasks/images.rake` | `Download`: fetches a gallery image to a temporary file and records its SHA-256 (`record: false` leaves the row as it is). `ReviewedFile`: whether a fetched file is the one a verdict is of, by its bytes or by the origin's hash, and what proves a picture to be another (both hashes of the origin, or the address; #120). `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. `Fingerprint`: the visual fingerprint of a photo (a dHash and 48 colour values, `prepared_images.visual_hash`), made by `Processor#fingerprint` from the file the content review fetched, or by `bin/rails imports:fingerprints` (`Imports::Fingerprints`) for photos reviewed before. `Check` (`bin/rails images:check`): that work on the approved images of one listing, on the machine it runs on, without a model and keeping no file. |
+| `app/services/images/`, `lib/tasks/images.rake` | `Download`: fetches a gallery image to a temporary file and records its SHA-256 (`record: false` leaves the row as it is). `ReviewedFile`: whether a fetched file is the one a verdict is of, by its bytes or by the origin's hash, what proves a picture to be another (both hashes of the origin, at the address the verdict was taken at), and whether anything says that a file changed since its review (#120). `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. `Fingerprint`: the visual fingerprint of a photo (a dHash and 48 colour values, `prepared_images.visual_hash`), made by `Processor#fingerprint` from the file the content review fetched, or by `bin/rails imports:fingerprints` (`Imports::Fingerprints`) for photos reviewed before. `Check` (`bin/rails images:check`): that work on the approved images of one listing, on the machine it runs on, without a model and keeping no file. |
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Photos` (the approved photos a model is shown), `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. `ConcernEvidence`: the free count of `bin/rails imports:concerns`, and the analysis' answers of version 2 and version 3 side by side (#98). |
@@ -421,12 +421,16 @@ Read `docs/AI.md` first.
   review due, and the step waits (`picture_changed`). Do not add
   * a second way to tell the file (a size, a content type, a similar
     fingerprint, a model's word), or a threshold;
-  * an origin hash from anything but the response that delivered the
-    reviewed bytes: not the listing's `content_hash`, which is up to
-    `IMAGE_CHECK_TTL` old (the one migration of #120 took it, where the
-    review's record proves the review ran with it); a hash that replaces
-    the one a row has while its SHA-256 is the same; or a hash that two
-    different files of a listing share;
+  * an origin hash from anything but a response that delivered the
+    reviewed bytes, or other bytes under the hash the row keeps: not the
+    listing's `content_hash`, which is up to `IMAGE_CHECK_TTL` old (the
+    one migration of #120 took it, where the review's record proves the
+    review ran with it); or a hash that two different files of a listing
+    share;
+  * a reader of `origin_hash`, `reviewed_url` or `listed_hash`
+    (`PreparedImage::FACTS`) past `PreparedImage#facts_hold?`, or a write
+    of one that leaves `seen_sha256` naming another file: they count for
+    the file they were written for and no other;
   * an acceptance where the response states no hash, another one, or the
     verdict keeps none, and the bytes differ;
   * a rescue that leaves a changed photo out and asks with the others, or
@@ -435,33 +439,60 @@ Read `docs/AI.md` first.
     picture arrived: cached answers, step inputs, the image places and the
     fingerprints are keyed by it.
 * **A verdict the product has only ever gets stricter by a run of the
-  content review, unless the picture is proven to be another** (the review
-  of #120; docs/AI.md, "A verdict that stands";
-  `Ai::Tasks::ReviewGallery`). Proven means: both hashes of the origin
-  are known and differ, or the image is at another address than the one
-  its verdict was taken at (`prepared_images.reviewed_url`). Not known to
-  be the reviewed file is no proof. An exclusion, a reason of
-  `PreparedImage::NEVER_APPROVED` and a person's decision to leave an
-  image out are lifted by no run without it; a picture proven to be
-  another is reviewed as a new one. A download that fails, or a file that
-  cannot be read, is no finding: the verdict stands and the step notes it
-  (`images_not_fetched`). `spec/services/imports/standing_verdict_spec.rb`
-  has every pair of a stored verdict and what a run finds; a new case gets
-  its row there. Do not add
+  content review, unless the picture is proven to be another; and nothing
+  is approved whose bytes were not reviewed, or of which no file is in
+  hand while the listing says that it changed** (the two reviews of #120;
+  docs/AI.md, "A verdict that stands"; `Ai::Tasks::ReviewGallery`). Proven
+  means: the image is at the address its verdict was taken at
+  (`prepared_images.reviewed_url`), and both hashes of the origin are
+  known and differ (`Images::ReviewedFile.another?`). Which picture a row
+  is of is the adapter's word (`product_images.image_key`, rule 8 of
+  "Adding or changing a supplier"): another address of the same key is
+  another rendition or other parameters, and proves nothing. An
+  exclusion, a reason of `PreparedImage::NEVER_APPROVED` and a person's
+  decision to leave an image out are lifted by no run without the proof; a
+  picture proven to be another is reviewed as a new one. A download that
+  fails, or a file that cannot be read, is no finding: what holds an image
+  back stands, and the step notes it (`images_not_fetched`). An approval
+  stands through it only where nothing says that the file changed
+  (`Images::ReviewedFile.unchanged?`: the reviewed address, and a hash of
+  the listing that is the origin's, or, where one of the two is unknown,
+  what the listing stated at the review), and where a file that arrived
+  unread is the reviewed one; otherwise the image is `manual_review` with
+  `download_failed` or `unreadable_image`, without a file and without a
+  person's approval. The strictest verdict the product has of a file
+  applies to every image of the gallery with these bytes.
+  `spec/services/imports/standing_verdict_spec.rb` has the table as the
+  product of its dimensions, each case asserted against the two
+  invariants; a new dimension or value gets its place there. Do not add
   * a verdict of a run that is less strict than the one the product has,
     by any path: a cached review, a duplicate in the gallery, new rules,
     another model, a fallback;
   * a proof of another picture from bytes alone, from a hash missing on
-    one side, from a size, a fingerprint or a model;
+    one side, from an address, a rendition, a size, a fingerprint or a
+    model, or a parser of an address outside the supplier's adapter;
   * `download_failed`, `unreadable_image` or any other status a person
-    can approve in place of a verdict the product has;
+    can approve in place of a verdict that holds an image back;
+  * an approval that stands without a file in hand at another address
+    than the reviewed one, with a hash of the listing that is another or
+    that appeared or went since the review, or on a row that keeps no
+    address; one that stands on a file that arrived, cannot be read and
+    is not the reviewed one; or a person's approval carried over to a
+    file they did not see;
+  * a verdict served from the listing's last download for a row that
+    says nothing is known of its file (`download_failed` or
+    `unreadable_image` without a SHA-256): its file is fetched;
   * a look at a file that holds an image back and is neither the reviewed
     one nor proven another;
   * a way for new rules, a new prompt or another model to lift a verdict:
     relaxing a rule for verdicts taken before is the owner's decision,
     and a change of its own;
-  * a write of a row whose verdict stands (its decision, its SHA-256, its
-    origin hash, its address).
+  * a milder verdict for an image than the product has of the same bytes
+    under another image, or a person's decision passed on to another
+    image;
+  * a write of a row whose verdict stands, but for where its file was
+    seen (`PreparedImage#seen_at`): not its decision, its SHA-256 or its
+    status.
 * **The analysis looks at the product; it does not sort versions** (the
   owner's wish, 2026-12-21, #98: "Das sollte nicht zum Issue werden, auch
   wenn auf den Bildern nicht mit Worten markiert ist, dass eins "regular"
@@ -878,7 +909,9 @@ Read `docs/IMPORT.md` first.
   `Imports::DescriptionHtml` puts the lines after the features, escaped.
   They reach a new product with the description of the write that creates
   it, a person's or the scheduled run's, and no product is created while
-  the step is due (`Imports::Pipeline::CREATED_WITH`, `preparation_due`);
+  the step is due (`Imports::Pipeline::CREATED_WITH`, `preparation_due`),
+  nor while the content review is due again (`Imports::Pipeline::REVIEW`,
+  #120: no image is sent that the review has to look at again);
   a description the shop has is not changed by them. Do not add
   * a line in `copy` or `translations`, in a model's question, or written
     by a model (part 2 of #117 names the one checked phrase from the
@@ -895,7 +928,8 @@ Read `docs/IMPORT.md` first.
     deleted or overwritten because its letter moved;
   * a step in `Imports::Pipeline::CREATED_WITH` whose result is not part
     of the creating write, or that something adds to a product of the
-    shop afterwards: a creation waits for nothing else;
+    shop afterwards: a creation waits for nothing else but the content
+    review;
   * a review reason for a missing line, or a product that waits for one;
   * a line appended to a description or a translation the shop has (part
     4, after a person's release), or a write the lines start;
