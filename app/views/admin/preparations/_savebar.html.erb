@@ -3,6 +3,7 @@
   <span class="text-sm font-semibold text-ink">Unsaved changes</span>
   <div class="flex flex-wrap gap-2">
     <button type="submit" form="prepared-form" class="btn btn-primary btn-sm" hidden data-changes-target="save" <%= "disabled" if busy %>>Save &amp; prepare again</button>
+    <% if lines %><button type="submit" form="version-lines-form" class="btn btn-secondary btn-sm" hidden data-changes-target="save" <%= "disabled" if busy %>>Save lines</button><% end %>
     <% variants.each do |variant| %>
       <button type="submit" form="variant-<%= variant.id %>" class="btn btn-secondary btn-sm" hidden data-changes-target="save" <%= "disabled" if busy %>>Save <%= variant.name.presence || "variant" %></button>
     <% end %>

@@ -25,6 +25,9 @@ RSpec.describe "Admin authentication", type: :request do
     create(:prepared_image, prepared_product: prepared, product_image: create(:product_image, product: product), status: "manual_review", reviewed_status: "manual_review")
   end
   # The product in the shop, a variant whose stock the import keeps, a purchase of the owner's, and a discount.
+  # A lettered variant and a person's line of what its letter stands for (#117): what the two routes of the lines would change.
+  let!(:lettered_variant) { create(:prepared_variant, prepared_product: prepared, edition: "A", sku: "CONFIDENTIAL-SKU-A") }
+  let!(:version_line) { prepared.version_lines.create!(label: "A", text: "Confidential line", locked_fields: %w[text], field_origins: { "text" => "manual" }) }
   let!(:shop_link) { prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7001", origin: "created", linked_by: "owner@example.com") }
   let!(:shop_variant) do
     shop_link.shop_variants.create!(
@@ -95,6 +98,8 @@ RSpec.describe "Admin authentication", type: :request do
     [ :patch, "/admin/products/:listing_id/preparation/hold" ],
     [ :patch, "/admin/products/:listing_id/preparation/review" ],
     [ :patch, "/admin/products/:listing_id/preparation/unlock" ],
+    [ :patch, "/admin/products/:listing_id/preparation/version_lines" ],
+    [ :patch, "/admin/products/:listing_id/preparation/version_lines/unlock" ],
     [ :patch, "/admin/products/:listing_id/preparation/variants/:variant_id" ],
     [ :patch, "/admin/products/:listing_id/preparation/images/:image_id" ],
     [ :patch, "/admin/products/:listing_id/preparation/images/:image_id/place" ],
@@ -164,6 +169,8 @@ RSpec.describe "Admin authentication", type: :request do
     when %r{\A/admin/connected_apps} then { name: "Another app", redirect_uri: "https://chatgpt.com/connector/oauth/another" }
     when %r{/preparation/hold\z} then { state: "exclude", note: "No." }
     when %r{/preparation/unlock\z} then { field: "title" }
+    when %r{/preparation/version_lines\z} then { version_lines: { "A" => "Changed" } }
+    when %r{/preparation/version_lines/unlock\z} then { label: "A" }
     when %r{/preparation/variants/} then { variant: { sku: "CHANGED", price_eur: "1" } }
     when %r{/preparation/images/\d+/place\z} then { place: "first" }
     when %r{/preparation/images/} then { decision: "approve" }
@@ -192,7 +199,9 @@ RSpec.describe "Admin authentication", type: :request do
       changes: ProductChange.count,
       snapshots: ProductSnapshot.count,
       sessions: AdminSession.count,
-      prepared: [ PreparedProduct, PreparedVariant, PreparedImage, Franchise, FranchiseAlias, SuccessorCandidate, PreparedProductSource ].map { |model| model.order(:id).map(&:attributes) },
+      prepared: [ PreparedProduct, PreparedVariant, PreparedImage, PreparedVersionLine, Franchise, FranchiseAlias, SuccessorCandidate, PreparedProductSource ].map { |model|
+        model.order(:id).map(&:attributes)
+      },
       decisions: ImportDecision.count,
       shop: [ ShopProduct, OtherStatue, ShopPush, ShopPushRequest, FranchisePush ].map { |model| model.order(:id).map(&:attributes) },
       stock: [ ShopVariant, StockEntry, Purchase, Discount, StockWebhookEvent ].map { |model| model.order(:id).map(&:attributes) },

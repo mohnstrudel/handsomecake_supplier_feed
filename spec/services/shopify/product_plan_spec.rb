@@ -154,6 +154,54 @@ RSpec.describe Shopify::ProductPlan do
       expect(plan.translations.last["options"]).to eq("Edition" => "Édition", "Scale" => "Échelle")
     end
 
+    # #117: what a variant's letter stands for, as a list after the features.
+    describe "that hold a letter" do
+      let(:lettered) do
+        read_shop_references
+        store_shop_values(editions: %w[A B])
+        prepare(supplier_listing(**attributes, variants: [
+          { variant_key: "a", name: "A: Tokomaki", options: { "Version" => "A: Tokomaki" }, full_price: BigDecimal("300") },
+          { variant_key: "b", name: "B: Sufolaki", options: { "Version" => "B: Sufolaki" }, full_price: BigDecimal("300") }
+        ])).prepared.reload
+      end
+      let(:block) { "<ul>\n  <li>A: Tokomaki</li>\n  <li>B: Sufolaki</li>\n</ul>" }
+
+      it "say what the letters stand for at the end of the description, in every language under its heading" do
+        plan = plan_for(lettered)
+
+        expect(plan).not_to be_blocked
+        expect(plan.variants.map { |variant| variant["attributes"]["edition"] }).to eq(%w[A B])
+        expect(plan.product["descriptionHtml"]).to start_with("<h3>").and end_with("<h4>Versions</h4>\n#{block}")
+        expect(plan.translations.map { |translation| translation["descriptionHtml"] }).to match([ end_with("<h4>Versionen</h4>\n#{block}"), end_with("<h4>Versions</h4>\n#{block}") ])
+        # The description itself is what it was: the lines live beside it.
+        expect(lettered.copy.to_s + lettered.translations.to_s).not_to include("Tokomaki")
+      end
+
+      it "send a person's line, no line for a letter nobody explained, and none once the letter is gone" do
+        Imports::Decisions.new(lettered, by: "owner@example.com").correct_version_lines("A" => "Tokomaki <the elder>", "B" => "")
+
+        expect(plan_for(lettered.reload).product["descriptionHtml"]).to end_with("<h4>Versions</h4>\n<ul>\n  <li>A: Tokomaki &lt;the elder&gt;</li>\n</ul>")
+
+        lettered.variants.each { |variant| variant.update_columns(edition: variant.edition == "A" ? "Regular" : "Deluxe") }
+        expect(plan_for(lettered.reload).product["descriptionHtml"]).not_to include("Versions", "Tokomaki")
+      end
+
+      it "change the plan's digest with a line: a dry run older than a changed line is no basis for a write" do
+        before = plan_for(lettered).digest
+        Imports::Decisions.new(lettered, by: "owner@example.com").correct_version_lines("B" => "Sufolaki, the younger")
+
+        expect(plan_for(lettered.reload).digest).not_to eq(before)
+      end
+    end
+
+    it "leave the description of a product without a letter as it was: no list, no heading" do
+      prepared = prepared_product
+      plan = plan_for(prepared)
+
+      expect(plan.product["descriptionHtml"]).to eq(Imports::DescriptionHtml.render(prepared.copy))
+      expect(plan.product["descriptionHtml"]).not_to include("Versions")
+    end
+
     it "are stopped by an edition the shop does not have: none is created" do
       # Proposed from an earlier reading of the shop; the entry is gone since.
       store_shop_values(editions: %w[Regular Deluxe])

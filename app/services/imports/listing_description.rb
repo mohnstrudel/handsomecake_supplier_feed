@@ -159,6 +159,11 @@ module Imports
     # The letter a line is labelled with, or nil.
     def label(line) = labelled(line)&.[](:letter)&.upcase
 
+    # Every letter its lines are labelled with: what tells a list of
+    # versions ("A: … / B: …") from a list of parts that goes on past the
+    # letters of the versions (Imports::VersionLines, #117).
+    def labels = lines.filter_map { |line| label(line) }.uniq
+
     # Whether a line labelled with the value's letter states this colour
     # right after the label, filler words aside, and no other of the shop's
     # colours (#96, BD): "A: Red", "A: Red dress", "B - Blue version" do;

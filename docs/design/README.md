@@ -36,7 +36,7 @@ approved, a name the app does not have), the rule holds.
 | the reason a row of Shop import shows, its words, where it leads, the card's action | `Admin::ImportsHelper`: `main_reason`, `REASON_WORDS`, `REASON_SECTIONS`, `REASON_ACTIONS` | `spec/helpers/admin/imports_helper_spec.rb`, which reads every anchor from the product page's source |
 | the three layouts of a list | `.product-list` and the variant `cards:` in `components.css`, `listview_controller.js` | `spec/assets/stylesheet_build_spec.rb`, `spec/javascript/listview_controller_source_spec.rb`; the screenshots |
 | the head of a product's page, its cards, the main action | `Admin::ProductHead` (what it reads), `Admin::ProductHelper` (the words), `admin/products/_header`, `_context`, `_ai_row` ("The product page" below) | `spec/services/admin/product_head_spec.rb`, `spec/helpers/admin/product_helper_spec.rb`, `spec/requests/admin/product_page_spec.rb` |
-| a part of the tab "Prepared data" | its partial under `app/views/admin/preparations/` (`_gallery`, `_image`, `_open_points`, `_details`, `_variants`, `_variant`, `_descriptions`, `_savebar`, `_steps`, `_step`, `_menu`) | `spec/requests/admin/product_forms_spec.rb` (every form posts what it posted), `product_page_spec.rb` |
+| a part of the tab "Prepared data" | its partial under `app/views/admin/preparations/` (`_gallery`, `_image`, `_open_points`, `_details`, `_variants`, `_variant`, `_descriptions`, `_version_lines`, `_savebar`, `_steps`, `_step`, `_menu`) | `spec/requests/admin/product_forms_spec.rb` (every form posts what it posted), `product_page_spec.rb` |
 | the section "Shop" of that tab, the stock, a successor panel | `admin/preparations/_shop` (the status, the action, the pushes, what the shop has), `_push` (one push), `_stock` (the stock, the purchases, the discounts), `_successors`; the words of a stock row in `Admin::StockHelper`; every condition in `Shopify::Overview` | `product_forms_spec.rb`, `product_page_spec.rb`, `shop_spec.rb`, `successors_spec.rb` |
 | the page that confirms a write | `admin/shop/confirm`, and `admin/shop/_sends` (the list of what a dry run would send, which the section "Shop" shows too) | `product_forms_spec.rb` (one form, its three controls, the red button), `shop_spec.rb`, `frame_spec.rb` |
 | the page "Purchases" (StoreMate's export, #107) | `admin/storemate_uploads/index`, `show`, `_warehouses`, `_list` (the tabs); the words in `Admin::StockHelper`; every number and list in `Stock::Storemate::Holdings` | `spec/requests/admin/storemate_uploads_spec.rb`, `spec/services/stock/storemate/holdings_spec.rb` |
@@ -532,6 +532,22 @@ successor panel, the section "Shop", the steps and the supplier's listings
   chosen one. The text fields grow with their text. Without script the
   three panels stand one under the other; `tabs_controller.js` makes them
   tab panels when it shows the tabs, as it does the images of the gallery.
+* **What the letters stand for** (`_version_lines`, `#version-lines`;
+  #117): under the descriptions, only for a product one of whose variants
+  holds a letter. A card with one `field` per label ("A", "B", "Combo"),
+  the label before it, the origin mark beside it (no star in part 1: no
+  line is a model's; a lock with "Unlock" at a person's line) and a line of
+  muted text that says where the line is from. The fields belong to one
+  form of their own ("Save lines"), which the save bar offers like the
+  others; with each field goes a hidden one with what the page showed, so
+  that a field nobody touched locks nothing. Where the step has not
+  written the lines yet, the muted text says "Not written yet" and not
+  that nothing names the letter. Under a person's line whose letter is on
+  other variants than when it was written, the muted text says that it is
+  kept and not sent, and a checkbox with its label ("Still right for A")
+  belongs to the same form. For a product the shop has, a sentence says
+  that a description the shop has there is not changed (one it lacks is
+  added by a person's push, with the lines).
 * **The save bar** (`_savebar`): while a form is changed, "Unsaved
   changes" and the button of each changed form at the foot of the window;
   leaving the page, or sending another of its forms, asks first, and the
