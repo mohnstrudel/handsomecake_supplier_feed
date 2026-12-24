@@ -1,0 +1,52 @@
+<%# locals: (mode:, status:, numbers:, blocker:) -%>
+<%# What runs by itself: what the scheduled run may write now (Imports::Automation::Mode), the stage in force on the
+    ladder, when the supplier's listings, the scheduled run and the shop's stock were last at work and what came of it
+    (Admin::StatusLine), and how much of each limit of the business day is used (Admin::AutomationNumbers). It has no
+    control: a stage and a switch are an owner's settings. -%>
+<% note = mode_note(mode); tones = { good: "dash-ok", warn: "dash-review", bad: "dash-warn", nil => "text-muted" } %>
+<section class="card dash-tile" aria-labelledby="automation">
+  <div class="dash-head">
+    <h2 id="automation" class="card-title p-0">Automation</h2>
+    <%= link_to admin_import_runs_path, class: "dash-more-link" do %>Scheduled runs<%= icon "arrow-right" %><% end %>
+  </div>
+  <p id="mode" class="dash-lead"><%= mode_sentence(mode) %></p>
+  <% if note %><p id="mode-note" class="note note-review mx-4 mt-2"><%= note %></p><% end %>
+
+  <ol class="ladder dash-ladder" id="stage" aria-label="Stage of the scheduled run">
+    <% stage_ladder(mode.stage).each_with_index do |(name, place), index| %>
+      <li<% if place == :below %> class="ladder-below"<% end %><% if place == :now %> aria-current="step"<% end %>><span class="ladder-number" aria-hidden="true"><%= index %></span><%= name %><% if place == :now %><span class="sr-only"> (the stage in force)</span><% end %></li>
+    <% end %>
+  </ol>
+
+  <table class="table-tile mt-2" id="feeds">
+    <thead><tr><th scope="col">What</th><th scope="col">Last time</th><th scope="col">Result</th></tr></thead>
+    <tbody>
+      <% feeds(status).zip(%w[status-sync status-run status-shop]).each do |feed, id| %>
+        <% result = safe_join([ ({ good: icon("check"), warn: icon("circle-exclamation-point"), bad: icon("triangle-exclamation-point") }[feed.tone]), tag.span(feed.words) ].compact) %>
+        <tr id="<%= id %>">
+          <td class="md:whitespace-nowrap"><%= feed.name %></td>
+          <td class="text-muted"><%= feed.at ? timestamp(feed.at) : "—" %></td>
+          <td>
+            <%= feed.path ? link_to(result, feed.path, class: "dash-result #{tones.fetch(feed.tone)} hover:underline") : tag.span(result, class: "dash-result #{tones.fetch(feed.tone)}") %>
+            <% if id == "status-sync" && status.syncing? %><span class="block text-info-ink">synchronisation running</span><% end %>
+          </td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+
+  <table class="table-tile mt-2" id="limits">
+    <thead><tr><th scope="col">Limit of the day</th><th scope="col" class="dash-number">Used</th><th scope="col"><span class="sr-only">Share</span></th></tr></thead>
+    <tbody>
+      <% numbers.limits.each do |limit| %>
+        <% name = Admin::DashboardHelper::LIMIT_NAMES.fetch(limit.kind); path = limit_path(limit, mode); unused = limit_unused(limit) %>
+        <tr id="limit-<%= limit.kind %>">
+          <td><%= path ? link_to(name, path, class: "dash-limit") : name %><% if unused %> <span class="block text-xs text-muted"><%= unused %></span><% end %></td>
+          <td class="dash-number whitespace-nowrap"><%= number_with_delimiter(limit.used) %> of <%= number_with_delimiter(limit.limit) %><% if limit.used_up? %> <span class="block text-xs font-medium text-error-ink">used up</span><% end %></td>
+          <td class="dash-meter"><progress class="<%= limit.used_up? ? "meter meter-full" : "meter" %>" max="<%= limit.limit %>" value="<%= [ limit.used, limit.limit ].min %>" aria-label="<%= name %> today: <%= limit.used %> of <%= limit.limit %>"></progress></td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+  <p class="dash-foot">Model work is <%= link_to blocker ? "off" : "on", "#ai", class: "dash-link" %>. A person's confirmed push is not part of the stage. A cut of the stock to 0 does not count.</p>
+</section>

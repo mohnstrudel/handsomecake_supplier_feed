@@ -8,7 +8,7 @@
   icons = { "succeeded" => "check", "partial" => "circle-exclamation-point", "failed" => "triangle-exclamation-point",
             "blocked" => "triangle-exclamation-point", "interrupted" => "triangle-exclamation-point", "running" => "refresh-cw" }
 %>
-<section class="card @container pb-2" aria-labelledby="recent-syncs">
+<section class="card dash-tile @container" aria-labelledby="recent-syncs">
   <%= render "card_head", id: "recent-syncs", title: "Recent syncs", link: "All runs", path: admin_sync_runs_path %>
   <% if runs.any? %>
     <div class="hidden @lg:grid <%= columns %> gap-3 border-b border-line px-4 pb-1 label-text" aria-hidden="true">

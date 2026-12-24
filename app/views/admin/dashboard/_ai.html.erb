@@ -6,13 +6,13 @@
     the frame replaces the link that was followed, segmented_controller.js, on the frame, puts the keyboard's focus
     on the chosen link once the frame has rendered. -%>
 <%
-  budgets = [ [ "today", "Today", "Spent today", summary[:day] ], [ "month", "This month", "Spent this month", summary[:month] ] ]
+  budgets = [ [ "today", "Today", "Spent today", summary[:day] ], [ "month", FeedSettings.business_day.strftime("%B"), "Spent this month", summary[:month] ] ]
   periods = [ [ 7, "7D", "Last 7 days", admin_root_path ], [ 30, "30D", "Last 30 days", admin_root_path(days: 30) ] ]
 %>
 <%= turbo_frame_tag "ai-usage", class: "block", data: { controller: "segmented", action: "turbo:frame-render->segmented#restore" } do %>
-  <section class="card @container pb-4" aria-labelledby="ai">
-    <div class="flex flex-wrap items-center justify-between gap-3 px-4 pb-3 pt-4">
-      <h2 id="ai" class="card-title flex scroll-mt-20 items-center gap-2 p-0"><%= icon "sparkles", class: "size-6 flex-none text-primary" %>AI usage &amp; cost</h2>
+  <section class="card dash-tile @container" aria-labelledby="ai">
+    <div class="dash-head">
+      <h2 id="ai" class="card-title scroll-mt-20 p-0">Model cost</h2>
       <div class="segmented" role="group" aria-label="Period">
         <% periods.each do |period, label, title, path| %>
           <%= link_to label, path, class: "segmented-item", title: title, aria: { current: (true if period == days) },
@@ -21,35 +21,33 @@
       </div>
     </div>
 
-    <dl class="grid grid-cols-1 gap-x-8 gap-y-4 px-4 @sm:grid-cols-2">
+    <dl class="budgets">
       <% budgets.each do |key, label, spent_label, budget| %>
         <% meter = budget_meter(budget[:spent], budget[:limit]) %>
         <div id="ai-<%= key %>">
-          <dt class="text-sm font-medium text-muted"><%= label %></dt>
-          <dd class="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span class="text-2xl font-extrabold tabular-nums text-ink"><%= usd(budget[:spent]) %></span>
-            <span class="text-sm text-muted"><%= meter[:none] ? Admin::DashboardHelper::NO_BUDGET : "of #{usd(budget[:limit], 2)} · #{usd(meter[:left])} left" %></span>
-            <% if meter[:used_up] && !meter[:none] %><%= badge "used up", :warn %><% end %>
+          <dt class="label-text"><%= label %></dt>
+          <dd class="flex flex-wrap items-baseline gap-x-2">
+            <span class="budget-spent"><%= Ai::Cost.format(budget[:spent]) %></span>
+            <span class="text-sm text-muted"><%= meter[:none] ? "USD #{Admin::DashboardHelper::NO_BUDGET}" : "of #{usd(budget[:limit], 2)}" %></span>
           </dd>
-          <dd class="mt-2">
+          <dd class="mt-1">
             <progress class="<%= meter[:used_up] ? 'meter meter-full' : 'meter' %>" max="<%= meter[:max] %>" value="<%= meter[:value] %>"
                       aria-label="<%= spent_label %>: <%= meter[:none] ? "#{usd(budget[:spent])}, #{Admin::DashboardHelper::NO_BUDGET}" : "#{Ai::Cost.format(budget[:spent])} of #{usd(budget[:limit], 2)}" %>"></progress>
           </dd>
+          <% unless meter[:none] %>
+            <dd class="mt-1 text-sm <%= meter[:used_up] ? "font-medium text-error-ink" : "text-muted" %>"><%= meter[:used_up] ? "used up" : "#{usd(meter[:left])} left" %></dd>
+          <% end %>
         </div>
       <% end %>
     </dl>
 
-    <p id="ai-state" class="mt-4 flex flex-wrap items-center gap-2 px-4 text-sm text-muted">
-      <% if blocker %>
-        <%= badge "AI off", blocker == "ai_disabled" ? :neutral : :warn %> <%= blocked_reason_text(blocker) %>
-      <% else %>
-        <%= badge "AI on", :good %> content review, analysis, description and translations are asked of a model
-      <% end %>
-    </p>
+    <% if blocker %>
+      <p id="ai-state" class="note mx-4 mt-3 <%= blocker == "ai_disabled" ? "bg-subtle text-ink" : "note-review" %>">Model work is off: <%= blocked_reason_text(blocker) %>.</p>
+    <% end %>
 
-    <%= render "cost_chart", chart: cost_chart(daily), days: days %>
+    <%= render "cost_chart", chart: cost_chart(daily, values: days == Ai::Budget::PERIODS.first), days: days %>
 
-    <details class="disclosure mt-3 px-4" id="ai-days">
+    <details class="disclosure mt-2 px-4" id="ai-days">
       <summary><%= icon "chevron-right" %>The days as a table</summary>
       <table class="mt-2 w-full text-left text-sm">
         <thead class="label-text">
@@ -68,7 +66,8 @@
       </table>
     </details>
 
-    <p class="mt-3 px-4 text-xs text-muted">
+    <p class="dash-foot">
+      <% unless blocker %><span id="ai-state">Model work is on: content review, analysis, description and translations are asked of a model.</span><% end %>
       Estimated from the token counts and the price list. Answers from the cache cost nothing.
       Days in <%= FeedSettings.business_time_zone.tzinfo.name %>, as the budgets count.
     </p>

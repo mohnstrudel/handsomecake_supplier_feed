@@ -1,23 +1,38 @@
-<%# locals: (products:, shop_links:) -%>
+<%# locals: (products:, shop_links:, states:, new_today:) -%>
 <%# The newest supplier listings whose details were read (owner, decision I), each with the supplier's own small picture
-    at its stored URL (admin/shared/_thumbnail: no copy, no proxy) and the supplier's price in its currency. A title
-    is cut after two lines; the row's own title has all of it. -%>
-<section class="card pb-2" aria-labelledby="latest-products">
-  <%= render "card_head", id: "latest-products", title: "Latest products", link: "All products", path: admin_products_path %>
+    at its stored URL (admin/shared/_thumbnail: no copy, no proxy), how it stands in the import, and the supplier's price
+    in its currency. It is named by the character where the supplier states one, as the product's page is, else by its
+    title, cut after two lines; the link's own title is the supplier's whole title. -%>
+<section class="card dash-tile" aria-labelledby="latest-products">
+  <div class="dash-head">
+    <h2 id="latest-products" class="card-title p-0">Latest products</h2>
+    <p class="dash-head-links">
+      <%= link_to admin_products_path(days: "today"), id: "new-today", class: "dash-link", title: "Supplier listings whose first picture was uploaded since midnight UTC; without its date, first seen since then" do %><%= number_with_delimiter(new_today) %> new today (UTC day)<% end %>
+      <%= link_to admin_products_path, class: "dash-more-link" do %>All products<%= icon "arrow-right" %><% end %>
+    </p>
+  </div>
   <% if products.any? %>
-    <ul class="divide-y divide-line px-2">
-      <% products.each do |product| %>
-        <li>
+    <table class="table-tile dash-table latest-table" role="table">
+      <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader"><span class="sr-only">Picture</span></th><th scope="col" role="columnheader">Product</th><th scope="col" role="columnheader">First seen</th><th scope="col" role="columnheader">State</th><th scope="col" role="columnheader" class="dash-number">Price</th></tr></thead>
+      <tbody role="rowgroup">
+        <% products.each do |product| %>
+          <% entry = shop_links.fetch(product.id) %>
           <%# The tab "Prepared data" where the listing is prepared, otherwise "Supplier data" (owner, decision AC). %>
-          <%= link_to product_page_path(product, shop_links.fetch(product.id).prepared?), class: "list-row grid-cols-[auto_minmax(0,1fr)_auto]", title: product.title do %>
-            <%= render "admin/shared/thumbnail", url: product.thumbnail_url %>
-            <span class="line-clamp-2 font-semibold"><%= product.title %></span>
-            <span class="whitespace-nowrap text-sm font-semibold tabular-nums"><%= price_range(product) %></span>
-          <% end %>
-        </li>
-      <% end %>
-    </ul>
+          <% path = product_page_path(product, entry.prepared?) %>
+          <tr role="row" id="latest-<%= product.id %>">
+            <td role="cell" data-cell="picture"><%= link_to path, tabindex: -1, aria: { hidden: true }, class: "block" do %><%= render "admin/shared/thumbnail", url: product.thumbnail_url, large: !entry.excluded? %><% end %></td>
+            <td role="cell" data-cell="product">
+              <%= link_to product.character.presence || product.title, path, class: "dash-name line-clamp-2", title: product.title %>
+              <% if product.studio.present? %><span class="block text-muted"><%= product.studio %></span><% end %>
+            </td>
+            <td role="cell" data-cell="seen" class="text-muted"><%= timestamp(product.first_seen_at) %></td>
+            <td role="cell" data-cell="state"><%= entry.prepared? ? badge(states.fetch(entry.prepared_product_id)) : badge("not prepared", :neutral) %><% if entry.in_shop? %> <span class="block text-sm text-muted">In the shop</span><% end %></td>
+            <td role="cell" data-cell="price" class="dash-number whitespace-nowrap font-semibold"><%= price_range(product) %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
   <% else %>
-    <p class="px-4 pb-4 text-sm text-muted">No products yet.</p>
+    <p class="dash-foot">No products yet.</p>
   <% end %>
 </section>

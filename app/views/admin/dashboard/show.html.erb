@@ -1,25 +1,30 @@
 <% content_for :title, "Dashboard" %>
 
 <%# "Import by URL" stands here since the rail has no entry for it (#77). %>
-<%= render layout: "admin/shared/page_header", locals: { title: "Dashboard", beside: business_day_pill } do %>
+<%= render layout: "admin/shared/page_header", locals: { title: "Dashboard", note: business_day_note } do %>
   <%= link_to new_admin_product_path, class: "btn btn-primary" do %><%= icon "plus" %>Import by URL<% end %>
 <% end %>
 
-<%= render "status_line", status: @status, mode: @mode %>
-<%= render "key_figures", catalog: @catalog, shop: @shop %>
+<%# The first screen: where things stand, what waits for a person, what runs by itself with its limits, and what it cost (#111). %>
+<%= render "figures", shop: @shop, budget: @summary[:day], blocker: @ai_blocker %>
 
-<%# Each of the two cards is as high as what it holds: a few rows of "Needs attention" are not stretched to the chart's height. %>
-<div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-  <%= render "attention", rows: attention_rows(@catalog, @shop), sorting_idle: sorting_idle?(@shop) %>
-  <%= render "ai", summary: @summary, daily: @daily, days: @days, blocker: @ai_blocker %>
+<div class="dash-columns">
+  <div class="dash-column">
+    <%= render "waits", rows: attention_rows(@catalog, @shop), names: @names, sorting_idle: sorting_idle?(@shop) %>
+    <%= render "on_offer", entries: @on_offer, products: @on_offer_products, check: @stock_check, mode: @mode, numbers: @automation, read_at: @shop.stock_read_at %>
+    <%= render "latest_products", products: @recent_products, shop_links: @shop_links, states: @states, new_today: @catalog.new_today %>
+  </div>
+  <div class="dash-column">
+    <%= render "automation", mode: @mode, status: @status, numbers: @automation, blocker: @ai_blocker %>
+    <%= render "ai", summary: @summary, daily: @daily, days: @days, blocker: @ai_blocker %>
+  </div>
 </div>
 
-<div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-  <%= render "latest_products", products: @recent_products, shop_links: @shop_links %>
-  <%= render "recent_syncs", runs: @recent_runs, last_failure: @last_failure, several_suppliers: @suppliers.size > 1 %>
-</div>
-
-<%# Below the mockup's part: the further numbers, grouped (owner, decision R). %>
+<%# Below the preview's part: what the page has beyond it (owner, decision R of #77; #111). %>
+<h2 id="more-numbers" class="dash-more">More numbers</h2>
 <%= render "catalog", catalog: @catalog %>
 <%= render "shop", numbers: @shop %>
-<%= render "suppliers", suppliers: @suppliers %>
+<div class="dash-pair">
+  <%= render "recent_syncs", runs: @recent_runs, last_failure: @last_failure, several_suppliers: @suppliers.size > 1 %>
+  <%= render "suppliers", suppliers: @suppliers %>
+</div>
