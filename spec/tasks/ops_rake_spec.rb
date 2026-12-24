@@ -157,6 +157,88 @@ RSpec.describe "rake ops:check" do
         expect(output.lines.grep(/IMPORT_AUTOMATION_SHOP/).join).not_to include(ShopifyHelpers::SHOP)
       end
 
+      # #121: the distance of side products, through the readers of the dashboard and the report.
+      describe "the side products" do
+        let(:directory) { Franchises::Directory.new }
+        let(:side) { create(:franchise, name: "Side Story") }
+        # A stage that creates drafts, with what a creation needs.
+        let(:creating) { stage_one.merge("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "IMPORT_AUTOMATION_SINCE" => "2000-01-01") }
+
+        def waited(ago)
+          prepared = create(:prepared_product, franchise: side, state: "ready", eligibility: "eligible")
+          run = ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: 30.days.ago, finished_at: 30.days.ago, batch_limit: 1)
+          DraftWait.create!(prepared_product: prepared, import_run: run, waiting_since: ago.ago)
+          prepared
+        end
+
+        it "says that no distance is kept while no franchise is main, with no number of the sorting" do
+          create_list(:franchise, 2)
+
+          expect(line(check(stage_one), "Side products")).to match(/\A--  Side products\s+no distance is kept: no franchise is sorted as main \(page "Franchises"\)\z/)
+        end
+
+        it "names what waited out all the same: it is a person's whatever the rule does now" do
+          waited(15.days)
+
+          expect(line(check(stage_one), "Side products")).to end_with(
+            "no distance is kept: no franchise is sorted as main (page \"Franchises\"); " \
+            "1 waited 14 days and is a person's to decide (open the list from the dashboard, \"Side products that waited 14 days\")"
+          )
+        end
+
+        it "says the rule and its numbers once a franchise is main: who waits, what waited out, what is not sorted" do
+          directory.set_standing(create(:franchise, name: "Main Saga"), "main", by: "owner@example.com")
+          directory.set_standing(side, "side", by: "owner@example.com")
+          create_list(:franchise, 2)
+          waited(15.days)
+          waited(20.days)
+          waited(13.days)
+          # A side product went out an hour ago, and one candidate waits for its turn.
+          gone = create(:prepared_product, franchise: side)
+          ShopProduct.create!(prepared_product: gone, shopify_product_id: "gid://shopify/Product/51", origin: "created", linked_by: "owner@example.com", created_at: 1.hour.ago)
+          candidate = create(:prepared_product, supplier_product: create(:product, :published, first_seen_at: 1.day.ago), franchise: side, state: "ready", eligibility: "eligible")
+          create(:prepared_variant, prepared_product: candidate)
+          candidate.shop_pushes.create!(dry_run: true, status: "planned", action: "create", started_by: Imports::Automation::BY, finished_at: 1.minute.ago,
+                                        steps: [ { "name" => "create_product", "status" => "planned", "operation" => "CreateProduct" } ])
+
+          expect(line(check(creating), "Side products")).to match(
+            /\Aok  Side products\s+one after 3 main products, or a day after the last side one; 1 waiting for its turn; 2 waited 14 days and are a person's to decide \(open the list from the dashboard, "Side products that waited 14 days"\); 2 franchises not sorted \(page "Franchises"\)\z/
+          )
+        end
+
+        it "counts nothing where nothing waits and every franchise is sorted" do
+          directory.set_standing(side, "main", by: "owner@example.com")
+
+          expect(line(check(creating), "Side products")).to end_with("0 waiting for their turn; none waited 14 days; 0 franchises not sorted (page \"Franchises\")")
+
+          create(:franchise)
+          expect(line(check(creating), "Side products")).to end_with("; 1 franchise not sorted (page \"Franchises\")")
+        end
+
+        it "says why the run creates no products instead of who waits for a turn, in the words of the page \"Franchises\"" do
+          directory.set_standing(side, "main", by: "owner@example.com")
+          turn = ->(env) { line(check(env), "Side products")[/last side one; (.*?); none waited 14 days/, 1] }
+
+          resting = "the scheduled run creates no products by itself now: "
+          expect(turn.call(stage_one)).to eq("#{resting}its stage creates none")
+          expect(turn.call(creating.merge("IMPORT_AUTOMATION_SHOP" => nil))).to eq("#{resting}no shop is named for its writes")
+          expect(turn.call(creating.merge("IMPORT_AUTOMATION_SINCE" => nil))).to eq("#{resting}the first day of new listings is not set")
+          stop = AutomationStop.stop!(by: "owner@example.com")
+          expect(turn.call(creating)).to eq("#{resting}an administrator stopped its writes")
+          stop.release!(by: "owner@example.com")
+          expect(turn.call(creating)).to eq("0 waiting for their turn")
+        end
+
+        it "names the row of the dashboard that opens the list, as the dashboard has it" do
+          waited(15.days)
+          page = Admin::DashboardController.new.tap { |controller| controller.request = ActionDispatch::TestRequest.create }.view_context
+          rows = page.attention_rows(Admin::CatalogNumbers.new, Admin::ShopNumbers.new)
+          row = rows.detect { |found| found.path.end_with?("draft=side_waited_out") }
+
+          expect(line(check(stage_one), "Side products")).to include("(open the list from the dashboard, \"#{row.label}\")")
+        end
+      end
+
       it "is on in the stage drafts, and a stop, a missing scope or an unknown attempt is a !!" do
         seed_ai_prices
         scheduled_runs(supplier)

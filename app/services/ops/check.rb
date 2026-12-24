@@ -267,6 +267,7 @@ module Ops
       whole("IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS", FeedSettings.import_automation_dry_run_after_hours, "1 to 336", "h")
       join_successors
       drafts
+      side_products
       activations
       exchange_rate
       last_import_run
@@ -294,6 +295,38 @@ module Ops
       end
       drafts_recorded
       scopes_noted
+    end
+
+    # The distance of side products (#121; docs/IMPORT.md, "The distance of
+    # side products"): whether the rule holds, and its numbers as the
+    # dashboard and the daily report read them (Admin::ShopNumbers,
+    # DraftCheck). While no franchise is sorted as main the run keeps no
+    # distance, and the line says that: a number of it would mean nothing.
+    # Nor does anything wait for a turn where the run creates no products
+    # (DraftCheck.resting, as the page "Franchises" says it): the line says
+    # why. What waited out is a person's either way; its list has no filter
+    # to choose on Shop import and is opened from the dashboard.
+    def side_products
+      spacing = Imports::Automation::Spacing
+      numbers = Admin::ShopNumbers.new
+      waited = numbers.side_waited_out
+      days = spacing::WAIT_LIMIT.in_days.to_i
+      decide = if waited.zero? then "none waited #{days} days"
+      else "#{waited} waited #{days} days and #{waited == 1 ? 'is' : 'are'} a person's to decide (open the list from the dashboard, \"Side products that waited #{days} days\")"
+      end
+      unless numbers.main_franchise?
+        return optional("Side products", "no distance is kept: no franchise is sorted as main (page \"Franchises\")#{"; #{decide}" if waited.positive?}")
+      end
+
+      check = Imports::Automation::DraftCheck
+      if (resting = check.resting) then turn = "the scheduled run creates no products by itself now: #{check::RESTING.fetch(resting)}"
+      else
+        waiting = check.new(now: @now).summary["waiting"].fetch(check::DISTANCE, 0)
+        turn = "#{waiting} waiting for #{waiting == 1 ? 'its' : 'their'} turn"
+      end
+      open = numbers.franchises_not_sorted
+      ok("Side products", "one after #{spacing::MAINS_BETWEEN} main products, or a day after the last side one; #{turn}; " \
+                          "#{decide}; #{open} #{open == 1 ? 'franchise' : 'franchises'} not sorted (page \"Franchises\")")
     end
 
     def drafts_recorded

@@ -82,6 +82,57 @@ RSpec.describe Admin::ShopNumbers do
       expect(described_class.new.franchises_to_confirm).to eq(2)
     end
 
+    # Main or side (#121): the numbers of the distance of side products.
+    describe "for the distance of side products" do
+      let(:directory) { Franchises::Directory.new }
+      let(:side) { create(:franchise, name: "Side Story") }
+
+      def waited(days, **attributes)
+        prepared = create(:prepared_product, franchise: side, state: "ready", eligibility: "eligible", **attributes)
+        run = ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: now - 30.days, finished_at: now - 30.days, batch_limit: 1)
+        DraftWait.create!(prepared_product: prepared, import_run: run, waiting_since: now - days.days)
+        prepared
+      end
+
+      it "knows a main franchise only where a person sorted one as main, and asks once" do
+        numbers = described_class.new
+        expect(count_queries { 2.times { expect(numbers.main_franchise?).to be(false) } }).to eq(1)
+
+        directory.set_standing(side, "side", by: "owner@example.com")
+        expect(described_class.new.main_franchise?).to be(false)
+        directory.set_standing(side, "main", by: "owner@example.com")
+        expect(described_class.new.main_franchise?).to be(true)
+      end
+
+      it "knows whether there is any franchise, whatever its sorting" do
+        expect(described_class.new.franchises?).to be(false)
+        directory.set_standing(side, "side", by: "owner@example.com")
+        expect(described_class.new.franchises?).to be(true)
+      end
+
+      it "counts the franchises nobody sorted as the page \"Franchises\" does" do
+        directory.set_standing(side, "side", by: "owner@example.com")
+        create_list(:franchise, 2)
+        create(:franchise, status: "proposed", origin: "model")
+
+        expect(described_class.new.franchises_not_sorted).to eq(2).and eq(Admin::FranchiseList.new.tap(&:rows).unsorted)
+      end
+
+      it "counts the side products that waited 14 days as the scheduled run's check names them, once" do
+        waited(14)
+        waited(15)
+        waited(13)
+        waited(15, hold: "paused")
+        waited(15, state: "excluded", eligibility: "excluded")
+        waited(15, standing: "main")
+
+        numbers = described_class.new
+        expect(numbers.side_waited_out).to eq(2)
+        expect(count_queries { expect(numbers.side_waited_out).to eq(2) }).to eq(0)
+        expect(Imports::Automation::DraftCheck.new.ids_with("side_waited_out").size).to eq(2)
+      end
+    end
+
     it "gives the time the shop's stock was last read for any variant, or nil" do
       expect(described_class.new.stock_read_at).to be_nil
 

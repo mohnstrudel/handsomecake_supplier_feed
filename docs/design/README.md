@@ -205,7 +205,7 @@ page asks no model, the shop, Seal or the supplier, and writes nothing.
 | Header | `show` | "Dashboard", the business day as a pill (`BUSINESS_TIME_ZONE`, written by the server: it is the day the budgets and the daily report count, not the viewer's), the button "Import by URL" | `FeedSettings` |
 | Status line | `_status_line` | The last synchronisation, the last scheduled run, the last reading of the shop's stock, each with its date and time and a word where it is partly done, failed, out of date or unknown; and the mode pill. The entry of the scheduled run tells the run only ("Last run …", "No run recorded"): that the scheduled run is off is said once, by the pill | `Admin::StatusLine`, `Imports::Automation::Mode` |
 | Key figures | `_key_figures` | New today (new at the supplier, by the date of the first picture; the UTC day, as the list behind it filters, and it says so), Needs review, Preparation failed, Ready · Not in shop | `Admin::CatalogNumbers`, `Admin::ShopNumbers` |
-| Needs attention | `_attention` | Up to nine reasons with their number, each a row that leads to its list; a reason with 0 is left out, and without any the card says "Nothing needs attention." The card is as high as its rows, not as the card beside it. The stock's numbers are not among them: they stay on Shop import, which counts them | `Admin::ShopNumbers`, `Admin::CatalogNumbers` |
+| Needs attention | `_attention` | Up to eleven reasons with their number, each a row that leads to its list; a reason with 0 is left out, and without any the card says "Nothing needs attention." Two are of the distance of side products (#121): "Side products that waited 14 days", and "Franchises not sorted", which is a row only once a franchise is sorted as main; until then, where there is any franchise, sorted as side or not, a quiet sentence at the card's foot says that side products are not spaced out and links to the sorting (`data-sorting-idle`); it stands in for "Nothing needs attention." where the card has no row. The card is as high as its rows, not as the card beside it. The stock's numbers are not among them: they stay on Shop import, which counts them | `Admin::ShopNumbers`, `Admin::CatalogNumbers` |
 | AI usage & cost | `_ai`, `_cost_chart` | Today and the month against their budgets, each as text and as a meter; whether model work is on, and why not; the estimated cost per day for 7 or 30 days as a chart, and the same days as a table | `Ai::Budget#summary`, `#daily` |
 | Latest products | `_latest_products` | The three newest listings whose details were read, with the supplier's own thumbnail at its stored URL and the supplier's price. A title is cut after two lines; the row's `title` has all of it | `Product` |
 | Recent syncs | `_recent_syncs` | The three newest synchronisation runs, and the last one that failed. A skipped run is among them as "skipped", neutral and without an icon; it is no failure | `SyncRun` |
@@ -718,7 +718,8 @@ sight in the blocks, not out of reach.
   scheduled run keeps the distance of side products now and what to do
   (`data-sorting-use`): no franchise is main yet; the run creates nothing
   by itself at the moment, and why (its stage, no shop named, an
-  administrator's stop); or the rule. Once a franchise is main it adds
+  administrator's stop, no first day of new listings;
+  `DraftCheck.resting`); or the rule. Once a franchise is main it adds
   that a side product that waited 14 days stays a person's also if its
   franchise is sorted as main afterwards, with a link to those products
   in Shop import. A second sentence counts the franchises nobody sorted

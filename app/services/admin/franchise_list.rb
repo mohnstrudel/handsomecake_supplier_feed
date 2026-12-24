@@ -78,7 +78,11 @@ module Admin
     # Main or side (#121): how many franchises nobody sorted yet that the
     # table's form can save, how many get their sorting with "Confirm",
     # and whether a franchise is main.
-    def unsorted = rows.count(&:to_sort?)
+    # The dashboard and the daily report take this number too
+    # (Admin::ShopNumbers#franchises_not_sorted): for it alone, only the
+    # franchises nobody sorted are read, and no similar name is looked for,
+    # which is the slow part of a row and plays no part in Row#to_sort?.
+    def unsorted = (@rows || built(Franchise.where(standing: nil), similar: false)).count(&:to_sort?)
     def sorted_with_confirm = rows.count { |row| row.confirms? && !row.sorted? }
     def any_main? = rows.any? { |row| row.franchise.standing == Imports::Standing::MAIN }
     def pending? = rows.any?(&:pending?)
@@ -87,26 +91,27 @@ module Admin
     # confirmed ones the shop has no entry for, which stop every push of
     # their products. Then those nobody sorted into main or side (#121),
     # which count as side until somebody does.
-    def rows
-      @rows ||= begin
-        franchises = Franchise.includes(:aliases, :characters).to_a
-        products = PreparedProduct.where.not(franchise_id: nil).group(:franchise_id).count
-        pushes = FranchisePush.latest_by_franchise(franchises.map(&:id))
-        franchises.map { |franchise| row(franchise, products[franchise.id].to_i, pushes[franchise.id]) }
-                  .sort_by { |row| [ place(row), row.franchise.name.downcase ] }
-      end
-    end
+    def rows = @rows ||= built(Franchise.all).sort_by { |row| [ place(row), row.franchise.name.downcase ] }
 
     def find(franchise) = rows.detect { |found| found.franchise.id == franchise.id }
 
     private
 
-    def row(franchise, products, push)
+    # A row for each franchise of the scope, in no order. similar: false
+    # leaves the similar names out, for a count that does not need them.
+    def built(scope, similar: true)
+      franchises = scope.includes(:aliases, :characters).to_a
+      products = PreparedProduct.where(franchise_id: franchises.map(&:id)).group(:franchise_id).count
+      pushes = FranchisePush.latest_by_franchise(franchises.map(&:id))
+      franchises.map { |franchise| row(franchise, products[franchise.id].to_i, pushes[franchise.id], similar: similar) }
+    end
+
+    def row(franchise, products, push, similar:)
       entry = @references.franchise_entry(franchise)
       linked = franchise.shopify_metaobject_id.present?
       in_shop = linked || entry.present?
       spelled = in_shop ? [] : spelled_as(franchise)
-      similar = in_shop ? [] : similar_to(franchise, push).reject { |found| spelled.any? { |known| known["id"] == found["id"] } }
+      similar = in_shop || !similar ? [] : similar_to(franchise, push).reject { |found| spelled.any? { |known| known["id"] == found["id"] } }
       Row.new(franchise: franchise, products: products, entry: entry, shop_category: entry&.data&.dig("category").presence,
               spelled: spelled, similar: similar, gone: linked && entry.nil? && read?, push: push, shop_products: shop_products(entry))
     end

@@ -15,6 +15,12 @@ class DraftWait < ApplicationRecord
 
   # The waits that reached the limit by the moment.
   scope :over, ->(now) { where(waiting_since: ..(now - Imports::Automation::Spacing::WAIT_LIMIT)) }
+  # The waits that reached the limit within the period (its end is not part
+  # of it): what the daily report names as new since the report before.
+  scope :over_within, lambda { |period|
+    limit = Imports::Automation::Spacing::WAIT_LIMIT
+    where(waiting_since: (period.begin - limit)...(period.end - limit))
+  }
 
   before_destroy { raise ActiveRecord::ReadOnlyRecord, "A wait of a side product is kept for good." }
 

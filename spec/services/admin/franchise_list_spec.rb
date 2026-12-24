@@ -25,6 +25,16 @@ RSpec.describe Admin::FranchiseList do
     expect(WebMock::RequestRegistry.instance.requested_signatures.hash).to be_empty
   end
 
+  it "counts the prepared products of each franchise, and 0 where there are none" do
+    with_products = create(:franchise, name: "Sakamoto Days", status: "confirmed")
+    without = create(:franchise, name: "Quiet Orchard", status: "confirmed")
+    create_list(:prepared_product, 2, franchise: with_products)
+    create(:prepared_product, franchise: nil)
+
+    expect(row_of(with_products).products).to eq(2)
+    expect(row_of(without).products).to eq(0)
+  end
+
   # Main or side (#121): what the form preselects, and the order of the rows.
   describe "main or side" do
     def entry_of(name) = ShopReference.find_by!(kind: "entry", reference_type: "franchise", name: name)
@@ -67,6 +77,44 @@ RSpec.describe Admin::FranchiseList do
       expect(described_class.new).to have_attributes(unsorted: 2, any_main?: false)
       sorted("Deathnote", "main")
       expect(described_class.new).to have_attributes(unsorted: 1, any_main?: true)
+    end
+
+    # The dashboard and the daily report ask for this number alone (Admin::ShopNumbers).
+    it "counts what is not sorted the same whether the page's rows were read or not, and reads only those franchises for it" do
+      sorted("Elden Ring", "side")
+      sorted("Deathnote", "main")
+      create(:franchise, name: "Sakamoto Days", status: "confirmed")
+      # A proposal with "Confirm" is sorted by its own form: the table's form does not count it.
+      confirm = create(:franchise, name: "Proposed Only", status: "proposed", origin: "model")
+      expect(row_of(confirm)).to have_attributes(confirms?: true, to_sort?: false)
+
+      with_rows = described_class.new.tap(&:rows)
+      # The page has its rows: the number costs it nothing further.
+      expect(count_queries { expect(with_rows.unsorted).to eq(2) }).to eq(0)
+      expect(described_class.new.unsorted).to eq(2)
+      expect(with_rows.rows.count(&:to_sort?)).to eq(2)
+
+      loaded = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        loaded << payload[:sql] if payload[:sql].match?(/FROM "franchises"/)
+      end
+      described_class.new.unsorted
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+      expect(loaded.size).to eq(1)
+      expect(loaded.first).to include(%("franchises"."standing" IS NULL))
+    end
+
+    # The slow part of a row: every franchise without an entry against every entry of the shop.
+    it "counts them without a search for similar names, and the same where the shop has such names" do
+      near = create(:franchise, name: "Elden Rings", status: "confirmed")
+      confirm = create(:franchise, name: "Elden Ringe", status: "proposed", origin: "model")
+      with_rows = described_class.new.tap(&:rows)
+      expect([ near, confirm ].map { |franchise| with_rows.find(franchise).similar.map { |entry| entry["name"] } }).to all(include("Elden Ring"))
+      number = with_rows.unsorted
+
+      expect(Franchises::Similarity).not_to receive(:read)
+      expect(Franchises::Similarity).not_to receive(:similar?)
+      expect(described_class.new.unsorted).to eq(number).and be_positive
     end
 
     it "lists proposals first, then franchises without an entry, then those nobody sorted, then the rest, each by name" do
