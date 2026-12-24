@@ -1343,8 +1343,8 @@ is the reviewed picture: it is shown under the SHA-256 it was reviewed
 under, so no input of a step, no cached answer, no place of the image
 order and no fingerprint moves, and nothing is asked twice.
 
-A file that does not pass is another picture, and it is never shown to a
-model unreviewed. The step that was to show it (the analysis, the variant
+A file that does not pass is not known to be the reviewed picture, and it
+is never shown to a model unreviewed. The step that was to show it (the analysis, the variant
 question, the description, the image order) sends nothing and has not
 failed:
 
