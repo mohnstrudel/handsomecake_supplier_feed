@@ -2548,10 +2548,9 @@ scheduled run's and a person's alike, so a side product a person pushes
 closes the turn for the next. A product the shop had before does not count.
 Main or side is read now, so a franchise a person sorts anew counts as what
 it is. An attempt of the run whose outcome is not known (`scheduled_drafts`
-open, `failed` or `unknown`, whose product the import did not link as
-created) counts as a side product that went out where it was one, also
-once a person found the draft in the shop and linked it, and does not
-count as a main product: in doubt, more distance. A day is 24 hours, not a
+open, `failed` or `unknown`) counts as a side product that went out where
+it was one, also once a person found the draft in the shop and linked it,
+and does not count as a main product: in doubt, more distance. A day is 24 hours, not a
 calendar day.
 
 **What the rule counts, and what it does not promise.** It counts

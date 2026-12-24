@@ -550,6 +550,8 @@ RSpec.describe Imports::Automation::DraftCheck do
           marked.update_columns(standing: "main")
 
           expect(check.ids_with("side_waited_out")).to eq([])
+          # None of them is in the line any more: not as held, not as blocked.
+          expect(verdicts).to eq({})
           expect(refusal(marked)).to eq("dry_run_blocked")
         end
 
@@ -571,6 +573,10 @@ RSpec.describe Imports::Automation::DraftCheck do
 
       old = dry_run(prepared, at: now - 11.minutes)
       expect(check.write_refusal(prepared.reload, old).code).to eq("not_own_dry_run")
+
+      # A product that waited out is said to be that, whatever its dry run is.
+      waiting_since(prepared, 15.days)
+      expect(check.write_refusal(prepared.reload, old).code).to eq("side_waited_out")
     end
 
     it "gives a product's page the reason it waits its turn for, as the line of candidates has it, and nothing else" do

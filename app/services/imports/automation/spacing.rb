@@ -124,13 +124,13 @@ module Imports
       end
 
       # When the run last set out to create a side product and nobody knows
-      # what came of it: the product may be in the shop. An attempt whose
-      # product the import created counts with the created ones; one whose
-      # product a person linked afterwards (a product "the shop had") is in
-      # the shop since the attempt, and counts here.
+      # what came of it: the product may be in the shop. It goes on counting
+      # once the product is linked: one a person linked afterwards (a
+      # product "the shop had") is in the shop since the attempt; one the
+      # import created has its row among the created ones, which is later
+      # than its attempt and is the one #gate takes.
       def doubtful_side_since(from)
-        ScheduledDraft.open.or(ScheduledDraft.doubtful).where("scheduled_drafts.started_at > ?", from)
-                      .where.not(prepared_product_id: ShopProduct.where(origin: "created").select(:prepared_product_id)).includes(prepared_product: :franchise)
+        ScheduledDraft.open.or(ScheduledDraft.doubtful).where("scheduled_drafts.started_at > ?", from).includes(prepared_product: :franchise)
                       .select { |attempt| Imports::Standing.of(attempt.prepared_product).side? }.map(&:started_at).max
       end
     end

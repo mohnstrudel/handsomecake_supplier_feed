@@ -252,6 +252,12 @@ RSpec.describe "Admin franchises", type: :request do
       create(:franchise, name: "Kaiju No. 8", status: "proposed", origin: "model")
       get admin_franchises_path
       expect(page.at_css("[data-sorting] [data-sorted-with-confirm]").text.squish).to eq("2 proposed franchises get main or side with their “Confirm” button, not with this form.")
+
+      # A proposed franchise that has a person's word already (it took it over in a merge) is not counted, and its "Confirm" preselects that word.
+      Franchises::Directory.new.set_standing(proposed, "main", by: admin.email)
+      get admin_franchises_path
+      expect(page.at_css("[data-sorting] [data-sorted-with-confirm]").text.squish).to start_with("1 proposed franchise gets")
+      expect(row(proposed).css("[data-confirm-standing] input[type='radio']").select { |radio| radio["checked"] }.map { |radio| radio["value"] }).to eq(%w[main])
     end
 
     it "saves every franchise the form named in one go, with who and when, and says how the list stands" do
