@@ -65,10 +65,10 @@ RSpec.describe Admin::UiHelper, type: :helper do
     end
 
     it "names a class the stylesheet has for every tone, and no colour of its own" do
-      css = Rails.root.join("app/assets/tailwind/components.css").read
+      css = components_code
 
       described_class::TONES.each_value do |name|
-        expect(css).to include(".#{name} {"), "#{name} is not in components.css"
+        expect(css).to include(".#{name} {"), "#{name} is in no file of components/"
       end
       expect(described_class::TONES.values.join(" ")).not_to match(/zinc|emerald|amber|rose|sky|bg-|text-/)
     end

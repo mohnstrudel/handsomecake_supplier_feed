@@ -1,0 +1,598 @@
+/*
+ * What every page of the admin interface is built from (docs/design/README.md):
+ * buttons, badges, cards, fields, tabs, chips, pictures.
+ *
+ * A view names these classes; it does not repeat a string of utilities for a
+ * button, a badge, a card or a field. They live in the `components` layer, so
+ * that a utility beside one (`w-full`, `mt-1`, `font-mono`) still wins.
+ * Colours, radii and shadows come from tokens.css: no colour is written here
+ * (spec/assets/design_tokens_spec.rb).
+ */
+
+@layer components {
+  /* ------------------------------------------------------------ buttons */
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+    transition: transform 160ms ease, box-shadow 160ms ease;
+  }
+
+  /* A label stays on one line where there is room for it; on a narrow screen it may wrap. */
+  @media (width >= 40rem) {
+    .btn {
+      white-space: nowrap;
+    }
+  }
+
+  .btn > svg {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex: none;
+  }
+
+  /* 32 px high instead of 40. */
+  .btn-sm {
+    min-height: 2rem;
+    padding: 0.25rem 0.75rem;
+    font-size: 0.8125rem;
+  }
+
+  /* A button that is its icon; its name is its aria-label. */
+  .btn-icon {
+    width: 2.5rem;
+    padding: 0;
+  }
+
+  /*
+   * The key: the primary action feels like a small physical key. At rest a
+   * light inner top edge, a darker bottom edge 3 px deep and a soft shadow.
+   * On hover it rises 1 px and the edge grows to 4 px, so that its foot stays
+   * where it was; pressed it sinks 2 px onto an edge of 1 px, in 80 ms.
+   * Only transform and box-shadow move: nothing around it shifts.
+   */
+  .btn-primary,
+  .btn-danger {
+    --key-face: var(--color-primary);
+    --key-edge: var(--color-primary-deep);
+    --key-light: inset 0 1px 0 color-mix(in srgb, var(--color-white) 25%, transparent);
+    background-color: var(--key-face);
+    color: var(--color-white);
+    box-shadow: var(--key-light), 0 3px 0 var(--key-edge), 0 6px 14px color-mix(in srgb, var(--key-face) 22%, transparent);
+  }
+
+  /* The same key in the error colour: a confirmation that writes for good is never violet. */
+  .btn-danger {
+    --key-face: var(--color-error-ink);
+    --key-edge: var(--color-error-deep);
+  }
+
+  .btn-primary:hover,
+  .btn-danger:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--key-light), 0 4px 0 var(--key-edge), 0 8px 16px color-mix(in srgb, var(--key-face) 24%, transparent);
+  }
+
+  .btn-primary:active,
+  .btn-danger:active {
+    transform: translateY(2px);
+    box-shadow: var(--key-light), 0 1px 0 var(--key-edge), 0 2px 6px color-mix(in srgb, var(--key-face) 20%, transparent);
+    transition-duration: 80ms;
+  }
+
+  /* Calmer: white, a line, no depth. */
+  .btn-secondary {
+    border-color: var(--color-line-strong);
+    background-color: var(--color-card);
+    color: var(--color-ink);
+  }
+
+  .btn-secondary:hover {
+    background-color: var(--color-subtle);
+  }
+
+  /* Text only. */
+  .btn-ghost {
+    color: var(--color-muted);
+  }
+
+  .btn-ghost:hover {
+    background-color: var(--color-subtle);
+    color: var(--color-ink);
+  }
+
+  /*
+   * Disabled, or in a form that is being sent: flat, faded, and nothing
+   * moves. The mark is submit_controller.js's own (data-sending), set on a
+   * form that writes. Not aria-busy: Turbo sets that on every form it sends,
+   * and a filter that is sent again while someone types must not flicker.
+   */
+  .btn:disabled,
+  .btn[aria-disabled="true"],
+  form[data-sending] .btn {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+  }
+
+  /* -------------------------------------------------------------- badge */
+
+  /* A status is always text; the colour only supports it. */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    white-space: nowrap;
+  }
+
+  .badge > svg {
+    width: 0.875rem;
+    height: 0.875rem;
+    flex: none;
+  }
+
+  .badge-success { background-color: var(--color-success-soft); color: var(--color-success-ink); }
+  .badge-review { background-color: var(--color-review-soft); color: var(--color-review-ink); }
+  .badge-error { background-color: var(--color-error-soft); color: var(--color-error-ink); }
+  .badge-info { background-color: var(--color-info-soft); color: var(--color-info-ink); }
+  .badge-ai { background-color: var(--color-ai-soft); color: var(--color-ai-ink); }
+  .badge-neutral { background-color: var(--color-subtle); color: var(--color-muted); }
+
+  /* --------------------------------------------------------------- card */
+
+  .card {
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    background-color: var(--color-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  /* What sits in a corner of the card takes the corner's shape. */
+  .card > :first-child {
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+  }
+
+  .card > :last-child {
+    border-end-start-radius: inherit;
+    border-end-end-radius: inherit;
+  }
+
+  .card-title {
+    padding: 1rem 1rem 0.75rem;
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.75rem;
+    letter-spacing: -0.01em;
+    color: var(--color-ink);
+  }
+
+  /* A sentence that belongs to the title: directly under it, before the card's content. */
+  .card-subtitle {
+    margin-top: -0.5rem;
+    padding: 0 1rem 0.75rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    color: var(--color-muted);
+  }
+
+  /* Only a card that is a link reacts to the pointer. */
+  .card-link {
+    display: block;
+    transition: transform 160ms ease, box-shadow 160ms ease;
+  }
+
+  .card-link:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 3px 6px color-mix(in srgb, var(--color-ink) 5%, transparent), 0 12px 28px color-mix(in srgb, var(--color-ink) 7%, transparent);
+  }
+
+  /* --------------------------------------------------------------- pill */
+
+  /* A small outlined label beside a title: the dashboard's business day. */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-control);
+    background-color: var(--color-card);
+    color: var(--color-muted);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    white-space: nowrap;
+  }
+
+  .pill > svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+  }
+
+  /* ------------------------------------------------- row link, icon tile */
+
+  /*
+   * A row of a card that is a link: 44 px high or more. Its columns are the
+   * view's (`grid-cols-[…]` beside the class); the line between two rows is
+   * the list's (`divide-y divide-line`).
+   */
+  .list-row {
+    display: grid;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 2.75rem;
+    padding: 0.625rem 0.5rem;
+    border-radius: 0.5rem;
+    color: var(--color-ink);
+  }
+
+  .list-row:hover {
+    background-color: var(--color-subtle);
+  }
+
+  /* Inside the row, so that the card does not cut the ring off. */
+  .list-row:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* The chevron at the end of a row, and any other icon standing alone in it. */
+  .list-row > svg {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex: none;
+    color: var(--color-muted);
+  }
+
+  /* The small tile of a row: the tone's `-soft` with an icon in the tone's `-ink`. */
+  .icon-tile {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 0.625rem;
+  }
+
+  .icon-tile > svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .icon-tile-success { background-color: var(--color-success-soft); color: var(--color-success-ink); }
+  .icon-tile-review { background-color: var(--color-review-soft); color: var(--color-review-ink); }
+  .icon-tile-error { background-color: var(--color-error-soft); color: var(--color-error-ink); }
+  .icon-tile-info { background-color: var(--color-info-soft); color: var(--color-info-ink); }
+  .icon-tile-ai { background-color: var(--color-ai-soft); color: var(--color-ai-ink); }
+  .icon-tile-neutral { background-color: var(--color-subtle); color: var(--color-muted); }
+
+  /* ---------------------------------------------- switch, meter, details */
+
+  /* A switch between two or three views of the same thing: links, the current one marked with aria-current. */
+  .segmented {
+    display: inline-flex;
+    padding: 0.125rem;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-control);
+    background-color: var(--color-subtle);
+  }
+
+  .segmented-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 1.75rem;
+    padding: 0.125rem 0.625rem;
+    border-radius: 0.5rem;
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+  }
+
+  .segmented-item:hover {
+    color: var(--color-ink);
+  }
+
+  /* The chosen link, or the pressed button of a switch that is no link (the lists' "List · Grid"). */
+  .segmented-item[aria-current="true"],
+  .segmented-item[aria-pressed="true"] {
+    background-color: var(--color-primary);
+    color: var(--color-card);
+  }
+
+  .segmented-item > svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+  }
+
+  /* A <progress>: how much of a budget is used. Its value and its max are attributes. */
+  .meter {
+    display: block;
+    width: 100%;
+    height: 0.375rem;
+    overflow: hidden;
+    border: 0;
+    border-radius: 9999px;
+    background-color: var(--color-line);
+    color: var(--color-primary);
+    appearance: none;
+  }
+
+  .meter::-webkit-progress-bar {
+    border-radius: 9999px;
+    background-color: var(--color-line);
+  }
+
+  .meter::-webkit-progress-value {
+    border-radius: 9999px;
+    background-color: var(--color-primary);
+  }
+
+  .meter::-moz-progress-bar {
+    border-radius: 9999px;
+    background-color: var(--color-primary);
+  }
+
+  /* Used up: the words beside it say so; the colour only supports them. */
+  .meter-full {
+    color: var(--color-error-strong);
+  }
+
+  .meter-full::-webkit-progress-value {
+    background-color: var(--color-error-strong);
+  }
+
+  .meter-full::-moz-progress-bar {
+    background-color: var(--color-error-strong);
+  }
+
+  /* A <details> whose <summary> shows a chevron that turns when it opens. */
+  .disclosure > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.75rem;
+    border-radius: 0.375rem;
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    list-style: none;
+  }
+
+  .disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .disclosure > summary:hover {
+    color: var(--color-ink);
+  }
+
+  .disclosure > summary > svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    transition: transform 160ms ease;
+  }
+
+  .disclosure[open] > summary > svg {
+    transform: rotate(90deg);
+  }
+
+  /* ------------------------------------------------------ tabs and chips */
+
+  /* The status tabs of a list: links in a row that wraps, each with its number; the current one carries aria-current. */
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2.25rem;
+    padding: 0.375rem 0.75rem;
+    border-radius: var(--radius-control);
+    color: var(--color-muted);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    white-space: nowrap;
+  }
+
+  .tab:hover {
+    background-color: var(--color-subtle);
+    color: var(--color-ink);
+  }
+
+  .tab[aria-current="true"] {
+    background-color: var(--color-ai-soft);
+    color: var(--color-ai-ink);
+    font-weight: 700;
+  }
+
+  .tab-count {
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A filter that is set: a link that removes it. Its text says the filter; the cross is decoration. */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    max-width: 100%;
+    min-height: 2rem;
+    padding: 0.25rem 0.5rem 0.25rem 0.75rem;
+    border-radius: 9999px;
+    background-color: var(--color-ai-soft);
+    color: var(--color-ai-ink);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    overflow-wrap: anywhere;
+  }
+
+  .chip:hover {
+    box-shadow: inset 0 0 0 1px var(--color-ai-ink);
+  }
+
+  .chip > svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+  }
+
+  /* ------------------------------------------------------------- picture */
+
+  /*
+   * The picture of a product in a list (admin/shared/_thumbnail): 60 x 80 px,
+   * never squeezed by a cell or a row (owner, decision U). In the grid of
+   * cards the same file fills the card's width at 3:4. The placeholder is a
+   * quiet area of the same size.
+   */
+  .thumb {
+    display: block;
+    flex: none;
+    width: 3.75rem;
+    height: 5rem;
+  }
+
+  .thumb-image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 0.5rem;
+    background-color: var(--color-subtle);
+    box-shadow: 0 0 0 1px var(--color-line);
+    object-fit: cover;
+  }
+
+  .thumb-empty {
+    border-radius: 0.5rem;
+    background-color: var(--color-subtle);
+    box-shadow: inset 0 0 0 1px var(--color-line);
+  }
+
+  /* The same file shown larger beside it; preview_controller.js places it in the window. */
+  .thumb-preview {
+    position: fixed;
+    z-index: 50;
+    width: 15rem;
+    height: 20rem;
+    border-radius: 0.75rem;
+    background-color: var(--color-card);
+    box-shadow: var(--shadow-card), 0 0 0 1px var(--color-line-strong);
+    object-fit: cover;
+    pointer-events: none;
+  }
+
+  /* -------------------------------------------------------------- field */
+
+  /* How a field looks. Where it stands and how wide it is are the page's: `block w-full`, `w-28` beside it. */
+  .field {
+    min-height: 2.5rem;
+    padding: 0.4375rem 0.75rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-control);
+    background-color: var(--color-card);
+    color: var(--color-ink);
+    font-size: 0.9375rem;
+    line-height: 1.5rem;
+  }
+
+  /* Full strength: muted is the lightest text that still reads on white (4.5:1), and Firefox would fade it. */
+  .field::placeholder {
+    color: var(--color-muted);
+    opacity: 1;
+  }
+
+  .field:focus {
+    border-color: var(--color-primary);
+  }
+
+  .field:disabled {
+    background-color: var(--color-subtle);
+    color: var(--color-muted);
+    cursor: not-allowed;
+  }
+
+  /* 32 px high, for a field in a table row. */
+  .field-sm {
+    min-height: 2rem;
+    padding: 0.1875rem 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.5rem;
+  }
+
+  .field-label {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    color: var(--color-muted);
+  }
+
+  /* --------------------------------------------------------- page title */
+
+  .page-title {
+    font-size: clamp(1.75rem, 1.35rem + 1.2vw, 2.5rem);
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    color: var(--color-ink);
+    overflow-wrap: anywhere;
+  }
+
+  /* --------------------------------------------------------------- note */
+
+  /*
+   * A boxed remark inside a card: what a person should know before acting
+   * on what stands beside it (a stock that stays, a request that never
+   * finished, a dry run nothing can be written from). Its words say what it
+   * is; the tone only supports them. It carries no role by itself: the
+   * page's flash is found by its role.
+   */
+  .note {
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius-control);
+    font-size: 0.875rem;
+    line-height: 1.375rem;
+  }
+
+  .note-success { background-color: var(--color-success-soft); color: var(--color-success-ink); }
+  .note-review { background-color: var(--color-review-soft); color: var(--color-review-ink); }
+  .note-error { background-color: var(--color-error-soft); color: var(--color-error-ink); }
+  .note-info { background-color: var(--color-info-soft); color: var(--color-info-ink); }
+
+  /* A list that is loading: dimmed, nothing moves (Turbo sets `busy` on the frame). */
+  turbo-frame[busy] {
+    opacity: 0.6;
+    transition: opacity 160ms ease;
+  }
+}

@@ -9,7 +9,7 @@ module Admin
     # exactly that number.
     AttentionRow = Data.define(:label, :number, :path, :icon, :tone)
 
-    # The tile of a row by its tone (app/assets/tailwind/components.css).
+    # The tile of a row by its tone (app/assets/tailwind/components/base.css).
     ICON_TILES = {
       good: "icon-tile-success", warn: "icon-tile-review", bad: "icon-tile-error", info: "icon-tile-info", ai: "icon-tile-ai",
       neutral: "icon-tile-neutral"

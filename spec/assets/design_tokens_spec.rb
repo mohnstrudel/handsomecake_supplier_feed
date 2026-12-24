@@ -80,13 +80,20 @@ RSpec.describe "The design tokens" do
   end
 
   it "names no colour outside tokens.css: every colour is a variable" do
-    %w[base.css components.css application.css].each do |file|
+    [ "base.css", *DesignHelpers::COMPONENTS, "application.css" ].each do |file|
       code = stylesheet_code(file)
 
       expect(code.scan(/#\h{3,8}\b/)).to be_empty, "a hex colour in #{file}"
       expect(code.scan(/\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/)).to be_empty, "a colour function in #{file}"
       expect(code.scan(/:\s*(?:white|black|red|gray|grey|silver|blue|green|purple|orange|yellow|pink)\b/)).to be_empty, "a named colour in #{file}"
     end
+  end
+
+  it "imports every file of the components, and no other" do
+    imports = stylesheet_code("application.css").scan(/@import "\.\/([^"]+)"/).flatten
+
+    expect(imports).to eq([ "tokens.css", "base.css", *DesignHelpers::COMPONENTS ])
+    expect(DesignHelpers::STYLES.glob("**/*.css").map { |file| file.relative_path_from(DesignHelpers::STYLES).to_s }).to match_array([ "application.css", *imports ])
   end
 
   it "builds the bridge from the neutrals of the tokens" do
@@ -183,7 +190,7 @@ RSpec.describe "The design tokens" do
   # A boxed note of the product page (`note`) and the word on a small picture of the supplier's gallery
   # (`gallery-thumb-flag`): a tone's soft surface with its ink, which is read on it.
   it "draws a note and the word on a small picture from a tone's soft surface and its ink" do
-    code = stylesheet_code("components.css")
+    code = components_code
     rules = { ".note-success" => "success", ".note-review" => "review", ".note-error" => "error", ".note-info" => "info", ".gallery-thumb-flag" => "review" }
 
     rules.each do |selector, tone|

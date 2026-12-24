@@ -943,7 +943,7 @@ row keeps no address, only how many recipients there were.
 the font are variables of Tailwind's `@theme` in
 `app/assets/tailwind/tokens.css`, each a utility as well (`text-ink`,
 `rounded-card`). What every page shares is a class of
-`app/assets/tailwind/components.css` (`btn`, `badge`, `card`, `field`,
+`app/assets/tailwind/components/base.css` (`btn`, `badge`, `card`, `field`,
 `nav-item`, `flash`), written with those variables and with no colour of its
 own, or a partial under `app/views/admin/shared/` where it has structure.
 `app/assets/tailwind/application.css` imports the three files, and the

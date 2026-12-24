@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 
 // On <body>: a form that changes something is sent once. While it is being
 // sent it carries data-sending, which the stylesheet shows on its buttons
-// (components.css), and a second submit of the same form is refused. Turbo
+// (components/base.css), and a second submit of the same form is refused. Turbo
 // disables the pressed button of the forms it sends; this also covers Enter
 // in a field, and the forms sent without Turbo.
 //

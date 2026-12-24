@@ -2,7 +2,7 @@ module Admin
   module UiHelper
     include IconHelper
 
-    # The tones of a badge and the class of each (app/assets/tailwind/components.css):
+    # The tones of a badge and the class of each (app/assets/tailwind/components/base.css):
     # a pastel area with dark text. `ai` is for what a model wrote or found.
     TONES = {
       neutral: "badge-neutral",

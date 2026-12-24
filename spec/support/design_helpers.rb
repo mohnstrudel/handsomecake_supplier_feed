@@ -4,10 +4,15 @@
 module DesignHelpers
   STYLES = Rails.root.join("app/assets/tailwind")
 
+  # The components, one file per area, in the order application.css imports them.
+  COMPONENTS = %w[base frame dashboard lists product rest].map { |area| "components/#{area}.css" }.freeze
+
   def stylesheet_source(name) = STYLES.join(name).read
 
   # Without its comments, so that a sentence about a colour is no colour.
   def stylesheet_code(name) = stylesheet_source(name).gsub(%r{/\*.*?\*/}m, "")
+
+  def components_code = COMPONENTS.map { |name| stylesheet_code(name) }.join("\n")
 
   # { "--color-ink" => "#22243A", … }: every custom property tokens.css defines.
   def design_tokens

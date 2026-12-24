@@ -26,7 +26,7 @@ approved, a name the app does not have), the rule holds.
 | an icon | `Admin::IconHelper::ICONS` (`app/helpers/admin/icon_helper.rb`): the inner shapes of the icon's SVG, under its name | `LICENSES.md` if the source changes |
 | the logo | `app/assets/images/logo.svg`: the grid of letters in its comment, then the rectangles (below) | `spec/assets/logo_spec.rb` compares the two |
 | an entry of the sidebar, its order, its icon, what it marks | `Admin::NavigationHelper::ENTRIES` (`app/helpers/admin/navigation_helper.rb`) | `spec/helpers/admin/navigation_helper_spec.rb`, and `ENTRIES` and `PAGES` of `spec/requests/admin/frame_spec.rb` |
-| a button, a badge, a card, a field, the flash | `app/assets/tailwind/components.css` | nothing: views name the class |
+| a button, a badge, a card, a field, the flash | `app/assets/tailwind/components/base.css` | nothing: views name the class |
 | a part of the dashboard | its partial under `app/views/admin/dashboard/`; a wording in `Admin::DashboardHelper`; a number in its reader ("The dashboard" below) | `spec/requests/admin/dashboard_spec.rb` |
 | the chart of the model cost | `Admin::ChartHelper` (the geometry), `admin/dashboard/_cost_chart` (the drawing), the `chart-*` classes, `chart_controller.js` | `spec/helpers/admin/chart_helper_spec.rb`, `spec/javascript/chart_controller_source_spec.rb` |
 | how a day or a time is written | `Admin::UiHelper::DAY` (a day the server writes), `local_time_controller.js` (a time, in the viewer's zone) | `spec/helpers/admin/ui_helper_spec.rb`, `spec/javascript/local_time_controller_source_spec.rb`: the two read alike ("Days and times" below) |
@@ -34,7 +34,7 @@ approved, a name the app does not have), the rule holds.
 | a filter of a list, its words, a tab | the list's reader (`Admin::ImportList`, `Admin::CatalogList`: the filter, its words, `FILTERS` for the order of the chips), the field in the list's `_filters`, the chip's words in its `_list` ("The lists" below) | `spec/services/admin/import_list_spec.rb`, `catalog_list_spec.rb`; the list's request spec |
 | a column of a list | the list's `_row` (a cell with its `data-cell`) and the heading in its `_list`; what a card shows of it with `cards:` | the list's request spec, which reads the cells by `data-cell` |
 | the reason a row of Shop import shows, its words, where it leads, the card's action | `Admin::ImportsHelper`: `main_reason`, `REASON_WORDS`, `REASON_SECTIONS`, `REASON_ACTIONS` | `spec/helpers/admin/imports_helper_spec.rb`, which reads every anchor from the product page's source |
-| the three layouts of a list | `.product-list` and the variant `cards:` in `components.css`, `listview_controller.js` | `spec/assets/stylesheet_build_spec.rb`, `spec/javascript/listview_controller_source_spec.rb`; the screenshots |
+| the three layouts of a list | `.product-list` and the variant `cards:` in `components/`, `listview_controller.js` | `spec/assets/stylesheet_build_spec.rb`, `spec/javascript/listview_controller_source_spec.rb`; the screenshots |
 | the head of a product's page, its cards, the main action | `Admin::ProductHead` (what it reads), `Admin::ProductHelper` (the words), `admin/products/_header`, `_context`, `_ai_row` ("The product page" below) | `spec/services/admin/product_head_spec.rb`, `spec/helpers/admin/product_helper_spec.rb`, `spec/requests/admin/product_page_spec.rb` |
 | a part of the tab "Prepared data" | its partial under `app/views/admin/preparations/` (`_gallery`, `_image`, `_open_points`, `_details`, `_variants`, `_variant`, `_descriptions`, `_version_lines`, `_savebar`, `_steps`, `_step`, `_menu`) | `spec/requests/admin/product_forms_spec.rb` (every form posts what it posted), `product_page_spec.rb` |
 | the section "Shop" of that tab, the stock, a successor panel | `admin/preparations/_shop` (the status, the action, the pushes, what the shop has), `_push` (one push), `_stock` (the stock, the purchases, the discounts), `_successors`; the words of a stock row in `Admin::StockHelper`; every condition in `Shopify::Overview` | `product_forms_spec.rb`, `product_page_spec.rb`, `shop_spec.rb`, `successors_spec.rb` |
@@ -112,7 +112,7 @@ only goes down. The last pull request of #77 removes the block.
 
 ## Components
 
-A component is a class of `components.css`, or a partial under
+A component is a class of `components/`, or a partial under
 `app/views/admin/shared/` where it has structure. A view names the class; it
 does not repeat a string of utilities for a button or a card. Layout stays
 with utilities beside the class (`class="field block w-full"`,
@@ -407,7 +407,7 @@ other two (`hidden cards:block`). An empty reason (Shop import) or
 attention cell (catalog) keeps its dash in the table's column and is left
 out of a block and a card (`@max-[56rem]/product-list:hidden`,
 `cards:hidden`). The product's column keeps 14 rem in the table only
-(`components.css`): a utility on a cell would beat the component and hold a
+(`components/`): a utility on a cell would beat the component and hold a
 card wider than its column.
 
 **List or grid** is one choice for both lists, kept in the browser (decision

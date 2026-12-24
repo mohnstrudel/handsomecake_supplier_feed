@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 
 // The sidebar of the admin interface (app/views/admin/shared/_sidebar.html.erb)
 // in its two states, each an attribute of <html> that the stylesheet reads
-// (the variants `rail` and `drawer` of components.css):
+// (the variants `rail` and `drawer` of components/frame.css):
 //
 //   data-sidebar="collapsed"  1024 px and wider: a rail of icons. The choice
 //                             is remembered in this browser.
