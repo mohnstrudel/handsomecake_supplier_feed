@@ -1639,7 +1639,8 @@ Read `docs/SHOPIFY.md` first.
   products and the supplier's catalogue"). `OlderProducts::Classes`
   compares the products of the complete reading of the shop that the
   import neither keeps a variant of nor has linked to a listing with the
-  cards of the catalogue walk, by their titles alone (`OlderProducts::Fit`:
+  cards of the catalogue walk and the listings the synchronisation met
+  since (`products`, read only), by their titles alone (`OlderProducts::Fit`:
   studios by `Imports::Names.studio_key`, names by their words and
   `Imports::Successors::Titles`), and works the classes out anew for every
   request: nothing stores a class. "No longer listed" will set stock to 0
@@ -1650,26 +1651,33 @@ Read `docs/SHOPIFY.md` first.
   spelling (`studio_unknown` otherwise: the supplier may write it
   differently); a product a reading of the shop found before the older of
   the two walks began (`shop_product_sightings`; `new_in_shop` otherwise:
-  its listing may be newer than the walks); and no card the catalogue
-  shows of that studio that shares a word of the name, or has the name's
-  letters inside a word. "Still listed" is exactly one such card whose
-  title leaves nothing over, that fits no other product of the shop,
-  belongs to none (a listing the import linked, a card a person chose),
-  and has no other near card beside it. Everything else is "not clear",
+  its listing may be newer than the walks); no card the catalogue
+  shows of that studio that shares a word of the title, or has the name's
+  letters inside a word; and no card that leaves a doubt (`Fit.doubt`: a
+  name or a studio written almost the same, a title that may be the wrong
+  way round, a card that does not say which figure it shows). "Still
+  listed" is exactly one near card where neither title leaves anything
+  over, that fits no other product of the shop, belongs to none (a listing
+  the import linked, a card a person chose), has no other near card beside
+  it, and that the later walk, or something since, still saw
+  (`card_missed` otherwise). Everything else is "not clear",
   with its reason. A person's word (`OlderProducts::Decisions`, the one
   writer: which card a product is, that the supplier no longer lists it,
   that it is left out, that a vendor is not this supplier's) is a row with
   who and when that is never changed; the latest holds. A word about a
   card or "none" stops counting, and the product is "not clear" again with
   the reason, the row unchanged, where the product's title or vendor was
-  changed in the shop, the chosen card is no longer shown, the card
-  belongs to another product, a near card appears that the person was not
-  shown, or the basis is gone (it counts again with the next basis).
+  changed in the shop, the chosen card is no longer shown or got another
+  title, the card belongs to another product, a near card appears that the
+  person was not shown (for "none", also one that leaves a doubt), or the
+  basis is gone (it counts again with the next basis).
   "Left out" and a vendor's word stand whatever changes. Do not add
   * "no longer listed" by code from fewer than two complete walks, from a
     model, a score, a share of words or a threshold, for a studio the
-    catalogue never showed under that spelling, or for a product nothing
-    shows to be older than the walks;
+    catalogue never showed under that spelling, for a product nothing
+    shows to be older than the walks, or past a card that leaves a doubt;
+  * "still listed" from a doubt: a likeness of names or studios only keeps
+    a product from "no longer listed";
   * a class kept in a table or a cache, or one that rests on a reading of
     the shop that is not complete;
   * a vendor marked or unmarked by code, a migration, a seed or a task, or
@@ -1677,7 +1685,8 @@ Read `docs/SHOPIFY.md` first.
   * a person's word overwritten, changed or deleted by code, a second
     writer of `older_product_decisions` or `vendor_decisions`, or a word
     for a row that is no longer what the page showed (the signature);
-  * a default choice that saves a word for a row nobody chose for;
+  * a default choice that saves a word for a row nobody chose for, or a
+    save of the vendors that writes a tick the person did not change;
   * a word that goes on counting after its basis changed, or a lapse that
     changes the row;
   * a card for a product chosen by code beyond the one that fits alone,
@@ -1689,8 +1698,8 @@ Read `docs/SHOPIFY.md` first.
     among the compared;
   * a request to the supplier or the shop for the comparison: it reads
     the database, and a walk and a reading start as they did;
-  * a word in the glue or studio words, or a form of title, without an
-    example in `spec/services/older_products/fit_spec.rb`.
+  * a word in the glue, studio or material words (`Fit::DESCRIPTION`), or a
+    form of title, without an example in `spec/services/older_products/fit_spec.rb`.
 * **StoreMate's export is counted unit by unit, and a person confirms it**
   (#107; docs/SHOPIFY.md, "StoreMate's export"). A unit is free where no
   sale is linked to it and its warehouse counts; the warehouse for goods

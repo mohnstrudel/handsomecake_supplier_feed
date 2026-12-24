@@ -248,7 +248,9 @@ or by `Synchronization::ManualImport` for one address.
 with the catalogue on the page "Shop inventory" (`OlderProducts::Catalogue`,
 #51; [`SHOPIFY.md`](SHOPIFY.md), "The older products and the supplier's
 catalogue"): by their titles, on the two walks of
-`CatalogWalk.absence_walks`, in the admin interface only. That comparison
+`CatalogWalk.absence_walks`, in the admin interface only. It reads the
+listings of `products` beside the cards, and joins the two by the
+supplier's ID of a listing, without writing to either. That comparison
 keeps three tables of its own, none of them a supplier's:
 `older_product_decisions` and `vendor_decisions` (a person's words, rows
 only added) and `shop_product_sightings` (when a reading of the shop first

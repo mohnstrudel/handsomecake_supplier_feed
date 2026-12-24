@@ -11,19 +11,20 @@ module Admin
 
     # What each class means, for the panel and under its tab.
     CLASS_MEANS = {
-      "still_listed" => "The supplier's catalogue shows the listing this product is: exactly one fits its studio and its whole name, or you said which one it is. Nothing is to do.",
-      "no_longer_listed" => "The supplier's catalogue shows no listing that could be this product: none of its studio shares a word of the title, or you said so. " \
-                            "This is the list a later step uses to set stock to 0, so look through it: a product that is here by mistake would stop selling.",
-      "not_clear" => "The code cannot tell. For each product, choose the listing it is, say that the supplier no longer lists it, or leave it out. Until you choose, nothing follows for it.",
-      "left_out" => "Products you left out. Nothing follows for them, whatever the catalogue shows, until you take that back.",
-      "not_suppliers" => "Products of a vendor you marked as not this supplier's on the vendors' page. They are compared with nothing, and nothing follows for them."
+      "still_listed" => "The supplier still lists this figure: exactly one listing in the supplier's catalogue has the same studio and the same name, or you chose the listing yourself. There is nothing to do.",
+      "no_longer_listed" => "The supplier no longer lists this figure: no listing of its studio in the supplier's catalogue has a word of the product's title, or you said so yourself. " \
+                            "A later step will use this list to set stock to 0, so please look through it: a product that is here by mistake would stop selling.",
+      "not_clear" => "The app cannot tell whether the supplier still lists these. For each product, choose the right listing, say that the supplier no longer lists it, or leave it out. " \
+                     "Until you choose, nothing changes for it.",
+      "left_out" => "Products you left out. No later step touches them, whatever the supplier's catalogue shows, until you take that back.",
+      "not_suppliers" => "Products of a vendor you marked as not this supplier's on the vendors' page. They are not compared, and no later step touches them."
     }.freeze
 
     # What every person's decision rests on, and when it stops counting.
-    DECISIONS_STAND = "A decision stays until you take it back; no reading of the shop or of the catalogue overwrites it. " \
-                      "It stops counting, and the product returns to “Not clear” with the reason, when the product's title or vendor is changed in the shop, " \
-                      "when the listing you chose is no longer on the catalogue or got another title, or when the catalogue shows a similar listing that was not there when you decided. " \
-                      "A product you left out, and a vendor that is not this supplier's, stay as they are whatever changes.".freeze
+    DECISIONS_STAND = "Your decision stays until you take it back; the app never changes it. " \
+                      "But if something it was based on changes, it no longer counts, and the product is back under “Not clear” with the reason. That happens when the product's title or vendor is changed in Shopify, " \
+                      "when the listing you chose disappears from the catalogue or gets another title, and when a similar listing appears that was not there when you decided. " \
+                      "Products you left out, and vendors that are not this supplier's, always stay as you set them.".freeze
 
     def older_class_badge(klass) = badge(InventoryList::CLASS_WORDS.fetch(klass), CLASS_TONES.fetch(klass))
 
@@ -47,12 +48,12 @@ module Admin
       case [ verdict.klass, verdict.reason ]
       in [ "not_suppliers", _ ]
         safe_join([ "The vendor “#{product.vendor.presence || 'no vendor'}” is marked as not this supplier's (", said_by(verdict.vendor_decision),
-                    "). Nothing follows for this product. To change that, untick the vendor on the vendors' page." ])
+                    "). It is not compared, and no later step touches it. To change that, untick the vendor on the vendors' page." ])
       in [ "left_out", _ ]
-        safe_join([ "Left out (", said_by(decision), "). Nothing follows for this product, whatever the catalogue shows, until that is taken back." ])
-      in [ "still_listed", "decided" ] then safe_join([ decided, "Nothing is to do." ])
+        safe_join([ "Left out (", said_by(decision), "). No later step touches this product, whatever the catalogue shows, until you take that back." ])
+      in [ "still_listed", "decided" ] then safe_join([ decided, "There is nothing to do." ])
       in [ "still_listed", _ ]
-        "The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. Nothing is to do."
+        "The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. There is nothing to do."
       in [ "no_longer_listed", "decided" ] then safe_join([ decided, "If that was a mistake, take it back." ])
       in [ "no_longer_listed", _ ]
         "The supplier's catalogue shows listings of this studio, but in two complete readings none of them shares a word of this product's title. " \
@@ -89,18 +90,18 @@ module Admin
       product = verdict.product
       case reason
       when "title_form"
-        "The title does not end with its studio (“… | by Studio”), so the code cannot tell whose listings to compare it with. " \
-          "Decide for it yourself, or correct the title in Shopify and read the shop's inventory again."
+        "The title does not end with its studio (“… | by Studio”), so the app cannot tell whose listings to compare it with. " \
+          "Please decide yourself, or correct the title in Shopify and read the shop's inventory again."
       when "studio_differs"
         named = Shopify::Likeness.title_studio(product.title)
         differ = product.vendor.present? ? "The vendor (“#{product.vendor}”) and the studio the title names (“#{named}”) are not the same" : "The product has no vendor to check the studio the title names (“#{named}”) against"
-        "#{differ}, so the code does not decide whose listings it belongs to. Decide for it yourself, or correct the vendor or the title in Shopify and read the shop's inventory again."
+        "#{differ}, so the app cannot tell whose listings to compare it with. Please decide yourself, or correct the vendor or the title in Shopify and read the shop's inventory again."
       when "several_cards" then "More than one listing of the catalogue fits this title exactly. Choose the one this product is."
       when "near_cards"
         "The catalogue has a listing of this studio that shares part of this product's title, but the two titles do not say the same: it may be this figure, or another version, edition or scale of it. " \
           "Open the listing, compare, and choose."
       when "card_for_several"
-        "The listing that fits this title also fits another product of the shop (#{verdict.others.map { |other| "“#{other.title}”" }.to_sentence}). Choose for each product which listing it is, or leave one out."
+        "The listing that fits this title also fits another product of the shop (#{verdict.others.map { |other| "“#{other.title}”" }.to_sentence}). A listing belongs to one product only: choose it for the right one, and for the other say that the supplier no longer lists it, or leave it out."
       when "card_taken"
         "The listing that fits this title already belongs to another product of the shop: the import linked it, or it was chosen for that product. If this is a second product of the same figure, leave it out."
       when "card_missed"
@@ -121,7 +122,7 @@ module Admin
           "If you know that the supplier no longer lists this figure, say so. If you are not sure, leave it undecided."
       when "new_in_shop"
         first = product.first_read_at ? safe_join([ "was first read from the shop ", timestamp(product.first_read_at), ", after" ]) : "was not in a reading of the shop before"
-        safe_join([ "This product ", first, " the catalogue's two readings began. Its listing may be newer than those readings and on no card yet, so the code does not call it “no longer listed”. " \
+        safe_join([ "This product ", first, " the catalogue's two readings began. Its listing may be so new that those readings could not find it, so the app does not call it “no longer listed”. " \
                                             "Decide yourself, or wait for the next two complete readings of the catalogue." ])
       end
     end

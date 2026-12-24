@@ -28,12 +28,15 @@ module Admin
 
     private
 
-    # { vendor => whether its tick is set }, of every vendor the form listed.
+    # { vendor => whether its tick is set }, of the vendors whose tick the
+    # person changed against what their page showed (was): a page opened
+    # earlier does not take back what somebody else said since.
     def words
       given = params[:vendors]
       return {} unless given.is_a?(ActionController::Parameters)
 
-      given.values.grep(ActionController::Parameters).select { |entry| entry[:name].is_a?(String) }.to_h { |entry| [ entry[:name], entry[:not_suppliers] == "1" ] }
+      given.values.grep(ActionController::Parameters).select { |entry| entry[:name].is_a?(String) && entry[:was] != entry[:not_suppliers].to_s }
+           .to_h { |entry| [ entry[:name], entry[:not_suppliers] == "1" ] }
     end
 
     def saved(rows)

@@ -9,7 +9,7 @@
 %>
 <%= render layout: "admin/shared/page_header", locals: {
       title: "Vendors",
-      note: "The vendors of the shop's older products. Nearly all of them are studios whose figures come from this supplier. Tick the few that are not: their products are then compared with nothing, appear under “Not this supplier's”, and nothing that follows from the comparison touches them."
+      note: "The vendors of the shop's older products. Nearly all of them are studios whose figures come from this supplier. Tick the few that are not: their products are then not compared, appear under “Not this supplier's”, and no later step touches them."
     } do %>
   <%= link_to "Back to Shop inventory", admin_shop_inventory_path, class: "btn btn-secondary" %>
 <% end %>
@@ -26,7 +26,7 @@
         <% if catalogue.basis? %>The column “On the catalogue” says how many listings the supplier's catalogue shows whose title begins with the vendor's name, as it was read completely <%= timestamp(catalogue.older.completed_at) %> and <%= timestamp(catalogue.newer.completed_at) %>.
         <% else %>The supplier's catalogue has not been read completely twice in the last <%= CatalogWalk::CURRENT_FOR.in_days.to_i %> days, so the column “On the catalogue” cannot say how many listings it shows of a vendor.<% end %></p>
       <p class="text-muted">A vendor the catalogue shows nothing of is not necessarily another supplier's: the supplier may have removed its listings, or may write the studio's name differently. Tick a vendor only when you know its products come from somewhere else.
-        Your tick is saved with your name and the time, and it stays until you remove it; no code ever sets or removes one.</p>
+        Your tick is saved with your name and the time, and it stays until you remove it; the app never sets or removes one by itself.</p>
     </div>
     <% if @vendors.any? %>
       <%= form_with url: admin_shop_inventory_vendors_path, method: :patch, id: "vendors-form" do |form| %>
@@ -55,6 +55,7 @@
                 </td>
                 <td role="cell" class="<%= td %>" data-cell="word">
                   <%= hidden_field_tag "vendors[#{index}][name]", vendor.name, id: nil %>
+                  <%= hidden_field_tag "vendors[#{index}][was]", ("1" if vendor.not_suppliers?), id: nil %>
                   <label class="inline-flex items-center gap-2"><%= check_box_tag "vendors[#{index}][not_suppliers]", "1", vendor.not_suppliers?, id: nil %> <span>not this supplier's<span class="sr-only">: <%= vendor.name.presence || "products without a vendor" %></span></span></label>
                   <% if vendor.decision %>
                     <span class="mt-0.5 block text-xs text-muted"><%= vendor.not_suppliers? ? "ticked" : "tick removed" %> by <%= said_by(vendor.decision) %></span>

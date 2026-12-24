@@ -10,8 +10,8 @@
 # product is its word, the rows before it are the record. No code changes or
 # removes one. Whether the latest word still holds is worked out each time
 # (OlderProducts::Classes): a word about a product whose title was changed
-# since, about a card the catalogue no longer shows, or given before a card
-# appeared that the person had not seen, puts the product back to "not
+# since, about a card the catalogue no longer shows or shows under another
+# title, or given before a card appeared that the person had not seen, puts the product back to "not
 # clear", and the row stays as it is.
 class OlderProductDecision < ApplicationRecord
   KINDS = %w[card none left_out taken_back].freeze

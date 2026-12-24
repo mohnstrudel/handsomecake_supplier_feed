@@ -75,7 +75,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(html.css("main h1").map(&:text)).to eq([ "Shop inventory" ])
       expect(text("#comparison-basis")).to eq(
         "Compared with the supplier's catalogue as it was read completely 2026-12-21 15:00 UTC and again 2026-12-23 15:00 UTC, and with the shop as it was read 2026-12-17 10:00 UTC. " \
-        "A reading of the catalogue counts for 30 days, so this comparison holds until 2027-01-20 15:00 UTC. After that the catalogue has to be read again before the code says anything."
+        "A reading of the catalogue counts for 30 days, so this comparison is good until 2027-01-20 15:00 UTC. After that, every product is “Not clear” until the catalogue has been read again, except those you left out and those of vendors that are not this supplier's."
       )
       links = html.css("#comparison-classes dt a").to_h { |link| [ link.text.squish, link["href"] ] }
       expect(links).to eq(
@@ -84,7 +84,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
         "Not this supplier's: 0" => "/admin/shop_inventory?tab=not_suppliers#list"
       )
       expect(html.css("#comparison-classes dd").map { |meaning| meaning.text.squish }).to eq(Admin::OlderProductsHelper::CLASS_MEANS.values)
-      expect(text("#comparison-known")).to eq("1 older product is linked to a listing by the import already. It is not compared here: the stock of such a product is taken over on its own page.")
+      expect(text("#comparison-known")).to eq("1 older product is linked to a listing by the import already. It is not compared here, because the app knows the listing: such a product's stock is taken over on its own page.")
       expect(text("#comparison-decisions")).to eq(Admin::OlderProductsHelper::DECISIONS_STAND)
       expect(html.at_css("#comparison a.btn")["href"]).to eq("/admin/shop_inventory/vendors")
       expect(html.css("#comparison form, #comparison button, #comparison input")).to be_empty
@@ -105,7 +105,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       catalogue_card("【PRE-ORDER】Nimbus Studio Orrin", id: 104, walk: create(:catalog_walk, supplier: supplier, started_at: 1.hour.ago))
       open_page(tab: "still_listed")
 
-      expect(text("#comparison")).to include("A further reading of the catalogue is under way. A listing it has seen counts already; a listing it has not reached yet is not called missing.")
+      expect(text("#comparison")).to include("A further reading of the catalogue is under way. Listings it has found so far count already; one it has not reached yet is not called missing.")
       expect(html.css("#list tbody[data-product]").map { |body| body["data-product"] }).to eq(%w[1 3])
     end
 
@@ -114,7 +114,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       open_page(tab: "not_clear")
 
       expect(text("#comparison-basis")).to start_with(
-        "Nothing is compared yet. Before the code says that a product is still listed or no longer listed, the supplier's catalogue has to be read completely twice within 30 days: " \
+        "Nothing is compared yet. Before the app can say that a product is still listed or no longer listed, the supplier's catalogue has to be read completely twice within 30 days: " \
         "a single reading can miss a listing. So far: 1 complete reading of the last 30 days (the latest 2026-12-21 15:00 UTC), and one under way. " \
         "What to do: a reading of the catalogue cannot be started from this page."
       )
@@ -123,7 +123,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(tabs).to include("Still listed" => 0, "No longer listed" => 0, "Not clear" => 4)
       expect(answer(3)).to eq(%w[not_clear no_basis])
       expect(why(3)).to eq("Not compared: the supplier's catalogue has not been read completely twice within the last 30 days.")
-      expect(choices(3)).to eq("left_out" => "Leave it out: nothing follows for it until I take that back", "" => "Not decided yet")
+      expect(choices(3)).to eq("left_out" => "Leave it out: no later step touches it until I take that back", "" => "Not decided yet")
       expect(verdict(3).css("[data-card]")).to be_empty
     end
 
@@ -168,12 +168,13 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       get verdict(2).at_css("a")["href"]
       expect(html.css("#list tbody[data-product]").map { |body| body["data-product"] }).to eq(%w[2])
       expect(choices(2).keys).to eq([ "card:102", "card:103", "none", "left_out", "" ])
+      expect(choices(2)["none"]).to eq("It is none of these: the supplier no longer lists it")
     end
 
     it "says in a sentence why it has its class, and what to do" do
       open_page
 
-      expect(why(1)).to eq("The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. Nothing is to do.")
+      expect(why(1)).to eq("The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. There is nothing to do.")
       expect(why(2)).to eq("The catalogue has a listing of this studio that shares part of this product's title, but the two titles do not say the same: it may be this figure, or another version, edition or scale of it. " \
                            "Open the listing, compare, and choose.")
       expect(why(3)).to eq("The supplier's catalogue shows listings of this studio, but in two complete readings none of them shares a word of this product's title. If you know the supplier still lists it, leave it out.")
@@ -198,7 +199,8 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
         open_page(tab: "not_clear")
         expect(answer(1)).to eq([ "not_clear", reason ])
         expect(why(1)).to start_with(says).and include(asks)
-        expect(choices(1).keys).to eq([ "card:101", "none", "left_out", "" ])
+        expect(choices(1)).to eq("card:101" => "It is this listing", "none" => "It is not this listing: the supplier no longer lists it",
+                                 "left_out" => "Leave it out: no later step touches it until I take that back", "" => "Not decided yet")
         expect(html.css("#filters select[name='why'] option").map(&:text)).to eq([ "All", "#{Admin::InventoryList::WHY_WORDS.fetch(reason)} (1)" ])
 
         decide(1 => "card:101")
@@ -226,7 +228,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(verdict(2).text).not_to include("fits the whole title")
       expect(verdict(4).css("[data-card]")).to be_empty
       expect(verdict(4).text.squish).to include("The catalogue shows no listing of this studio that shares a word of the title.")
-      expect(choices(4)).to eq("none" => "The supplier no longer lists it", "left_out" => "Leave it out: nothing follows for it until I take that back", "" => "Not decided yet")
+      expect(choices(4)).to eq("none" => "The supplier no longer lists it", "left_out" => "Leave it out: no later step touches it until I take that back", "" => "Not decided yet")
     end
 
     it "shows the one listing of a product that is still listed, at the supplier's address, and marks it as fitting" do
@@ -237,7 +239,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(card.css(".badge").map { |badge| badge.text.squish }).to eq([ "fits the whole title" ])
       expect(card.text.squish).to end_with("fits the whole title pre-order, can be bought last seen on the catalogue 2026-12-23 15:00 UTC")
       expect(card.css("input")).to be_empty
-      expect(choices(1)).to eq("left_out" => "Leave it out: nothing follows for it until I take that back", "" => "Keep it as it is")
+      expect(choices(1)).to eq("left_out" => "Leave it out: no later step touches it until I take that back", "" => "Keep it as it is")
     end
 
     it "preselects nothing but “not decided”, and binds every choice to the page's one form" do
@@ -292,9 +294,9 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       open_page(tab: "still_listed")
       expect(answer(2)).to eq(%w[still_listed decided])
-      expect(why(2)).to eq("A decision of anna@example.com, 2026-12-24 10:00 UTC: it is the listing “【PRE-ORDER】Nimbus Studio Tavi Deluxe”. Nothing is to do.")
+      expect(why(2)).to eq("A decision of anna@example.com, 2026-12-24 10:00 UTC: it is the listing “【PRE-ORDER】Nimbus Studio Tavi Deluxe”. There is nothing to do.")
       expect(verdict(2).css("[data-card]").map { |card| card["data-card"] }).to eq(%w[103])
-      expect(choices(2)).to eq("left_out" => "Leave it out: nothing follows for it until I take that back", "take_back" => "Take the decision back: let the code compare again", "" => "Keep it as it is")
+      expect(choices(2)).to eq("left_out" => "Leave it out: no later step touches it until I take that back", "take_back" => "Take the decision back: let the app compare again", "" => "Keep it as it is")
     end
 
     it "takes every kind of choice of one page in one save" do
@@ -307,9 +309,9 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       open_page(tab: "no_longer_listed")
       expect(why(2)).to eq("A decision of anna@example.com, 2026-12-24 10:00 UTC: the supplier no longer lists it. If that was a mistake, take it back.")
-      expect(choices(3)).to eq("left_out" => "Leave it out: nothing follows for it until I take that back", "" => "Keep it as it is")
+      expect(choices(3)).to eq("left_out" => "Leave it out: no later step touches it until I take that back", "" => "Keep it as it is")
       open_page(tab: "left_out")
-      expect(why(4)).to eq("Left out (anna@example.com, 2026-12-24 10:00 UTC). Nothing follows for this product, whatever the catalogue shows, until that is taken back.")
+      expect(why(4)).to eq("Left out (anna@example.com, 2026-12-24 10:00 UTC). No later step touches this product, whatever the catalogue shows, until you take that back.")
       expect(choices(4)).to eq("take_back" => "Take it back: compare this product again", "" => "Keep it as it is")
     end
 
@@ -434,6 +436,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       open_page(tab: "not_clear")
       expect(why(2)).to eq("Not compared: the supplier's catalogue has not been read completely twice within the last 30 days. " \
                            "A decision of anna@example.com, 2026-12-24 10:00 UTC: the supplier no longer lists it. It is kept, and counts again once the catalogue has been read.")
+      expect(choices(2)).to eq("left_out" => "Leave it out: no later step touches it until I take that back", "take_back" => "Take the decision back: let the app compare again", "" => "Keep it as it is")
       expect(choices(2).keys).to eq([ "left_out", "take_back", "" ])
     end
   end
@@ -446,9 +449,15 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(response).to have_http_status(:ok)
     end
 
-    def save_vendors(**words)
-      names = [ "Nimbus Studio", "Other Works" ]
-      patch admin_shop_inventory_vendors_path, params: { vendors: names.each_with_index.to_h { |name, index| [ index.to_s, { name: name, not_suppliers: ("1" if words[name.to_sym]) }.compact ] } }
+    # The form's fields as a browser sends them, from the page as it is now.
+    def fields
+      open_vendors
+      html.css("#vendors tbody tr").map { |row| row.css("input[type='hidden']").to_h { |field| [ field["name"][/\[(\w+)\]\z/, 1], field["value"].to_s ] } }
+    end
+
+    # Ticks exactly these vendors and saves. page: the fields of a page opened before.
+    def save_vendors(page: fields, **words)
+      patch admin_shop_inventory_vendors_path, params: { vendors: page.each_with_index.to_h { |row, index| [ index.to_s, words[row["name"].to_sym] ? row.merge("not_suppliers" => "1") : row ] } }
     end
 
     it "lists the vendors of the compared products with what the catalogue shows of each, nothing ticked, and one save" do
@@ -483,7 +492,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       open_page(tab: "not_suppliers")
       expect(tabs).to include("Not this supplier's" => 1, "Not clear" => 1)
-      expect(why(4)).to eq("The vendor “Other Works” is marked as not this supplier's (anna@example.com, 2026-12-24 10:00 UTC). Nothing follows for this product. To change that, untick the vendor on the vendors' page.")
+      expect(why(4)).to eq("The vendor “Other Works” is marked as not this supplier's (anna@example.com, 2026-12-24 10:00 UTC). It is not compared, and no later step touches it. To change that, untick the vendor on the vendors' page.")
       expect(html.css("form#decisions, input[type='radio']")).to be_empty
       expect(html.at_css("#list > p a")["href"]).to eq("/admin/shop_inventory/vendors")
     end
@@ -499,6 +508,19 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(flash_text).to eq("Saved: 1 vendor marked as not this supplier's; 1 vendor taken back: its products are compared again.")
       expect(VendorDecision.order(:id).pluck(:vendor, :not_suppliers)).to eq([ [ "Other Works", true ], [ "Nimbus Studio", true ], [ "Other Works", false ] ])
       expect(vendors["Other Works"]["word"]).to end_with("tick removed by anna@example.com, 2026-12-24 10:00 UTC")
+    end
+
+    it "writes only the ticks the person changed: a page opened earlier takes back nothing somebody else said since" do
+      earlier = fields
+      expect(earlier).to eq([ { "name" => "Nimbus Studio", "was" => "" }, { "name" => "Other Works", "was" => "" } ])
+      save_vendors("Other Works": true)
+      expect(fields.last).to eq("name" => "Other Works", "was" => "1")
+
+      save_vendors(page: earlier, "Nimbus Studio": true)
+
+      expect(VendorDecision.order(:id).pluck(:vendor, :not_suppliers)).to eq([ [ "Other Works", true ], [ "Nimbus Studio", true ] ])
+      open_vendors
+      expect(ticks.values).to eq([ true, true ])
     end
 
     it "keeps a ticked vendor on the page while the reading has no product of it" do
