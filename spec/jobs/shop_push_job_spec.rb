@@ -197,6 +197,23 @@ RSpec.describe ShopPushJob do
       expect(ShopPushRequest.where(dry_run: true).count).to eq(0)
     end
 
+    it "is not queued after a push that completed a product a person had activated in the shop: there is no draft to read" do
+      request = confirmed_request
+      described_class.perform_now(request.id)
+      prepared = request.prepared_product
+      expect(write_of(request)).to have_attributes(status: "incomplete", product_status: "DRAFT")
+      shop.product["status"] = "ACTIVE"
+      seal_with
+
+      with_env("SEAL_API_TOKEN" => SealHelpers::SEAL_TOKEN) do
+        completing = confirmed_request_of(prepared)
+        expect { described_class.perform_now(completing.id) }.not_to have_enqueued_job(ShopPreviewJob)
+      end
+
+      expect(prepared.shop_pushes.written.order(:id).last).to have_attributes(status: "done", action: "complete", product_status: "ACTIVE")
+      expect(ShopPushRequest.where(dry_run: true).count).to eq(0)
+    end
+
     it "is not queued after an activation or a maintenance run" do
       request = confirmed_request
       seal_with

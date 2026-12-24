@@ -289,7 +289,9 @@ RSpec.describe "Admin shop section", type: :request do
       preview(prepared)
       expect(page_text).to include("sku_in_shop")
 
-      expect { post shop_path(prepared, "other_statue"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID } }.to have_enqueued_job(ProductPreparationJob)
+      # The run is told who asked: where it leaves the product ready, the shop is read for them (#97).
+      expect { post shop_path(prepared, "other_statue"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID } }
+        .to have_enqueued_job(ProductPreparationJob).with(prepared.id, by: "anna@example.com")
       follow_redirect!
 
       expect(flash_text).to include("is another statue. It has the SKU dragon-studio-messmer")
