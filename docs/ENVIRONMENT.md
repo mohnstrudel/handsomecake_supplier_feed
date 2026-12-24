@@ -115,7 +115,7 @@ whatever it holds.
 
 <!-- settings:begin: written by bin/rails settings:docs from FeedSettings::Registry; edit the registry, not this part -->
 
-### Owner switches: releases
+### Owner switches: what the app is allowed to do
 
 | Setting | Default | Accepted | What it does |
 | --- | --- | --- | --- |

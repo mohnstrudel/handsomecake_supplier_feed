@@ -22,10 +22,9 @@ module DesignHelpers
     stylesheet_code("tokens.css")[/#{Regexp.escape(head)}\s*\{([^}]*)\}/, 1].scan(/(--[a-z0-9-]+):\s*([^;]+);/).to_h { |name, value| [ name, value.strip ] }
   end
 
-  # Every token, with the colours of Cream; then what Sage or Mist sets again; and the bridge for `zinc`.
+  # Every token, with the colours of Cream; then what Sage or Mist sets again.
   def design_tokens = @design_tokens ||= token_block("@theme static")
   def ground_tokens(ground) = token_block(%(body[data-ground="#{ground}"]))
-  def zinc_bridge = @zinc_bridge ||= token_block("@theme inline")
 
   # A colour as it is on a ground.
   def token(name, ground = "cream")

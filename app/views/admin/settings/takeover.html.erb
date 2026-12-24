@@ -1,56 +1,54 @@
 <% content_for :title, "Take the settings over from Heroku" %>
 <%
-  card = "card"
-  primary = "btn btn-danger"
-  field = "field"
   ready = @candidates.select(&:ready?)
   owner_switches = ready.select(&:owner?)
   shop = ready.any? { |candidate| candidate.definition.shop }
 %>
 
 <%= back_link "All settings", admin_settings_path %>
-<h1 class="page-title page-title-long">Take the settings over from Heroku</h1>
-<p class="mt-1 max-w-3xl text-sm text-zinc-500">
-  Copies each value Heroku holds for a setting this page takes, and has no value for, to this page once: the value the app reads today, as
-  the page would save it. No value in effect changes. A value the page would not accept stays in Heroku. Afterwards the settings page lists
-  the config vars a saved value overrides, which may then be removed.
-</p>
+<%= render layout: "admin/shared/page_header", locals: { title: "Take the settings over from Heroku", note: "Copies the values Heroku holds to the settings page, once. Nothing changes in what the app does." } do %><% end %>
 
-<section class="mt-4 <%= card %>">
+<section class="card mt-5 max-w-[46rem]">
   <% if @candidates.empty? %>
-    <p class="px-4 py-3 text-sm text-zinc-600">Nothing to take over: Heroku holds no value this page has none for.</p>
+    <p class="px-4 py-10 text-center text-muted">Nothing to take over: Heroku holds no value this page has none for.</p>
   <% else %>
-    <div class="overflow-x-auto"><table class="min-w-full text-sm" id="candidates">
-      <thead class="border-b border-ink text-left label-text">
-        <tr><th class="px-3 py-2 font-medium">Setting</th><th class="px-3 py-2 font-medium">Would be saved as</th></tr>
-      </thead>
-      <tbody class="divide-y divide-zinc-100">
+    <table class="table-tile table-top" id="candidates">
+      <thead><tr><th scope="col">Setting</th><th scope="col">Would be saved as</th></tr></thead>
+      <tbody>
         <% @candidates.each do |candidate| %>
           <tr id="candidate-<%= candidate.key %>">
-            <td class="px-3 py-2"><span class="font-mono"><%= candidate.key %></span><% if candidate.owner? %> <span class="badge badge-review">owner switch</span><% end %></td>
-            <td class="px-3 py-2">
-              <% if candidate.ready? %><span class="font-mono"><%= candidate.shown %></span>
-              <% else %><span class="text-xs text-review-ink">Stays in Heroku: <%= candidate.reason %></span><% end %>
+            <td><%= setting_key(candidate.key, "text-sm") %><% if candidate.owner? %> <span class="badge badge-review">owner switch</span><% end %></td>
+            <td>
+              <% if candidate.ready? %><span class="font-mono text-sm wrap-anywhere"><%= candidate.shown %></span>
+              <% else %><span class="text-sm text-review-ink">Stays in Heroku: <%= candidate.reason %></span><% end %>
             </td>
           </tr>
         <% end %>
       </tbody>
-    </table></div>
-    <div class="border-t border-zinc-200 px-4 py-3">
+    </table>
+    <div class="border-t border-line p-4">
       <% if ready.empty? %>
-        <p class="text-sm text-zinc-600">Nothing here can be taken over by you.</p>
+        <p class="text-sm text-muted">Nothing here can be taken over by you.</p>
       <% else %>
         <%= form_with url: takeover_admin_settings_path, method: :post, class: "flex flex-wrap items-end gap-3", id: "takeover-form" do %>
           <%= hidden_field_tag :basis, @basis, id: nil %>
           <% if shop %><%= hidden_field_tag :shop, @domain.to_s, id: nil %><% end %>
           <% if owner_switches.any? %>
-            <label class="text-xs font-medium text-zinc-600">Your password (owner switches: <%= owner_switches.map(&:key).join(", ") %><%= "; shop #{@domain}" if shop %>)
-              <%= password_field_tag :password, nil, required: true, autocomplete: "current-password", class: "#{field} mt-1 block w-64" %>
+            <label class="field-label break-words">Your password (owner switches: <%= owner_switches.map(&:key).join(", ") %><%= "; shop #{@domain}" if shop %>)
+              <%= password_field_tag :password, nil, required: true, autocomplete: "current-password", class: "field mt-1 block w-64 max-w-full" %>
             </label>
           <% end %>
-          <%= submit_tag "Take over #{ready.size} #{ready.size == 1 ? 'value' : 'values'}", name: nil, class: primary %>
+          <%= submit_tag "Take over #{ready.size} #{ready.size == 1 ? 'value' : 'values'}", name: nil, class: "btn btn-danger" %>
         <% end %>
       <% end %>
     </div>
   <% end %>
+  <div class="px-4 pb-4"><details class="disclosure text-sm text-muted">
+    <summary><%= icon "chevron-right" %>What exactly is copied</summary>
+    <p class="mt-1">
+      Copies each value Heroku holds for a setting this page takes, and has no value for, to this page once: the value the app reads today, as
+      the page would save it. No value in effect changes. A value the page would not accept stays in Heroku. Afterwards the settings page lists
+      the config vars a saved value overrides, which may then be removed.
+    </p>
+  </details></div>
 </section>

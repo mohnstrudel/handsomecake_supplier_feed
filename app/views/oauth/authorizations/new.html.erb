@@ -9,31 +9,31 @@
 
 <div class="card p-6">
   <h1 class="page-title page-title-long">Connect <%= client.name %>?</h1>
-  <p class="mt-2 text-sm text-zinc-600">
-    <span class="font-medium text-zinc-900"><%= client.name %></span> asks for read access to the HandsomeCake Supplier Feed.
+  <p class="mt-2 text-sm">
+    <span class="font-semibold"><%= client.name %></span> asks for read access to the HandsomeCake Supplier Feed.
   </p>
 
   <dl class="mt-4 space-y-3 text-sm">
     <div>
-      <dt class="font-medium text-zinc-900">It will be able to</dt>
-      <dd class="mt-1 text-zinc-600">read products, prices, variants, image URLs, change history and the synchronisation status.</dd>
+      <dt class="label-text">It will be able to</dt>
+      <dd class="mt-0.5">read products, prices, variants, image URLs, change history and the synchronisation status.</dd>
     </div>
     <div>
-      <dt class="font-medium text-zinc-900">It will not be able to</dt>
-      <dd class="mt-1 text-zinc-600">change or delete data, start a synchronisation or use the administration interface.</dd>
+      <dt class="label-text">It will not be able to</dt>
+      <dd class="mt-0.5">change or delete data, start a synchronisation or use the administration interface.</dd>
     </div>
     <div>
-      <dt class="font-medium text-zinc-900">After you allow access, you return to</dt>
-      <dd class="mt-1 break-all font-mono text-xs text-zinc-600"><%= @pre_auth.redirect_uri %></dd>
+      <dt class="label-text">After you allow access, you return to</dt>
+      <dd class="code-box mt-1"><%= @pre_auth.redirect_uri %></dd>
     </div>
   </dl>
 
-  <p class="mt-4 text-xs text-zinc-500">
+  <p class="mt-4 text-xs text-muted">
     Signed in as <%= current_admin.email %>. Access stays valid until you revoke it under
     <%= link_to "Connected apps", admin_connected_apps_path, class: "underline" %> or change your password.
   </p>
 
-  <div class="mt-5 flex gap-2">
+  <div class="mt-5 flex flex-wrap gap-2">
     <%= form_tag oauth_authorization_path, method: :post, class: "flex-1", data: { turbo: false } do %>
       <% carried.each do |name, value| %><%= hidden_field_tag name, value, id: nil %><% end %>
       <%= submit_tag "Allow access", class: "btn btn-primary w-full" %>

@@ -15,7 +15,7 @@ person.
 | 2 | the dashboard's new arrangement |
 | 3 | the lists' |
 | 4 | the product page's |
-| 5 | the further pages, and the end of the bridge for `zinc` |
+| 5 | the further pages, and the end of the `zinc` classes |
 
 The stylesheet has one file per area (`components/base`, `frame`,
 `dashboard`, `lists`, `product`, `rest`), so that the steps do not touch one
@@ -63,6 +63,7 @@ people do not exist, and none may be replaced by a real one.
 | the page "Shop inventory" (the shop's products and their stock as last read, #51) | `admin/shop_inventory/show`, `_reading`, `_figures`, `_filters`, `_list`; the words of a status and of a variant's marks in `Admin::InventoryHelper`; every number, tab and row in `Admin::InventoryList`. One table with its roles written out, laid out by utilities in `_list`: from 768 px a table, below that a block per product and a grid per variant, where each number shows its column's name from the cell's `data-label` | `spec/requests/admin/shop_inventory_spec.rb`, `spec/services/admin/inventory_list_spec.rb` |
 | the comparison on "Shop inventory" and the vendors' page (the older products against the supplier's catalogue, #51) | `admin/shop_inventory/_comparison` (the panel: what the comparison rests on and how old it is, the classes with their numbers as links to their tabs), `_verdict` (a product's class as a `badge` with its reason as a sentence; under a class's tab the listings beside it, each with the supplier's picture through `shared/_thumbnail`, and the choices as radio buttons), `admin/inventory_vendors/show` (a table with a tick per vendor). The sentences are `Admin::OlderProductsHelper`'s; every class and number is `Admin::InventoryList`'s. The choices of a page are fields of one form outside the table (`form="decisions"`), with one `btn-primary` below the list; what is preselected saves nothing. A class is its words; the badge's tone only supports them | `spec/requests/admin/inventory_comparison_spec.rb` |
 | the pages "Stock file" (the CSV a person imports in Shopify, #51) | `admin/inventory_files/index` (three numbered cards: what has to be in place, each point a `badge` with its sentence; the try with one product; the whole file, which names what holds it back in place of its button), `_columns` (the first line of the shop's export, a `field` in a `<details>` that is open until one was saved), `_sales`, `_products` and `_listings` (what a person looks at, with a `btn-secondary` that says how many), `_units` (how many are left, with the link to their page), `units` (the units without a product: a search, 50 entries, one `btn-primary` that saves the page shown), `_beside` (what the file cannot do, a `<details>` per reason); `admin/inventory_files/show` (a file: the steps in Shopify as a numbered list with the download as the one `btn-primary`, what the shop says since, the rows, the undo). The sentences are `Admin::InventoryFilesHelper`'s, one per reason the code gives; every number is `InventoryFiles::Plan`'s or the stored file's. The rows are one table with its roles written out, laid out by utilities like the inventory's | `spec/requests/admin/inventory_files_spec.rb` |
+| a further page: settings, runs, purchases, stock file, vendors, connected apps, the instructions for descriptions | its views ("The further pages" below), `components/rest.css`; the sentence a setting has in the list `Admin::SettingsHelper::IN_SHORT`; the stages and the counts of the runs `Admin::RunsHelper` | `spec/assets/design_tokens_spec.rb` (no colour of the palette), the page's request spec |
 | the tab "Supplier data" | `admin/products/show` | `spec/requests/admin/products_spec.rb` (the words), `product_page_spec.rb` (where the buttons stand, the gallery's addresses, what is folded) |
 | the tab "History" | `Admin::HistoryHelper` (the order and the grouping of the timeline), `admin/products/history`, `_history_entry` (one entry) | `spec/helpers/admin/history_helper_spec.rb`, `product_page_spec.rb`, `imports_spec.rb` |
 
@@ -114,13 +115,10 @@ anything: the tape against a tile, a tile against the ground, a hairline, and
 the chart's two bar colours against each other (today's bar also has its
 word in bold). `disabled` does not stand on `canvas-deep`.
 
-**The bridge.** The pages not yet rebuilt name Tailwind's `zinc` scale.
-`tokens.css` re-points its steps at the neutrals, in `@theme inline`: the
-variable then stands in the class itself, so that such a page follows the
-ground. A rebuilt page names token classes (`text-ink`, `text-muted`,
-`border-line`) and no `zinc` class; the spec counts the files that still do
-(`VIEWS_THAT_NAME_ZINC`), and the number only goes down. No view names any
-other colour of Tailwind's palette. The last step of #111 removes the block.
+**No palette.** No view and no helper names a colour of Tailwind's own
+palette (`zinc-500`, `red-600`): a view names the tokens (`text-ink`,
+`text-muted`, `border-line`), so that it follows the ground
+(`design_tokens_spec.rb`).
 
 ## The ground
 
@@ -319,12 +317,12 @@ two columns below 1280 px, and below 640 px in two compact columns: the tile
 above the label, the figure at 40 px (owner, decision S).
 
 **The panel "Catalogue walk"** (`admin/sync_runs/_catalogue_walk`, #114, part
-2) stands on the synchronisation page, which is not rebuilt yet; the panel
-itself is: a `card` with `card-title` and `card-subtitle`, the walk's status
-as a `badge` with its word, an error as a `note`, the figures as a `<dl>`
+2) stands on the page "Supplier syncs": a `card` with `card-title` and
+`card-subtitle`, the walk's status as a `badge` with its word, an error as a `note`, the figures as a `<dl>`
 (the cards it could not keep only where there are any), a `note` where the
 complete walk cannot bear "not on the catalogue", and no colour of Tailwind's
-palette. It reads `Admin::CatalogueWalks` (the
+palette. The command that starts a walk is folded away under "How a walk is
+started". It reads `Admin::CatalogueWalks` (the
 database alone) and has no control: no form, no button, no link. It shows
 nobody's name.
 
@@ -928,6 +926,40 @@ sight in the blocks, not out of reach.
 
 The merge keeps its `data-turbo-confirm`, as before: it writes the
 directory only.
+
+## The further pages
+
+What #111, step 5, rebuilt. The preview does not show these pages; they take
+its tiles, its label strip, its ladder and its tables. Each keeps its forms,
+its addresses and the order of its parts. A page begins with a sentence that
+says what it means for the owner; the exact description stands behind a
+`disclosure`, never left out. Only an explanation is folded: a warning, a
+cost, a present state and what a person has to do stay in sight.
+
+| Page | How it is arranged |
+| --- | --- |
+| Settings | A tile per group, with links to the groups above them. A row has the name, a plain sentence or two (`IN_SHORT`), the value and where it comes from; the description of `FeedSettings::Registry` is folded under it. The sentence is true of the code that reads the setting, and carries what a person has to heed ("Set it to 1 for the first live run"); the search finds it. An owner switch keeps its badge. |
+| One setting, its confirmation, the takeover | One tile, at most 46 rem wide. The button that writes an owner switch or takes values over is `btn-danger` and names what it writes. |
+| Purchases | The upload with its numbered `steps`, the numbers as a `label-strip`, the tables below. |
+| Scheduled runs | The four stages as the `ladder`, with the one in force; what the run does in `run_does`, which says first what holds its writes back and never that the run writes what it does not write now; what a run would do now as `run-figure` and `wait-list`, each a link to its products; the table of the runs. |
+| Supplier syncs | The panel "Catalogue walk", then the table of the syncs; one sync as `facts` with its errors as a `note`. |
+| Stock file | The numbered cards of #51; the steps in Shopify as `steps`. |
+| Vendors, franchises | One table in a tile; "The page "Franchises"" above holds for the second. |
+| Instructions for descriptions | The frame, which is sent as it stands, on the deep ground (`prompt-frame`); the fields a person fills in lie on it as tiles do. What is shown of the prompt is the prompt, to the character. |
+| Connected apps | The address and the hosts as `facts`, the table of the apps. The client secret, shown once, in a `code-box` under a `note`. |
+| Sign-in, the OAuth pages | Always Cream: the logo and one tile. |
+
+What these pages have in `components/rest.css`:
+
+| Component | Class | Notes |
+| --- | --- | --- |
+| Table of up to ten columns | `table-tile table-stack` in a `table-frame`; `number`, `cell-wide`, `table-top` | A table where its tile is 52 rem wide or more; narrower, each row is a block whose cells show their column's name from `data-label`. The roles are written out in the view. Nothing scrolls sideways. |
+| Table of a run, up to 15 columns | `table-tile table-runs` in a `table-scroll` | Scrolls inside its tile: the first column stays, a shadow lies at an edge while something is out of sight. The frame is a named `role="region"` with `tabindex="0"`, so that the arrow keys scroll it. A count of 0 is quiet, `count-some` and `count-bad` are not; the column's head says what is counted. |
+| Facts | `facts` | A `<dl>`: the name at the left, what holds at the right; over one another on a phone. |
+| Text to copy | `code-box` | An address, an ID, a command, a text as it is sent. It breaks anywhere and is never cut. |
+| Steps | `steps` | An `<ol>` with its numbers in discs. |
+| A choice | `choice` | A radio button or a checkbox with its words; on a phone the line is 44 px high. |
+| A link that is a row's name | `row-link` | 44 px high on a phone, without making the row higher. |
 
 ## The logo
 

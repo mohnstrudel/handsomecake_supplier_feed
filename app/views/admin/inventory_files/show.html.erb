@@ -8,10 +8,6 @@
   # What the first try has to show: columns of the shop's export this file does not have.
   left_out = file.one_product? ? file.header.left_out : []
   fresh = !file.checked? || outcomes["as_said"].to_i.zero?
-  th = "px-2 py-2 font-medium first:pl-4 last:pr-4"
-  td = "max-sm:block sm:px-2 sm:py-2 sm:first:pl-4 sm:last:pr-4"
-  number = "#{td} tabular-nums sm:text-right"
-  named = "max-sm:before:block max-sm:before:text-xs max-sm:before:font-normal max-sm:before:text-muted max-sm:before:content-[attr(data-label)]"
 %>
 <%= render layout: "admin/shared/page_header", locals: {
       title: "Stock file #{file.id}", beside: badge(inventory_file_kind(file), :info),
@@ -38,7 +34,7 @@
 <% if fresh %>
   <section class="card mt-5" id="import">
     <h2 class="card-title">What to do now</h2>
-    <ol class="max-w-3xl list-decimal space-y-2 px-4 pb-4 pl-9 text-sm text-ink">
+    <ol class="steps max-w-3xl px-4 pb-4 text-sm text-ink">
       <li>In Shopify, save a copy of today's stock: open Products › Inventory, click “Export”, choose “All states” and “All variants”, and keep the file.
         It is also your way back if something goes wrong.</li>
       <li><%= link_to "Download the file", download_admin_shop_inventory_file_path(file), class: "btn btn-primary btn-sm", data: { turbo: false } %>
@@ -89,7 +85,7 @@
             The file does not name <%= file.others_changed_count == 1 ? "it" : "them" %>. An order that was shipped, a return, or the app's own stock run also change this number.</p>
           <ul class="list-disc space-y-0.5 pl-5">
             <% file.others_changed.each do |other| %>
-              <li class="break-words"><% if other["gone"] %>Variant <%= other["variant"] %>: no longer in the shop<% else %><%= inventory_product_link(ShopProduct.gid(other["product"]), other["title"]) %><%= ", #{other['options']}" if other["options"] %>: <%= inventory_number(other["before"]) %> → <%= inventory_number(other["now"]) %><% end %>
+              <li class="break-words"><% if other["gone"] %>Variant <%= other["variant"] %>: no longer in the shop<% else %><%= inventory_product_link(ShopProduct.gid(other["product"]), other["title"]) %><%= ", #{other['options']}" if other["options"] %>: <%= inventory_change(inventory_number(other["before"]), inventory_number(other["now"])) %><% end %>
                 <%= badge(Admin::InventoryHelper::KEPT, :info) if other["kept"] %></li>
             <% end %>
           </ul>
@@ -107,32 +103,32 @@
   </div>
 </section>
 
-<section class="card mt-5" id="rows">
+<section class="card table-frame mt-5" id="rows">
   <h2 class="card-title">The rows</h2>
   <p class="px-4 pb-2 text-sm text-muted">On hand is everything that is there or promised. Available is what customers can buy: on hand, less what is ordered and what is set aside.</p>
-  <table class="min-w-full text-sm max-sm:block" role="table" aria-label="Rows of the file">
-    <thead class="text-left label-text max-sm:sr-only" role="rowgroup">
+  <table class="table-tile table-stack table-top" role="table" aria-label="Rows of the file">
+    <thead role="rowgroup">
       <tr role="row">
-        <th role="columnheader" scope="col" class="<%= th %>">Product</th><th role="columnheader" scope="col" class="<%= th %> text-right">On hand before</th><th role="columnheader" scope="col" class="<%= th %> text-right">On hand in the file</th>
-        <th role="columnheader" scope="col" class="<%= th %> text-right">Ordered</th><th role="columnheader" scope="col" class="<%= th %> text-right">Set aside</th><th role="columnheader" scope="col" class="<%= th %> text-right">Available then</th><th role="columnheader" scope="col" class="<%= th %>">In the shop since</th>
+        <th role="columnheader" scope="col">Product</th><th role="columnheader" scope="col" class="number">On hand before</th><th role="columnheader" scope="col" class="number">On hand in the file</th>
+        <th role="columnheader" scope="col" class="number">Ordered</th><th role="columnheader" scope="col" class="number">Set aside</th><th role="columnheader" scope="col" class="number">Available then</th><th role="columnheader" scope="col">In the shop since</th>
       </tr>
     </thead>
-    <tbody class="text-ink max-sm:block" role="rowgroup">
+    <tbody role="rowgroup">
       <% @rows.each do |row| %>
-        <tr class="border-t border-line align-top max-sm:grid max-sm:grid-cols-3 max-sm:gap-x-3 max-sm:gap-y-2 max-sm:px-4 max-sm:py-3" role="row" data-row="<%= row.shopify_variant_id[/\d+\z/] %>">
-          <th role="rowheader" scope="row" class="<%= td %> text-left font-normal max-sm:col-span-3"><span class="font-medium break-words"><%= inventory_product_link(row.shopify_product_id, row.product_title) %></span>
+        <tr role="row" data-row="<%= row.shopify_variant_id[/\d+\z/] %>">
+          <th role="rowheader" scope="row" class="text-left font-normal"><span class="font-medium break-words"><%= inventory_product_link(row.shopify_product_id, row.product_title) %></span>
             <span class="block text-xs text-muted"><%= row.option_values || "the one variant" %><% if row.sku %> · <span class="font-mono break-all"><%= row.sku %></span><% end %></span></th>
-          <td role="cell" class="<%= number %> <%= named %>" data-cell="before" data-label="On hand before"><%= inventory_number(row.on_hand_current) %></td>
-          <td role="cell" class="<%= number %> <%= named %> font-semibold" data-cell="new" data-label="In the file"><%= inventory_number(row.on_hand_new) %></td>
-          <td role="cell" class="<%= number %> <%= named %>" data-cell="ordered" data-label="Ordered"><%= inventory_number(row.committed) %></td>
-          <td role="cell" class="<%= number %> <%= named %>" data-cell="set-aside" data-label="Set aside"><%= inventory_number(row.unavailable) %></td>
-          <td role="cell" class="<%= number %> <%= named %>" data-cell="available" data-label="Available then"><%= inventory_number(row.available_new) %></td>
-          <td role="cell" class="<%= td %> max-sm:col-span-3" data-cell="outcome"><%= inventory_outcome(row.outcome) %><% if row.outcome && row.outcome != "gone" %> <span class="text-xs text-muted"><%= inventory_number(row.on_hand_read) %> on hand, <%= inventory_number(row.available_read) %> available</span><% end %></td>
+          <td role="cell" class="number" data-cell="before" data-label="On hand before"><%= inventory_number(row.on_hand_current) %></td>
+          <td role="cell" class="number font-semibold" data-cell="new" data-label="In the file"><%= inventory_number(row.on_hand_new) %></td>
+          <td role="cell" class="number" data-cell="ordered" data-label="Ordered"><%= inventory_number(row.committed) %></td>
+          <td role="cell" class="number" data-cell="set-aside" data-label="Set aside"><%= inventory_number(row.unavailable) %></td>
+          <td role="cell" class="number" data-cell="available" data-label="Available then"><%= inventory_number(row.available_new) %></td>
+          <td role="cell" class="cell-wide" data-cell="outcome" data-label="In the shop since"><%= inventory_outcome(row.outcome) %><% if row.outcome && row.outcome != "gone" %> <span class="text-xs text-muted"><%= inventory_number(row.on_hand_read) %> on hand, <%= inventory_number(row.available_read) %> available</span><% end %></td>
         </tr>
       <% end %>
     </tbody>
   </table>
-  <div class="px-4 pb-4"><%= render "admin/shared/pagination" if @pagination[:pages] > 1 %></div>
+  <% if @pagination[:pages] > 1 %><div class="px-4 pb-4"><%= render "admin/shared/pagination" %></div><% end %>
 </section>
 
 <% if file.reversible? %>

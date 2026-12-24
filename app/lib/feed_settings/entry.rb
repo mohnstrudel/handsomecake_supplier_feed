@@ -81,9 +81,10 @@ module FeedSettings
     def default_text = definition.default.presence || "none"
     def accepts_text = definition.movable? ? definition.accepts_text : ""
 
-    # Whether a search finds it: by key, label or description.
-    def matches?(query)
-      query.blank? || [ key, label, description ].any? { |text| text.downcase.include?(query.downcase) }
+    # Whether a search finds it: by key, label or description, or by the
+    # sentence the page shows of it (in_short).
+    def matches?(query, in_short: nil)
+      query.blank? || [ key, label, description, in_short ].compact.any? { |text| text.downcase.include?(query.downcase) }
     end
   end
 end

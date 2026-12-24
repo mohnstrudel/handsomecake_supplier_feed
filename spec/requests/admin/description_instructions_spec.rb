@@ -75,6 +75,22 @@ RSpec.describe "Admin description instructions", type: :request do
     expect(page.at_css("#cost-so-far")).to be_nil
   end
 
+  # The review of #111, step 5: a warning, a cost, a present state and what a person has to do are never folded.
+  it "keeps in sight what costs money, what is locked, when the step runs and that no model is asked now" do
+    get admin_description_instructions_path
+
+    in_sight = page.at_css("main").dup.tap { |main| main.css("details").each(&:remove) }.text.squish
+    expect(in_sight).to include(
+      "A description is written when a product is prepared for the first time, when what it is written from changes, or when a person runs the step again.",
+      "A description a person corrected is locked and stays as it is", "a paid call to the model",
+      "At the moment no model is asked: the AI is switched off in the settings (IMPORT_AI_ENABLED).",
+      "Every photo is input the model is billed for.", "Your parts are sent, and paid for, with every description"
+    )
+
+    with_env("IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => "test-key") { get admin_description_instructions_path }
+    expect(page.at_css("#no-model-now")).to be_nil
+  end
+
   it "is reached from the shop import page" do
     get admin_imports_path
 
@@ -413,8 +429,8 @@ RSpec.describe "Admin description instructions", type: :request do
 
       get admin_description_instructions_path
       expect(page.at_css("#model-unpriced").text.squish).to eq(
-        "gpt-6.2-astra has no price for today in config/ai_model_prices.yml. Descriptions and translations are not written (their steps wait: ai_price_unknown) " \
-        "until it has one or another model is chosen."
+        "The app has no price for this model, so it writes no descriptions with it. Choose another below. " \
+        "Translations wait too, until gpt-6.2-astra has a price for today in config/ai_model_prices.yml or another model is chosen (ai_price_unknown)."
       )
       expect(options.last).to eq([ "gpt-6.2-astra", "gpt-6.2-astra: no price for today", true ])
 

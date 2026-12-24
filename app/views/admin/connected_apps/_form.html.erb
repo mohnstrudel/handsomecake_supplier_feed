@@ -1,7 +1,7 @@
 <% field = "field mt-1 block w-full" %>
 
 <% if app.errors.any? %>
-  <div class="mb-4 note note-error">
+  <div class="note note-error mb-4" role="alert">
     <ul class="list-disc pl-4"><% app.errors.full_messages.each do |message| %><li><%= message %></li><% end %></ul>
   </div>
 <% end %>
@@ -12,27 +12,27 @@
   <div>
     <%= form.label :name, "Name", class: "field-label" %>
     <%= form.text_field :name, value: app.name, required: true, maxlength: 100, class: field %>
-    <p class="mt-1 text-xs text-zinc-500">Shown on the consent page and in this list.</p>
+    <p class="mt-1 text-sm text-muted">Shown on the consent page and in this list.</p>
   </div>
   <div>
     <%= form.label :redirect_uri, "Redirect URI", class: "field-label" %>
     <%= form.text_area :redirect_uri, value: app.redirect_uri, required: true, rows: 2, class: "#{field} font-mono text-xs",
           placeholder: "https://chatgpt.com/connector/oauth/…" %>
-    <p class="mt-1 text-xs text-zinc-500">
+    <p class="mt-1 text-sm text-muted">
       The callback URL the app shows when you add the MCP server, copied exactly. One per line. Only https URLs on
-      <span class="font-mono"><%= FeedSettings.oauth_redirect_hosts.join(", ") %></span> are accepted (<%= link_to "OAUTH_REDIRECT_HOSTS", admin_setting_path("OAUTH_REDIRECT_HOSTS"), class: "font-mono underline" %>, an owner switch on the settings page).
+      <span class="wrap-anywhere font-mono"><%= FeedSettings.oauth_redirect_hosts.join(", ") %></span> are accepted (<%= link_to "OAUTH_REDIRECT_HOSTS", admin_setting_path("OAUTH_REDIRECT_HOSTS"), class: "break-all font-mono underline" %>, an owner switch on the settings page).
     </p>
   </div>
   <% unless app.persisted? %>
     <fieldset>
       <legend class="field-label">Client type</legend>
-      <label class="mt-1 flex items-start gap-2 text-sm text-zinc-700">
+      <label class="choice mt-1 flex items-start text-sm">
         <%= form.radio_button :client_type, "confidential", checked: app.confidential, class: "mt-0.5" %>
-        <span>With client secret <span class="text-zinc-500">(recommended: the app has to prove its identity when it fetches tokens)</span></span>
+        <span>With client secret <span class="text-muted">(recommended: the app has to prove its identity when it fetches tokens)</span></span>
       </label>
-      <label class="mt-1 flex items-start gap-2 text-sm text-zinc-700">
+      <label class="choice mt-1 flex items-start text-sm">
         <%= form.radio_button :client_type, "public", checked: !app.confidential, class: "mt-0.5" %>
-        <span>Public client <span class="text-zinc-500">(no secret, PKCE only: for apps that cannot store one)</span></span>
+        <span>Public client <span class="text-muted">(no password, for an app that cannot keep one)</span></span>
       </label>
     </fieldset>
   <% end %>

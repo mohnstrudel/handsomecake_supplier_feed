@@ -1,13 +1,10 @@
 <%# locals: (holdings:, list:, entries:) -%>
 <%# The lists of an upload (Stock::Storemate::Holdings::LISTS), each a tab with its number; entries is the page of the chosen one. -%>
 <%
-  th = "px-2 py-2 font-medium first:pl-4 last:pr-4"
-  td = "px-2 py-2 first:pl-4 last:pr-4"
-  number = "#{td} text-right tabular-nums"
   counts = holdings.counts
   left_out = ->(holding) { holding.left_out.map { |name, units| "#{units} in #{name}" }.join(", ") }
 %>
-<section class="card mt-5" id="lists">
+<section class="card table-frame mt-5" id="lists">
   <h2 class="card-title">The purchases</h2>
   <nav class="tabs px-4 pb-3" aria-label="Lists">
     <% Admin::StockHelper::STOREMATE_LISTS.each do |name, words| %>
@@ -28,61 +25,60 @@
   <% if entries.empty? %>
     <p class="border-t border-line px-4 py-6 text-center text-sm text-muted">Nothing here.</p>
   <% else %>
-    <div class="overflow-x-auto">
-      <table class="min-w-full text-sm">
+      <table class="table-tile table-stack table-top" role="table" aria-label="The purchases">
         <% case list
            when "proposed", "kept" %>
-          <thead class="text-left label-text">
-            <tr>
-              <th class="<%= th %>">Variant</th><th class="<%= th %> text-right">Units</th><th class="<%= th %> text-right">Free</th><th class="<%= th %> text-right">With a sale</th>
-              <th class="<%= th %> text-right">Sold, not linked</th>
-              <% if list == "proposed" %><th class="<%= th %> text-right">Proposal</th><th class="<%= th %> text-right">Owed</th>
-              <% else %><th class="<%= th %> text-right">Counted</th><th class="<%= th %> text-right">Sold in the shop</th><th class="<%= th %> text-right">Own units</th><% end %>
-              <th class="<%= th %>">Left out</th>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">Variant</th><th role="columnheader" scope="col" class="number">Units</th><th role="columnheader" scope="col" class="number">Free</th><th role="columnheader" scope="col" class="number">With a sale</th>
+              <th role="columnheader" scope="col" class="number">Sold, not linked</th>
+              <% if list == "proposed" %><th role="columnheader" scope="col" class="number">Proposal</th><th role="columnheader" scope="col" class="number">Sold beyond the free units</th>
+              <% else %><th role="columnheader" scope="col" class="number">Counted</th><th role="columnheader" scope="col" class="number">Sold in the shop</th><th role="columnheader" scope="col" class="number">Own units</th><% end %>
+              <th role="columnheader" scope="col">Left out</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-line border-t border-line text-ink">
+          <tbody role="rowgroup">
             <% entries.each do |holding| %>
               <% path = prepared_product_path(holding.shop_variant.shop_product.prepared_product) %>
-              <tr class="align-top">
-                <td class="<%= td %> min-w-56">
+              <tr role="row">
+                <td role="cell">
                   <%= path ? link_to(holding.title || holding.sku, "#{path}#shop", class: "font-medium underline") : tag.span(holding.title || holding.sku, class: "font-medium") %>
                   <span class="block text-xs text-muted"><span class="font-mono"><%= holding.sku %></span><%= ", #{holding.variant_title}" if holding.variant_title %></span>
                   <% if (remarks = storemate_remarks(holding)).any? %><span class="block text-xs text-review-ink"><%= remarks.join("; ") %></span><% end %>
                 </td>
-                <td class="<%= number %>"><%= holding.units %></td>
-                <td class="<%= number %>"><%= holding.free %></td>
-                <td class="<%= number %>"><%= holding.linked %></td>
-                <td class="<%= number %>"><%= holding.unlinked_sales || "not known" %></td>
+                <td role="cell" class="number" data-label="Units"><%= holding.units %></td>
+                <td role="cell" class="number" data-label="Free"><%= holding.free %></td>
+                <td role="cell" class="number" data-label="With a sale"><%= holding.linked %></td>
+                <td role="cell" class="number" data-label="Sold, not linked"><%= holding.unlinked_sales || "not known" %></td>
                 <% if list == "proposed" %>
-                  <td class="<%= number %> font-semibold"><%= holding.proposal || "—" %></td>
-                  <td class="<%= number %>"><%= holding.owed %></td>
+                  <td role="cell" class="number font-semibold" data-label="Proposal"><%= holding.proposal || "—" %></td>
+                  <td role="cell" class="number" data-label="Sold beyond the free units"><%= holding.owed %></td>
                 <% elsif holding.shop_variant.managed? %>
-                  <td class="<%= number %>"><%= holding.counted %></td>
-                  <td class="<%= number %>"><%= holding.sold_in_shop || "not read" %></td>
-                  <td class="<%= number %>"><%= holding.own || "—" %></td>
+                  <td role="cell" class="number" data-label="Counted"><%= holding.counted %></td>
+                  <td role="cell" class="number" data-label="Sold in the shop"><%= holding.sold_in_shop || "not read" %></td>
+                  <td role="cell" class="number" data-label="Own units"><%= holding.own || "—" %></td>
                 <% else %>
-                  <td class="<%= td %> text-xs text-muted" colspan="3">created by the import, its stock not kept yet</td>
+                  <td role="cell" class="text-xs text-muted" data-label="In the shop" colspan="3">created by the import, its stock not kept yet</td>
                 <% end %>
-                <td class="<%= td %> text-xs text-muted"><%= left_out.call(holding).presence || "—" %><% if holding.undecided.positive? %><span class="block text-review-ink"><%= holding.undecided %> without a decision</span><% end %></td>
+                <td role="cell" class="text-xs text-muted cell-wide" data-label="Left out"><%= left_out.call(holding).presence || "—" %><% if holding.undecided.positive? %><span class="block text-review-ink"><%= holding.undecided %> without a decision</span><% end %></td>
               </tr>
             <% end %>
           </tbody>
         <% when "not_linked" %>
-          <thead class="text-left label-text">
-            <tr><th class="<%= th %>">Product of the shop</th><th class="<%= th %> text-right">Variants</th><th class="<%= th %> text-right">Units</th><th class="<%= th %> text-right">Free</th><th class="<%= th %> text-right">Left out without a sale</th><th class="<%= th %>">Link</th></tr>
+          <thead role="rowgroup">
+            <tr role="row"><th role="columnheader" scope="col">Product of the shop</th><th role="columnheader" scope="col" class="number">Variants</th><th role="columnheader" scope="col" class="number">Units</th><th role="columnheader" scope="col" class="number">Free</th><th role="columnheader" scope="col" class="number">Left out without a sale</th><th role="columnheader" scope="col">Link</th></tr>
           </thead>
-          <tbody class="divide-y divide-line border-t border-line text-ink">
+          <tbody role="rowgroup">
             <% entries.each do |group| %>
               <% in_shop = Shopify::Overview.admin_url(group.shopify_product_id) %>
               <% path = prepared_product_path(group.shop_product.prepared_product) if group.shop_product %>
-              <tr class="align-top">
-                <td class="<%= td %> min-w-56 font-medium"><%= in_shop ? external_link(group.title || "without a title", in_shop, class: "underline") : (group.title || "without a title") %></td>
-                <td class="<%= number %>"><%= group.variants %></td>
-                <td class="<%= number %>"><%= group.units %></td>
-                <td class="<%= number %> font-semibold"><%= group.free %></td>
-                <td class="<%= number %>"><%= group.left_out %></td>
-                <td class="<%= td %> text-xs text-muted">
+              <tr role="row">
+                <td role="cell" class="font-medium"><%= in_shop ? external_link(group.title || "without a title", in_shop, class: "underline") : (group.title || "without a title") %></td>
+                <td role="cell" class="number" data-label="Variants"><%= group.variants %></td>
+                <td role="cell" class="number" data-label="Units"><%= group.units %></td>
+                <td role="cell" class="number font-semibold" data-label="Free"><%= group.free %></td>
+                <td role="cell" class="number" data-label="Left out without a sale"><%= group.left_out %></td>
+                <td role="cell" class="text-xs text-muted cell-wide" data-label="Link">
                   <% if group.shop_product %>linked<% if path %> (<%= link_to "its page", "#{path}#shop", class: "underline" %>)<% end %>, but the variant is not paired
                   <% else %>the product is not linked<% end %>
                 </td>
@@ -90,33 +86,32 @@
             <% end %>
           </tbody>
         <% when "no_variant", "no_units" %>
-          <thead class="text-left label-text">
-            <tr><th class="<%= th %>">Purchase</th><th class="<%= th %>">Bought on</th><th class="<%= th %>">Product</th><th class="<%= th %>">SKU</th><th class="<%= th %> text-right">Amount</th><% if list == "no_variant" %><th class="<%= th %> text-right">Units</th><th class="<%= th %>">Why</th><% end %></tr>
+          <thead role="rowgroup">
+            <tr role="row"><th role="columnheader" scope="col">Purchase</th><th role="columnheader" scope="col">Bought on</th><th role="columnheader" scope="col">Product</th><th role="columnheader" scope="col">SKU</th><th role="columnheader" scope="col" class="number">Amount</th><% if list == "no_variant" %><th role="columnheader" scope="col" class="number">Units</th><th role="columnheader" scope="col">Why</th><% end %></tr>
           </thead>
-          <tbody class="divide-y divide-line border-t border-line text-ink">
+          <tbody role="rowgroup">
             <% entries.each do |entry| %>
               <% purchase = list == "no_variant" ? entry.purchase : entry %>
-              <tr class="align-top">
-                <td class="<%= td %> tabular-nums"><%= purchase.storemate_purchase_id %><% if purchase.order_reference %><span class="block text-xs text-muted"><%= purchase.order_reference %></span><% end %></td>
-                <td class="<%= td %> whitespace-nowrap"><%= calendar_day(purchase.purchased_on) %></td>
-                <td class="<%= td %> min-w-56"><%= purchase.title || "—" %><% if purchase.variant_title %><span class="block text-xs text-muted"><%= purchase.variant_title %></span><% end %></td>
-                <td class="<%= td %> font-mono text-xs"><%= purchase.sku || "—" %></td>
-                <td class="<%= number %>"><%= purchase.amount %></td>
+              <tr role="row">
+                <td role="cell" class="tabular-nums"><%= purchase.storemate_purchase_id %><% if purchase.order_reference %><span class="block text-xs text-muted"><%= purchase.order_reference %></span><% end %></td>
+                <td role="cell" class="whitespace-nowrap" data-label="Bought on"><%= calendar_day(purchase.purchased_on) %></td>
+                <td role="cell" class="cell-wide" data-label="Product"><%= purchase.title || "—" %><% if purchase.variant_title %><span class="block text-xs text-muted"><%= purchase.variant_title %></span><% end %></td>
+                <td role="cell" class="font-mono text-xs" data-label="SKU"><%= purchase.sku || "—" %></td>
+                <td role="cell" class="number" data-label="Amount"><%= purchase.amount %></td>
                 <% if list == "no_variant" %>
-                  <td class="<%= number %>"><%= purchase.units_count %></td>
-                  <td class="<%= td %> text-xs text-muted"><%= Stock::Storemate::Holdings::REASONS.fetch(entry.reason) %></td>
+                  <td role="cell" class="number" data-label="Units"><%= purchase.units_count %></td>
+                  <td role="cell" class="text-xs text-muted cell-wide" data-label="Why"><%= Stock::Storemate::Holdings::REASONS.fetch(entry.reason) %></td>
                 <% end %>
               </tr>
             <% end %>
           </tbody>
         <% when "unreadable" %>
-          <thead class="text-left label-text"><tr><th class="<%= th %>">Line</th><th class="<%= th %>">Why</th></tr></thead>
-          <tbody class="divide-y divide-line border-t border-line text-ink">
-            <% entries.each do |entry| %><tr><td class="<%= td %> tabular-nums"><%= entry["line"] %></td><td class="<%= td %>"><%= storemate_unreadable_text(entry) %></td></tr><% end %>
+          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Line</th><th role="columnheader" scope="col">Why</th></tr></thead>
+          <tbody role="rowgroup">
+            <% entries.each do |entry| %><tr role="row"><td role="cell" class="tabular-nums" data-label="Line"><%= entry["line"] %></td><td role="cell" class="cell-wide" data-label="Why"><%= storemate_unreadable_text(entry) %></td></tr><% end %>
           </tbody>
         <% end %>
       </table>
-    </div>
   <% end %>
 </section>
 <%= render "admin/shared/pagination" if @pagination[:pages] > 1 %>
