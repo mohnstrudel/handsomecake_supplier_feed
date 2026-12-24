@@ -1,0 +1,148 @@
+module Admin
+  # The words of the comparison of the shop's older products with the
+  # supplier's catalogue (#51; docs/SHOPIFY.md, "The older products and the
+  # supplier's catalogue"), on the page "Shop inventory" and its vendors'
+  # page. Every class and every reason is a sentence that says what it means
+  # and what a person can do; the tone of a badge only supports it. What is
+  # said here is worked out by OlderProducts::Classes: the helper decides
+  # nothing.
+  module OlderProductsHelper
+    CLASS_TONES = { "still_listed" => :good, "no_longer_listed" => :bad, "not_clear" => :warn, "left_out" => :neutral, "not_suppliers" => :neutral }.freeze
+
+    # What each class means, for the panel and under its tab.
+    CLASS_MEANS = {
+      "still_listed" => "The supplier still lists this figure: exactly one listing in the supplier's catalogue has the same studio and the same name, or you chose the listing yourself. There is nothing to do.",
+      "no_longer_listed" => "The supplier no longer lists this figure: no listing of its studio in the supplier's catalogue has a word of the figure's name, or you said so yourself. " \
+                            "The app cannot see when the supplier uses another name for the same figure. " \
+                            "A later step will use this list to set stock to 0, so please look through it: a product that is here by mistake would stop selling.",
+      "not_clear" => "The app cannot tell whether the supplier still lists these. For each product, choose the right listing, say that the supplier no longer lists it, or leave it out. " \
+                     "Until you choose, nothing changes for it.",
+      "left_out" => "Products you left out. No later step touches them, whatever the supplier's catalogue shows, until you take that back.",
+      "not_suppliers" => "Products of a vendor you marked as not this supplier's on the vendors' page. They are not compared, and no later step touches them."
+    }.freeze
+
+    # What every person's decision rests on, and when it stops counting.
+    DECISIONS_STAND = "Your decision stays until you take it back; the app never changes it. " \
+                      "But if something it was based on changes, it no longer counts, and the product is back under “Not clear” with the reason. That happens when the product's title or vendor is changed in Shopify, " \
+                      "when the listing you chose disappears from the catalogue or gets another title, and when a similar listing appears that was not there when you decided. " \
+                      "Products you left out, and vendors that are not this supplier's, always stay as you set them.".freeze
+
+    def older_class_badge(klass) = badge(InventoryList::CLASS_WORDS.fetch(klass), CLASS_TONES.fetch(klass))
+
+    # Who said it and when: "anna@example.com, 2026-12-24 10:00 UTC".
+    def said_by(row) = safe_join([ row.decided_by, ", ", timestamp(row.created_at) ])
+
+    # What a decision said, in words.
+    def decision_words(decision)
+      case decision.kind
+      when "card" then "it is the listing “#{decision.card_title.presence || decision.card_external_id}”"
+      when "none" then "the supplier no longer lists it"
+      when "left_out" then "it is left out"
+      end
+    end
+
+    # Why a product has its class and what to do, as one paragraph.
+    def older_reason(verdict)
+      decision = verdict.decision
+      product = verdict.product
+      decided = decision && safe_join([ "A decision of ", said_by(decision), ": #{decision_words(decision)}. " ])
+      case [ verdict.klass, verdict.reason ]
+      in [ "not_suppliers", _ ]
+        safe_join([ "The vendor “#{product.vendor.presence || 'no vendor'}” is marked as not this supplier's (", said_by(verdict.vendor_decision),
+                    "). It is not compared, and no later step touches it. To change that, untick the vendor on the vendors' page." ])
+      in [ "left_out", _ ]
+        safe_join([ "Left out (", said_by(decision), "). No later step touches this product, whatever the catalogue shows, until you take that back." ])
+      in [ "still_listed", "decided" ] then safe_join([ decided, "There is nothing to do." ])
+      in [ "still_listed", _ ]
+        "The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. There is nothing to do."
+      in [ "no_longer_listed", "decided" ] then safe_join([ decided, "If that was a mistake, take it back." ])
+      in [ "no_longer_listed", _ ]
+        "The supplier's catalogue shows listings of this studio, but in two complete readings none of them has a word of the figure's name. " \
+          "If you know the supplier still lists it, leave it out."
+      in [ "not_clear", "no_basis" ]
+        safe_join([ "Not compared: the supplier's catalogue has not been read completely twice within the last #{CatalogWalk::CURRENT_FOR.in_days.to_i} days.",
+                    (safe_join([ " ", decided, "It is kept, and counts again once the catalogue has been read." ]) if decision) ])
+      in [ "not_clear", reason ] if decision then safe_join([ decided, lapse_words(reason, verdict) ])
+      in [ "not_clear", reason ] then unclear_words(reason, verdict)
+      end
+    end
+
+    # A short mark of a candidate card: what kind of listing it is and whether it can be bought, as the card says.
+    def card_state(card)
+      [ { "pre_order" => "pre-order", "in_stock" => "in stock" }[card.kind], { "out_of_stock" => "sold out", "add_to_cart" => "can be bought" }[card.button] ].compact.join(", ")
+    end
+
+    # Under a listing that belongs to another product, in the place of its choice: whose it is, and what to do first.
+    def owner_words(owner)
+      return "The import has linked this listing to #{product_words(owner)}, so it cannot be chosen here." if owner.by == "import"
+
+      there = owner.title ? link_to("open that product", admin_shop_inventory_path(q: owner.title, anchor: "list"), class: "underline") : "open that product"
+      safe_join([ "This listing was chosen for #{product_words(owner)}. If it is the listing of the product here, ", there, " and take its decision back first." ])
+    end
+
+    private
+
+    def product_words(owner) = owner.title ? "“#{owner.title}”" : "another product of the shop"
+
+    def lapse_words(reason, verdict)
+      case reason
+      when "title_changed"
+        "It was made for the title “#{verdict.decision.product_title}”. The title or the vendor has been changed in the shop since, so the decision no longer counts. Choose again."
+      when "card_gone" then "The supplier's catalogue no longer shows that listing, so the decision no longer counts. Choose again: another listing, or that the supplier no longer lists it."
+      when "card_taken"
+        owner = verdict.owner(verdict.classes.catalogue.card(verdict.decision.card_external_id))
+        if owner.by == "import" then "The import has linked that listing to #{product_words(owner)} since, so the decision no longer counts. Choose something else, or leave this product out."
+        else "That listing was chosen for #{product_words(owner)} as well, and a listing belongs to one product only, so neither decision counts. Take back the one that is wrong."
+        end
+      when "card_renamed"
+        "The supplier has given that listing another title since, so it may show another figure now and the decision no longer counts. Open the listing, then choose again."
+      when "new_card"
+        "Since then the catalogue shows a similar listing that was not there when it was made, or that had another title (marked “new”), so the decision no longer counts. Choose again."
+      end
+    end
+
+    def unclear_words(reason, verdict)
+      product = verdict.product
+      case reason
+      when "title_form"
+        "The title does not end with its studio (“… | by Studio”), so the app cannot tell whose listings to compare it with. " \
+          "Please decide yourself, or correct the title in Shopify and read the shop's inventory again."
+      when "studio_differs"
+        named = Shopify::Likeness.title_studio(product.title)
+        differ = product.vendor.present? ? "The vendor (“#{product.vendor}”) and the studio the title names (“#{named}”) are not the same" : "The product has no vendor to check the studio the title names (“#{named}”) against"
+        "#{differ}, so the app cannot tell whose listings to compare it with. Please decide yourself, or correct the vendor or the title in Shopify and read the shop's inventory again."
+      when "several_cards" then "More than one listing of the catalogue fits this title exactly. Choose the one this product is."
+      when "near_cards"
+        return "One listing fits this title exactly, but the catalogue also has a similar one of this studio, another version, edition or scale perhaps. Choose the one this product is." if verdict.fitting.any?
+
+        "The catalogue has a listing of this studio that shares part of this product's title, but the two titles do not say the same: it may be this figure, or another version, edition or scale of it. " \
+          "Open the listing, compare, and choose."
+      when "card_for_several"
+        "The listing that fits this title also fits another product of the shop (#{verdict.others.map { |other| "“#{other.title}”" }.to_sentence}). A listing belongs to one product only: choose it for the right one, and for the other say that the supplier no longer lists it, or leave it out."
+      when "card_taken"
+        owner = verdict.owner(verdict.candidates.first)
+        "The listing that fits this title already belongs to #{product_words(owner)}: #{owner.by == 'import' ? 'the import linked it' : 'it was chosen for that product'}. If this is a second product of the same figure, leave it out."
+      when "card_missed"
+        "One listing fits this title, but it may have been taken down: the latest complete reading of the catalogue did not find it, or its page is gone. " \
+          "Open the listing. If it is there, choose it; if it is gone, say that the supplier no longer lists it; or wait for the next complete reading of the catalogue."
+      when "name_alike"
+        "The catalogue has a listing of this studio whose name is written almost like this product's: one letter differs, or a long vowel (“o” and “ou”). It may be the same figure. Open the listing, compare, and choose."
+      when "studio_alike"
+        "The catalogue has a listing that shares part of this product's title, and its studio is written almost like “#{product.vendor}”, or stands in another place of the title. " \
+          "It may be the same studio. Open the listing, compare, and choose."
+      when "title_order"
+        "A listing of this studio names “#{verdict.franchise}”, which this title has at the beginning, where the franchise belongs. Perhaps the title has the figure and the franchise the wrong way round. " \
+          "Open the listing, compare, and choose."
+      when "unnamed_card"
+        "The catalogue has a listing whose title does not say in Latin letters which figure it shows, so it could be this one. Open the listing, look at its picture, and choose."
+      when "studio_unknown"
+        "The catalogue has never shown a listing under the studio name “#{product.vendor}”. Either the supplier removed everything of this studio, or it writes the name differently. " \
+          "If you know that the supplier no longer lists this figure, say so. If you are not sure, leave it undecided."
+      when "new_in_shop"
+        first = product.first_read_at ? safe_join([ "was first read from the shop ", timestamp(product.first_read_at), ", after" ]) : "was not in a reading of the shop before"
+        safe_join([ "This product ", first, " the catalogue's two readings began. Its listing may be so new that those readings could not find it, so the app does not call it “no longer listed”. " \
+                                            "Decide yourself, or wait for the next two complete readings of the catalogue." ])
+      end
+    end
+  end
+end

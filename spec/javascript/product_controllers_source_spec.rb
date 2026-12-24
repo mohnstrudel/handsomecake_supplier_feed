@@ -166,10 +166,14 @@ RSpec.describe "The controllers of the product page" do
     expect(body("refresh", "changed(event)")).to eq('event.target.form?.setAttribute("data-changed", "")')
     # The filter form of "Shop inventory" says so, and the page "Franchises" for the forms of its rows, while an entry is being
     # created and the card reloads (#115): a category being chosen in another row must not be reset by the reload.
+    # The list of "Shop inventory" says so for the choices of its rows (#51): they are fields of the form "decisions", chosen and never
+    # typed, and a reading under way must not reload them away.
     views = Dir[Rails.root.join("app/views/admin/**/*.erb")].select { |path| File.read(path).include?("refresh#") }.sort
-    expect(views.map { |path| Pathname(path).relative_path_from(Rails.root).to_s }).to eq(%w[app/views/admin/franchises/index.html.erb app/views/admin/shop_inventory/_filters.html.erb])
-    views.each { |view| expect(File.read(view).scan(/[\w>-]+refresh#\w+/)).to eq(%w[input->refresh#changed change->refresh#changed]) }
-    expect(File.read(views.last)).to include("method: :get")
+    expect(views.map { |path| Pathname(path).relative_path_from(Rails.root).to_s })
+      .to eq(%w[app/views/admin/franchises/index.html.erb app/views/admin/shop_inventory/_filters.html.erb app/views/admin/shop_inventory/_list.html.erb])
+    views.first(2).each { |view| expect(File.read(view).scan(/[\w>-]+refresh#\w+/)).to eq(%w[input->refresh#changed change->refresh#changed]) }
+    expect(File.read(views.last).scan(/[\w>-]+refresh#\w+/)).to eq(%w[change->refresh#changed])
+    expect(File.read(views[1])).to include("method: :get")
   end
 
   it "copies a text the server wrote and shows the word the server wrote" do

@@ -38,7 +38,8 @@ RSpec.describe Admin::InventoryList do
   it "numbers each tab by what a click on it lists" do
     counts = list.tab_counts
 
-    expect([ list.total, counts ]).to eq([ 6, { "older" => 5, "kept" => 1, "without_stock" => 3 } ])
+    # No catalogue is compared with here: every older product the import does not know is "not clear" (spec/services/older_products/classes_spec.rb has the classes).
+    expect([ list.total, counts ]).to eq([ 6, { "older" => 5, "still_listed" => 0, "no_longer_listed" => 0, "not_clear" => 4, "left_out" => 0, "not_suppliers" => 0, "kept" => 1, "without_stock" => 3 } ])
     described_class::TAB_WORDS.each_key do |tab|
       chosen = list(tab: tab)
       expect([ tab, names(chosen).size, chosen.size ]).to eq([ tab, counts.fetch(tab), counts.fetch(tab) ])
@@ -51,9 +52,9 @@ RSpec.describe Admin::InventoryList do
   it "counts a tab within every other filter that is set" do
     filtered = list(vendor: "other works", tab: "kept")
 
-    expect([ filtered.total, filtered.tab_counts ]).to eq([ 2, { "older" => 2, "kept" => 0, "without_stock" => 2 } ])
+    expect([ filtered.total, filtered.tab_counts.slice("older", "not_clear", "kept", "without_stock") ]).to eq([ 2, { "older" => 2, "not_clear" => 2, "kept" => 0, "without_stock" => 2 } ])
     expect(names(filtered)).to eq([])
-    expect(list(offer: "yes").tab_counts).to eq("older" => 3, "kept" => 1, "without_stock" => 1)
+    expect(list(offer: "yes").tab_counts.slice("older", "not_clear", "kept", "without_stock")).to eq("older" => 3, "not_clear" => 2, "kept" => 1, "without_stock" => 1)
   end
 
   it "marks the variants whose stock the import keeps, and tells them from those it only knows" do
@@ -232,6 +233,7 @@ RSpec.describe Admin::InventoryList do
 
     expect(list.page(nil).count { |group| group.link }).to eq(6)
     expect([ many, few ]).to eq([ few, few ])
-    expect(few).to be <= 20
+    # 20 for the list as it was, and what the comparison reads once for all products: the products, the links, the first readings, the supplier and its walks, the words of people.
+    expect(few).to be <= 28
   end
 end

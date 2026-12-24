@@ -1,0 +1,77 @@
+<% content_for :title, "Vendors · Shop inventory" %>
+<%# The vendors' page of "Shop inventory" (#51; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): the vendors of the shop's older products,
+    each with a tick where its products are not this supplier's, and one save. Every row is Admin::InventoryList#vendors; the page reads the database only. Only a
+    person ticks: nothing is preselected that was not saved before. %>
+<%
+  catalogue = @list.comparison.catalogue
+  th = "px-2 py-2 font-medium first:pl-4 last:pr-4"
+  td = "max-sm:block sm:px-2 sm:py-2 sm:first:pl-4 sm:last:pr-4"
+%>
+<%= render layout: "admin/shared/page_header", locals: {
+      title: "Vendors",
+      note: "The vendors of the shop's older products. Nearly all of them are studios whose figures come from this supplier. Tick the few that are not: their products are then not compared, appear under “Not this supplier's”, and no later step touches them."
+    } do %>
+  <%= link_to "Back to Shop inventory", admin_shop_inventory_path, class: "btn btn-secondary" %>
+<% end %>
+
+<% if @list.reading.nil? %>
+  <section class="card mt-5 px-4 py-6 text-sm text-ink" id="vendors">
+    <p>The shop's inventory was not read yet, so there is no vendor to show. Open <%= link_to "Shop inventory", admin_shop_inventory_path, class: "underline" %> and press “Read the shop's inventory” first.</p>
+  </section>
+<% else %>
+  <section class="card mt-5" id="vendors">
+    <h2 class="card-title">Which vendors are not this supplier's</h2>
+    <div class="space-y-2 px-4 pb-3 text-sm text-ink">
+      <p>The shop as it was read <%= timestamp(@list.reading.finished_at) %>.
+        <% if catalogue.basis? %>The column “On the catalogue” says how many listings the supplier's catalogue shows whose title begins with the vendor's name, as it was read completely <%= timestamp(catalogue.older.completed_at) %> and <%= timestamp(catalogue.newer.completed_at) %>.
+        <% else %>The supplier's catalogue has not been read completely twice in the last <%= CatalogWalk::CURRENT_FOR.in_days.to_i %> days, so the column “On the catalogue” cannot say how many listings it shows of a vendor.<% end %></p>
+      <p class="text-muted">A vendor the catalogue shows nothing of is not necessarily another supplier's: the supplier may have removed its listings, or may write the studio's name differently. Tick a vendor only when you know its products come from somewhere else.
+        Your tick is saved with your name and the time, and it stays until you remove it; the app never sets or removes one by itself.</p>
+    </div>
+    <% if @vendors.any? %>
+      <%= form_with url: admin_shop_inventory_vendors_path, method: :patch, id: "vendors-form" do |form| %>
+        <table class="min-w-full text-sm max-sm:block" role="table" aria-label="Vendors of the shop's older products">
+          <thead class="text-left text-xs uppercase tracking-wide text-muted max-sm:sr-only" role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col" class="<%= th %>">Vendor</th>
+              <th role="columnheader" scope="col" class="<%= th %> text-right">Older products</th>
+              <th role="columnheader" scope="col" class="<%= th %>">On the catalogue</th>
+              <th role="columnheader" scope="col" class="<%= th %>">Not this supplier's</th>
+            </tr>
+          </thead>
+          <tbody class="text-ink max-sm:block" role="rowgroup">
+            <% @vendors.each_with_index do |vendor, index| %>
+              <tr class="border-t border-line align-top max-sm:block max-sm:space-y-1 max-sm:px-4 max-sm:py-3" role="row" data-vendor="<%= vendor.name %>">
+                <th role="rowheader" scope="row" class="<%= td %> text-left font-medium">
+                  <% if vendor.name.present? %><%= link_to vendor.name, admin_shop_inventory_path(tab: "older", vendor: vendor.name, anchor: "list"), class: "underline" %><% else %><span class="text-muted">(products without a vendor)</span><% end %>
+                </th>
+                <td role="cell" class="<%= td %> tabular-nums sm:text-right" data-cell="products"><%= number_with_delimiter(vendor.products) %><span class="sm:hidden"> older <%= "product".pluralize(vendor.products) %></span></td>
+                <td role="cell" class="<%= td %>" data-cell="catalogue">
+                  <% if vendor.cards.nil? %><span class="text-muted">not known yet</span>
+                  <% elsif vendor.cards.positive? %><%= pluralize(number_with_delimiter(vendor.cards), "listing") %>
+                  <% elsif vendor.known %>none now; it showed some before
+                  <% else %><%= badge "nothing under this name", :warn %>
+                  <% end %>
+                </td>
+                <td role="cell" class="<%= td %>" data-cell="word">
+                  <%= hidden_field_tag "vendors[#{index}][name]", vendor.name, id: nil %>
+                  <%= hidden_field_tag "vendors[#{index}][was]", ("1" if vendor.not_suppliers?), id: nil %>
+                  <label class="inline-flex items-center gap-2"><%= check_box_tag "vendors[#{index}][not_suppliers]", "1", vendor.not_suppliers?, id: nil %> <span>not this supplier's<span class="sr-only">: <%= vendor.name.presence || "products without a vendor" %></span></span></label>
+                  <% if vendor.decision %>
+                    <span class="mt-0.5 block text-xs text-muted"><%= vendor.not_suppliers? ? "ticked" : "tick removed" %> by <%= said_by(vendor.decision) %></span>
+                  <% end %>
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3">
+          <%= form.submit "Save the vendors", name: nil, class: "btn btn-primary" %>
+          <p class="text-sm text-muted">Nothing is written to the shop. A tick holds from the moment it is saved.</p>
+        </div>
+      <% end %>
+    <% else %>
+      <p class="px-4 pb-4 text-sm text-muted">The reading has no older product, so there is no vendor to decide about.</p>
+    <% end %>
+  </section>
+<% end %>

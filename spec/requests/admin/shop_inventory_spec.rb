@@ -268,8 +268,12 @@ RSpec.describe "Admin shop inventory", type: :request do
 
       expect(tabs).to eq(
         "All 5" => "/admin/shop_inventory?vendor=Example", "Older products 3" => "/admin/shop_inventory?tab=older&vendor=Example",
+        "Still listed 0" => "/admin/shop_inventory?tab=still_listed&vendor=Example", "No longer listed 0" => "/admin/shop_inventory?tab=no_longer_listed&vendor=Example",
+        "Not clear 2" => "/admin/shop_inventory?tab=not_clear&vendor=Example", "Left out 0" => "/admin/shop_inventory?tab=left_out&vendor=Example",
+        "Not this supplier's 0" => "/admin/shop_inventory?tab=not_suppliers&vendor=Example",
         "Stock kept by the import 2" => "/admin/shop_inventory?tab=kept&vendor=Example", "Sells without stock 0" => "/admin/shop_inventory?tab=without_stock&vendor=Example"
       )
+      expect(tabs.keys.first(8)).to eq([ "All 5", "Older products 3", "Still listed 0", "No longer listed 0", "Not clear 2", "Left out 0", "Not this supplier's 0", "Stock kept by the import 2" ])
       tabs.each do |words, address|
         get address
         expect(titles.size).to eq(words[/\d+\z/].to_i), words

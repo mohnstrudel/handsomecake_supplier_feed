@@ -99,13 +99,16 @@ class CatalogWalk < ApplicationRecord
     # that walk began, which neither of the two nor anything since has seen,
     # is "not on the catalogue" (CatalogCard.absent?); without the two, that
     # is said of nothing.
-    def absence_basis(supplier, now: Time.current)
+    def absence_basis(supplier, now: Time.current) = absence_walks(supplier, now: now)&.last
+
+    # The two walks of the basis, the later one first; nil without a basis.
+    def absence_walks(supplier, now: Time.current)
       bearing = current(now).where(supplier_id: supplier.id).where.not(stated_total: nil).where(cards_not_kept: 0)
       latest = bearing.order(completed_at: :desc, id: :desc).first
       return nil if latest.nil?
 
       together = bearing.where(start_url: latest.start_url).order(completed_at: :desc, id: :desc).limit(WALKS_FOR_ABSENCE).to_a
-      together.last if together.size == WALKS_FOR_ABSENCE
+      together if together.size == WALKS_FOR_ABSENCE
     end
   end
 

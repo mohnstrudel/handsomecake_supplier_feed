@@ -1,0 +1,72 @@
+<%# locals: (group:, deciding:, twice: false) -%>
+<%# What the comparison says of one older product (OlderProducts::Classes::Verdict): its class and why. Under one of the comparison's tabs (deciding) also the
+    listings of the catalogue beside it and what a person can choose for it; under another tab a link to the product under its class's tab. The choices are fields
+    of the page's one form (form="decisions"); nothing is preselected but "not decided" and "keep it as it is", which save nothing. A listing's picture and address
+    are the supplier's, as its card stored them (rule 5). A listing that belongs to another product cannot be chosen: its place says whose it is. twice: the last save
+    left this product alone, because its listing was chosen for another product in the same save. -%>
+<%
+  verdict = group.verdict
+  number = verdict.product.id[/\d+\z/]
+  name = "choice[#{number}]"
+  choice = "inline-flex items-start gap-2"
+  cards = verdict.klass == "still_listed" ? [ verdict.card ].compact : verdict.candidates
+  cards = [] unless deciding
+  choosing = deciding && verdict.klass == "not_clear"
+  open = choosing && !(verdict.reason == "no_basis" && verdict.decision)
+%>
+<div class="space-y-2" data-verdict="<%= verdict.klass %>" data-reason="<%= verdict.reason %>">
+  <p><%= older_class_badge(verdict.klass) %> <span data-cell="why"><%= older_reason(verdict) %></span>
+    <% unless deciding || verdict.klass == "not_suppliers" %>
+      <%= link_to verdict.klass == "not_clear" ? "Decide on this product" : "Show this product under “#{Admin::InventoryList::CLASS_WORDS.fetch(verdict.klass)}”",
+                  admin_shop_inventory_path(tab: verdict.klass, q: group.handle, anchor: "list"), class: "underline" %>
+    <% end %></p>
+
+  <% if twice %>
+    <p class="note note-review" data-cell="twice">Not saved: you chose the same listing for this product and for another one. A listing belongs to one product only. Choose it for the right one, and something else for the other.</p>
+  <% end %>
+
+  <% if cards.any? %>
+    <ul class="space-y-2" aria-label="Listings of the supplier's catalogue">
+      <% cards.each do |card| %>
+        <li class="flex items-start gap-3" data-card="<%= card.external_id %>">
+          <%= render "admin/shared/thumbnail", url: card.thumbnail_url %>
+          <span class="min-w-0">
+            <span class="block font-medium"><%= external_link(card.title.presence || "Listing #{card.external_id}", card.url, class: "underline") %></span>
+            <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+              <% if verdict.fitting.include?(card.external_id) %><%= badge "fits the whole title", :good %><% end %>
+              <% if verdict.unseen.include?(card.external_id) %><%= badge "new", :warn %><% end %>
+              <% if card_state(card).present? %><span><%= card_state(card) %></span><% end %>
+              <span>last seen on the catalogue <%= timestamp(card.last_seen_at) %></span>
+              <% if verdict.basis && group.verdict.classes.catalogue.page_only?(card) %><span>its page could still be opened <%= timestamp(card.page_read_at) %></span><% end %>
+            </span>
+            <% if choosing && (owner = verdict.owner(card)) %>
+              <span class="mt-1 block" data-cell="owner"><%= owner_words(owner) %></span>
+            <% elsif choosing && verdict.basis %>
+              <label class="<%= choice %> mt-1"><%= radio_button_tag name, "card:#{card.external_id}", false, id: nil, form: "decisions", class: "mt-1" %> It is this listing</label>
+            <% end %>
+          </span>
+        </li>
+      <% end %>
+    </ul>
+  <% elsif choosing && verdict.basis %>
+    <p class="text-muted">The catalogue shows no listing of this studio that has a word of the figure's name.</p>
+  <% end %>
+
+  <% if deciding && verdict.klass != "not_suppliers" %>
+    <fieldset class="flex flex-col gap-1">
+      <legend class="sr-only">Your decision for <%= verdict.product.title %></legend>
+      <%= hidden_field_tag "seen[#{number}]", verdict.signature, id: nil, form: "decisions" %>
+      <% if choosing && verdict.basis %>
+        <label class="<%= choice %>"><%= radio_button_tag name, "none", false, id: nil, form: "decisions", class: "mt-1" %> <%= { 0 => "The supplier no longer lists it", 1 => "It is not this listing: the supplier no longer lists it" }.fetch(cards.size, "It is none of these: the supplier no longer lists it") %></label>
+      <% end %>
+      <% unless verdict.klass == "left_out" %>
+        <label class="<%= choice %>"><%= radio_button_tag name, "left_out", false, id: nil, form: "decisions", class: "mt-1" %> Leave it out: no later step touches it until I take that back</label>
+      <% end %>
+      <% if verdict.decision %>
+        <label class="<%= choice %>"><%= radio_button_tag name, "take_back", false, id: nil, form: "decisions", class: "mt-1" %>
+          <%= verdict.klass == "left_out" ? "Take it back: compare this product again" : "Take the decision back: let the app compare again" %></label>
+      <% end %>
+      <label class="<%= choice %>"><%= radio_button_tag name, "", true, id: nil, form: "decisions", class: "mt-1" %> <%= open ? "Not decided yet" : "Keep it as it is" %></label>
+    </fieldset>
+  <% end %>
+</div>
