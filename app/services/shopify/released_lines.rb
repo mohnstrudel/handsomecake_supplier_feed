@@ -82,6 +82,8 @@ module Shopify
     LISTED = /\A(?:#{PLURAL}|version|variante?|edition|édition)\s*[:：]?\z/i
     LISTS = /\A(?=.*(?<![[:alnum:]])(?:#{PLURAL})(?![[:alnum:]]))\S+(?:\s+\S+){0,3}\z/i
     WORDS = "version|ver|variante?|type?|option|edition|édition|style|ausführung|modell?|modèle|set".freeze
+    # What a line that begins with the article "A" ends in: "A Dragon Ball statue".
+    THING = /\s(?:statue|figure|figurine|bust|diorama|sculpture)\z/i
     AND = "&|\\+|/|and|or|und|oder|et|ou".freeze
     BULLET = "[•·▪◦*‣►▶→✔✓#–—-]".freeze
     # "30 (A) x 20 (B) x 10 (C)": the letters of a size, not of versions.
@@ -126,11 +128,9 @@ module Shopify
         end
       end
 
-      # Whether a reader of the text finds what each letter stands for.
-      def explains?(html, letters)
-        lines = visible(html)
-        letters.all? { |letter| lines.any? { |line| line.match?(/\A#{letter}: \S/) } }
-      end
+      # The letters a reader of the text finds explained, and whether these are.
+      def letters_explained(html) = visible(html).filter_map { |line| line[/\A([A-Z]): \S/, 1] }.uniq.sort
+      def explains?(html, letters) = (letters - letters_explained(html)).empty?
 
       # Whether the text names one of the labels, or lists versions, in any
       # form: in doubt it does, and is left alone (each form has its example
@@ -176,13 +176,16 @@ module Shopify
 
       # "B Yoo" begins a line of its own: no sentence does. "A Kim" may be
       # one ("A statue of resin"): it names where another letter begins a
-      # line too, or where the line is short and is no sentence.
+      # line too, or where the line is short and is no sentence. "A Dragon
+      # Ball statue" is one where the product has other letters: a list of
+      # versions would have a line for those too.
       def begins?(lines, label, labels)
         own = lines.select { |line| line.match?(/\A(?:#{BULLET}\s*)*#{label}\s+\S/) }
         return own.any? unless label == "A"
 
-        own.any? { |line| line.split.size <= 4 && line.match?(/\bA\s+\p{Lu}/) && !line.match?(/[.!?]\z/) } ||
-          (own.any? && (labels - [ label ]).grep(/\A[A-Z]\z/).any? { |other| begins?(lines, other, labels - [ label ]) })
+        others = (labels - [ label ]).grep(/\A[A-Z]\z/)
+        own.any? { |line| line.split.size <= 4 && line.match?(/\bA\s+\p{Lu}/) && !line.match?(/[.!?]\z/) && !(others.any? && line.match?(THING)) } ||
+          (own.any? && others.any? { |other| begins?(lines, other, labels - [ label ]) })
       end
 
       def named(label)
@@ -213,18 +216,18 @@ module Shopify
     end
 
     def call
-      return lapsed unless @release.holds?
-
+      holds = @release.holds?
+      lapsed unless holds
       english = read_description
       # Without a text there is nothing to add to: the completion puts the
       # prepared description there, as for every product, lines included.
-      return found(complete: false, explained: false, lacking: false) if Completion.empty_text?(english)
+      return found(complete: false, letters: [], lacking: false, lapsed: !holds) if Completion.empty_text?(english)
 
       others = translated
       @release.seen!(there = blocks_there(english, others))
       found(
-        **of_texts(english, others), now: english, complete: there.size == own(others).size + 1,
-        explained: { PRIMARY => english, **own(others).transform_values { |texts| texts.first.value } }.values.all? { |text| self.class.explains?(text, labels.grep(/\A[A-Z]\z/)) },
+        **(holds ? of_texts(english, others) : {}), now: english, lapsed: !holds, complete: there.size == own(others).size + 1,
+        letters: [ english, *own(others).values.map { |texts| texts.first.value } ].map { |text| self.class.letters_explained(text) }.reduce(:&),
         lacking: ([ PRIMARY, *own(others).keys ] - there).any? { |language| @release.done[language] != Imports::VersionLineRelease::THERE }
       )
     end
@@ -240,31 +243,36 @@ module Shopify
     private
 
     def id = @prepared.shop_product.shopify_product_id
-    def lines(language) = @release.lines.fetch(language)
+    # As they were released: where the release holds, those there are now.
+    def lines(language) = @release.released_lines.fetch(language)
     def labels = lines(PRIMARY).map(&:first)
     def names?(text) = self.class.names?(text, labels)
     def language_name(locale) = PreparedVersionLine::LANGUAGES.fetch(locale) { locale == PRIMARY ? "English" : locale }
 
     # The other languages the app has lines in.
-    def own(others) = others.slice(*@release.lines.keys)
+    def own(others) = others.slice(*@release.released_lines.keys)
 
     def blocks_there(english, others)
       { PRIMARY => english, **own(others).transform_values { |texts| texts.first.value } }.select { |language, text| self.class.block?(text, language, lines(language)) }.keys
     end
 
     # The result, and beside the release what the page and the filter say of it.
-    def found(complete:, explained:, lacking:, texts: {}, now: nil)
-      @release.found!(complete: complete, explained: explained, lacking: lacking, problems: @problems.map { |problem| problem.to_h.stringify_keys.slice("code", "detail") })
+    def found(complete:, letters:, lacking:, lapsed:, texts: {}, now: nil)
+      @release.found!(letters: letters, complete: complete, lacking: lacking, problems: @problems.map { |problem| problem.to_h.stringify_keys.slice("code", "detail") })
       Result.new(
         texts: texts.to_h { |language, text| [ language, with_lines(text, language) ] }, added: texts.to_h { |language, _| [ language, lines(language) ] },
-        before: texts, problems: @problems, now: now, lacking: lacking
+        before: texts, problems: @problems, now: now, lacking: lacking, lapsed: lapsed
       )
     end
 
+    # Nothing is added under a release that does not hold; whether the shop
+    # has the lines is still read there.
     def lapsed
-      why = @release.same? ? @release.refusal : "They changed after they were released."
+      why = if !@release.same_product? then "The product was linked to another product of the shop after they were released."
+      elsif @release.same? then @release.refusal
+      else "They changed after they were released."
+      end
       note("version_lines_release_outdated", "The released lines of the letters are not added: #{why}")
-      Result.new(problems: @problems, lacking: !@release.complete?, lapsed: true)
     end
 
     # { texts: { language => the shop's text the block goes behind } }.
@@ -338,7 +346,7 @@ module Shopify
     def refusal_of(locale, found)
       name = language_name(locale)
       text = found.first
-      return "the shop has the description in \"#{locale}\" too, and the app has no lines in it. That text would be outdated." unless @release.lines.key?(locale)
+      return "the shop has the description in \"#{locale}\" too, and the app has no lines in it. That text would be outdated." unless @release.released_lines.key?(locale)
       return "the shop has more than one #{name} text of the description." unless found.one?
       return "the shop's #{name} text is outdated already: it belongs to an earlier English one. Bring it up to date in Shopify first." if text.outdated
       return nil if self.class.block?(text.value, locale, lines(locale))

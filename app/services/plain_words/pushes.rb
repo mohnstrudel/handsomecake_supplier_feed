@@ -371,7 +371,12 @@ module PlainWords
     end
 
     def lines_no_longer_released(_) = say("The lines of the letters are no longer released, so nothing was written.", "Look at them under \"What the letters stand for\" and release them again. #{@c.again_and_write}")
-    def version_lines_release_outdated(_) = say("The lines of the letters changed after they were released, or they cannot be sent now, so none is added.", "Look at them under \"What the letters stand for\" and release them again.")
+    def version_lines_release_outdated(details)
+      return say("This product was linked to another product of the shop after the lines of the letters were released, so none is added.", "Look at them under \"What the letters stand for\" and release them again.") if details.any? { |detail| detail.include?("linked to another product") }
+
+      say("The lines of the letters changed after they were released, or they cannot be sent now, so none is added.", "Look at them under \"What the letters stand for\" and release them again.")
+    end
+
     def version_lines_not_confirmed(_) = say("The lines of the letters are left out: only a push from this page adds them.")
     def description_changed_in_shop(_) = say("Somebody changed the description in the shop after the dry run, so nothing was written.", @c.again_and_write)
     def description_rewritten(_) = say("The shop changed the form of the description when it saved it. Its words are the same.")

@@ -5,9 +5,9 @@ module Admin
   # filter "Letters not explained in the shop" of Shop import. The one
   # reader of it: the rows and the numbers on the tabs take the same IDs.
   #
-  # It reads the database and asks nobody. Where a person released the lines,
-  # the last reading of the shop says it, of every language the shop has the
-  # description in (Imports::VersionLineRelease#found). Else it is known from
+  # It reads the database and asks nobody. Where a person released the lines
+  # once, the last reading of the shop says it, of every language the shop has
+  # the description in (Imports::VersionLineRelease#letters_read). Else it is known from
   # what the app sent last (ShopPush#steps). A text that only names a letter
   # somehow does not explain it, and the product stays in the list; a
   # description nobody but the shop knows is not explained as far as the app
@@ -39,8 +39,8 @@ module Admin
 
     # Whether every description the shop is known to have says what each letter stands for.
     def explained?(prepared)
-      read = prepared.version_lines_release.to_h
-      return read["found"]["explained"] if read["shop_product"] == prepared.shop_product.shopify_product_id && read["found"].to_h.key?("explained")
+      read = Imports::VersionLineRelease.new(prepared).letters_read
+      return (letters(prepared) - read).empty? if read
 
       texts = sent[[ prepared.id, prepared.shop_product.shopify_product_id ]] or return false
       texts.key?(PRIMARY) && texts.values.all? { |text| text.present? && Shopify::ReleasedLines.explains?(text, letters(prepared)) }

@@ -830,8 +830,12 @@ person released ([`IMPORT.md`](IMPORT.md), "Products the shop has"):
   language that counts never gets the block again under this release, whoever
   took it out (`version_lines_removed`): the release is taken back and given
   anew for that. A first release starts with what the creation or a completion
-  had sent. The same column keeps what the last reading found ("found"): the
-  panel and the filter of Shop import read it.
+  had sent. Where the app was killed
+  between the English text and the other languages, that push left no record:
+  the next one does not touch those texts, which the shop calls outdated, and
+  names each with the lines a person adds in Shopify. The same column keeps what the
+  last reading found ("found", for the panel) and which letters the shop's text
+  explained ("read", for the filter of Shop import, which outlives the release).
 * *Every language or none.* Shopify keeps the translations of a text that
   changed and marks them as outdated (`Translation.outdated`; a translation is
   registered against the digest of the text it is of). So right after the

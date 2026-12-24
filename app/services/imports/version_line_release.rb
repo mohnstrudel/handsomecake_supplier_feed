@@ -19,7 +19,12 @@ module Imports
   # a new release begins without them):
   #
   #   release.done       # => { "en" => "there", "de" => "sent" }: the app sent the block, or a reading saw it. Not added there again
-  #   release.found      # => { "complete" => …, "explained" => …, "lacking" => …, "problems" => […] }: the last reading, {} before one
+  #   release.found      # => { "complete" => …, "lacking" => …, "problems" => […] }: the last reading, {} before one
+  #   release.letters_read  # => ["A", "B"]: the letters the shop's text explained when it was last read; nil before one
+  #
+  # The last of them is about the shop's text and not about the release: it
+  # stays when the release is taken back or given anew. All of them count
+  # for the product of the shop they were found at, and for no other.
   class VersionLineRelease
     SENT = "sent".freeze
     THERE = "there".freeze
@@ -34,16 +39,26 @@ module Imports
     # What a page shows and a form carries, so that a person releases what they saw.
     def digest = Fingerprint.digest(lines)
 
-    def released? = record.present?
+    def released? = record["at"].present?
     def by = record["by"]
     def at = record["at"] && Time.iso8601(record["at"])
 
     # What the decision stores. done: the languages the app sent exactly
     # these lines in before any release (Shopify::ReleasedLines.sent_before).
-    def to_record(by:, at:, done: {}) = { "by" => by, "at" => at.utc.iso8601(6), "shop_product" => @prepared.shop_product.shopify_product_id, "lines" => lines, "done" => done.presence }.compact
+    def to_record(by:, at:, done: {}) = { "by" => by, "at" => at.utc.iso8601(6), "shop_product" => @prepared.shop_product.shopify_product_id, "lines" => lines, "done" => done.presence, "read" => record["read"] }.compact
 
-    def done = record["done"].to_h
-    def found = record["found"].to_h
+    # What stays of the column when the release is taken back.
+    def kept = record.slice("read").presence
+
+    # The lines a person released, whatever they are by now.
+    def released_lines = record["lines"].to_h
+
+    def done = same_product? ? record["done"].to_h : {}
+    def found = record["found"].to_h.then { |facts| facts["shop_product"] == shop_product ? facts : {} }
+    def letters_read = record["read"].to_h.then { |read| read["letters"] if read["shop_product"] == shop_product }
+
+    # Whether the block was sent and no reading said yet what became of it.
+    def unseen? = done.value?(SENT)
     def complete? = found["complete"] == true
 
     # Right before the block is sent, so that a lost answer counts. Returns
@@ -55,20 +70,27 @@ module Imports
 
     # A reading of the shop saw the block there.
     def seen!(languages)
+      return unless same_product?
+
       more = languages.reject { |language| done[language] == THERE }
       write("done" => done.merge(more.index_with(THERE))) if more.any?
     end
 
-    # What a reading of the shop says of the released lines as a whole.
-    def found!(**facts)
-      facts = facts.stringify_keys
-      write("found" => facts) unless found == facts
+    # What a reading of the shop says of the released lines as a whole, and
+    # which letters its text explains in every language.
+    def found!(letters:, **facts)
+      facts = { "found" => facts.stringify_keys.merge("shop_product" => shop_product), "read" => { "shop_product" => shop_product, "letters" => letters } }
+      write(facts) unless record.slice("found", "read") == facts
     end
+
+    # A push wrote another description: what was read of the one before is over.
+    def forget_reading! = (@prepared.update_columns(version_lines_release: record.except("read").presence) if record.key?("read"))
 
     def holds? = released? && same? && refusal.nil?
 
     # Whether the released lines are those there are now, for the shop's product it is linked to now.
-    def same? = record["lines"] == lines && record["shop_product"] == @prepared.shop_product&.shopify_product_id
+    def same? = record["lines"] == lines && same_product?
+    def same_product? = record["shop_product"] == shop_product
 
     # Why nothing may be released, and nothing released may be written, now.
     def refusal
@@ -80,6 +102,7 @@ module Imports
     private
 
     def record = @prepared.version_lines_release.to_h
+    def shop_product = @prepared.shop_product&.shopify_product_id
 
     # Facts beside the release that stands, never beside another one: the
     # row is read again. Nothing of the product itself changes.

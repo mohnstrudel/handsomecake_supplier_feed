@@ -632,7 +632,9 @@ module Shopify
     # What the shop shows of the lines after the write: every text as it was
     # sent, the shop's own words in front as they were, and no language outdated.
     def lines_after_write
-      # What the shop has now is written down beside the release, for the page and the filter.
+      # What the shop has now is written down beside the release, for the page
+      # and the filter; without a release nobody reads it, and what was read before is over.
+      Imports::VersionLineRelease.new(@prepared).forget_reading! if @lines.nil? && sent_description?
       ReleasedLines.call(@prepared, client: @client, references: references) if @lines && (@lines.pending? || sent_description?)
       return [] unless @lines&.pending?
 

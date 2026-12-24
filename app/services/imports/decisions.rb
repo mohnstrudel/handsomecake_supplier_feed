@@ -182,12 +182,14 @@ module Imports
       end
     end
 
-    # Takes the release back. What a push added to the shop stays there.
+    # Takes the release back. What a push added to the shop stays there, and
+    # so does what the last reading found in the shop's text.
     def withdraw_version_lines
       change("withdraw_version_lines") do
-        next nil if @prepared.version_lines_release.nil?
+        release = VersionLineRelease.new(@prepared)
+        next nil unless release.released?
 
-        @prepared.update_columns(version_lines_release: nil, updated_at: Time.current)
+        @prepared.update_columns(version_lines_release: release.kept, updated_at: Time.current)
         {}
       end
     end

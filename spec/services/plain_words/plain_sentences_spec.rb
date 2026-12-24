@@ -82,6 +82,12 @@ RSpec.describe PlainWords do
     end
   end
 
+  it "says that another product was linked, where the released lines themselves did not change" do
+    entry = { "code" => "version_lines_release_outdated", "detail" => "The released lines of the letters are not added: The product was linked to another product of the shop after they were released." }
+
+    expect(said(PlainWords::Pushes.call([ entry ], prepared: prepared).first)).to start_with("This product was linked to another product of the shop after").and end_with("release them again.")
+  end
+
   it "sends nobody to a push for lines no push can add" do
     lines = { "code" => "draft_incomplete", "detail" => "The draft still lacks version_lines, and no push can add them now: a note says why." }
     others = { "code" => "draft_incomplete", "detail" => "The draft still lacks media: push it first. A draft is activated once nothing is missing." }

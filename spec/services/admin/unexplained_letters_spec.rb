@@ -42,9 +42,9 @@ RSpec.describe Admin::UnexplainedLetters do
 
   it "takes what the last reading said of released lines before what was sent" do
     id = nil
-    [ { "explained" => false }, { "explained" => true } ].each do |found|
+    [ %w[A], %w[A B] ].each do |read|
       prepared = product(%w[A B]).tap { |one| push(one, block) }
-      prepared.update_columns(version_lines_release: { "at" => "x", "shop_product" => prepared.shop_product.shopify_product_id, "found" => found })
+      prepared.update_columns(version_lines_release: { "read" => { "shop_product" => prepared.shop_product.shopify_product_id, "letters" => read } })
       id ||= prepared.id
     end
 

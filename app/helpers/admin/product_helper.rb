@@ -225,6 +225,7 @@ module Admin
     # the shop found.
     def version_lines_release_state(release, prepared = nil)
       return "Not released: no push sends these lines." unless release.released?
+      return "This product was linked to another product of the shop after #{release.by} released the lines, so no push sends them. Look at them, then release them again." unless release.same_product?
       return "The lines changed after #{release.by} released them, so no push sends them. Look at them, then release them again." unless release.same?
       return "Released by #{release.by}, but no push sends them now: #{release.refusal}" if release.refusal
 
@@ -234,6 +235,8 @@ module Admin
       if why.any?
         return [ "Released by #{release.by}, but a push does not add #{release.done.value?(Imports::VersionLineRelease::THERE) ? 'them everywhere' : 'them'}.", *PlainWords::Pushes.call(why, prepared: prepared).flat_map { |finding| finding.sentences.map(&:to_s) } ].join(" ")
       end
+
+      return "Released by #{release.by}. The app sent them to the shop, but has not seen them there since. Press #{PlainWords::READ_SHOP}." if release.unseen?
 
       "Released by #{release.by}. A push from this page adds them, once you have seen the whole text of its dry run."
     end

@@ -147,6 +147,22 @@ RSpec.describe "Admin release of version lines", type: :request do
     expect(panel.text).not_to include("A push from this page adds them")
   end
 
+  it "says that lines were sent and not seen since, and that another product was linked" do
+    release!
+    record = prepared.reload.version_lines_release
+    # Stopped after the block was written down as sent, before any answer.
+    prepared.update_columns(version_lines_release: record.merge("done" => { "en" => "sent" }))
+    get tab
+    expect(panel.text).to include("The app sent them to the shop, but has not seen them there since. Press \"Read the shop (dry run)\".")
+    expect(panel.text).not_to include("adds them")
+
+    prepared.update_columns(version_lines_release: record.merge("shop_product" => "gid://shopify/Product/1"))
+    get tab
+    expect(panel.text).to include("linked to another product of the shop after anna@example.com released the lines")
+    expect(panel.text).not_to include("The lines changed")
+    expect(buttons).to include("Release these lines")
+  end
+
   it "has none of it for a product taken in for its stock alone" do
     prepared.update_columns(hold: "stock_only")
     get tab

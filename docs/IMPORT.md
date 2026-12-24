@@ -1807,8 +1807,9 @@ and a release, like every other.
 (`letters=unexplained`, `Admin::UnexplainedLetters`, the one reader of the
 rows and of the tabs' numbers): products of the shop with a lettered variant
 whose description there does not say what every letter stands for, as far as
-the app knows: from the last reading of a released product, in every language
-the shop has the description in, else from the last description the app sent
+the app knows: from the last reading of a product somebody released once, in
+every language the shop has the description in (also after the release was
+taken back or given anew, for the same product of the shop), else from the last description the app sent
 (one whose answer was lost counts where the shop was read afterwards, and one
 the shop did not show does not). A text that only names a letter somehow
 explains nothing: the product stays in the list. The shop is not asked for it,

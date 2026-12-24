@@ -537,7 +537,48 @@ RSpec.describe Shopify::ReleasedLines do
         shop.on("UpdateProduct") { raise Faraday::TimeoutError, "execution expired" }
         confirmed
 
-        expect(facts["found"]).to include("complete" => true, "explained" => true, "lacking" => false)
+        expect(facts["found"]).to include("complete" => true, "lacking" => false)
+        expect(explained?).to be(true)
+      end
+
+      it "keeps what the last reading found in the shop's text when the release is taken back or given anew, for that product alone" do
+        confirmed
+        shop.product["descriptionHtml"] = english
+        push
+        expect(explained?).to be(false)
+
+        decisions.withdraw_version_lines
+        expect(facts.keys).to eq(%w[read])
+        expect(explained?).to be(false)
+        release!
+        expect(facts["done"]).to be_nil
+        expect(explained?).to be(false)
+        expect(decisions.withdraw_version_lines).to be(true)
+        expect(decisions.withdraw_version_lines).to be_falsey
+
+        prepared.shop_product.update_columns(shopify_product_id: "gid://shopify/Product/1")
+        expect(Imports::VersionLineRelease.new(prepared.reload).letters_read).to be_nil
+      end
+
+      it "leaves the other languages to a person after a kill between the English text and them, and names their lines" do
+        shop.refuse("RegisterTranslations", "Try again")
+        confirmed
+        shop.accept("RegisterTranslations")
+        prepared.shop_pushes.where(dry_run: false).order(:id).last.delete
+        write = confirmed
+
+        expect(details(write)).to include("German description: it belongs to an earlier English one", "with these lines: A: Tokomaki; B: Sufolaki")
+        expect(texts).to eq(before.merge("en" => after["en"]))
+      end
+
+      it "forgets that reading once a push without a release writes a whole description" do
+        push
+        decisions.withdraw_version_lines
+        shop.product["descriptionHtml"] = ""
+        push(write: true)
+
+        expect(texts["en"]).to include("A: Tokomaki")
+        expect(facts).to be_nil
         expect(explained?).to be(true)
       end
 
@@ -564,6 +605,8 @@ RSpec.describe Shopify::ReleasedLines do
     end
 
     describe "an activation of a draft whose lines cannot be added" do
+      def facts_found = prepared.reload.version_lines_release["found"]
+
       it "is refused, with the sentence that says why, until the release is taken back" do
         describe_in_shop(before.merge("en" => "<p>Version A has a lamp.</p>"))
         checked = push(activate: true)
@@ -584,6 +627,26 @@ RSpec.describe Shopify::ReleasedLines do
 
         expect(checked.status).to eq("blocked")
         expect(codes(checked)).to include("draft_incomplete", "version_lines_release_outdated")
+      end
+
+      it "goes on where the shop has them from its creation, and the release lapsed before anything read it" do
+        describe_in_shop(after)
+        prepared.steps.where(name: "version_lines").update_all(input_fingerprint: nil)
+
+        expect(facts_found).to be_nil
+        expect(push(activate: true).status).to eq("planned")
+        expect(facts_found).to include("complete" => true)
+      end
+
+      it "says that another product was linked, and takes nothing found at the other one for it" do
+        confirmed
+        prepared.update_columns(version_lines_release: prepared.reload.version_lines_release.merge("shop_product" => "gid://shopify/Product/1", "done" => { "en" => "there" }))
+        describe_in_shop(before.merge("fr" => after["fr"]))
+        dry_run = push
+
+        expect(details(dry_run)).to include("linked to another product of the shop after they were released")
+        expect(prepared.reload.version_lines_release["done"]).to eq("en" => "there")
+        expect(push(activate: true).status).to eq("blocked")
       end
 
       it "goes on where the lines are in the shop and the release lapsed later" do
@@ -627,9 +690,15 @@ RSpec.describe Shopify::ReleasedLines do
       end
     end
 
+    it "counts \"A Dragon Ball statue\" where another letter has a line too, or where there is no other letter" do
+      expect(described_class.names?("<p>A Dragon Ball statue<br>B Yoo statue</p>", labels)).to be(true)
+      expect(described_class.names?("<p>A Dragon Ball statue</p>", %w[A])).to be(true)
+      expect(described_class.names?("<p>A Dragon Ball</p>", labels)).to be(true)
+    end
+
     [
       "<table><tr><td>Edition</td><td>300 pieces</td></tr></table>", "<dl><dt>Version</dt><dd>Limited</dd></dl>", "<p>A-grade paint.</p>", "<li>A-grade paint</li>", "<p>30 (A) x 20 (B)</p>",
-      "<p>30 cm (A) × 20.5 cm (B) × 10 cm (C)</p>", "<p>A statue of resin.</p>", "<p>A version of the tale.</p>", "<p>A Queen and her dragon stand on a rock.</p>", "<p>Vitamin B12</p>", "<p>Edition: 300</p>"
+      "<p>30 cm (A) × 20.5 cm (B) × 10 cm (C)</p>", "<p>A statue of resin.</p>", "<p>A version of the tale.</p>", "<p>A Queen and her dragon stand on a rock.</p>", "<p>Vitamin B12</p>", "<p>A Dragon Ball statue</p>", "<p>Edition: 300</p>"
     ].each do |html|
       it "does not count as naming: #{html}" do
         expect(described_class.names?(html, labels)).to be(false)
