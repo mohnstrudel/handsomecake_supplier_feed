@@ -89,6 +89,48 @@ RSpec.describe Imports::Automation::DraftCheck do
     end
   end
 
+  # The walk over the candidates reads these facts for all of them at once (#121, review): it says of each what the question about one product says.
+  it "says of every candidate in the walk what it says of the product alone" do
+    run = ImportRun.create!(stage: "drafts", status: "running", trigger: "cli", started_at: now, batch_limit: 1)
+    cases = {
+      "nothing" => [ nil, ->(_prepared) { } ],
+      "an attempt" => [ "attempted", ->(prepared) { ScheduledDraft.create!(prepared_product: prepared, import_run: run, preview: prepared.shop_pushes.last, shop_domain: "test-shop.myshopify.com", started_at: now) } ],
+      "a queued preparation" => [ "person_at", ->(prepared) { prepared.update_columns(run_requested_at: now - 1.minute) } ],
+      "a waiting request" => [ "person_at", ->(prepared) { ShopPushRequest.create!(prepared_product: prepared, requested_by: "owner@example.com", dry_run: true, created_at: now - 1.minute) } ],
+      "a request that finished" => [ nil, ->(prepared) { ShopPushRequest.create!(prepared_product: prepared, requested_by: "owner@example.com", dry_run: true, created_at: now - 1.minute, started_at: now - 1.minute, finished_at: now) } ],
+      "a request that waited too long" => [ nil, ->(prepared) { ShopPushRequest.create!(prepared_product: prepared, requested_by: "owner@example.com", dry_run: true, created_at: now - 1.hour) } ],
+      "a person's dry run of minutes ago" => [ "person_at", ->(prepared) { dry_run(prepared, by: "owner@example.com", at: now - 5.minutes) } ],
+      "a person's dry run of an hour ago" => [ nil, ->(prepared) { dry_run(prepared, by: "owner@example.com", at: now - 1.hour) } ],
+      "a person's failed write" => [ "person_write_failed", lambda do |prepared|
+        prepared.shop_pushes.create!(dry_run: false, status: "failed", action: "create", started_by: "owner@example.com", finished_at: now - 2.hours, created_at: now - 2.hours)
+        dry_run(prepared)
+      end ],
+      "the run's failed write" => [ nil, lambda do |prepared|
+        prepared.shop_pushes.create!(dry_run: false, status: "failed", action: "create", started_by: Imports::Automation::BY, finished_at: now - 2.hours, created_at: now - 2.hours)
+        dry_run(prepared)
+      end ],
+      "a person's write that went through" => [ nil, lambda do |prepared|
+        prepared.shop_pushes.create!(dry_run: false, status: "done", action: "create", started_by: "owner@example.com", finished_at: now - 2.hours, created_at: now - 2.hours)
+        dry_run(prepared)
+      end ],
+      "an open successor, as the old side" => [ "successor_open", ->(prepared) { SuccessorCandidate.create!(prepared_product: prepared, successor: create(:prepared_product)) } ],
+      "an open successor, as the new side" => [ "successor_open", ->(prepared) { SuccessorCandidate.create!(prepared_product: create(:prepared_product), successor: prepared) } ],
+      "a refused successor" => [ nil, ->(prepared) { SuccessorCandidate.create!(prepared_product: prepared, successor: create(:prepared_product), status: "refused", decided_by: "owner@example.com", decided_at: now) } ]
+    }
+    products = cases.to_h do |name, (_code, make)|
+      prepared = ready
+      dry_run(prepared, at: now - 2.minutes)
+      make.call(prepared)
+      [ name, prepared ]
+    end
+    walk = check.verdicts.to_h.transform_values { |found| found&.code }
+
+    cases.each do |name, (code, _make)|
+      expect(walk.fetch(products[name].id)).to eq(code), "#{name}: the walk says #{walk[products[name].id].inspect}"
+      expect(refusal(products[name])).to eq(code), "#{name}: alone it is #{refusal(products[name]).inspect}"
+    end
+  end
+
   it "asks first what comes first: a product the shop has is in_shop, whatever its dry run says" do
     prepared = ready
     dry_run(prepared, status: "blocked")

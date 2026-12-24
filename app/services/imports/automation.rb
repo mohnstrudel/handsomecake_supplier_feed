@@ -103,7 +103,8 @@ module Imports
       return true if prepared.run_pending?(now)
       return true if (requests || prepared.shop_push_requests.where(finished_at: nil)).any? { |request| request.pending?(now) }
 
-      latest ||= prepared.shop_pushes.order(:id).last
+      # A caller that read the requests read the latest push too: nil is "none".
+      latest ||= prepared.shop_pushes.order(:id).last if requests.nil?
       latest.present? && !scheduled?(latest) && latest.created_at >= now - Shopify::Preview::MAX_AGE
     end
   end
