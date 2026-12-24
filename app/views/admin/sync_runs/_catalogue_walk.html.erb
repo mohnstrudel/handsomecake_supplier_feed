@@ -1,0 +1,72 @@
+<%# locals: (rows:) -%>
+<%# The walk of the supplier's whole catalogue, cards only (#114, part 2; Admin::CatalogueWalks, from the database alone).
+    No control: bin/rails suppliers:catalogue starts, stops and resumes a walk, and the hourly synchronisation reads it on. -%>
+<% tones = { "open" => :info, "complete" => :good, "blocked" => :bad, "stopped" => :neutral } %>
+<% rows.each do |row| %>
+  <% walk = row.walk %>
+  <section class="card mt-4" id="catalogue-walk-<%= row.supplier.slug %>" aria-labelledby="catalogue-walk-title-<%= row.supplier.slug %>">
+    <h2 class="card-title" id="catalogue-walk-title-<%= row.supplier.slug %>">Catalogue walk <span class="text-sm font-normal text-muted"><%= row.supplier.slug %></span></h2>
+    <p class="card-subtitle">The supplier's whole catalogue, read once from its cards: no product page, no product, nothing new in the feeds.
+      Started, stopped and resumed by <span class="font-mono">bin/rails "suppliers:catalogue[<%= row.supplier.slug %>]"</span>; the hourly synchronisation reads it on after its own run.</p>
+    <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+      <% if walk.nil? %>
+        <p class="text-muted">No walk yet.</p>
+      <% else %>
+        <p>
+          <%= badge walk.status, tones.fetch(walk.status) %>
+          <% case walk.status %>
+          <% when "open" %>
+            <% if walk.waiting? %>
+              Waits until <%= timestamp(walk.waits_until) %>: the supplier limited the rate.
+            <% elsif walk.pages_read.zero? %>
+              Started <%= timestamp(walk.started_at) %>. The next hourly synchronisation reads its first pages.
+            <% else %>
+              Under way since <%= timestamp(walk.started_at) %>, last read <%= timestamp(walk.last_read_at) %>.
+            <% end %>
+          <% when "blocked" %>
+            Blocked since <%= timestamp(walk.blocked_at) %>. Nothing is read until a person resumes it, once the reason is known.
+          <% when "stopped" %>
+            Stopped <%= timestamp(walk.stopped_at) %>. What it read is kept; it says nothing about what the catalogue lacks.
+          <% when "complete" %>
+            Complete <%= timestamp(walk.completed_at) %>, started <%= timestamp(walk.started_at) %>.
+          <% end %>
+        </p>
+        <% if walk.last_error && !walk.complete? %>
+          <p class="note <%= walk.blocked? ? "note-error" : "note-review" %>">Last error: <span class="font-mono"><%= walk.last_error %></span>, <%= timestamp(walk.last_error_at) %><%= ", #{walk.errors_in_a_row} slices in a row" if walk.errors_in_a_row > 1 %>.</p>
+        <% end %>
+        <dl class="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+          <div><dt class="text-xs text-muted">Pages read</dt><dd class="font-semibold tabular-nums" id="walk-pages-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.pages_read) %></dd></div>
+          <div><dt class="text-xs text-muted">Cards</dt><dd class="font-semibold tabular-nums" id="walk-cards-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.cards_seen) %><% if walk.stated_total %> <span class="font-normal text-muted">of <%= number_with_delimiter(walk.stated_total) %> the catalogue states</span><% end %></dd></div>
+          <div><dt class="text-xs text-muted">Lowest ID reached</dt><dd class="font-semibold tabular-nums" id="walk-lowest-<%= row.supplier.slug %>"><%= walk.lowest_id || "—" %></dd></div>
+          <% if walk.cards_not_kept.positive? %>
+            <div><dt class="text-xs text-muted">Cards not kept</dt><dd class="font-semibold tabular-nums" id="walk-not-kept-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.cards_not_kept) %> <span class="font-normal text-muted">no ID could be read</span></dd></div>
+          <% end %>
+          <div><dt class="text-xs text-muted">Slices</dt><dd class="font-semibold tabular-nums"><%= walk.slices %><% if walk.restarts.positive? %> <span class="font-normal text-muted">(<%= walk.restarts %> from the first page again)</span><% end %></dd></div>
+        </dl>
+      <% end %>
+
+      <% if (counted = row.counted) %>
+        <div id="walk-check-<%= row.supplier.slug %>">
+          <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">The complete walk of <%= timestamp(counted.completed_at) %>, as a check</h3>
+          <dl class="mt-2 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-3">
+            <div><dt class="text-xs text-muted">Cards</dt><dd class="font-semibold tabular-nums"><%= number_with_delimiter(counted.cards_seen) %></dd></div>
+            <div><dt class="text-xs text-muted">Known listings, read lately, that it did not see</dt><dd class="font-semibold tabular-nums"><%= number_with_delimiter(counted.known_not_seen) %> <span class="font-normal text-muted">near 0 where the catalogue holds every listing</span></dd></div>
+            <div><dt class="text-xs text-muted">Cards dated later than a card with a higher ID</dt><dd class="font-semibold tabular-nums"><%= number_with_delimiter(counted.dates_out_of_order) %> <span class="font-normal text-muted">their pictures were replaced</span></dd></div>
+          </dl>
+          <% unless counted.bears_absence? %>
+            <p class="note note-review mt-2">This walk cannot bear “not on the catalogue”: <%= counted.stated_total ? "it read #{pluralize(counted.cards_not_kept, 'card')} it could not keep, and such a card may be any listing" : "no page said how many listings the catalogue has" %>.</p>
+          <% end %>
+        </div>
+      <% end %>
+
+      <p class="text-xs text-muted" id="walk-absence-<%= row.supplier.slug %>">
+        <% if row.complete %>The latest complete walk ended <%= pluralize(row.age_in_days, "day") %> ago.<% else %>No walk is complete yet.<% end %>
+        <% if row.absence_known %>
+          Two complete walks of the last <%= CatalogWalk::CURRENT_FOR.in_days.to_i %> days: a listing known before the older of them began, which neither saw, is not on the catalogue.
+        <% else %>
+          “Not on the catalogue” is said of nothing: that takes two complete walks of the last <%= CatalogWalk::CURRENT_FOR.in_days.to_i %> days that began at the same address, were told how many listings there are and kept every card.
+        <% end %>
+      </p>
+    </div>
+  </section>
+<% end %>

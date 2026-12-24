@@ -53,7 +53,10 @@ it works.
    policy in code.
 8. **No uncontrolled historical import.** The checkpoint moves only after a
    complete scan. Older catalog pages are read only through
-   `suppliers:initial_sync` with `PAGES` or `UNTIL`.
+   `suppliers:initial_sync` with `PAGES` or `UNTIL`, and through the catalogue
+   walk (`suppliers:catalogue`; owner, 2026-12-23, #114), which a person
+   starts, which reads catalogue pages and no product page, keeps their cards
+   in `catalog_cards`, writes no `products` row and moves no checkpoint.
 9. **Nothing is deleted after one failure.** A product is flagged as delisted
    only after `NOT_FOUND_THRESHOLD` consecutive "not found" answers, and its row
    is kept.
@@ -128,6 +131,7 @@ it works.
 | `app/services/reports/`, `app/models/daily_report.rb`, `app/mailers/daily_report_mailer.rb`, `app/views/daily_report_mailer/`, `lib/tasks/report.rake` | The daily report: `Daily::Content` (what it shows, from the database alone), `Daily::Delivery` (at most once a day, the only way it is sent), `Daily::Lock`, `Daily::Format` (the mail's helpers), table `daily_reports` (one row a day, its content and the outcome of its delivery), the mail, and `report:show` and `report:send`. |
 | `app/services/daily/`, `app/models/daily_job_run.rb`, `lib/tasks/daily.rake` | The daily run (`bin/rails daily:run`, Heroku Scheduler, hourly at :30): `Schedule` (the business day and each job's local time, from `REPORT_TIME`), `Run` (one tick: each job once a business day, a missed hour made up, the report on time), `Lock` (one tick at a time), `Status` (the day's jobs, for `ops:check` and the report), table `daily_job_runs` (one row per day and job). |
 | `lib/tasks/suppliers.rake` | Entry points for Heroku Scheduler and the command line. |
+| `app/services/synchronization/catalogue_walk.rb`, `catalogue_walk/`, `app/models/catalog_walk.rb`, `catalog_card.rb`, `app/services/admin/catalogue_walks.rb`, `app/views/admin/sync_runs/_catalogue_walk.html.erb` | The supplier's whole catalogue from its cards (#114, part 2): `CatalogWalk` (one reading from the first page to the last; a person starts, stops and resumes it with `bin/rails suppliers:catalogue`; when "not on the catalogue" has a basis), `CatalogCard` (what a card showed; no product), `Synchronization::CatalogueWalk` (one slice after the hourly synchronisation's own run, under the supplier's lock), `Cards` (the one writer of `catalog_cards`), `Counts` (the two checks of a complete walk), and the panel of the synchronisation page with its reader. `ops:check` names an unfinished walk that is blocked or stands still. |
 | `app/lib/feed_settings.rb`, `app/lib/feed_settings/`, `lib/boot_settings.rb`, `app/models/setting.rb`, `setting_change.rb`, `reauth_failure.rb`, `app/controllers/admin/settings_controller.rb`, `app/views/admin/settings/`, `lib/tasks/settings.rake` | The settings: `FeedSettings` (every reader, through `raw`: the page's value, else the environment's, else the default), `Registry` (every setting with its type, default, what the page accepts and its description), `Types` (what the page accepts), `Store` (one read a request), `Hosts` (the host check of production), `Started` (what this process started with), `Docs` (`bin/rails settings:docs`); `BootSettings` (the six process settings, read with the pg gem before Rails exists, in production only); `Save` (the one writer of `settings` and `setting_changes`, with its guards), `History` (the changes, for the page and the daily report), `Takeover` (Heroku's values copied once), `Proposal` (what a confirmation page shows), `Reauth` (the owner's password, and the count of wrong ones); tables `settings`, `setting_changes` and `reauth_failures`; the settings page, its confirmation of an owner switch with the password, and the takeover; `settings:clear` (the way back to Heroku's value) and `admin:owner` (the only way to mark an owner). |
 | `app/services/ops/`, `lib/tasks/ops.rake` | `Check` (`bin/rails ops:check`): where the app stands for the stages of the scheduled run, from the settings, the environment and the database alone. It sends no request, writes nothing and prints no credential or personal value (`SECRETS`, `PERSONAL`): such a value is "set" or "not set". |
 | `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, model work (`AI.md`), preparation of products (`IMPORT.md`), Shopify (`SHOPIFY.md`), environment, Heroku guide. |
@@ -266,6 +270,66 @@ Both must be clean.
     the supplier" beside `Product::SUPPLIER_TIME`; or the 7 days as a setting;
   * a change of `first_seen_at` for it (the checkpoint goes by it), or of a
     `published_at` that is set.
+
+* **The catalogue walk reads cards, and a card is no product** (owner,
+  2026-12-23, #114, asked whether the supplier's older catalogue may be read:
+  "Ja, darfst du. […] Würde eigentlich gerne vermeiden, dass alte Artikel
+  jetzt plötzlich als neue in der Feed App erscheinen."; the rest of this
+  rule is built as the plan of #114 recommends; docs/ARCHITECTURE.md, "The
+  catalogue walk"). A person opens a walk (`bin/rails suppliers:catalogue`
+  with `START=yes` and `BY`), stops it (`STOP=yes`) and resumes a blocked one
+  (`RESUME=yes`). Only the hourly `suppliers:sync` entry reads it on, after
+  the supplier's own run, under the supplier's lock, for at most ten minutes
+  and never past minute 25 (`Synchronization::CatalogueWalk`), along the
+  page's own next link, through `Http::Client.for_supplier` with the interval
+  and the robots policy as they are. It writes `catalog_cards` and its own
+  `catalog_walks` row and nothing else. A refusal (rule 7), of the walk or of
+  the hour's synchronisation, blocks it until a person resumes it; a 429 lets
+  it wait for the next business day; the third slice in a row that ends in
+  an error blocks it. Only a page without a next link completes it, and not
+  where that page says it does not show the last listing, nor where the walk
+  saw fewer than 95 of 100 cards of what the catalogue said it has
+  (`CatalogWalk::COMPLETE_FROM_PERCENT`). Where a page says the catalogue has
+  fewer listings than the page before it said, the walk does not keep that
+  page and finds its place again, so that what it has seen is always the
+  catalogue from its top down to one place; a walk that read more pages than
+  the catalogue can have ends in an error. A card is listed where a complete walk of the last 30 days saw it
+  (`CatalogCard.listed`). "Not on the catalogue" (`CatalogCard.absent?`) may
+  move stock, so in doubt it is `nil`: it is said only on two complete walks
+  of the last 30 days that began at the same address, were told how many
+  listings there are and kept every card (`CatalogWalk.absence_basis`), and
+  only of a listing shown to be older than the older of them, by a card an
+  earlier walk kept or by what the caller knows (`known_since`). Do not add
+  * a product page, a `products` row, a change, a `sync_runs` row, a
+    checkpoint, a not-found count or a delisting from a walk: a card becomes
+    a product as before, by the synchronisation or `ManualImport`;
+  * a card in the API, the feeds, the MCP endpoint, the preparation, the
+    daily report or a count of "new"; a foreign key between the cards and
+    `products`, or an association on `Product`;
+  * a walk on a schedule of its own, in a job, the daily run or a recurring
+    task; a second caller of a slice; a slice before the supplier's own run,
+    after a run that did not succeed, without the supplier's lock, or one
+    whose length or last minute is a setting;
+  * a walk that starts itself, or that goes on by itself after a refusal; a
+    start, a stop or a resumption from a page or by code;
+  * a page address built by counting, or one the site did not give;
+  * "not on the catalogue" from one walk, or from one that is open, blocked
+    or stopped, that no page told a total, or that read a card it could not
+    keep; of a listing without an ID; of a listing nothing shows to be older
+    than the two walks, or by its ID's place among the cards (the supplier
+    gives an ID when it creates a listing, not when it publishes it); a
+    product marked gone from a card or its absence (rule 9);
+  * a walk that completes far short of the stated total, a share of it as a
+    setting, or a card without an ID left uncounted; a page kept although
+    the catalogue lost listings since the page before, or a place taken
+    from a card another walk has seen;
+  * a price, a deposit or a number of units from a card (rule 4), or stock
+    written from its button: `choose_options` does not say whether the
+    listing can be bought;
+  * a kind or a button read otherwise than from the title's marker with its
+    category and from the button's word, or a word without a recorded card;
+  * a writer of `catalog_cards` beside `CatalogueWalk::Cards`, a row deleted,
+    or a card's date moved later.
 
 ## Changing the API
 
