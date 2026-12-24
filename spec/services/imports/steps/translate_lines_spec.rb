@@ -223,6 +223,20 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
       expect(open.sole["detail"]).to include("no usable French translation")
     end
 
+    it "reports no line that is another by now, and none while the step waits" do
+      broken
+      prepared = run(worded)
+      record(prepared).update!(status: "blocked", blocked_reason: "waiting_for_copy")
+      Imports::State.refresh!(prepared.reload)
+      expect(reasons(prepared)).to be_empty
+
+      record(prepared).update!(status: "succeeded", blocked_reason: nil)
+      Imports::State.refresh!(prepared.reload)
+      expect(reasons(prepared).size).to eq(1)
+      decisions(prepared).correct_version_lines("A" => "with wings", "B" => "with hood")
+      expect(reasons(prepared)).to be_empty
+    end
+
     # Review of 2026-12-24, N3.
     it "keeps the translation there is of the same English line, and asks for the others alone" do
       product = worded
@@ -278,6 +292,7 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
 
       expect(prepared.translations).to be_nil
       expect(prepared.review_reasons.map { |entry| entry["code"] }).to eq(%w[translation_refused])
+      expect(record(prepared).details).to eq("translated" => [], "lines" => %w[A B])
       expect(asked.size).to eq(2)
     end
 
@@ -402,12 +417,33 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
       expect(record(prepared).details["description"]["of"]).to eq(plain_digest(prepared))
     end
 
-    it "is translated again when a person asks for the step" do
+    it "keeps the finding of a run before the lines, and is asked for anew where that run got none" do
+      prepared = run(worded)
+      without_lines(prepared)
+      finding = { "code" => "translation_incomplete", "detail" => "Incomplete: fr." }
+      record(prepared).update!(result: { "details" => { "translated" => %w[de] }, "review" => [ finding ], "exclusion" => [], "notes" => [] })
+      prepare(prepared)
+      expect(reasons(prepared).map { |entry| entry["detail"] }).to eq([ "Incomplete: fr." ])
+
+      without_lines(prepared)
+      record(prepared).update!(result: { "details" => { "translated" => [] }, "review" => [ { "code" => "translation_refused", "detail" => "No." } ], "exclusion" => [], "notes" => [] })
+      prepared.update!(translations: nil)
+      prepare(prepared)
+      expect(prepared.reload.translations).to eq(AiHelpers::SAMPLE_TRANSLATION)
+      expect(prepared.review_reasons).to be_empty
+    end
+
+    it "is translated again when a person asks for the step, also where another run does it" do
       prepared = run(worded)
       AiResult.where(purpose: "translation").delete_all
       pipeline(->(body) { openai_http(openai_answer(JSON.parse(openai_translation(body, words)[:body]).then { AiHelpers::SAMPLE_TRANSLATION.to_h { |language, text| [ language, text.merge("heading" => "Neu", "lines" => translation_labels(body).map { |label, line| { "label" => label, "text" => words.dig(line, language) } }) ] } })) })
       prepare(prepared, force: %w[translation])
 
+      expect(prepared.reload.translations.dig("de", "heading")).to eq("Neu")
+      prepared.update!(translations: AiHelpers::SAMPLE_TRANSLATION)
+      # What a run leaves of the wish where the step had to wait.
+      record(prepared).update!(input_fingerprint: nil)
+      prepare(prepared.reload)
       expect(prepared.reload.translations.dig("de", "heading")).to eq("Neu")
     end
 

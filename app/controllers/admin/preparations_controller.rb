@@ -138,7 +138,7 @@ module Admin
       return redirect_to(lines_path, alert: form.errors.join(" ")) unless form.valid?
       changed = form.attributes.keys + form.translations.flat_map { |language, own| own.keys.map { |label| "#{label} (#{PreparedVersionLine::LANGUAGES.fetch(language)})" } }
       saved = changed.any? && decisions.correct_version_lines(form.attributes, form.translations, form.translated_lines)
-      return refuse_lines(form, saved ? changed : []) if form.refused.any?
+      return refuse_lines(form, changed) if form.refused.any?
       return redirect_to(lines_path, notice: "Nothing was changed.") unless saved
 
       queue(@prepared)
@@ -255,8 +255,6 @@ module Admin
     # the page again under those words.
     def refuse_lines(form, saved)
       refused = form.refused.flat_map { |language, own| own.keys.map { |label| "#{label} (#{PreparedVersionLine::LANGUAGES.fetch(language)})" } }
-      # As the database has it now, the lines saved a moment ago included.
-      set_prepared
       @refused_lines = form.refused
       show
       flash.now[:alert] = "Not saved: #{'line'.pluralize(refused.size)} #{refused.to_sentence}. The English line changed after the page was loaded. " \

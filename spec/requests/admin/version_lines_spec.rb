@@ -471,6 +471,24 @@ RSpec.describe "Admin version lines", type: :request do
       expect(prepared.reload.version_lines_for("de").to_h["A"]).to eq("mit rotem Umhang")
     end
 
+    it "hands the English line it was written for to the decision, which asks again under the lock" do
+      expect_any_instance_of(Imports::Decisions).to receive(:correct_version_lines).with({}, { "de" => { "A" => "mit rotem Umhang" } }, { "A" => "with a red cape" }).and_call_original
+      now = shown.merge("A" => "with a red cape")
+      stale(version_lines: now, version_lines_shown: now, version_line_translations: { "de" => { "A" => "mit rotem Umhang" } })
+
+      expect(response).to redirect_to(admin_product_preparation_path(product, anchor: "version-lines"))
+    end
+
+    it "stays on the page while the product is prepared: the page does not load itself anew under the words" do
+      prepared.update_columns(run_requested_at: Time.current)
+      get tab(product)
+      expect(page.at_css("[data-controller~='refresh']")).to be_present
+
+      stale(version_line_translations: { "de" => { "A" => "mit rotem Umhang" } })
+      expect(german["value"]).to eq("mit rotem Umhang")
+      expect(page.at_css("[data-controller~='refresh']")).to be_nil
+    end
+
     it "is refused with “Still right” too" do
       row = prepared.version_lines.find_by!(label: "A")
       row.correct("translation_de" => { "text" => "mit Kapuze", "of" => "with hood" })

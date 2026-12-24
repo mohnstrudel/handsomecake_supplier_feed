@@ -251,7 +251,7 @@ module Imports
 
     def take_translation(language, label, value)
       present = @attributes.fetch(label) { @record.version_lines.detect { |row| row.label == label }&.text }
-      into = @input.key?(label) && line_text(@input[label]) == present ? @translations : @refused
+      into = line_text(@input[label]) == present ? @translations : @refused
       (into[language] ||= {})[label] = value
     end
 

@@ -73,6 +73,9 @@ RSpec.describe Imports::LineNames do
     expect(angel.kept?("wings of Angel", "Flügel")).to be(false)
     expect(angel.kept?("Dark Angel wings", "Flügel")).to be(false)
     expect(angel.kept?("Dark Angel wings", "Dark-Angel-Flügel")).to be(true)
+    # A word of the trade in a name, and a single name written small.
+    expect(names(characters: "Sword Maiden").kept?("Extra Sword Maiden figure", "Zusätzliche Figur")).to be(true)
+    expect(names(characters: "miu").kept?("bust with miu", "Büste")).to be(true)
     # A name written small in the title is one as it is written there.
     expect(names(characters: "miHoYo Kiana").kept?("bust of miHoYo Kiana", "Büste")).to be(false)
   end
