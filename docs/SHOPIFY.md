@@ -2111,8 +2111,9 @@ reading's: they are not kept up to date by the webhook or the
 reconciliation, which record what the shop states of the variants the
 import knows (`shop_variants`).
 
-**What a reading stores is read by this page alone.** No plan, dry run,
-write, link or take-over reads it, and `Shopify::ExistingProducts` never
+**What a reading stores is read by this page alone**, with the comparison
+and [the stock file](#the-stock-file) that are worked out from its list. No
+push plan, dry run, write, link or take-over reads it, and `Shopify::ExistingProducts` never
 does: a push still asks the shop itself, in the same run
 (`spec/services/shopify/inventory_readers_spec.rb` finds every file that
 names the reading). The reading writes none of the import's own records
@@ -2120,11 +2121,11 @@ either: no number on a `shop_variants` row, no stock entry, no link. The
 one thing a complete reading writes beside its own rows is when a product
 of the shop was first found (`shop_product_sightings`: the product's ID and
 the time of that reading, once and never moved), which the comparison below
-needs.
+needs; and the job then notes what the reading says about the latest stock
+file.
 
-Not built yet, and the next pull requests of #51: StoreMate's free units
-beside each variant, the file for Shopify's own inventory import, and the
-take-over for many.
+Not built yet, and the next pull requests of #51: the older products the
+supplier still lists taken in for the stock, and the take-over for many.
 
 ### The older products and the supplier's catalogue
 
@@ -2133,8 +2134,9 @@ The second pull request of the revised plan of
 (section (a)). The page "Shop inventory" compares the shop's older products
 with the cards of [the catalogue walk](ARCHITECTURE.md#the-catalogue-walk),
 and with the listings the hourly synchronisation met since, and gives each
-a class. The class "no longer listed" is what the next pull
-request makes its file from, the one the owner sets stock to 0 with: a
+a class. The class "no longer listed" is what
+[the stock file](#the-stock-file) is made from, the one the owner sets stock
+to 0 with: a
 product wrongly in it stops selling, a product wrongly missing from it can
 be oversold. So wherever the code is not sure, the class is "not clear",
 and a person decides.
@@ -2336,6 +2338,178 @@ listings and the choices. `Admin::OlderProductsHelper` has the sentences.
 * Whether a walk ever showed a studio is read from the beginning of a
   card's title, which also holds the first words of the figure's name.
 * A choice that is not saved is lost when the page is left.
+
+### The stock file
+
+The third pull request of the revised plan of
+[#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51)
+(section (b)). With one CSV file for Shopify's own inventory import a person
+sets the stock of the products classed "no longer listed" to the owner's own
+free units, otherwise to 0. The page "Stock file"
+(`/admin/shop_inventory/files`, linked from the panel of the comparison)
+makes it; the person downloads it and imports it in Shopify. **The
+application sends it nowhere and writes nothing to the shop**: the places
+that build a writing client stay as they are.
+
+**What a row says** (`InventoryFiles::Plan`): one row per tracked variant at
+the stock location whose number differs.
+
+    On hand (new)     = the owner's free units + committed + unavailable
+    On hand (current) = on hand, as the reading states it
+
+`unavailable` is on hand less available and committed. What customers have
+ordered stays covered, and what can be bought becomes the free units or 0.
+The plan recommends this formula and asks the owner about it (question 1);
+no answer is recorded yet, so it is built as recommended. Shopify compares
+`On hand (current)` with the shop and refuses a row whose number has changed.
+
+| Example (available, on hand, committed) | Free units | On hand (new) | Available then |
+| --- | --- | --- | --- |
+| 2, 3, 1 | 0 | 1 | 0 |
+| 2, 6, 1: 3 are set aside | 0 | 4 | 0 |
+| 5, 5, 0 | 1 | 1 | 1 |
+| -2, 0, 2: sold more than there was | 0 | 2 | 0 |
+
+**The order of steps**, as the page leads through them:
+
+1. "Read the shop's inventory".
+2. Upload StoreMate's two files on the page "Purchases" and use them. After
+   the reading, not before it (below).
+3. Look at the units no product was found for, where there are any.
+4. Make a file with **one product**, best one with an open order; those are
+   offered first. Compare the header line with an export of the shop's own,
+   import the file in Shopify, read the shop again.
+5. The file's page says what the shop has. Where the product is as the file
+   said and nothing else changed, the whole file is offered.
+6. Look at the listings of the catalogue the app cannot read, where there
+   are any.
+7. Upload StoreMate's files again (the shop was read since), make the
+   **whole file**, import it, read the shop again, and look at its page.
+
+**The conditions.** All of them are checked when the file is made, in one
+transaction that holds the reading, the export and the decisions about the
+older products (`InventoryFiles::Maker`), and once more when it is
+downloaded: a file with a row that would be another one by now is not given
+out. What the page showed when it was opened decides nothing.
+
+| Condition | Otherwise |
+| --- | --- |
+| A complete reading of the shop, at most 24 hours old, with all its variants | no file |
+| Two complete walks of the catalogue that bear a basis | no file |
+| An export of StoreMate in use, at most 24 hours old (the older of its two files counts), with all its purchases and a decision for each warehouse | no file: without the units every number would be 0 |
+| A person looked at the units that name no product of the shop | no file |
+| A try with one product worked, for this shop, this location and today's columns (`InventoryFiles::Csv::FORMAT`) | no whole file |
+| A person looked at the listings of the catalogue whose studio cannot be read | no whole file |
+
+**Never in it:** a product whose class is not "no longer listed" now (so
+none of a vendor that is not this supplier's, none that is left out, not
+clear or still listed), one the import keeps a variant of or has linked, a
+variant that is not tracked, and one the location does not stock.
+
+**The owner's units** (`Stock::Storemate::ShopUnits`, through
+`Holdings#shop_units`): the free units of the export less those sold and not
+linked yet, for every variant of the reading, by the matching rules of
+[StoreMate's export](#storemates-export) over the whole shop. At a take-over
+a person states the number; here it is taken as it is. So a variant whose
+units are not sure is **left out of the file with its reason and keeps its
+number**. It is never set to 0 silently:
+
+| Reason | What it means |
+| --- | --- |
+| `units_unassigned` | A purchase with a unit that may be free names the product, or a SKU of it, and its variant is not sure (deactivated, none, a SKU two variants have, a number the shop no longer has). Every variant it may mean waits. |
+| `units_missing` | StoreMate has a purchase of the variant and no unit for it. |
+| `sales_not_known` | The variant has free units, and the second file (sold and not linked yet) was not uploaded: a unit sold already could be offered again. |
+| `sales_unassigned` | It has free units, and units of the product were sold without a variant, or on one no purchase names. |
+| `export_before` | It has free units, and the export is older than the reading. A unit sold in between would be in `committed` and free as well, and be offered twice. The other way round, a unit sold in between is offered once less, never once more. |
+
+A variant no purchase names has no own unit and gets 0; the page says so. A
+purchase with such units that names no product of the shop at all, and a row
+of the export that could not be read, may be any product's: the page lists
+them, and no file is made before a person says that they looked
+(`units`). An export with only one of these doubts still sets the other
+variants, and every variant without own units.
+
+**Two confirmations** (`inventory_confirmations`, rows only added): `units`,
+and `listings` for the catalogue's listings whose studio cannot be read, each
+a link on the page. A row keeps what was shown, its number, who and when. It
+holds as long as nothing is there that was not there then: another entry
+ends it, and so does a new title of a listing, or a new export with a row
+that could not be read. One entry less does not.
+
+**Beside the file** the page lists what no number stops: the variants of
+these products that go on selling when out of stock (their number is in the
+file all the same) and those that are not tracked (not in it), each to be
+changed in Shopify (question 2 of the plan, open; built as recommended). Then
+the variants that are left out, by reason: the five above, "not stocked",
+numbers that do not add up (on hand less than available and committed), and
+cells that cannot be written.
+
+**The text** (`InventoryFiles::Csv`): UTF-8 without a byte order mark, commas,
+the columns of Shopify's format "All states". The names were read from
+Shopify's help page, which spells the option columns in two ways, and were
+not tried: the page of the first file shows the header line, to be compared
+with an export of the shop's own. A change of the columns raises `FORMAT`,
+and with it the try is due again. As built, three columns are missing on
+purpose: `Bin name`, which the plan lists, and `HS Code` and `COO`. Shopify
+takes them from the file, the reading does not know them, and an empty cell
+might clear them. `Incoming (not editable)` is there and empty.
+
+Every cell is written as the shop has it: quotes, commas, line breaks,
+umlauts, other scripts, spaces at the ends. A text a spreadsheet program
+would run as a formula (it begins with `=`, `+`, `-`, `@` or their full-width
+forms, also behind spaces, a semicolon or a line break) cannot be changed
+without Shopify looking for another variant, so the variant is left out and
+named (`cells`), and so is one with more than three options. A file stays
+below 15 MB (counted as 15,000,000 bytes): whole products as far as they
+fit, and the page says how many are left for the next one.
+
+**What is kept** (`inventory_files`, `inventory_file_rows`): who, when, the
+reading, the export, the location, per row the handle, title, options, SKU
+and all numbers, and how many variants were left out for which reason. None
+of it is ever changed or deleted. The CSV itself is not stored; it is written
+from the rows at the download.
+
+**The check after an import** (`InventoryFiles::Check`), made by the job that
+kept a reading, for the latest file only, with readings that were started
+after it was made, at the same location:
+
+| A row | |
+| --- | --- |
+| `as_said` | On hand is the file's number, and available and committed together are what follows from it. An order since moves a unit between the two and changes nothing here. |
+| `not_changed` | On hand is what it was: not imported yet, or refused. |
+| `other` | Neither. |
+| `gone` | The shop has no such variant any more. |
+
+A row that was `as_said` once stays so; the others are looked at again with
+the next reading, until all were or another file is made. Beside the rows,
+every other variant with another number on hand than when the file was made
+is counted and named (at most 100). A shipped order, a return and the
+import's own stock run do that too, and the code cannot tell them from the
+import. So where such a variant changed during the try, the whole file waits
+until a person says that the import did not do it (`others_confirmed_by`),
+for the result they saw; and it cannot be said while a row of the try is not
+as it should be.
+
+**The undo** (`InventoryFiles::Reversal`): for each row of a file the number
+from before, with the file's number as `On hand (current)`. It needs a
+reading started after the file was made, at most 24 hours old, and no export.
+A row is in it only where that reading found the file's number, and never
+for a variant the import keeps, or a product it knows, by now. It is a file like the
+others: kept, downloaded, imported by a person, checked.
+
+**Limits, as built.**
+
+* Shopify's import was not tried. Two assumptions of the plan are what the
+  try shows: that a product the file does not name stays as it is, and that
+  available follows from on hand.
+* A sale between the reading and the import leaves on hand alone, so
+  Shopify takes the row, and one unit less can be bought than the file says.
+* A file that was downloaded can be imported later, whatever changed since.
+  Only `On hand (current)` stands against that. The page asks to import it
+  soon.
+* A purchase that StoreMate does not have is no unit of the owner's here.
+* A name in the header line the shop spells differently is found by a
+  person's eye, or by the try.
 
 ### Chosen where the rule leaves room
 
@@ -3222,8 +3396,14 @@ For the stock:
   import counts. Taking many products over at once, and a shortfall counted
   against the next purchases, are
   [#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51),
-  whose first step, the reading of the shop's whole inventory and its page,
-  is built (see [The shop's inventory](#the-shops-inventory)).
+  whose first three steps are built: the reading of the shop's whole
+  inventory ([The shop's inventory](#the-shops-inventory)), the comparison
+  with the catalogue, and [the stock file](#the-stock-file).
+* **For the stock file:** a list of the products no longer listed for eBay,
+  whose listings keep their quantity whatever the file says; the shop's
+  "continue selling" and "track quantity", which a person changes in
+  Shopify; and an upload of the file by the application, which stays out by
+  rule.
 * **Taking a pre-order out of the instalment plan** when its goods are in
   stock: the maintenance run says so (`still_in_instalment_plan`), a person
   does it in Seal. The daily report lists these products, and those whose

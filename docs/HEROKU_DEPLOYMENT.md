@@ -1342,6 +1342,31 @@ the supplier's catalogue").
   the day. After it the code says nothing until the catalogue was read
   again; decisions are kept and count again then.
 
+**After the deploy of #51, the stock file.** The release phase runs one
+migration: three empty tables (`inventory_files`, `inventory_file_rows`,
+`inventory_confirmations`). Nothing is to be set, there is no Scheduler
+entry, no access scope, and the application writes nothing to the shop. The
+page "Shop inventory" gets a button "Stock file for “No longer listed”".
+
+The order of steps, all in the admin interface and in Shopify
+([`SHOPIFY.md`](SHOPIFY.md), "The stock file"):
+
+1. The classes first: two complete walks, the vendors that are not this
+   supplier's, and a look through "No longer listed".
+2. An export of the shop's own inventory (Products > Inventory > Export, all
+   variants, all states), kept as it is.
+3. "Read the shop's inventory", then StoreMate's two files on the page
+   "Purchases", in this order and on the same day.
+4. The file with one product, its import in Shopify, "Read the shop's
+   inventory", and the file's page.
+5. StoreMate's two files again, the whole file, its import, and "Read the
+   shop's inventory" once more.
+
+Start step 4 when no stock run of the import is due and few orders are
+being shipped: both change numbers the check then names. A roll-back of the
+deploy leaves the three tables; a file that was imported stays imported, and
+its undo needs this version, or the export of step 2.
+
 **The fingerprints of photos reviewed before the deploy.** The content
 review makes the visual fingerprint of every file it fetches from now on.
 For the photos it reviewed before, run once after the deploy, and soon,
