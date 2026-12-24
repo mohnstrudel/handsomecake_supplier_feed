@@ -69,6 +69,7 @@
     <% end %>
     <p class="text-muted" id="comparison-decisions"><%= Admin::OlderProductsHelper::DECISIONS_STAND %></p>
     <p class="flex flex-wrap gap-3"><%= link_to "Vendors: which are not this supplier's", admin_shop_inventory_vendors_path, class: "btn btn-secondary" %>
-      <%= link_to "Stock file for “No longer listed”", admin_shop_inventory_files_path, class: "btn btn-secondary" %></p>
+      <%= link_to "Stock file for “No longer listed”", admin_shop_inventory_files_path, class: "btn btn-secondary" %>
+      <%= link_to "Take in for the stock", admin_shop_inventory_take_ins_path, class: "btn btn-secondary" %></p>
   </div>
 </section>

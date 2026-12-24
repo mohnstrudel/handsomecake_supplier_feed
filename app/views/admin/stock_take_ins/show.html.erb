@@ -1,0 +1,71 @@
+<% content_for :title, "Take in for the stock · Shop inventory" %>
+<%# The shop's older products the supplier still lists, on their way to being taken in for their stock (#51; docs/SHOPIFY.md, "Taken in for the stock"): one tab per
+    stage, 50 a page, the ticked rows of a page saved by its one button. The page is the confirmation: it shows every pair. It reads the database only; every row is
+    OlderProducts::TakeIns'. Nothing is ticked beforehand. %>
+<%
+  counts = @take_ins.counts
+  catalogue = @list.comparison.catalogue
+  waiting = counts.fetch("to_read") + counts.fetch("asked")
+  under_way = counts.fetch("under_way").positive?
+  ticking = %w[to_confirm to_pair to_read].include?(@stage)
+%>
+<%= tag.div data: (under_way && !ticking ? { controller: "refresh", refresh_interval_value: 5000 } : {}) do %>
+<%= render layout: "admin/shared/page_header", locals: {
+      title: "Take in for the stock",
+      note: "Products the shop had before the app and that the supplier still lists. Taking one in tells the app which listing it is and which variant is which, so that its stock can be taken over later. Nothing is written to the shop, and the app changes nothing else of these products."
+    } do %>
+  <%= link_to "Back to Shop inventory", admin_shop_inventory_path(tab: "still_listed", anchor: "list"), class: "btn btn-secondary" %>
+<% end %>
+
+<section class="card mt-5" id="standing">
+  <h2 class="card-title">Where this stands</h2>
+  <div class="space-y-2 px-4 pb-4 text-sm text-ink">
+    <% if @list.reading.nil? %>
+      <p class="note note-review">The shop's inventory was not read yet, so there is nothing to take in. Open <%= link_to "Shop inventory", admin_shop_inventory_path, class: "underline" %> and press “Read the shop's inventory” first.</p>
+    <% else %>
+      <p>The shop as it was read <%= timestamp(@list.reading.finished_at) %>. <% if @list.reading.old? %><span class="font-semibold">That is more than a day ago:</span> products changed since then are not taken in. <%= link_to "Read the shop's inventory again", admin_shop_inventory_path, class: "underline" %> first.<% end %></p>
+      <% unless catalogue.basis? %><p class="note note-review">The supplier's catalogue has not been read completely twice in the last <%= CatalogWalk::CURRENT_FOR.in_days.to_i %> days, so the app cannot say which products the supplier still lists. <%= link_to "Shop inventory", admin_shop_inventory_path(anchor: "comparison"), class: "underline" %> says what to do.</p><% end %>
+      <% if waiting.positive? %>
+        <p id="reading-time"><%= pluralize(number_with_delimiter(waiting), "listing") %> still <%= waiting == 1 ? "has" : "have" %> to be read. Once asked for, that takes <%= reading_hours(waiting, catalogue.supplier) %>: the synchronisation reads at most <%= Synchronization::StockListings::PORTION.in_minutes.to_i %> minutes an hour for this, one request every <%= pluralize(number_with_precision(catalogue.supplier.min_request_interval, precision: 1, strip_insignificant_zeros: true), "second") %>, after its own work.</p>
+      <% end %>
+      <p id="taken-in"><%= link_to pluralize(number_with_delimiter(@taken_in.count), "product"), admin_imports_path(hold: "stock_only"), class: "underline" %> taken in so far; for <%= number_with_delimiter(@kept) %> of them the app keeps the stock of a variant.
+        A product that is taken in keeps the shop's stock until you take it over: open the product, press “Check stock and prices (dry run)” in the section “Shop”, then “Take the stock over”.</p>
+      <p class="text-muted">A product that is taken in is no longer in the comparison on “Shop inventory”. Until its stock is taken over, nothing lowers it when the supplier stops delivering, so do not leave long between the two.</p>
+    <% end %>
+  </div>
+</section>
+
+<div class="mt-4" id="list">
+  <nav class="tabs" aria-label="Products to take in">
+    <% Admin::StockTakeInsHelper::STAGE_WORDS.each do |stage, words| %>
+      <%= link_to admin_shop_inventory_take_ins_path(stage: stage, anchor: "list"), class: "tab", aria: { current: ("true" if stage == @stage) } do %><%= words %> <span class="tab-count"><%= number_with_delimiter(counts.fetch(stage)) %></span><% end %>
+    <% end %>
+  </nav>
+  <p class="mt-2 max-w-3xl text-sm text-muted"><%= Admin::StockTakeInsHelper::STAGE_MEANS.fetch(@stage) %></p>
+
+  <% if @rows.empty? %>
+    <div class="card mt-3 px-6 py-10 text-center text-muted"><p>No product stands here.</p></div>
+  <% elsif ticking %>
+    <%= form_with url: (@stage == "to_read" ? read_admin_shop_inventory_take_ins_path : confirm_admin_shop_inventory_take_ins_path), method: :post, id: "take-ins", class: "card mt-2.5", data: { controller: "ticks", action: "change->ticks#show" } do %>
+      <%= hidden_field_tag :stage, @stage, id: nil %>
+      <%= hidden_field_tag :page, @pagination[:page], id: nil %>
+      <div class="border-b border-line px-4 py-3 text-sm">
+        <label class="inline-flex items-center gap-2 max-sm:min-h-11" data-ticks-target="toggle" hidden><%= check_box_tag "all", "1", false, id: nil, name: nil, data: { ticks_target: "all", action: "ticks#toggle:stop" } %> Tick all on this page</label>
+      </div>
+      <ul class="divide-y divide-line">
+        <% @rows.each do |row| %><%= render "row", row: row, stage: @stage %><% end %>
+      </ul>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3">
+        <%= tag.button (@stage == "to_read" ? "Read the listings of the ticked products" : "Take in the ticked products"), type: "submit", class: "btn btn-primary" %>
+        <span class="text-sm tabular-nums text-muted" data-ticks-target="count"></span>
+        <p class="max-w-2xl text-sm text-muted"><% if @stage == "to_read" %>The supplier is asked for these pages by the hourly synchronisation, not now.<% else %>Saved with your name. Nothing is written to the shop, and no stock changes.<% end %></p>
+      </div>
+    <% end %>
+  <% else %>
+    <ul class="card mt-2.5 divide-y divide-line">
+      <% @rows.each do |row| %><%= render "row", row: row, stage: @stage %><% end %>
+    </ul>
+  <% end %>
+  <%= render "admin/shared/pagination" %>
+</div>
+<% end %>

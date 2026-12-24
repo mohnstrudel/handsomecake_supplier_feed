@@ -1,0 +1,53 @@
+<%# locals: (row:, stage:) -%>
+<%# One product of the shop and the listing it is (OlderProducts::TakeIns::Row). Where it can be ticked, its fields are those of the page's one form: the tick, the
+    signature of what is shown here, and for uncertain variants a choice each, with the certain ones chosen and the others open. The picture and the address are the
+    supplier's, as the card stored them (rule 5). -%>
+<%
+  number = row.number
+  title = row.group.title
+  ticking = %w[to_confirm to_pair to_read].include?(stage)
+  in_shop = Shopify::Overview.admin_url(row.id)
+  names = row.listed.index_by(&:variant_key)
+%>
+<li class="space-y-2 px-4 py-3 text-sm text-ink" data-product="<%= number %>">
+  <div class="flex items-start gap-3">
+    <% if ticking %>
+      <%= hidden_field_tag "seen[#{number}]", row.signature, id: nil %>
+      <%= check_box_tag "take[#{number}]", "1", false, id: "take_#{number}", class: "mt-1 shrink-0", data: { ticks_target: "one" }, aria: { label: "Tick #{title}" } %>
+    <% end %>
+    <%= render "admin/shared/thumbnail", url: row.card.thumbnail_url %>
+    <div class="min-w-0 flex-1 space-y-1">
+      <p><span class="font-semibold"><%= in_shop ? external_link(title, in_shop, class: "rounded underline-offset-2 hover:underline") : title %></span>
+        <span class="list-state"><%= inventory_status(row.group.status) %></span>
+        <span class="text-xs text-muted"><%= pluralize(number_with_delimiter(row.units), "unit") %> on offer</span></p>
+      <p class="text-muted">Listing: <%= external_link(row.card.title.presence || "Listing #{row.card.external_id}", row.card.url, class: "underline") %><% if card_state(row.card).present? %> <span class="text-xs">(<%= card_state(row.card) %>)</span><% end %></p>
+      <% if row.problem %><p class="note note-review" data-cell="problem"><%= Admin::StockTakeInsHelper::PROBLEM_WORDS.fetch(row.problem) %></p><% end %>
+      <% if row.why %>
+        <p data-cell="why"><%= Admin::StockTakeInsHelper::WHY_WORDS.fetch(row.why) %>
+          <% if row.why == "prepared" %><%= link_to "Open its page", "#{admin_product_preparation_path(row.listing)}#shop", class: "underline" %>.<% elsif row.why == "may_be_new" %><%= link_to "Import by URL", new_admin_product_path, class: "underline" %>.<% end %></p>
+      <% end %>
+      <% if row.ask && %w[asked under_way].include?(stage) %><p class="text-xs text-muted">asked for by <%= row.ask.requested_by %>, <%= timestamp(row.ask.requested_at) %><% if row.ask.failures.positive? %>; its page could not be read <%= row.ask.failures == 1 ? "once" : "#{row.ask.failures} times" %> so far<% end %></p><% end %>
+    </div>
+  </div>
+
+  <% if %w[to_confirm to_pair].include?(stage) %>
+    <dl class="space-y-1.5 border-l-2 border-line pl-3 sm:ml-8" aria-label="Variants of <%= title %>">
+      <% row.group.items.each do |item| %>
+        <% variant = item.shopify_variant_id[/\d+\z/] %>
+        <div class="gap-x-4 sm:grid sm:grid-cols-2 sm:items-center" data-variant="<%= variant %>">
+          <dt><span class="font-medium"><%= shop_variant_words(item) %></span> <span class="font-mono text-xs text-muted"><%= item.sku %></span> <span class="text-xs text-muted">(<%= item.available.nil? ? "not stocked here" : "#{number_with_delimiter(item.available)} available" %>)</span></dt>
+          <dd>
+            <% if stage == "to_confirm" %>
+              <span class="sr-only">is </span><span aria-hidden="true">→</span> <%= listing_variant_words(row, names.fetch(row.pairs.fetch(item.shopify_variant_id))) %>
+            <% else %>
+              <%= label_tag "pair_#{number}_#{variant}", "The listing's variant for #{shop_variant_words(item)} of #{title}", class: "sr-only" %>
+              <%= select_tag "pair[#{number}][#{variant}]",
+                    options_for_select([ [ "Choose…", "" ], *row.listed.map { |listed| [ listing_variant_words(row, listed), listed.variant_key ] }, [ "None of these: leave its stock to the shop", OlderProducts::TakeInRequests::LEAVE ] ], row.pairs[item.shopify_variant_id]),
+                    id: "pair_#{number}_#{variant}", class: "field w-full" %>
+            <% end %>
+          </dd>
+        </div>
+      <% end %>
+    </dl>
+  <% end %>
+</li>

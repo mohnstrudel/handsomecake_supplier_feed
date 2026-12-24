@@ -399,7 +399,7 @@ RSpec.describe "Admin shop import", type: :request do
       expect(more.at_css("summary [data-autosubmit-target='count']").text).to eq(" (1 set)")
       expect(form.css("[data-autosubmit-target='field']").map { |field| field["name"] }).to eq(%w[hold successor shop])
       expect(more.css("select").map { |select| select["name"] }).to eq(%w[hold successor shop])
-      expect(more.css("select[name='hold'] option").map(&:text)).to eq([ "With or without hold", "Paused (2)", "Excluded by a person (0)", "Joined into a product of the shop (0)" ])
+      expect(more.css("select[name='hold'] option").map(&:text)).to eq([ "With or without hold", "Paused (2)", "Excluded by a person (0)", "Joined into a product of the shop (0)", "Taken in for the stock only (0)" ])
       expect(more.at_css("select[name='hold'] option[selected]")["value"]).to eq("paused")
       expect(more.css("select[name='shop'] option").map { |option| option["value"] }).to eq([ "", *Admin::ShopLinks::FILTERS ])
       expect(more.at_css("input[type='submit']")["value"]).to eq("Apply")

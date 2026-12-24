@@ -240,7 +240,8 @@ module Admin
     def main_action(product, prepared, steps, shop)
       return prepare_product(product) unless prepared
       return Action.new(label: "being prepared\u2026", kind: :badge) if prepared.run_pending?
-      return nil if prepared.joined?
+      # A product taken in for its stock alone is released on purpose or not at all: "More" has the button and says what follows.
+      return nil if prepared.joined? || prepared.stock_only?
       return Action.new(label: "Release", path: hold_admin_product_preparation_path(product, state: "release"), method: :patch) if prepared.held?
 
       if steps.any?(&:failed?)

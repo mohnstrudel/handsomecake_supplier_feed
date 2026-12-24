@@ -11,7 +11,8 @@ module Admin
 
     # What each class means, for the panel and under its tab.
     CLASS_MEANS = {
-      "still_listed" => "The supplier still lists this figure: exactly one listing in the supplier's catalogue has the same studio and the same name, or you chose the listing yourself. There is nothing to do.",
+      "still_listed" => "The supplier still lists this figure: exactly one listing in the supplier's catalogue has the same studio and the same name, or you chose the listing yourself. " \
+                          "To have the app keep its stock, take it in on the page “Take in for the stock”.",
       "no_longer_listed" => "The supplier no longer lists this figure: no listing of its studio in the supplier's catalogue has a word of the figure's name, or you said so yourself. " \
                             "The app cannot see when the supplier uses another name for the same figure. " \
                             "The stock file is made from this list: it sets what customers can buy to your own free units, else 0. So please look through it: a product that is here by mistake would stop selling.",
@@ -52,9 +53,9 @@ module Admin
                     "). It is not compared, and no later step touches it. To change that, untick the vendor on the vendors' page." ])
       in [ "left_out", _ ]
         safe_join([ "Left out (", said_by(decision), "). No later step touches this product, whatever the catalogue shows, until you take that back." ])
-      in [ "still_listed", "decided" ] then safe_join([ decided, "There is nothing to do." ])
+      in [ "still_listed", "decided" ] then safe_join([ decided, "It can be taken in for its stock." ])
       in [ "still_listed", _ ]
-        "The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. There is nothing to do."
+        "The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. It can be taken in for its stock."
       in [ "no_longer_listed", "decided" ] then safe_join([ decided, "If that was a mistake, take it back." ])
       in [ "no_longer_listed", _ ]
         "The supplier's catalogue shows listings of this studio, but in two complete readings none of them has a word of the figure's name. " \

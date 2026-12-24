@@ -6,6 +6,13 @@
   <div class="menu-panel text-sm">
     <% if prepared.joined? %>
       <p class="text-xs text-muted">This listing belongs to another product of the shop now. To end that, press "Undo" on the page of that product.</p>
+    <% elsif prepared.stock_only? %>
+      <p class="text-xs text-muted">This product was in the shop before the app, and was taken in for its stock only. The app prepares nothing for it and changes nothing else of it in the shop.</p>
+      <div class="space-y-2 border-t border-line pt-3">
+        <%= button_to "Release", hold_admin_product_preparation_path(@product, state: "release"), method: :patch, class: "btn btn-secondary",
+              form: { data: { turbo_confirm: "Release this product? The app then prepares it like every other product, which can cost money for AI, and a push would add what the shop's product lacks." } } %>
+        <p class="text-xs text-muted">Press this only if the app shall prepare the whole product: photos, texts and prices. This can cost money for AI. To undo that it was taken in, press "Remove link" in the section "Shop" instead.</p>
+      </div>
     <% elsif prepared.held? %>
       <div class="flex flex-wrap items-center gap-3">
         <%= button_to "Release", hold_admin_product_preparation_path(@product, state: "release"), method: :patch, class: "btn btn-primary" %>
