@@ -59,6 +59,48 @@ RSpec.describe Synchronization::StockListings do
     expect(Synchronization::Runner).to have_received(:new).exactly(3).times
   end
 
+  it "begins nothing in the last seconds before minute 25: a limit of 0 would be none" do
+    older_products("messmer", supplier: supplier)
+    ask_for(supplier, "messmer")
+    stub_fnc_product("messmer")
+    [ 0.4, 1, 39 ].each { |left| expect(read_portion(supplier, clock: -> { started.change(min: 25) - left })).to have_attributes(outcome: :too_late, left: 1) }
+    expect(pages).not_to have_been_made
+    expect(read_portion(supplier, clock: -> { started.change(min: 25) - 41 })).to have_attributes(outcome: :read)
+  end
+
+  describe "a listing made from its card and not read yet" do
+    before do
+      older_products("messmer", supplier: supplier)
+      ask_for(supplier, "messmer")
+      @stub = create(:product, supplier: supplier, external_id: fnc_id("messmer"), source_url: fnc_url("messmer"), extraction_status: "pending", published_at: nil, first_picture_at: 2.years.ago)
+    end
+
+    def queue(mode) = Synchronization::Runner.new(supplier, mode: mode).send(:detail_queue)
+
+    it "is left to this portion by the hourly synchronisation and by its retries, also after it was given up" do
+      expect(queue("incremental")).to eq([ [], 0 ])
+      @stub.update!(extraction_status: "failed", consecutive_failures: 1, last_attempted_at: 1.day.ago)
+      expect([ queue("incremental"), queue("retry") ]).to all(eq([ [], 0 ]))
+      ask_of("messmer").finish!("refused", problem: "not_read")
+      expect([ queue("incremental"), queue("retry") ]).to all(eq([ [], 0 ]))
+
+      stub_fnc_product("messmer")
+      ask_of("messmer").update!(state: "asked", problem: nil, finished_at: nil)
+      expect(read_portion(supplier)).to have_attributes(outcome: :read, read: 1)
+    end
+
+    it "is the synchronisation's where the row was refused as one that may be new, where nobody asked, and once it was read" do
+      ask_of("messmer").finish!("refused", problem: "may_be_new")
+      expect(queue("incremental").first).to eq([ @stub ])
+      ask_of("messmer").update!(state: "asked", problem: nil, finished_at: nil)
+      @stub.update!(published_at: 1.year.ago, extraction_status: "failed", consecutive_failures: 1, last_attempted_at: 1.day.ago)
+      expect(queue("incremental").first).to eq([ @stub ])
+      StockTakeIn.delete_all
+      @stub.update!(published_at: nil)
+      expect(queue("retry").first).to eq([ @stub ])
+    end
+  end
+
   describe "a refusal" do
     before do
       older_products("messmer", "ruri", supplier: supplier)

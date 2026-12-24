@@ -40,6 +40,10 @@ class StockTakeIn < ApplicationRecord
   # The listings to read, those of products with units on offer first.
   scope :queue, -> { where(state: "asked").order(units: :desc, id: :asc) }
 
+  # Whose listing, while its page was never read, StockListings alone reads:
+  # those asked for, and those it gave up, until a person asks again.
+  scope :reads_itself, -> { where(state: "asked").or(where(state: "refused", problem: "not_read")) }
+
   def pending?(now = Time.current) = confirmed? && requested_at > now - WAIT
 
   def finish!(state, problem: nil, now: Time.current) = update!(state: state, problem: problem, finished_at: now)

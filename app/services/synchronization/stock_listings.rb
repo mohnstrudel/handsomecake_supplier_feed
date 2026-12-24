@@ -73,7 +73,7 @@ module Synchronization
     def call
       now = @clock.call
       seconds = [ now + PORTION, now.beginning_of_hour + LAST_MINUTE.minutes ].min - now
-      return result(:too_late) if seconds <= 0
+      return result(:too_late) if seconds < least
       return result(:held_back) if Shopify::ListingReading.held_back(@supplier)
 
       @refused = 0
@@ -88,6 +88,10 @@ module Synchronization
     end
 
     private
+
+    # What one listing takes. With less left nothing is begun: the run would
+    # read past its last minute, and takes a limit of 0 for none.
+    def least = (REQUESTS_EACH.first * @supplier.min_request_interval) + PICTURES
 
     def result(outcome, **counts) = Result.new(outcome: outcome, refused: @refused.to_i, left: self.class.left(@supplier), **counts)
 
