@@ -189,6 +189,8 @@ RSpec.describe "A product taken in for its stock", type: :request do
     it "leaves a variant alone that a person left to the shop: no run pairs it, and its stock stays" do
       partly = taken_in("yagami", supplier: supplier, choices: {}).sole
       partly.shop_product.shop_variants.find_by!(sku: "tavi-large").destroy!
+      # Also were the product further than it can be on this hold, so that its plan names its variants.
+      partly.update_columns(state: "ready")
       Shopify::Push.new(by: "owner@example.com", client: shopify_client, seal: Seal::Client.new(token: nil), maintain: true).call(partly.reload)
       expect(partly.shop_product.shop_variants.reload.pluck(:sku)).to eq([ "tavi-small" ])
     end

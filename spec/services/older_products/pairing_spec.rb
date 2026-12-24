@@ -21,6 +21,10 @@ RSpec.describe OlderProducts::Pairing do
       expect(pairs({ 1 => { "Edition" => "Regular" } }, { "x" => [ {}, nil ] })).to eq(1 => "x")
     end
 
+    it "is none where the listing has several scales and its variant names none" do
+      expect(pairs({ 1 => only }, { "x" => [ {}, nil ] }, scale: "1:6/1:4")).to eq({})
+    end
+
     it "is none where the scales or the words disagree" do
       expect(pairs({ 1 => { "Scale" => "1:4" } }, { "x" => [ {}, "1:6" ] })).to eq({})
       expect(pairs({ 1 => { "Scale" => "1:4" } }, { "x" => [ {}, nil ] }, scale: "1:6")).to eq({})

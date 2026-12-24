@@ -25,6 +25,9 @@ module OlderProducts
       def any? = saved.any?
     end
 
+    # One save about older products at a time, until the transaction ends: this class's and TakeInRequests'.
+    def self.lock! = ApplicationRecord.connection.execute("SELECT pg_advisory_xact_lock(#{LOCK.join(', ')})")
+
     def initialize(by:)
       raise ArgumentError, "Say who decides." if by.blank?
 
@@ -71,7 +74,7 @@ module OlderProducts
 
     def locked
       ApplicationRecord.transaction do
-        ApplicationRecord.connection.execute("SELECT pg_advisory_xact_lock(#{LOCK.join(', ')})")
+        self.class.lock!
         yield
       end
     end

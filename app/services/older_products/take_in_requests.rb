@@ -50,7 +50,7 @@ module OlderProducts
       result = Result.new(saved: [], changed: 0, refused: {})
       changed = 0
       ApplicationRecord.transaction do
-        ApplicationRecord.connection.execute("SELECT pg_advisory_xact_lock(#{Decisions::LOCK.join(', ')})")
+        Decisions.lock!
         rows = @rows.call
         seen.each do |id, signature|
           row = rows[id]
