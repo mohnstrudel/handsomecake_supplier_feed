@@ -15,6 +15,14 @@ module Admin
       "successor_busy" => "somebody is working on the product in the shop it may belong to: the next run tries again"
     }.freeze
 
+    # The waits that end only when a person does something: raises the
+    # product's budget, sets the key, settles it with the provider, adds a
+    # price. The others end by themselves (the budget of the day or the
+    # month, the exchange rate, another step, a changed photo, a busy
+    # product), and "ai_disabled" is the owner's own switch, which asks
+    # nobody for anything (decision T).
+    WAITS_FOR_A_PERSON = %w[ai_product_budget ai_not_configured ai_account ai_price_unknown].freeze
+
     FIELD_CLASS = "field block w-full".freeze
 
     def blocked_reason_text(reason)
@@ -37,9 +45,29 @@ module Admin
     # The reason a row of Shop import shows (owner, decision V): its words, the
     # detail behind it, its tone, the section of the product's page that
     # settles it, and the words of the card's action. waits: a person is
-    # asked for something (missing, to decide, failed), which the row marks
-    # (`mark-wait`); an exclusion and a wait for the next run ask nobody.
+    # asked for something (missing, to decide, failed, or a step that waits
+    # for a person: WAITS_FOR_A_PERSON), which the row marks (`mark-wait`);
+    # an exclusion and a wait for the next run ask nobody.
     Reason = Data.define(:code, :label, :title, :tone, :anchor, :action, :waits)
+
+    # The SKUs a row names, in the parts the stylesheet cuts: match is what a
+    # search found in the first of them, before and after what stands around
+    # it; without a match all of it is before. more: how many it leaves out.
+    SkuLine = Data.define(:before, :match, :after, :more)
+    SKUS_SHOWN = 3
+
+    # Up to three SKUs of the variants that are offered. A search that the
+    # name and the key do not have names the SKUs with it first, one of a
+    # variant that is not offered among them, so that the row shows why it is
+    # in the list.
+    def sku_line(prepared, name, query)
+      skus = prepared.variants.select(&:active?).filter_map(&:sku)
+      found = query.present? && [ name, prepared.import_key ].none? { |text| holds?(text, query) } ? prepared.variants.filter_map(&:sku).select { |sku| holds?(sku, query) } : []
+      skus = found | skus
+      words = skus.first(SKUS_SHOWN).join(" · ")
+      at = found.any? ? words.downcase.index(query.downcase) : words.length
+      SkuLine.new(before: words[0...at], match: (words[at, query.length] if found.any?), after: (words[(at + query.length)..] if found.any?), more: [ skus.size - SKUS_SHOWN, 0 ].max)
+    end
 
     # Where on the product's page a reason is settled, for the sections the
     # page has (spec/helpers/admin/imports_helper_spec.rb reads each anchor
@@ -134,6 +162,8 @@ module Admin
 
     private
 
+    def holds?(text, query) = text.to_s.downcase.include?(query.downcase)
+
     # The label in the row, and what is missing as its title: what to do is on the product's page.
     def reason(prepared, entry, kind)
       code = entry["code"].to_s
@@ -156,7 +186,7 @@ module Admin
         elsif waiting.present? then "Waits: #{blocked_reason_text(waiting)}"
         else "Waits at #{part}"
         end
-        Reason.new(code: "step_waiting", label: label, title: nil, tone: REASON_TONES[:waiting], anchor: nil, action: "Open", waits: false)
+        Reason.new(code: "step_waiting", label: label, title: nil, tone: REASON_TONES[:waiting], anchor: nil, action: "Open", waits: WAITS_FOR_A_PERSON.include?(waiting))
       end
     end
   end

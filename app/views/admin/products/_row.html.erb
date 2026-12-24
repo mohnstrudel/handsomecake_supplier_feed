@@ -21,7 +21,7 @@
   <td role="cell" data-cell="product">
     <%= link_to product.title, path, data: { turbo_frame: "_top", context_target: "link" }, title: product.title, class: "list-name" %>
     <% if facts.any? %><div class="list-meta"><%= facts.join(" · ") %></div><% end %>
-    <div class="list-meta cards:hidden"><%= [ ("##{product.external_id}" if product.external_id), product.supplier.slug ].compact.join(" · ") %></div>
+    <div class="list-meta list-id cards:hidden"><%= [ ("##{product.external_id}" if product.external_id), product.supplier.slug ].compact.join(" · ") %></div>
   </td>
   <td role="cell" data-cell="attention" class="cards:-order-1 <%= 'cards:hidden @max-[61rem]/product-list:hidden' if flags.empty? %>">
     <% if flags.any? %>

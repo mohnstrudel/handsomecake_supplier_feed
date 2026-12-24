@@ -578,6 +578,32 @@ RSpec.describe "Admin shop import", type: :request do
         expect([ frame["data-controller"], frame["data-action"] ]).to eq([ "context", "click->context#follow" ])
       end
 
+      # The review of step 3 of #111: a search for the third SKU listed a product whose row did not show it.
+      it "names first the SKU a search found, one of a variant that is not offered too, and leaves the order where the name or the key has it" do
+        product = prepared("Facts Statue")
+        5.times { |index| create(:prepared_variant, prepared_product: product, sku: "SKU-#{index}-regular") }
+        create(:prepared_variant, prepared_product: product, sku: "OLD-9", status: "excluded")
+        keys = -> { cells("Facts Statue").fetch("product").at_css(".list-keys") }
+
+        get admin_imports_path(q: "sku-4")
+        expect(keys.call.text.squish).to eq("#{product.import_key} · SKU-4-regular · SKU-0-regular · SKU-1-regular +2 more")
+        expect(keys.call.css("mark").map(&:text)).to eq([ "SKU-4" ])
+
+        get admin_imports_path(q: "old-9")
+        expect([ keys.call.at_css("mark").text, keys.call.text.squish ]).to eq([ "OLD-9", "#{product.import_key} · OLD-9 · SKU-0-regular · SKU-1-regular +3 more" ])
+
+        get admin_imports_path(q: "facts")
+        expect([ keys.call.css("mark").size, keys.call.text.squish ]).to eq([ 0, "#{product.import_key} · SKU-0-regular · SKU-1-regular · SKU-2-regular +2 more" ])
+      end
+
+      it "closes the panel of the rarer fields when the focus leaves it" do
+        get admin_imports_path
+        more = page.at_css("form details.list-more")
+
+        expect(more["data-action"].split).to include("focusout->menu#left", "keydown.esc->menu#close")
+        expect(more.at_css("[data-menu-target='panel'] select[name='hold']")).to be_present
+      end
+
       # Step 3 of #111: the marker says that a person is asked for something, so it lies on nothing else.
       it "marks a reason a person is asked for, and no exclusion, no wait for the next run and no product that is held" do
         gap = [ { "code" => "variant_values_missing", "detail" => "Edition of A" } ]
@@ -612,14 +638,14 @@ RSpec.describe "Admin shop import", type: :request do
         expect(css_classes(cells("Gap Statue").fetch("reason"))).not_to include("cards:hidden", "@max-[61rem]/product-list:hidden")
       end
 
-      it "shows the product's facts: name, studio and franchise, key, the first SKU and how many more, all of them in the title, the price in EUR" do
+      it "shows the product's facts: name, studio and franchise, key, three SKUs and how many more, all of them in the title, the price in EUR" do
         product = prepared("Facts Statue", studio: "Dragon Studio", franchise: Franchise.find_by!(name: "Elden Ring"))
         5.times { |index| create(:prepared_variant, prepared_product: product, sku: "SKU-#{index}", price_eur: BigDecimal(229 + (index * 5))) }
 
         get admin_imports_path
         product_cell = cells("Facts Statue").fetch("product")
 
-        expect(product_cell.text.squish).to eq("Facts Statue Dragon Studio · Elden Ring #{product.import_key} · SKU-0 +4 more")
+        expect(product_cell.text.squish).to eq("Facts Statue Dragon Studio · Elden Ring #{product.import_key} · SKU-0 · SKU-1 · SKU-2 +2 more")
         expect(product_cell.at_css(".list-keys")["title"]).to eq([ product.import_key, *(0..4).map { |index| "SKU-#{index}" } ].join(" · "))
         expect(cells("Facts Statue").fetch("price").text.squish).to eq("229 – 249 EUR")
         expect(cells("Facts Statue").fetch("state").text.squish).to eq("review")

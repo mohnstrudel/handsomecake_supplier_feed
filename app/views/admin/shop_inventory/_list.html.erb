@@ -1,13 +1,13 @@
 <%# The tabs with their numbers, the chips of the filters that are set, and the products of the page, each with its variants (Admin::InventoryList).
-    One table, with its roles written out: from 640 px a table, below that a block per product and a grid per variant, where each number carries its column's name.
+    One table, with its roles written out: from 768 px a table, below that a block per product and a grid per variant, where each number carries its column's name.
     An older product the import does not know carries what the comparison with the supplier's catalogue says of it (_verdict). Under one of the comparison's
     tabs the page has one form, "decisions": the choices of its rows are that form's fields, and its one button saves them (Admin::InventoryDecisionsController). -%>
 <%
   th = "px-3 pt-2.5 pb-1 first:pl-4 last:pr-4"
-  td = "max-sm:block sm:px-3 sm:py-1.5 sm:first:pl-4 sm:last:pr-4"
-  number = "#{td} tabular-nums sm:text-right"
+  td = "max-md:block md:px-3 md:py-1.5 md:first:pl-4 md:last:pr-4"
+  number = "#{td} tabular-nums md:text-right"
   # The column's name above a number, from the cell's own attribute: the stylesheet shows it, the cell's text stays the number.
-  named = "max-sm:before:block max-sm:before:text-xs max-sm:before:font-normal max-sm:before:text-muted max-sm:before:content-[attr(data-label)]"
+  named = "max-md:before:block max-md:before:text-xs max-md:before:font-normal max-md:before:text-muted max-md:before:content-[attr(data-label)]"
   chips = { "q" => [ "Search", nil ], "vendor" => [ "Vendor", nil ], "status" => [ "Status in the shop", @list.statuses.index_with(&:downcase) ],
             "offer" => [ "Units available", Admin::InventoryList::OFFER_WORDS ], "why" => [ "Why not clear", Admin::InventoryList::WHY_WORDS ] }
   # Under a tab of the comparison a person decides; "Not this supplier's" is decided on the vendors' page.
@@ -40,8 +40,8 @@
   <% if @groups.any? %>
     <section class="card mt-2.5">
       <div class="overflow-x-auto">
-        <table class="min-w-full text-sm max-sm:block" role="table" aria-label="Shop inventory">
-          <thead class="border-b-2 border-ink text-left label-text max-sm:sr-only" role="rowgroup">
+        <table class="min-w-full text-sm max-md:block" role="table" aria-label="Shop inventory">
+          <thead class="border-b-2 border-ink text-left label-text max-md:sr-only" role="rowgroup">
             <tr role="row">
               <th role="columnheader" scope="col" class="<%= th %>">Variant</th><th role="columnheader" scope="col" class="<%= th %>">SKU</th>
               <th role="columnheader" scope="col" class="<%= th %> text-right">Available</th><th role="columnheader" scope="col" class="<%= th %> text-right">Committed</th><th role="columnheader" scope="col" class="<%= th %> text-right">On hand</th>
@@ -50,9 +50,9 @@
           </thead>
           <% @groups.each do |group| %>
             <% in_shop = Shopify::Overview.admin_url(group.product_id) %>
-            <tbody class="border-line-strong text-ink [tbody+&]:border-t max-sm:block" role="rowgroup" data-product="<%= group.product_id[/\d+\z/] %>">
-              <tr class="max-sm:block" role="row">
-                <th role="rowheader" scope="rowgroup" colspan="6" class="px-4 pt-2.5 pb-1.5 text-left font-normal max-sm:block">
+            <tbody class="border-line-strong text-ink [tbody+&]:border-t max-md:block" role="rowgroup" data-product="<%= group.product_id[/\d+\z/] %>">
+              <tr class="max-md:block" role="row">
+                <th role="rowheader" scope="rowgroup" colspan="6" class="px-4 pt-2.5 pb-1.5 text-left font-normal max-md:block">
                   <span class="mr-2 font-semibold"><%= in_shop ? external_link(group.title, in_shop, class: "rounded underline-offset-2 hover:underline") : group.title %></span>
                   <span class="inline-flex flex-wrap items-center gap-x-3 gap-y-1 align-middle text-xs text-muted">
                     <span class="list-state"><%= inventory_status(group.status) %></span>
@@ -63,18 +63,18 @@
                 </th>
               </tr>
               <% if group.verdict %>
-                <tr class="max-sm:block" role="row">
-                  <td role="cell" colspan="6" class="px-4 pb-2.5 max-sm:block" data-cell="comparison"><%= render "admin/shop_inventory/verdict", group: group, deciding: deciding, twice: Array(flash[:twice]).include?(group.product_id[/\d+\z/]) %></td>
+                <tr class="max-md:block" role="row">
+                  <td role="cell" colspan="6" class="px-4 pb-2.5 max-md:block" data-cell="comparison"><%= render "admin/shop_inventory/verdict", group: group, deciding: deciding, twice: Array(flash[:twice]).include?(group.product_id[/\d+\z/]) %></td>
                 </tr>
               <% end %>
               <% group.items.each do |item| %>
-                <tr class="border-t border-line align-baseline max-sm:grid max-sm:grid-cols-3 max-sm:gap-x-3 max-sm:gap-y-1 max-sm:px-4 max-sm:py-2" role="row" data-variant="<%= item.shopify_variant_id[/\d+\z/] %>">
-                  <td role="cell" class="<%= td %> max-sm:col-span-3 max-sm:font-medium" data-cell="variant"><%= item.option_values || tag.span("the one variant", class: "text-muted") %></td>
-                  <td role="cell" class="<%= td %> font-mono text-xs max-sm:col-span-3 max-sm:break-all" data-cell="sku"><%= item.sku || "—" %></td>
+                <tr class="border-t border-line align-baseline max-md:grid max-md:grid-cols-3 max-md:gap-x-3 max-md:gap-y-1 max-md:px-4 max-md:py-2" role="row" data-variant="<%= item.shopify_variant_id[/\d+\z/] %>">
+                  <td role="cell" class="<%= td %> max-md:col-span-3 max-md:font-medium" data-cell="variant"><%= item.option_values || tag.span("the one variant", class: "text-muted") %></td>
+                  <td role="cell" class="<%= td %> font-mono text-xs [overflow-wrap:anywhere] md:min-w-32 max-md:col-span-3" data-cell="sku"><%= item.sku || "—" %></td>
                   <td role="cell" class="<%= number %> <%= named %> font-semibold" data-cell="available" data-label="Available"><%= inventory_number(item.available) %></td>
                   <td role="cell" class="<%= number %> <%= named %>" data-cell="committed" data-label="Committed"><%= inventory_number(item.committed) %></td>
                   <td role="cell" class="<%= number %> <%= named %>" data-cell="on-hand" data-label="On hand"><%= inventory_number(item.on_hand) %></td>
-                  <td role="cell" class="<%= td %> max-sm:col-span-3" data-cell="notes"><span class="flex flex-wrap gap-1"><%= safe_join(inventory_marks(group, item), " ") %></span></td>
+                  <td role="cell" class="<%= td %> max-md:col-span-3" data-cell="notes"><span class="flex flex-wrap gap-1"><%= safe_join(inventory_marks(group, item), " ") %></span></td>
                 </tr>
               <% end %>
             </tbody>

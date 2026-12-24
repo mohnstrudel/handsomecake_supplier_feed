@@ -11,10 +11,10 @@
   <label class="list-search"><span class="sr-only">Search</span><%= icon("search") %>
     <%= search_field_tag :q, @list.q, placeholder: "Title, character, SKU or key", class: "field block w-full", data: { action: "input->autosubmit#later" } %>
   </label>
-  <%# A panel under its button: Escape and a click outside close it (menu_controller.js); without script the button does. %>
-  <details class="disclosure list-more" data-controller="menu" data-action="keydown.esc->menu#close click@document->menu#outside">
+  <%# A panel under its button: Escape, a click outside and the focus that goes on close it (menu_controller.js); without script the button does. %>
+  <details class="disclosure list-more" data-controller="menu" data-action="keydown.esc->menu#close click@document->menu#outside focusout->menu#left">
     <summary data-menu-target="button"><%= icon("sliders-horizontal") %>More filters<span data-autosubmit-target="count"><%= " (#{more} set)" if more.positive? %></span></summary>
-    <div class="list-more-panel">
+    <div class="list-more-panel" data-menu-target="panel">
       <label class="field-label">Hold
         <%= select_tag :hold, options_for_select([ [ "With or without hold", "" ] ] + Admin::ImportList::HOLD_WORDS.map { |hold, words| [ "#{words} (#{@list.hold_counts.fetch(hold, 0)})", hold ] }, @list.hold),
               class: "field mt-1 block w-full", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>

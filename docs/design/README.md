@@ -60,7 +60,7 @@ people do not exist, and none may be replaced by a real one.
 | the page that confirms a write | `admin/shop/confirm`, and `admin/shop/_sends` (the list of what a dry run would send, which the section "Shop" shows too) | `product_forms_spec.rb` (one form, its three controls, the red button), `shop_spec.rb`, `frame_spec.rb` |
 | the page "Purchases" (StoreMate's export, #107) | `admin/storemate_uploads/index`, `show`, `_warehouses`, `_list` (the tabs); the words in `Admin::StockHelper`; every number and list in `Stock::Storemate::Holdings` | `spec/requests/admin/storemate_uploads_spec.rb`, `spec/services/stock/storemate/holdings_spec.rb` |
 | the page "Franchises" (#115) | `admin/franchises/index`, `_row` (one franchise); the words of an attempt and of the button in `Admin::FranchisesHelper`; every row, the categories and whether the app creates an entry in `Admin::FranchiseList` | `spec/requests/admin/franchises_spec.rb` (the cells by `data-status`, `data-products`, `data-known-as`, `data-category`, `data-shop`, `data-similar`, `data-attempt`, `data-hint`; the forms by `data-entry-form`, `data-same-form`, `data-unlink-form`; the roles and the two layouts), `spec/services/admin/franchise_list_spec.rb` |
-| the page "Shop inventory" (the shop's products and their stock as last read, #51) | `admin/shop_inventory/show`, `_reading`, `_figures`, `_filters`, `_list`; the words of a status and of a variant's marks in `Admin::InventoryHelper`; every number, tab and row in `Admin::InventoryList`. One table with its roles written out, laid out by utilities in `_list`: from 640 px a table, below that a block per product and a grid per variant, where each number shows its column's name from the cell's `data-label` | `spec/requests/admin/shop_inventory_spec.rb`, `spec/services/admin/inventory_list_spec.rb` |
+| the page "Shop inventory" (the shop's products and their stock as last read, #51) | `admin/shop_inventory/show`, `_reading`, `_figures`, `_filters`, `_list`; the words of a status and of a variant's marks in `Admin::InventoryHelper`; every number, tab and row in `Admin::InventoryList`. One table with its roles written out, laid out by utilities in `_list`: from 768 px a table, below that a block per product and a grid per variant, where each number shows its column's name from the cell's `data-label` | `spec/requests/admin/shop_inventory_spec.rb`, `spec/services/admin/inventory_list_spec.rb` |
 | the comparison on "Shop inventory" and the vendors' page (the older products against the supplier's catalogue, #51) | `admin/shop_inventory/_comparison` (the panel: what the comparison rests on and how old it is, the classes with their numbers as links to their tabs), `_verdict` (a product's class as a `badge` with its reason as a sentence; under a class's tab the listings beside it, each with the supplier's picture through `shared/_thumbnail`, and the choices as radio buttons), `admin/inventory_vendors/show` (a table with a tick per vendor). The sentences are `Admin::OlderProductsHelper`'s; every class and number is `Admin::InventoryList`'s. The choices of a page are fields of one form outside the table (`form="decisions"`), with one `btn-primary` below the list; what is preselected saves nothing. A class is its words; the badge's tone only supports them | `spec/requests/admin/inventory_comparison_spec.rb` |
 | the pages "Stock file" (the CSV a person imports in Shopify, #51) | `admin/inventory_files/index` (three numbered cards: what has to be in place, each point a `badge` with its sentence; the try with one product; the whole file, which names what holds it back in place of its button), `_columns` (the first line of the shop's export, a `field` in a `<details>` that is open until one was saved), `_sales`, `_products` and `_listings` (what a person looks at, with a `btn-secondary` that says how many), `_units` (how many are left, with the link to their page), `units` (the units without a product: a search, 50 entries, one `btn-primary` that saves the page shown), `_beside` (what the file cannot do, a `<details>` per reason); `admin/inventory_files/show` (a file: the steps in Shopify as a numbered list with the download as the one `btn-primary`, what the shop says since, the rows, the undo). The sentences are `Admin::InventoryFilesHelper`'s, one per reason the code gives; every number is `InventoryFiles::Plan`'s or the stored file's. The rows are one table with its roles written out, laid out by utilities like the inventory's | `spec/requests/admin/inventory_files_spec.rb` |
 | the tab "Supplier data" | `admin/products/show` | `spec/requests/admin/products_spec.rb` (the words), `product_page_spec.rb` (where the buttons stand, the gallery's addresses, what is folded) |
@@ -436,7 +436,10 @@ the tabs, the search with its tools, the chips, the list and its pages. In
 the page the form stands before the list's Turbo frame, which holds the
 rest; the stylesheet (`list-page`) sets the two beside each other where a
 line has room for both, and the form under the tabs where it has not. The
-keyboard goes through the form first, then the tabs. Neither page
+keyboard goes through the form first, then the tabs: the tabs' numbers come
+with every answer of the frame, and the form must stay outside it to keep
+the focus while a person types, so that neither can stand on the other's
+side in the page. Neither page
 writes: the three forms Shop import had stay (the stop of the scheduled run,
 its release, "Read the shop's stock") and post what they posted.
 
@@ -445,10 +448,10 @@ its release, "Read the shop's stock") and post what they posted.
 | Header | `index` | The title, Shop import's note and its two links ("Instructions for descriptions", "Franchises (N to confirm)"); the catalog's "Import by URL"; beside the title the switch "Shop import · Supplier catalog", which takes the search and "in the shop" (yes or no) to the other list and nothing else (decisions X, Y) | the list's reader (`#compatible`), `Admin::ShopNumbers` |
 | Status line (Shop import): pills and links on the page, no tile (`list-status`) | `imports/_status_bar` | The mode pill, the last scheduled run, the last reading of the shop's stock (or "never read": unknown, never 0), the line on the model work where it stops (grey for the owner's switch and a budget of 0, amber for a missing key and a budget that is used up; decision T), a warning per number of the stock above 0, the successors proposed, the listings not prepared | `Admin::StatusLine`, `Imports::Automation::Mode`, `Admin::ShopNumbers`, `Stock::Status`, `Ai::Budget`, `Imports::Pipeline.ai_blocker` |
 | Folded parts (Shop import) | `imports/_automation` (`#automation`), `imports/_stock` (`#stock`) | "Scheduled run": the whole of the old panel, open while a stop is in force, so that a stop is never hidden. "Stock in the shop": the three numbers and "Read the shop's stock". A warning of the line leads to `#stock`, the folded part itself, which every browser shows open or closed (an anchor inside closed details is opened on the way by Chromium only) | as before |
-| Form | `_filters` | The search; the catalog's order ("Sort by", the direction); "More filters", a panel over the list with the rarer fields and "Apply", which Escape and a click outside close (`menu_controller.js`); the switch "List · Grid" at the line's end | the list's reader |
+| Form | `_filters` | The search; the catalog's order ("Sort by", the direction); "More filters", a panel over the list with the rarer fields and "Apply", which Escape, a click outside and the focus that goes on close (`menu_controller.js`); on a phone it stands in the page under its button and covers nothing; the switch "List · Grid" at the line's end | the list's reader |
 | Tabs | `Admin::FiltersHelper#filter_tabs` | The main status filter: "All" and each status, with the number a click on it lists within the other filters (decision W) | `ImportList#state_counts`, `CatalogList#status_counts` |
 | Chips | `Admin::FiltersHelper#filter_chips`, `#clear_all` | Every other filter that is set; Shop import's `#draft-filter`, `#stock-filter` and `#activation-filter`, which the page of the scheduled runs links to, among them | the list's reader (`#active`) |
-| List | `_list`, `_row` | Shop import: picture, product (name, studio · franchise, then the key, the first SKU and how many more, all of them in the line's `title`), state with its icon, the one reason that is open (decision V), price in EUR, the shop's status, the time of the change. The catalog: picture, product (title, studio · franchise, supplier ID · supplier), attention, full price, extraction (with availability and counts), the shop, the date of the first picture ("no date" where none is known) with the first discovery under it | the list's reader, `PreparedImage.first_approved_urls`, `Admin::ShopLinks` |
+| List | `_list`, `_row` | Shop import: picture, product (name, studio · franchise, then the key, up to three SKUs and how many more, on one line that is cut at its width and has them all in its `title`; a search that only a SKU has names that SKU first, its match underlined and never cut), state with its icon, the one reason that is open (decision V), price in EUR, the shop's status, the time of the change. The catalog: picture, product (title, studio · franchise, supplier ID · supplier), attention, full price, extraction (with availability and counts), the shop, the date of the first picture ("no date" where none is known) with the first discovery under it | the list's reader, `PreparedImage.first_approved_urls`, `Admin::ShopLinks` |
 | Pages | `admin/shared/_pagination`, `live: true` | "N results · page x of y", announced (`role="status"`) when a search changes it | `Admin::BaseController#paginate` |
 
 **The catalog's order** is "First picture" by default (#114): the listing's
@@ -483,9 +486,13 @@ the request's parameters, so that no parameter can name another host.
 stand under the head of either list, with their pictures of 48 x 64 px, two
 lines of name, a line of facts and a line of keys: a row is 85 px high, and
 the first begins at about 265 px in Shop import (its status in two lines)
-and 220 px in the catalog; a line of chips takes 40 px and leaves seven.
+and 220 px in the catalog; a line of chips takes 40 px and leaves seven,
+also with a field of "More filters" set and numbers of three digits on the
+tabs, which then still share their line with the tools.
 Measure it in a browser after a change of a row, the status line or the
-tools. The heading row stays at the top while the page scrolls.
+tools. The heading row stays at the top while the page scrolls, and
+`scroll-padding-top` (`base.css`) keeps what the keyboard goes back to
+clear of it.
 
 **One markup, three layouts.** The list is one `<table>` whose roles are
 written out (`role="table"`, `rowgroup`, `row`, `columnheader`, `cell`), so
@@ -546,15 +553,16 @@ the first of them, cut to 60 characters. "+N more" counts the other reasons
 and leads to the open points, where they are listed. A card's action is worded by the same reason
 ("Set variant values", "Review images", "Open"). The marker (`mark-wait`)
 lies on a reason only where a person is asked for something: a value is
-missing, a doubt is to be decided, a step failed (`Reason#waits`), and the
-product is not held. A wait for the next run, an exclusion and a paused or
+missing, a doubt is to be decided, a step failed or waits for a person
+(`WAITS_FOR_A_PERSON`: the product's budget, the key, the provider's
+account, a model without a price), and the product is not held. A wait for the next run, an exclusion and a paused or
 joined product carry none. "Failed" and "still on offer" though the listing
 is closed carry a triangle beside their word.
 
 **Shop inventory** (`/admin/shop_inventory`) keeps its order: the reading,
 its figures as a `label-strip`, the comparison with a line per class, the
 form, the tabs and the table, in which each product heads its variants.
-Below 640 px a variant is a block whose numbers carry their column's name
+Below 768 px a variant is a block whose numbers carry their column's name
 (`data-label`).
 
 ## The product page

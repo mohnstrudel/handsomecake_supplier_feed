@@ -19,10 +19,10 @@
             data: { action: "change->autosubmit#now" } %>
     </label>
   </div>
-  <%# A panel under its button: Escape and a click outside close it (menu_controller.js); without script the button does. %>
-  <details class="disclosure list-more" data-controller="menu" data-action="keydown.esc->menu#close click@document->menu#outside">
+  <%# A panel under its button: Escape, a click outside and the focus that goes on close it (menu_controller.js); without script the button does. %>
+  <details class="disclosure list-more" data-controller="menu" data-action="keydown.esc->menu#close click@document->menu#outside focusout->menu#left">
     <summary data-menu-target="button"><%= icon("sliders-horizontal") %>More filters<span data-autosubmit-target="count"><%= " (#{more} set)" if more.positive? %></span></summary>
-    <div class="list-more-panel">
+    <div class="list-more-panel" data-menu-target="panel">
       <label class="field-label">Supplier
         <%= form.select :supplier, options_for_select(@suppliers.map { |supplier| [ supplier.name, supplier.slug ] }, @list.supplier), { include_blank: "All" },
               class: "field mt-1 block w-full", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>

@@ -151,6 +151,21 @@ RSpec.describe "The stylesheet", type: :request do
     expect(declarations(".tape").join + declarations(".tape::before").join).to include("var(--color-tape)")
   end
 
+  # The review of step 3 of #111: going back with Shift+Tab, 80 stops of a list lay behind its sticky head.
+  it "keeps what the keyboard goes back to clear of the head that stays at the top of a list" do
+    head = declarations(".product-list thead").join
+    expect(head).to include("position: sticky;", "top: 0;")
+    room = css[/html\s*\{\s*scroll-padding-top:\s*([\d.]+)rem;/, 1]
+    # The head: 0.5 rem, a line of 1.125 rem, 0.25 rem and its rule; the rest is room for the focus ring.
+    expect(room.to_f).to be >= 2.5
+  end
+
+  # The same review: the link over a product's whole cell lay on its key and SKUs, which could not be selected on a phone.
+  it "lays the line of keys above the link that covers a product's cell on a touch screen" do
+    expect(css).to match(/a\.list-name::after\s*\{[^}]*position: absolute;/)
+    expect(css).to match(/\.product-list :is\(\.list-keys, ?\.list-id\)\s*\{[^}]*position: relative;[^}]*z-index: 1;/)
+  end
+
   it "shows a line above a list while it loads, and its word to who asked for less motion, by the attribute Turbo sets and not by aria-busy" do
     line = declarations("turbo-frame[busy]::before")
     expect(line.first).to include("height: 3px;", "animation: busy-line")
