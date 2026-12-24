@@ -144,7 +144,7 @@ RSpec.describe "rake ops:check" do
         expect(line(output, "Stage 2 (drafts)")).to match(/\A--  Stage 2 \(drafts\)\s+not ready\. Missing: IMPORT_AUTOMATION_SHOP\z/)
         expect(line(output, "IMPORT_AUTOMATION_DRAFTS_PER_RUN")).to match(/\Aok  IMPORT_AUTOMATION_DRAFTS_PER_RUN\s+3 \(default\)\z/)
         expect(line(output, "IMPORT_AUTOMATION_DRAFTS_PER_DAY")).to match(/\Aok  IMPORT_AUTOMATION_DRAFTS_PER_DAY\s+10 \(default\)\z/)
-        expect(line(output, "IMPORT_AUTOMATION_MODEL_VARIANTS")).to match(/\A--  IMPORT_AUTOMATION_MODEL_VARIANTS\s+off \(default\): a product whose edition or colour a model named waits for a person\z/)
+        expect(line(output, "IMPORT_AUTOMATION_MODEL_VARIANTS")).to match(/\A--  IMPORT_AUTOMATION_MODEL_VARIANTS\s+off \(default\): a product whose edition or colour a model named, or whose letters it explained from the photos, waits for a person\z/)
 
         output = check(stage_one.merge("IMPORT_AUTOMATION_SHOP" => "https://another-shop.myshopify.com/"))
         expect(line(output, "IMPORT_AUTOMATION_SHOP")).to match(/\A--  IMPORT_AUTOMATION_SHOP\s+names another shop: stage 2 creates no draft\z/)

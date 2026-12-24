@@ -60,7 +60,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `prepared_variants` | The variants the shop will offer: edition, colour, scale (with its basis), SKU, the whole price calculation with what its shipping rests on (`shipping_cost_basis`), the shipping a person entered from 1000 USD on (`manual_shipping_cost_eur`), status (`active`, `excluded`, `withdrawn`). |
 | `prepared_variant_sources` | The supplier variants a prepared variant is made from: one `base`, and any number of `addon` variants whose full price is added. |
 | `prepared_images` | Per gallery image: what the content review found (`reviewed_status`), what counts (`status`: `approved`, `manual_review` or `excluded`), the reasons, a person's decision if there is one, and the visual fingerprint of its file (`visual_hash`, see "A successor listing"). |
-| `prepared_version_lines` | What a letter of the variants stands for, one row per prepared product and label ("A", "B", "Combo", "Exclusive"): the line's text, where it is from (`source`: `option`, `description`, `letters`; empty for a line only a person wrote), what it rests on (`details`; for a person's line the variants its label was on, `held_by`), and the origin and the lock of the text; and per other language the line's translation (`translations`: its text and `of`, the English line it is of) with an origin and a lock of its own. Beside the description, never part of `copy` or `translations` of the product (see "What the letters stand for"). |
+| `prepared_version_lines` | What a letter of the variants stands for, one row per prepared product and label ("A", "B", "Combo", "Exclusive"): the line's text, where it is from (`source`: `option`, `description`, `photos`, `letters`; empty for a line only a person wrote), what it rests on (`details`; for a person's line the variants its label was on, `held_by`), and the origin and the lock of the text; and per other language the line's translation (`translations`: its text and `of`, the English line it is of) with an origin and a lock of its own. Beside the description, never part of `copy` or `translations` of the product (see "What the letters stand for"). |
 | `successor_candidates` | A new listing that may be the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued: the two prepared products and the two listings, what the rule matched and how the old listing is known (`basis`), what the photos and, under `title`, the titles say (`evidence`), the model's comparison where it was asked (`answer`), why the code did not join (`reasons`), and the outcome: `open`, `joined` (with what it rests on, `carried_by`, who and when), `refused` or `lapsed` (with why and when, `lapse_reason` and `lapsed_at`; a row that lapsed before #71 has neither; see "A successor listing", "When a proposal lapses"). |
 | `import_decisions` | The log of what a person decided about a prepared product: who, when, what. Entries are never changed. |
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
@@ -129,7 +129,7 @@ empty a field and it stays empty.
 | `pricing` | `CalculatePrices` | no | Price and cost per variant, with the ECB rate of the moment. |
 | `image_review` | `ReviewImages` | yes | Content review of the whole gallery; the verdict per image, and the visual fingerprint of every file it fetched. |
 | `variant_values` | `ProposeVariantValues` | sometimes | Edition and colour of every variant, from the supplier's option values and the shop's entries: code first, one question per listing to a model where code does not settle the options, then code's checks (see "Variants"). |
-| `version_lines` | `ExplainVersions` | no | What each letter of the variants stands for, as a line for the description, from the supplier's option values or a labelled line of its description (see "What the letters stand for"). Nothing for a product none of whose variants holds a letter. |
+| `version_lines` | `ExplainVersions` | only for a letter the supplier's words leave open | What each letter of the variants stands for, as a line for the description, from the supplier's option values, a labelled line of its description, or the approved photos (see "What the letters stand for"). Nothing for a product none of whose variants holds a letter. |
 | `successor` | `CompareSuccessor` | sometimes | Whether the new listing is the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued: the rule, the title, the photos' fingerprints, and a model only where they do not carry. Joins by itself where everything agrees and the owner switched it on, else stops for a person (see "A successor listing"). For a listing without a candidate it reads nothing and costs nothing. |
 | `analysis` | `Analyze` | yes | What the approved images and the listing show: product type (what the object is: statue, bust, action figure; not the shop's product type, which the plan takes from the franchise's category), franchise, characters, theme, features, and as a note what the photos show of the listing's versions. It reads the listing with its options and their values, and the description as code cuts it (`Imports::ListingDescription`). |
 | `franchise` | `FindFranchise` | sometimes | Which franchise of the shop it is. A model is asked only about a name the directory does not know. |
@@ -392,7 +392,7 @@ title and SKU").
 
 `version_lines_missing` (step `version_lines`: a variant holds a letter,
 and neither the supplier's option values nor a labelled line of its
-description says what it stands for; the detail names the letters and
+description says what it stands for, nor surely the photos; the detail names the letters and
 where a person writes the lines. Nothing waits for it: owner, 2026-12-23,
 #117; see "What the letters stand for"; or the supplier names an extra an
 `Exclusive` stands for, in words code is not sure of: the detail quotes
@@ -1420,8 +1420,8 @@ A customer who reads "A" or "Regular B" in the shop does not know which
 figure that is. The owner, 2026-12-23 (#117): "Ja, bitte bei A/B/C immer in der
 Beschreibung dazu schreiben, um wen es sich handelt". Part 1 of #117 writes
 those lines by code from the supplier's own words, part 3 gives them their
-languages (below); the photos as a source and the products the shop has are
-later parts.
+languages (below), and part 2 asks the photos where those words are silent
+("The photos as a source"); the products the shop has are a later part.
 
 **Where a line lives.** Table `prepared_version_lines`, one row per product
 and label. A label is a letter an active variant's edition is or ends with
@@ -1429,11 +1429,12 @@ and label. A label is a letter an active variant's edition is or ends with
 "Exclusive" where a letter or the set stands with that tier ("Exclusive A",
 "Exclusive Combo"; below, "What an "Exclusive" adds").
 The lines are no part of the product's `copy` or `translations`: the
-description a model wrote and a person edits stays as it is. No model
-writes the English line, and none is shown one but to translate it. `PreparedProduct#version_lines_for(language)` is the one reader: the
-lines of the labels the active variants hold now, in their order (the
-letters, the set, "Exclusive"). A row whose letter no variant holds any more stays
-in the table and is not shown or sent.
+description a model wrote and a person edits stays as it is. The one
+English line a model words is the checked phrase from the photos.
+`PreparedProduct#version_lines_for(language)` is the one reader: the lines
+of the labels the active variants hold now, in their order (the letters,
+the set, "Exclusive"). A row whose letter no variant holds any more stays in
+the table and is not shown or sent.
 
 **A wrong line is worse than none.** Wherever something is in doubt there
 is no line, and the note says which letter lacks one.
@@ -1474,7 +1475,8 @@ this order, per letter:
    "Exclusive A"; #116) gets no line that has a word for a tier ("A:
    Regular version"): the description labels its lines for the other
    option with the same letters.
-3. Otherwise there is no line. The step notes `version_lines_missing` with
+3. **The photos** (`photos`), below, for a product the shop does not have.
+4. Otherwise there is no line. The step notes `version_lines_missing` with
    the letters, and nothing waits (owner, 2026-12-23: a hint, so that a
    person can add the text).
 
@@ -1583,6 +1585,53 @@ description is checked for by code is `Ai::MoneyAmounts`, which the cut
 applies. A person's line is checked for its length only, as a person's
 description is.
 
+**The photos as a source** (owner, 2026-12-23: only where the model was
+sure, marked as the model's, open to a person's change; #117, the plan's part
+2). Where the words above leave a letter open, the step asks a model one
+question about the approved photos: what a customer sees of each version and
+of no other. The question, the six checks of code and the cost are in
+[`AI.md`](AI.md), "What the photos say of a letter".
+
+* **All or none.** The phrases are used where every check holds for every
+  version of the option. They then fill the open letters alone: a letter the
+  supplier names keeps its words, and a person's line stays. Where a phrase
+  has the words another letter has already, from the supplier or a person,
+  none is used.
+* **Marked.** Source `photos`, origin `model` (the mark "Model" on the page),
+  with the hashes of the photos; the page shows the numbers they have in the
+  gallery now, and none of a photo that is not approved any more. A person changes or
+  empties the line like every other; unlocked, the phrase comes back without
+  a question.
+* **When it is asked:** the shop does not have the product; one option tells
+  two to six letters apart; one of them has no line and no person's; no value
+  states another letter than its variant holds (a photo labelled "A" would
+  show what the shop calls B); and no open letter has a labelled line in the
+  description that gave no line (two texts for "A", or one that may not
+  stand), which the photos could contradict: the note says so, and a line
+  the photos gave before goes. It is asked after the content review, and not
+  while a photo waits for a person's decision, which the note says; once that
+  is decided, the step is due.
+* **Once.** The record keeps what became of the answer (`details.photos`)
+  with a digest of what was asked: the title, the listing's character, the
+  versions, the lines of the description, the photos. Only a change of these
+  asks again. An answer that does not hold is a note
+  (`version_lines_missing`, with the reason), and nothing waits.
+* **What waits:** a new product whose question cannot be asked yet, because
+  model work is off, the day's or the month's budget is used up, or the
+  content review is not done. It is `waiting` and not created, as for its
+  description. Where the product's own budget is used up
+  (`AI_MAX_COST_PER_PRODUCT_USD`), the step does not wait: the letter gets the
+  note, and the next run of the step for another reason asks. An error of the
+  provider fails the step, which is tried again up to
+  `IMPORT_STEP_MAX_ATTEMPTS` times.
+* **The scheduled run** does not create a product with such a line while
+  `IMPORT_AUTOMATION_MODEL_VARIANTS` is off (`version_lines_from_model`); a
+  person's push does.
+* **A product of the shop** is not asked about and waits for nothing: its
+  line would go nowhere before part 4. One that came into the shop with lines
+  from the photos keeps them, and its record holds, while the letters are on
+  the same values of the same listing.
+
 **The languages of a line** (#117, the plan's part 3). The labels ("A",
 "Combo", "Exclusive") are the same in every language, and code joins the
 letters of a set. For the rest:
@@ -1670,9 +1719,10 @@ product of the shop that has no description there gets the prepared one from
 a person's push with the lines as they stand: translated where they were
 before, else in English.
 
-**The step** `version_lines` runs after `variant_values`, needs no model
-and no image, and writes the rows through `PreparedFields`: the origin
-`supplier` for the supplier's words, `derived` for a set's line. Its input
+**The step** `version_lines` runs after `variant_values`, needs a model and
+images only for the photos (above), and writes the rows through
+`PreparedFields`: the origin `supplier` for the supplier's words, `model` for
+the photos', `derived` for a set's line. Its input
 names the rule's version, the lettered variants with the keys of their
 listing's variants and their option values, every value the listing offers
 of the option that tells the letters apart, the labelled lines of the
@@ -1774,8 +1824,21 @@ the shop. No such product is created
 while its lines are due (above), and a run that writes them goes on to
 their translation.
 
-Not built, and not to be added without its part: a line from the photos
-(part 2) and a line appended to a description the shop has (part 4).
+The deploy of part 2 needs no migration. The step is due once for a product
+the shop does not have with a letter nothing explains, and for no other: the
+input of every other product is what it was, digit for digit. That is one
+question each, and one translation more for each that gets its lines and has
+its description already. `bin/rails imports:version_lines` counts before
+anything is asked: the questions, how many of these products are ready now,
+and how many have a description that is translated once more if the photos
+give lines. A ready product stays ready where its question is answered,
+also where the answer is no line. It becomes `waiting` only once a run takes
+it while model work is off or the day's or the month's budget is used up,
+and `failed` where the provider failed; the run that asks later ends both.
+
+Not built, and not to be added without its part: a line appended to a
+description the shop has, and with it the photos of a product the shop has
+(part 4).
 
 ## Prices
 
@@ -3121,6 +3184,7 @@ a person:
 | `person_write_failed` | A person's write of it failed: it is theirs to settle. |
 | `successor_open` | A successor listing is proposed for it, on either side. |
 | `variant_values_from_model` | A model named an edition or a colour of an active variant, and `IMPORT_AUTOMATION_MODEL_VARIANTS` is off (decision B). A value a person set passes. |
+| `version_lines_from_model` | A line in use that says what a letter stands for is a model's words from the photos (#117), and `IMPORT_AUTOMATION_MODEL_VARIANTS` is off. A line a person wrote passes. |
 | `no_dry_run` | Its latest push is no dry run. |
 | `dry_run_blocked` | Its dry run found something in the way (`sku_in_shop`, `title_in_shop`, `similar_in_shop`, also where the shop has the statue under a shorter or differently written name, #104; `stock_undecided`, `preparation_due`, an entry the shop lacks, …). |
 | `not_a_creation` | Its dry run would not create it. |
@@ -3902,7 +3966,7 @@ bin/rails imports:prepare LIMIT=50
 bin/rails imports:prepare PRODUCTS=12,15   # by product id
 bin/rails imports:status                   # states, waiting steps, reasons
 bin/rails imports:variant_evidence         # listings waiting for the variants, with lines of the description after the cut, with an option of versions that holds nothing, and those #116 reads once more by code (PRODUCT=<id>: those lines)
-bin/rails imports:version_lines            # prepared products with a lettered variant, and for how many something says what every letter stands for, and for how many a line is to be translated: one question to a model each (see "What the letters stand for")
+bin/rails imports:version_lines            # prepared products with a lettered variant, and for how many something says what every letter stands for, and for how many a line is to be translated: one question to a model each, and for how many the photos would be asked (see "What the letters stand for")
 bin/rails imports:concerns                 # listings waiting because of a concern of the analysis, and where each with a concern of version 2 stands (LIST=yes: both answers)
 bin/rails imports:fingerprints             # visual fingerprints of photos reviewed before they existed (see "A successor listing")
 bin/rails imports:lapse_proposals          # once after the deploy of #71: lapse open proposals that no longer stand (see "When a proposal lapses")
@@ -3935,7 +3999,7 @@ scheduled run"), which does nothing until the owner set its stage.
 | `IMPORT_AUTOMATION_STOCK_PER_DAY` | `40` | Products a business day, counted by attempts; a product the rule only cuts to 0 is not counted and not held back, every other is (1 to 500). |
 | `IMPORT_AUTOMATION_DRAFTS_PER_RUN` | `3` | Drafts a scheduled run creates at most, counted by attempts (1 to 20). |
 | `IMPORT_AUTOMATION_DRAFTS_PER_DAY` | `10` | Drafts a business day, counted by attempts (1 to 100). |
-| `IMPORT_AUTOMATION_MODEL_VARIANTS` | `false` | Whether the stages that create drafts create a product whose edition or colour a model named. Off: it waits for a person. Set by an owner only, on the settings page or on the app. |
+| `IMPORT_AUTOMATION_MODEL_VARIANTS` | `false` | Whether the stages that create drafts create a product whose edition or colour a model named, or for which it read from the photos what a letter stands for. Off: it waits for a person. Set by an owner only, on the settings page or on the app. |
 | `IMPORT_AUTOMATION_SINCE` | not set | The day (`YYYY-MM-DD`, business time zone) from which on a listing the feed first saw is new to the scheduled run. Without it no new listing is taken in, and in the stages `drafts` and `activate` no product is created: the drafts are bounded by the same day. |
 | `IMPORT_AUTOMATION_LIMIT` | `10` | Products a scheduled run prepares, dry runs it makes, and listings its dry runs read again, at most (1 to 100). |
 | `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS` | `2400` | Time box of a scheduled run (60 to 3300). Keep it below the scheduler's interval. |
@@ -3983,7 +4047,7 @@ in the code and has tests; a different decision is a small change.
 | A scale or an edition neither listing states is not taken as agreeing: a person decides. | `Imports::Successors::Rule` (`complete`) |
 | Refusing a successor says only "not joined"; whether the shop's product is another statue is still asked (`declare_other_statue`). | `Imports::Decisions#refuse_successor` |
 | A: the stage `drafts` creates at most 3 drafts a run and 10 a business day, counted by attempts; the first live run uses 1 and 1 (owner, 2026-12-15, #28). | `FeedSettings.import_automation_drafts_per_run`, `…_per_day` |
-| B: a product whose edition or colour a model named waits for a person until `IMPORT_AUTOMATION_MODEL_VARIANTS` is on (owner, 2026-12-15). | `Imports::Automation::DraftCheck` (`variant_values_from_model`) |
+| B: a product whose edition or colour a model named waits for a person until `IMPORT_AUTOMATION_MODEL_VARIANTS` is on (owner, 2026-12-15). As built, the same switch holds back a product with a line a model read from the photos (#117). | `Imports::Automation::DraftCheck` (`variant_values_from_model`, `version_lines_from_model`) |
 | C: the owner learns of a draft from the daily report and the page of the scheduled runs; no mail of its own (owner, 2026-12-15). | `Reports::Daily::Content#scheduled_drafts` |
 | D: the stage `drafts` creates and does nothing else; a draft it left unfinished, and a product the shop has, are a person's push (owner, 2026-12-15). | `Imports::Automation::DraftCheck` (`in_shop`, `attempted`) |
 | E: a studio the shop lacks waits for a person; the scheduled run creates no entry of the shop (owner, 2026-12-15). | `Imports::Automation::DraftCheck::NOTES_THAT_PASS` (`studio_to_create` waits) |

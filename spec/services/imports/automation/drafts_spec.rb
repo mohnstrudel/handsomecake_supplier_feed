@@ -267,6 +267,24 @@ RSpec.describe Imports::Automation::Drafts do
           expect(writes.map(&:prepared_product_id)).to eq([ corrected.id, named.id ])
         end
 
+        it "is a letter a model explained from the photos, until the owner's switch is on or a person wrote the line" do
+          store_shop_values(editions: %w[A B Regular])
+          stub_openai_pipeline("version_lines" => ->(body) { openai_version_lines(body, { "A" => "red dress", "B" => "blue dress" }) })
+          lettered = %w[A B].map { |value| { variant_key: value.downcase, name: value, options: { "Version" => value }, full_price: BigDecimal("300") } }
+          read = ready(1, variants: lettered)
+          expect(read.version_lines.map { |row| row.origin_of("text") }).to eq(%w[model model])
+          open_shop_with_letters
+
+          run = automate
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+          expect(run.counts).to include("drafts_created" => 0)
+          expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).summary["waiting"]).to include("version_lines_from_model" => 1)
+
+          automate("IMPORT_AUTOMATION_MODEL_VARIANTS" => "true")
+          expect(writes.map(&:prepared_product_id)).to eq([ read.id ])
+        end
+
         it "is a dry run that found the product in the shop, and a step it could not plan" do
           prepared = ready(1)
           sku = prepared.variants.sole.sku

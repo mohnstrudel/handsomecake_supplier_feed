@@ -112,6 +112,7 @@ module AiHelpers
       when "translation" then openai_translation(body)
       when "listing_comparison" then openai_http(openai_answer(SAMPLE_COMPARISON))
       when "variant_options" then openai_variant_options(body)
+      when "version_lines" then openai_version_lines(body)
       when "image_framing" then openai_framing(body)
       end
     end
@@ -172,6 +173,24 @@ module AiHelpers
       { "option" => option, "value" => value }.merge(PLAIN_VERSION).merge(versions.fetch(text, {}).stringify_keys)
     end
     openai_http(openai_answer({ "values" => values, "versions" => described }))
+  end
+
+  # The versions a question about the photos of lettered versions names: { number => the supplier's value }.
+  def versions_asked(body) = openai_text(body).scan(/^Version (\d+): (.+)$/).to_h { |number, value| [ number.to_i, value ] }
+
+  # Answers a question about the photos of lettered versions (#117): every
+  # version with what said gives it ({ "A" => { "sets_apart" => "red dress", … } }
+  # or { "A" => "red dress" }), known by a label in the first photo and sure
+  # of it. Without said the model cannot tell which version is which, so
+  # that no line is written.
+  def openai_version_lines(body, said = {}, same_contents: "yes")
+    versions = versions_asked(body).map do |number, value|
+      given = said[value]
+      given = { "sets_apart" => given } if given.is_a?(String)
+      known = given ? { "photos" => [ 1 ], "identified_by" => "label", "certainty" => "high" } : { "photos" => [], "identified_by" => "unclear", "certainty" => "low" }
+      { "version" => number, "lines" => [], "sets_apart" => nil }.merge(known, given.to_h)
+    end
+    openai_http(openai_answer({ "same_contents" => same_contents, "versions" => versions }))
   end
 
   # The photo numbers an image framing request shows, across its sheets.

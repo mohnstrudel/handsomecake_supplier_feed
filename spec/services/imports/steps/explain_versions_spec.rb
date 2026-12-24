@@ -100,10 +100,11 @@ RSpec.describe Imports::Steps::ExplainVersions do
     expect(prepared.version_lines).to be_empty
     expect(note(prepared)).to eq(
       "code" => "version_lines_missing", "step" => "version_lines",
-      "detail" => "The description does not say what A and B stand for: neither the supplier's option values nor a labelled line of its description names them. " \
-                  "Write the lines under \"What the letters stand for\"."
+      "detail" => "The description does not say what A and B stand for: neither the supplier's option values nor a labelled line of its description names them, " \
+                  "and the photos do not settle it (a version is in no photo). Write the lines under \"What the letters stand for\"."
     )
-    expect(record(prepared).details).to eq("letters" => %w[A B], "option" => "Version", "lines" => {}, "missing" => %w[A B])
+    expect(record(prepared).details.except("photos")).to eq("letters" => %w[A B], "option" => "Version", "lines" => {}, "missing" => %w[A B])
+    expect(record(prepared).details["photos"]).to include("result" => "unsure", "shown" => 2)
     expect(prepared.review_reasons).to be_empty
     expect(prepared).to have_attributes(state: "ready", eligibility: "eligible")
     read_shop_references
@@ -114,7 +115,7 @@ RSpec.describe Imports::Steps::ExplainVersions do
     prepared = run(listing([ "A", "B: Sufolaki" ]))
 
     expect(rows(prepared)).to eq("B" => %w[Sufolaki option supplier])
-    expect(note(prepared)["detail"]).to start_with("The description does not say what A stands for: neither the supplier's option values nor a labelled line of its description names it. Write the line ")
+    expect(note(prepared)["detail"]).to start_with("The description does not say what A stands for: neither the supplier's option values nor a labelled line of its description names it, and the photos do not settle it (a version is in no photo). Write the line ")
   end
 
   it "writes the line of a set from its letters, in each language's word" do

@@ -12,7 +12,7 @@ module Admin
     # require_model!; spec/helpers/admin/product_helper_spec.rb reads the
     # step classes and fails where one is missing). The analysis is complete
     # only once each of them ran.
-    MODEL_STEPS = %w[image_review variant_values successor analysis franchise copy translation image_order].freeze
+    MODEL_STEPS = %w[image_review variant_values version_lines successor analysis franchise copy translation image_order].freeze
 
     # The open reasons that are a model's finding, listed apart from what a
     # person has to settle (docs/IMPORT.md names each code).
@@ -211,9 +211,22 @@ module Admin
       case row.source
       when "option" then "From the supplier's option “#{details['option']}”: “#{details['value']}”."
       when "description" then "From line #{Array(details['lines']).to_sentence} of the supplier's description, for “#{details['value']}” of the option “#{details['option']}”."
+      when "photos"
+        "From #{line_photos(row)}, read by a model: “#{details['value']}” of the option “#{details['option']}”. " \
+          "Check it, and change the line where it is wrong."
       when "letters" then "From “#{details['value']}” of the supplier's option “#{details['option']}”: the letters of the set, joined by each language's own word."
       else "Written by the preparation."
       end
+    end
+
+    # The photos a line was read from, by their numbers in the gallery now:
+    # the row keeps their hashes, since another picture may come before them.
+    def line_photos(row)
+      hashes = Array(row.details["photos"])
+      numbers = row.prepared_product.images.select { |image| image.approved? && hashes.include?(image.sha256) }.uniq(&:sha256).map { |image| "##{image.position + 1}" }
+      return "photos that are not approved any more" if numbers.empty?
+
+      "#{'photo'.pluralize(numbers.size)} #{numbers.to_sentence}"
     end
 
     # The same of a line in another language (docs/IMPORT.md, "The languages

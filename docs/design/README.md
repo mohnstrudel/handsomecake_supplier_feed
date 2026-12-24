@@ -692,8 +692,8 @@ page there too.
   one, whose label is the letter, across the card, and below it "German"
   and "French", beside each other from 40 rem and one under the other on
   a phone, so that a line of some length is read whole. Beside each
-  label the origin mark ("Model" at a translated line, never at an English
-  one: no model writes it; "Person" with a lock and "Unlock" at a person's), under
+  label the origin mark ("Model" at a translated line and at an English one
+  read from the photos; "Person" with a lock and "Unlock" at a person's), under
   each field a line of muted text that says where it is from. An empty
   field of another language shows as its placeholder what the shop gets
   there. The fields belong to one form of their own ("Save lines"),

@@ -75,7 +75,8 @@ module FeedSettings
         "The scheduled run writes the stock of at most #{value || 40} products a business day, counted by attempts; a product the rule only cuts to 0 is taken beyond it."
       },
       "IMPORT_AUTOMATION_MODEL_VARIANTS" => lambda { |value|
-        value == "true" ? "The stages that create drafts also create a product whose edition or colour a model named." : "A product whose edition or colour a model named waits for a person's push."
+        value == "true" ? "The stages that create drafts also create a product whose edition or colour a model named, or whose letters it explained from the photos." :
+          "A product whose edition or colour a model named, or whose letters it explained from the photos, waits for a person's push."
       },
       "IMPORT_AUTOMATION_SINCE" => lambda { |value|
         value ? "Listings the feed first saw on or after #{value} are new to the scheduled run: it prepares them, spends model money on them and, " \
@@ -202,7 +203,7 @@ module FeedSettings
       define("IMPORT_AUTOMATION_MODEL_VARIANTS", group: :releases, label: "Drafts with a model's variants", type: :boolean, default: "false",
              reader: :import_automation_model_variants?, owner: true, shop: true, production_only: true, description: <<~TEXT),
                Whether the stages that create drafts (`drafts`, `activate`) create a product whose edition or colour a model named
-               (`IMPORT.md`, "Variants"). Off:
+               (`IMPORT.md`, "Variants"), or for which it read from the photos what a letter stands for ("What the letters stand for"). Off:
                such a product waits for a person's push; a value a person set passes. An owner switch.
              TEXT
       define("IMPORT_AUTOMATION_SINCE", group: :releases, label: "First day of new listings", type: :day,
@@ -472,7 +473,8 @@ module FeedSettings
              description: <<~TEXT),
                Model that reads a listing's option values where code does not (`AI.md`, "The variant options"). The stronger
                model by default, because a sure answer that passes code's checks holds without a person (owner, 2026-12-14);
-               about 0.3 to 0.6 cent a listing, text only.
+               about 0.3 to 0.6 cent a listing, text only. It also says from the photos what a letter of a new product stands for,
+               where the supplier's words do not ("What the photos say of a letter").
              TEXT
       define("AI_FALLBACK_MODEL", group: :ai, label: "Fallback model", type: :fallback_model, default: "gpt-6.1-terra",
              reader: :ai_fallback_model, description: <<~TEXT),

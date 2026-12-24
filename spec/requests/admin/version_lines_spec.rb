@@ -67,6 +67,32 @@ RSpec.describe "Admin version lines", type: :request do
       expect(page.css("h1").size).to eq(1)
     end
 
+    it "marks a line read from the photos as the model's, names the photos, and lets a person change it" do
+      stub_openai_pipeline("version_lines" => ->(body) { openai_version_lines(body, { "A" => "red dress", "B" => { "sets_apart" => "blue dress", "photos" => [ 1, 2 ] } }) })
+      bare = listing(%w[A B], external_id: "bare")
+      row = prepare(bare).prepared
+      get tab(bare)
+
+      expect(fields).to eq("version_lines[A]" => "red dress", "version_lines[B]" => "blue dress")
+      expect(panel.text.squish).to include(
+        "From photo #1, read by a model: “A” of the option “Version”. Check it, and change the line where it is wrong.", "From photos #1 and #2, read by a model: “B”"
+      )
+      expect(panel.css(".origin-ai").map { |mark| mark.text.squish }).to all(eq("Model"))
+      expect(panel.css(".origin-ai")).not_to be_empty
+
+      # Another picture came first, and one of the two is not approved any more.
+      row.images.order(position: :desc).each { |image| image.update_columns(position: image.position + 1) }
+      row.images.order(:position).second.update_columns(status: "excluded")
+      get tab(bare)
+      expect(panel.text.squish).to include("From photo #2, read by a model: “A”", "From photo #2, read by a model: “B”")
+      row.images.update_all(status: "excluded")
+      get tab(bare)
+      expect(panel.text.squish).to include("From photos that are not approved any more, read by a model: “A”")
+
+      patch save_path(bare), params: { version_lines: { "A" => "crimson gown", "B" => "blue dress" }, version_lines_shown: { "A" => "red dress", "B" => "blue dress" } }
+      expect(lines(row)).to eq("A" => [ "crimson gown", true ], "B" => [ "blue dress", false ])
+    end
+
     it "is not there for a product none of whose variants holds a letter, and neither is its button of the save bar" do
       plain = listing(%w[Regular Deluxe], external_id: "plain")
       prepare(plain)
