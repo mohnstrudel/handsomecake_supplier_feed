@@ -1,6 +1,7 @@
 <% content_for :title, "Shop import" %>
-<%# Shop import (#77, PR 3; docs/design/README.md, "The lists"): the status bar with its two folded parts, then the
-    form outside the list's frame, then the frame with the tabs, the chips and the list (_list). %>
+<%# Shop import (#77, PR 3; #111; docs/design/README.md, "The lists"): the status line with its two folded parts, then
+    the tools and the list. The form stands outside the list's frame, so that typing keeps the focus; the stylesheet
+    (`list-page`) sets it beside the frame's tabs, or under them where a line has no room for both. %>
 <%= render "admin/shared/page_header", title: "Shop import",
       note: "Products as the shop will offer them. Nothing on this list writes to the shop: a push is confirmed on a product's own page.",
       beside: list_switch(:imports, @list.compatible) do %>
@@ -10,5 +11,7 @@
 <% end %>
 
 <%= render "status_bar" %>
-<%= render "filters" %>
-<%= render "list" %>
+<div class="list-page">
+  <%= render "filters" %>
+  <%= render "list" %>
+</div>
