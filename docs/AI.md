@@ -885,16 +885,51 @@ fetched anyway (`prepared_images.visual_hash`), and
 | Task | Model | What code checks afterwards |
 | --- | --- | --- |
 | `Ai::Tasks::WriteCopy`: English heading, one paragraph, up to five features, from the product block and, where the text in use says so, the analysis' photos | content, or the model chosen for the descriptions | the paragraph's length in words (55 to 85), against the numbers of the text that was sent; the model's own count is not trusted. Features beyond the number are dropped. Whether the text names a money amount (`Ai::MoneyAmounts`). See [The description prompt](#the-description-prompt). |
-| `Ai::Tasks::Translate`: German and French, in one call | the model of the description | every part of the English text has its counterpart |
+| `Ai::Tasks::Translate`: German and French, in one call; with them the lines of the versions that are words | the model of the description | every part of the English text has its counterpart; the lines of a language by the checks of [The lines of the versions](#the-lines-of-the-versions) |
 | `Ai::Tasks::ResolveFranchise`: which name the shop already uses | classification | the answer names an entry that really is in the list |
 | `Ai::Tasks::ReadVariantOptions`: which of the shop's editions and colours each option value means, and what each version of a compared option contains in the photos and what sets versions of the same contents apart | variant | every asked value answered once; every edition and colour an entry of the shop; a combination names other values; a letter is not taken; the model was sure; a colour is written; the photos' description names every version once, with photos and lines of the supplier's description that were shown, and leaves no scope fact unclear; a version is stated by the description only where a line it names names it; an entry or a colour the photos name for a version is used only where checks 18 to 21 of `IMPORT.md` pass. See [The variant options](#the-variant-options). |
 
+### The lines of the versions
+
 What a letter of the variants stands for is no text work of a model: the
 lines "A: …" at the end of a description are the supplier's own words, read
-and checked by code (`Imports::VersionLines`, step `version_lines`, #117
-part 1; [`IMPORT.md`](IMPORT.md), "What the letters stand for"). They live
-beside the description, are not in the product block of `WriteCopy` and are
-not sent to `Translate`.
+and checked by code (`Imports::VersionLines`, step `version_lines`, #117;
+[`IMPORT.md`](IMPORT.md), "What the letters stand for"). They live beside
+the description and are not in the product block of `WriteCopy`.
+
+Their translation is. A line that is a name stays as it is; one that is
+words ("with LED", "Extra Kim Dokja Bust") goes with the description to
+`Translate`, in the same call (the plan's part 3 of #117; `IMPORT.md`, "The
+languages of a line"). Which lines are names is code's
+(`Imports::LineNames`), and the letters of a set are joined by code.
+
+* **Without such a line the request is the one of before**, byte for byte:
+  its instructions, its schema, version 1 and its cache key
+  (`spec/services/ai/tasks/text_tasks_spec.rb` pins the digest). With lines
+  the block ends with "Line A: …", the instructions get one sentence, the
+  schema a list `lines` of a label and a text per language, and the version
+  is `1+lines.2`. A
+  change of that sentence or list raises the suffix; a change of the rest
+  raises `VERSION`, for both.
+* **The lines are data**, in the block, each under its label ("A",
+  "Exclusive"), and answered under it, so that no answer is read by its
+  order. The labels are code's: an answer that lacks one, repeats one or
+  has another is not used. Nothing else is said of the versions.
+* **Code decides** per language, all lines or none: every label once, none
+  without a letter, at most 80 characters, no two alike whose lines are not, no money
+  amount, the same numbers in the same digits, not the English line itself
+  where that has "with", "without" or "and", and a name kept where it
+  surely stands as one (`LineNames#kept?`). It asks for no second try of
+  the lines: a language without keeps the translations it has of the same
+  lines. Where the answer with lines is refused or lacks a part of the
+  description, the request without lines is asked once, unless the
+  description was translated before: then it stays as it is.
+* **Only for a product the shop does not have.** A line reaches the shop
+  with the write that creates the product; one of the shop is asked about
+  its description alone, with the request of before.
+* **What it costs**: one question for a product that has such a line, once,
+  a few words longer than the translation it had. `bin/rails
+  imports:version_lines` counts these products before anything is asked.
 
 `ResolveFranchise` needs no model when the recognised name is literally in the
 list, or when the list is empty and the name is short. A title of four words
@@ -1463,7 +1498,7 @@ and a `VERSION`.
 | `ContentReview` | `content_review` | 1 |
 | `ProductAnalysis` | `product_analysis` | 3 |
 | `ProductCopy` | `product_copy` | 1; `1+<digest>` for a text a person saved ([The description prompt](#the-description-prompt)) |
-| `Translation` | `translation` | 1 |
+| `Translation` | `translation` | 1; `1+lines.2` with lines of the versions ([The lines of the versions](#the-lines-of-the-versions)) |
 | `FranchiseResolution` | `franchise_resolution` | 1 |
 | `ListingComparison` | `listing_comparison` | 1 |
 | `VariantOptions` | `variant_options` | 4 |

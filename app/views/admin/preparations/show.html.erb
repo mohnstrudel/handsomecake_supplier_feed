@@ -7,7 +7,8 @@
   shop_words = prepared_shop_words(@shop_entry, open: @shop_open, verdict: @shop_verdict) if prepared
 %>
 
-<div <%= busy || @shop&.busy? ? 'data-controller=refresh data-refresh-interval-value=4000' : '' %>>
+<%# Words a person has to save again stand in a field: the page does not load itself anew under them. %>
+<div <%= (busy || @shop&.busy?) && @refused_lines.nil? ? 'data-controller=refresh data-refresh-interval-value=4000' : '' %>>
   <%= render layout: "admin/products/header", locals: { head: @head, tab: :prepared, shop_words: shop_words } do %>
     <% case action&.kind %>
     <% when :button %>
@@ -55,7 +56,7 @@
           <%= render "details", prepared: prepared, busy: busy %>
           <%= render "variants", prepared: prepared, variants: @variants, busy: busy %>
           <%= render "descriptions", prepared: prepared, busy: busy %>
-          <% if @version_labels.any? %><%= render "version_lines", prepared: prepared, labels: @version_labels, written: @version_lines_written, busy: busy %><% end %>
+          <% if @version_labels.any? %><%= render "version_lines", prepared: prepared, labels: @version_labels, written: @version_lines_written, refused: @refused_lines.to_h, busy: busy %><% end %>
         </div>
       </div>
 

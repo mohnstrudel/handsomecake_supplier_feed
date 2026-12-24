@@ -91,11 +91,19 @@ module Imports
     # whose text differs, or whose label is on other variants than when a
     # person wrote the line (the same text given again confirms it). Each
     # keeps the variants its label is on. Returns nothing where none is.
-    def correct_version_lines(texts)
-      texts = texts.to_h.to_h { |label, text| [ label.to_s, text.to_s.squish.presence ] }
+    #
+    # translations: { language => { label => text } }, the line in another
+    # language, locked alone too. It keeps the English line it is of (the
+    # one of the same form, where that changes too); an empty text gives the
+    # line in that language the English words. of: { label => text }, the
+    # English lines the translations were written for: where one is another
+    # by now, nothing is saved.
+    def correct_version_lines(texts, translations = {}, of = {})
+      texts = line_texts(texts)
+      translations = translations.to_h.to_h { |language, own| [ language.to_s, line_texts(own) ] }
       change("correct_version_lines") do
         variants = @prepared.active_variants.to_a
-        unknown = texts.keys - VersionLines.labels(variants.map(&:edition))
+        unknown = (texts.keys + translations.values.flat_map(&:keys)).uniq - VersionLines.labels(variants.map(&:edition))
         raise Error, "No variant of the product holds #{unknown.map { |label| "\"#{label.truncate(PreparedVersionLine::LABEL_LIMIT)}\"" }.to_sentence}: there is no line to write." if unknown.any?
 
         changed = texts.filter_map do |label, text|
@@ -114,7 +122,8 @@ module Imports
           row.save!
           label
         end
-        changed.empty? ? nil : { "labels" => changed }
+        translated = translations.flat_map { |language, own| own.filter_map { |label, text| [ label, language ] if correct_translation(language, label, text, of: of.fetch(label, :any)) } }
+        changed.empty? && translated.empty? ? nil : { "labels" => changed, "translations" => translated.map { |label, language| "#{label} (#{language})" }.presence }.compact
       end
     end
 
@@ -123,9 +132,14 @@ module Imports
     # until then, but for a line whose label is on other variants than when
     # the person wrote it: unlocked, nothing would keep those words from
     # being sent for the wrong version, so they go with the lock.
-    def unlock_version_line(label)
+    #
+    # language: hands back the line in that language alone. Its words go with
+    # the lock, and the step "translation" writes it again where the line is
+    # one it translates; until then, and for a name, the English one stands.
+    def unlock_version_line(label, language: nil)
       change("unlock_version_line") do
         row = @prepared.version_lines.find_by(label: label.to_s)
+        next unlock_translation(row, language.to_s) if language
         next nil unless row&.locked?("text")
 
         outdated = VersionLines.outdated?(row, @prepared.active_variants.to_a)
@@ -542,6 +556,44 @@ module Imports
     end
 
     private
+
+    def line_texts(texts) = texts.to_h.to_h { |label, text| [ label.to_s, text.to_s.squish.presence ] }
+
+    # Sets one line in one language and locks it. Whether it changed: a
+    # text given again as it is counts where the English line is another
+    # than it was written for.
+    def correct_translation(language, label, text, of:)
+      name = PreparedVersionLine::LANGUAGES.fetch(language) { raise Error, "Unknown language." }
+      raise Error, "Line #{label} (#{name}): at most #{PreparedVersionLine::LIMIT} characters (it has #{text.size})." if text && text.size > PreparedVersionLine::LIMIT
+
+      row = @prepared.version_lines.find_by(label: label)
+      return false if row.nil? && text.nil?
+      raise Error, "Line #{label}: the English line changed meanwhile. Load the page again and check the #{name} one." if of != :any && row&.text != of
+      raise Error, "Line #{label} (#{name}): there is no English line it could be the translation of. Write that first." if text && row&.text.blank?
+      return false if row.translation(language) == text && !row.translation_outdated?(language)
+
+      row.correct(PreparedVersionLine.field_of(language) => row.translated(text))
+      row.save!
+    end
+
+    def unlock_translation(row, language)
+      return nil unless row && PreparedVersionLine::LANGUAGES.key?(language) && row.locked?(PreparedVersionLine.field_of(language))
+
+      row.unlock(PreparedVersionLine.field_of(language))
+      row.prepare("model", PreparedVersionLine.field_of(language) => nil)
+      row.save!
+      translate_again(row.label)
+      { "label" => row.label, "language" => language }
+    end
+
+    # The step "translation" writes a line that was handed back again, also
+    # when its input is what it was; its answer is in the cache. Not a line
+    # it did not ask about, and none of a product of the shop, for which it
+    # asks about no line.
+    def translate_again(label)
+      record = @prepared.steps.find_by(name: Steps::TranslateDescription.step_name)
+      record.update!(input_fingerprint: nil) if record && @prepared.shop_product.nil? && record.details["lines"].to_a.include?(label)
+    end
 
     # The other side of a successor candidate of this product of the shop.
     def side!(candidate)

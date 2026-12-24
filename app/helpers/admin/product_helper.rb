@@ -161,8 +161,9 @@ module Admin
 
     # Where a line of "What the letters stand for" has its text from, in
     # words (#117): what the step stored of its source, or that a person
-    # wrote it. row: the label's PreparedVersionLine, or nil where it has none.
-    def version_line_source(row, written: true, outdated: false)
+    # wrote it. row: the label's PreparedVersionLine, or nil where it has
+    # none; label: of the field, for a label without a row.
+    def version_line_source(row, label: row&.label, written: true, outdated: false)
       if outdated
         return "Written by a person when #{row.label} was on other variants than now: it is kept and not sent. Tick “Still right”, change the line, or unlock it."
       end
@@ -170,7 +171,7 @@ module Admin
         return row.text.present? ? "Written by a person." : "Left empty by a person: the description gets no line for it."
       end
       return "Not written yet: the preparation writes the lines on its next run (“Prepare again”)." unless written
-      return "Nothing says it: neither the supplier's option values nor a labelled line of its description. Write the line." if row.nil? || row.text.blank?
+      return nothing_says(label) if row.nil? || row.text.blank?
 
       details = row.details.to_h
       case row.source
@@ -179,6 +180,17 @@ module Admin
       when "letters" then "From “#{details['value']}” of the supplier's option “#{details['option']}”: the letters of the set, joined by each language's own word."
       else "Written by the preparation."
       end
+    end
+
+    # The same of a line in another language (docs/IMPORT.md, "The languages
+    # of a line"). row: as above, or nil.
+    def line_translation_source(row, language)
+      return "Written by a person for another English line than there is now: it is kept and not sent." if row&.translation_outdated?(language)
+
+      written = row&.translation(language).present?
+      return written ? "Written by a person." : "Left empty by a person: as in English." if row&.locked?(PreparedVersionLine.field_of(language))
+
+      written ? "Translated with the description." : "Empty: as shown in grey."
     end
 
     # ------------------------------------------------------ the main action
@@ -281,6 +293,16 @@ module Admin
     end
 
     private
+
+    # A letter needs its line; what an "Exclusive" adds may stay unsaid
+    # (Imports::VersionLines#extra).
+    def nothing_says(label)
+      if label == Imports::VersionLines::EXCLUSIVE
+        return "The supplier's words name no thing code is sure of for the extra “Exclusive” stands for: the description gets no line for it. Write the line."
+      end
+
+      "Nothing says it: neither the supplier's option values nor a labelled line of its description. Write the line."
+    end
 
     # An anchor of the tab "Prepared data": on that tab the anchor alone,
     # from the other two the tab with it; without an anchor the tab itself.

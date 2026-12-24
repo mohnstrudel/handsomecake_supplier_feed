@@ -133,21 +133,27 @@ module Admin
       texts, shown = %i[version_lines version_lines_shown].map { |name| params[name].respond_to?(:permit) ? params[name].permit(*labels).to_h : {} }
       # The form reads a mark only for a label a variant holds.
       keep = Array(params[:version_lines_keep]).grep(String)
-      form = Imports::CorrectionForm.for_version_lines(@prepared, texts, shown: shown, keep: keep)
+      translations, translations_shown = %i[version_line_translations version_line_translations_shown].map { |name| line_translations(name, labels) }
+      form = Imports::CorrectionForm.for_version_lines(@prepared, texts, shown: shown, keep: keep, translations: translations, translations_shown: translations_shown)
       return redirect_to(lines_path, alert: form.errors.join(" ")) unless form.valid?
-      return redirect_to(lines_path, notice: "Nothing was changed.") unless form.attributes.any? && decisions.correct_version_lines(form.attributes)
+      changed = form.attributes.keys + form.translations.flat_map { |language, own| own.keys.map { |label| "#{label} (#{PreparedVersionLine::LANGUAGES.fetch(language)})" } }
+      saved = changed.any? && decisions.correct_version_lines(form.attributes, form.translations, form.translated_lines)
+      return refuse_lines(form, changed) if form.refused.any?
+      return redirect_to(lines_path, notice: "Nothing was changed.") unless saved
 
       queue(@prepared)
-      redirect_to lines_path, notice: "Saved and locked: #{'line'.pluralize(form.attributes.size)} #{form.attributes.keys.to_sentence}.#{' Preparing again…' unless @prepared.held?}"
+      redirect_to lines_path, notice: "Saved and locked: #{'line'.pluralize(changed.size)} #{changed.to_sentence}.#{' Preparing again…' unless @prepared.held?}"
     end
 
-    # Hands a line back: the step writes it again from the supplier's words.
+    # Hands a line back, or its text in one other language: the preparation writes it again.
     def unlock_version_line
       label = text_param(:label).to_s
-      return redirect_to(lines_path, notice: "Nothing was changed.") unless decisions.unlock_version_line(label)
+      language = text_param(:language)
+      return redirect_to(lines_path, notice: "Nothing was changed.") unless decisions.unlock_version_line(label, language: language)
 
       queue(@prepared)
-      redirect_to lines_path, notice: "Line #{label.truncate(PreparedVersionLine::LABEL_LIMIT)} is prepared automatically again."
+      named = language ? " (#{PreparedVersionLine::LANGUAGES.fetch(language)})" : ""
+      redirect_to lines_path, notice: "Line #{label.truncate(PreparedVersionLine::LABEL_LIMIT)}#{named} is prepared automatically again."
     end
 
     def run
@@ -242,6 +248,21 @@ module Admin
 
     private
 
+    # A line in another language written beside an English line that is
+    # another by now (a run, another tab): it is not saved, and the page,
+    # as things stand now, has the person's words in its field. The other
+    # lines are saved; the run waits for the next save, since it would load
+    # the page again under those words.
+    def refuse_lines(form, saved)
+      refused = form.refused.flat_map { |language, own| own.keys.map { |label| "#{label} (#{PreparedVersionLine::LANGUAGES.fetch(language)})" } }
+      @refused_lines = form.refused
+      show
+      flash.now[:alert] = "Not saved: #{'line'.pluralize(refused.size)} #{refused.to_sentence}. The English line changed after the page was loaded. " \
+                          "Your words are still in the field: check them against the English line there is now, then save again."
+      flash.now[:notice] = "Saved and locked: #{'line'.pluralize(saved.size)} #{saved.to_sentence}. The product is prepared again with the next save." if saved.any?
+      render :show, status: :unprocessable_content
+    end
+
     # Only a proposal the page's prepared product is a side of.
     def successor_candidate = SuccessorCandidate.of(@prepared).find(params[:candidate_id])
 
@@ -263,6 +284,13 @@ module Admin
     # POST left it ready (#97): a dry run in a job, queries only. The
     # request, or nil where none was queued (Shopify::AutoPreview).
     def read_shop = Shopify::AutoPreview.request(@prepared.reload, by: current_admin.email)
+
+    # The fields of the lines in the other languages, { language => { label => text } }.
+    def line_translations(name, labels)
+      return {} unless params[name].respond_to?(:permit)
+
+      params[name].permit(PreparedVersionLine::LANGUAGES.keys.to_h { |language| [ language.to_sym, labels ] }).to_h
+    end
 
     def lines_path = admin_product_preparation_path(@product, anchor: "version-lines")
     def places = Imports::Decisions::PLACES.values.map { |name| @prepared.public_send(name) }

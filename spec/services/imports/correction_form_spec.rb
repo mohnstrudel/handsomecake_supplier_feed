@@ -222,6 +222,89 @@ RSpec.describe Imports::CorrectionForm do
       expect(lines_form({ "A" => "" }, shown: { "A" => "Tokomaki" }).attributes).to eq("A" => nil)
     end
 
+    # The lines in the other languages (#117, the plan's part 3).
+    describe "in the other languages" do
+      before do
+        prepared.version_lines.find_by!(label: "A").update!(translations: { "de" => { "text" => "Der Tokomaki", "of" => "Tokomaki" }, "fr" => { "text" => "Le Tokomaki", "of" => "another line" } })
+        prepared.reload
+      end
+
+      # As the page posts them: with the English lines beside them.
+      def changed(translations, english: { "A" => "Tokomaki", "B" => "", "Combo" => "A and B" }, **options) = lines_form(english, translations: translations, shown: { "A" => "Tokomaki", "B" => "", "Combo" => "A and B" }, **options)
+
+      it "yields the texts that differ, by language, squished, and nil for one that is emptied" do
+        expect(changed({ "de" => { "A" => " Der  Tokomaki ", "B" => "" }, "fr" => { "A" => "" } }).translations).to be_empty
+        expect(changed({ "de" => { "A" => "", "B" => " Der  Junge " }, "fr" => { "A" => "Le Tokomaki" } }).translations).to eq("de" => { "A" => nil, "B" => "Der Junge" }, "fr" => { "A" => "Le Tokomaki" })
+      end
+
+      it "leaves a field alone that is as the page showed it, and takes only texts of a label a variant holds in a language of the shop" do
+        expect(changed({ "de" => { "A" => "Der Alte" } }, translations_shown: { "de" => { "A" => "Der Alte" } }).translations).to be_empty
+        expect(changed({ "de" => { "Z" => "x" }, "it" => { "A" => "x" }, "fr" => "text" }).translations).to be_empty
+      end
+
+      # A tab older than a run, or than another tab's save (review of 2026-12-24).
+      describe "beside an English line that is another by now" do
+        let(:typed) { { "de" => { "A" => "Der Junge" }, "fr" => { "A" => "" } } }
+
+        before do
+          prepared.version_lines.find_by!(label: "A").update!(text: "Tokomaki the Elder", translations: { "fr" => { "text" => "Tokomaki l'aîné", "of" => "Tokomaki the Elder" } })
+          prepared.reload
+        end
+
+        it "refuses the field, an emptied one too, and keeps what was typed; the other fields are taken" do
+          form = changed(typed.deep_merge("de" => { "B" => "Der Sufolaki" }), english: { "A" => "Tokomaki", "B" => "Sufolaki", "Combo" => "A and B" })
+
+          expect(form).to be_valid
+          expect(form.refused).to eq("de" => { "A" => "Der Junge" }, "fr" => { "A" => nil })
+          expect(form.translations).to eq("de" => { "B" => "Der Sufolaki" })
+          expect(form.attributes).to eq("B" => "Sufolaki")
+          expect(form.translated_lines).to eq("B" => "Sufolaki")
+        end
+
+        it "takes it for the English line typed with it, and refuses it where the form has none" do
+          form = changed(typed, english: { "A" => " The  elder " })
+          expect(form).to have_attributes(refused: {}, attributes: { "A" => "The elder" }, translations: { "de" => { "A" => "Der Junge" }, "fr" => { "A" => nil } }, translated_lines: { "A" => "The elder" })
+
+          expect(changed(typed, english: {})).to have_attributes(refused: { "de" => { "A" => "Der Junge" }, "fr" => { "A" => nil } }, translations: {})
+        end
+
+        it "refuses “Still right” too" do
+          row = prepared.version_lines.find_by!(label: "A")
+          row.correct("translation_de" => { "text" => "Der Alte", "of" => "The elder" })
+          row.save!
+          prepared.reload
+          same = { "de" => { "A" => "Der Alte" } }
+
+          expect(changed(same, translations_shown: same, keep: %w[A/de])).to have_attributes(refused: same, translations: {})
+          expect(changed(same, translations_shown: same, keep: %w[A/de], english: { "A" => "Tokomaki the Elder" })).to have_attributes(refused: {}, translations: same)
+        end
+      end
+
+      it "refuses one of more than 80 characters" do
+        form = changed({ "de" => { "A" => "T" * 81 }, "fr" => { "A" => "T" * 80 } })
+
+        expect(form).not_to be_valid
+        expect(form.errors).to eq([ "Line A (German): at most 80 characters (it has 81)." ])
+      end
+
+      it "confirms a person's text whose English line changed only where the form says so" do
+        row = prepared.version_lines.find_by!(label: "A")
+        row.correct("translation_de" => { "text" => "Der Alte", "of" => "The elder" })
+        row.save!
+        prepared.reload
+        same = { "de" => { "A" => "Der Alte" } }
+
+        expect(changed(same).translations).to be_empty
+        expect(changed(same, translations_shown: same).translations).to be_empty
+        expect(changed(same, translations_shown: same, keep: %w[A A/fr]).translations).to be_empty
+        expect(changed(same, translations_shown: same, keep: %w[A/de]).translations).to eq(same)
+        # One that is of the present line is not touched by the mark.
+        row.update!(translations: { "de" => { "text" => "Der Alte", "of" => "Tokomaki" } })
+        prepared.reload
+        expect(changed(same, translations_shown: same, keep: %w[A/de]).translations).to be_empty
+      end
+    end
+
     it "confirms a person's line whose letter moved only where the form says so" do
       mine = prepared.version_lines.find_by!(label: "A")
       mine.correct("text" => "The elder sister")

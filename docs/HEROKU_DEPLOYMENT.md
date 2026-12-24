@@ -982,7 +982,9 @@ record of the step (the marker's and a run's), then roll the code back.
 After a rollback that forgot it, the same in SQL, through `heroku
 pg:psql`: `DELETE FROM import_steps WHERE name = 'version_lines';`. The
 table `prepared_version_lines` may stay: the older code does not read it,
-and a person's lines in it are kept for the next deploy. After that
+and a person's lines in it are kept for the next deploy. A product whose
+lines were translated asks for its description's translation once more
+under the older code, from the cache where it was asked before. After that
 deploy, `bin/rails db:migrate` writes the marker again for the products
 without a lettered variant, and the others get their lines on their next
 run.
