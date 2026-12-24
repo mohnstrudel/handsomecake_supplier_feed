@@ -95,7 +95,7 @@ module Admin
 
     # A number that becomes another one, with a drawn arrow (the page's font has none).
     def inventory_change(before, after)
-      tag.span(safe_join([ before, " ", icon("arrow-right", class: "inline"), tag.span("to", class: "sr-only"), " ", after ]), class: "whitespace-nowrap tabular-nums")
+      tag.span(safe_join([ before, " ", icon("arrow-right", class: "inline size-3.5 align-[-0.125em]"), tag.span("to", class: "sr-only"), " ", after ]), class: "whitespace-nowrap tabular-nums")
     end
 
     def inventory_product_link(product_id, title)

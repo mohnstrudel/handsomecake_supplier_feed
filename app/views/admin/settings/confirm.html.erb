@@ -3,7 +3,7 @@
 <% errors = (@refusal.presence || proposal.errors) %>
 
 <%= back_link "Back to #{proposal.key}", admin_setting_path(proposal.key) %>
-<h1 class="page-title page-title-long break-words"><%= proposal.clear ? "Clear" : "Change" %> the owner switch <span class="font-mono"><%= proposal.key %></span></h1>
+<h1 class="page-title page-title-long break-words"><%= proposal.clear ? "Clear" : "Change" %> the owner switch <%= setting_key(proposal.key) %></h1>
 
 <section class="card mt-5 max-w-[46rem]" id="proposal">
   <h2 class="card-title">What would change</h2>

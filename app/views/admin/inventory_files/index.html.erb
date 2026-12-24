@@ -151,7 +151,7 @@
         </li>
       <% end %>
     </ul>
-    <div class="px-4 pb-4"><%= render "admin/shared/pagination" if @pagination[:pages] > 1 %></div>
+    <% if @pagination[:pages] > 1 %><div class="px-4 pb-4"><%= render "admin/shared/pagination" %></div><% end %>
   <% else %>
     <p class="px-4 pb-4 text-sm text-muted">None yet. Each file is kept here with its numbers, so that it can be undone.</p>
   <% end %>

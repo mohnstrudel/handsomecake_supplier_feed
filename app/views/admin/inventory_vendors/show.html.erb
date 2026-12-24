@@ -42,7 +42,7 @@
                   <% if vendor.name.present? %><%= link_to vendor.name, admin_shop_inventory_path(tab: "older", vendor: vendor.name, anchor: "list"), class: "row-link underline" %><% else %><span class="text-muted">(products without a vendor)</span><% end %>
                 </th>
                 <td role="cell" class="number" data-cell="products" data-label="Older products"><%= number_with_delimiter(vendor.products) %><span class="sr-only"> older <%= "product".pluralize(vendor.products) %></span></td>
-                <td role="cell" data-cell="catalogue" data-label="On the catalogue">
+                <td role="cell" class="cell-wide" data-cell="catalogue" data-label="On the catalogue">
                   <% if vendor.cards.nil? %><span class="text-muted">not known yet</span>
                   <% elsif vendor.cards.positive? %><%= pluralize(number_with_delimiter(vendor.cards), "listing") %>
                   <% elsif vendor.known %>none now; it showed some before

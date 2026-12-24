@@ -128,7 +128,7 @@ module Admin
     def setting_change(action:, values_kept:, before: nil, after: nil, by: nil)
       parts = [ tag.span(action.tr("_", " "), class: "font-medium") ]
       if values_kept
-        parts << change_side(before) << icon("arrow-right", class: "text-muted") << tag.span("then", class: "sr-only") << change_side(after)
+        parts << change_side(before) << icon("arrow-right", class: "size-4 flex-none text-muted") << tag.span("then", class: "sr-only") << change_side(after)
       else
         parts << tag.span("a personal value: not kept", class: "text-muted") if by
       end
