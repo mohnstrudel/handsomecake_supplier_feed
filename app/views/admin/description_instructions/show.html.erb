@@ -37,8 +37,8 @@
       </p>
       <% unless @model_priced %>
         <p class="mt-1 text-xs text-error-ink" id="model-unpriced">
-          <%= @model_in_use %> has no price for today in config/ai_model_prices.yml. Descriptions and translations are not written
-          (their steps wait: <code class="font-mono">ai_price_unknown</code>) until it has one or another model is chosen.
+          The app has no price for this model, so it writes no descriptions with it. Choose another below.
+          Translations wait too, until <%= @model_in_use %> has a price for today in config/ai_model_prices.yml or another model is chosen (<code class="font-mono">ai_price_unknown</code>).
         </p>
       <% end %>
     </div>
@@ -72,28 +72,27 @@
   <div class="px-4 pb-4 text-sm">
     <ul class="max-w-4xl list-disc space-y-1.5 pl-5">
       <li><strong class="font-semibold">Saving asks no model and writes no description again.</strong> It adds the text to the history below; from then on it is the text a description is written with.</li>
+      <li>A description is written when a product is prepared for the first time, when what it is written from changes, or when a person runs the step again.</li>
       <li>To write the description of one product again: on its "Prepared data" tab, tick <strong class="font-semibold">copy</strong> under "Steps" and click "Run selected steps again". The German and French translations are written again after it.</li>
+      <li>
+        Writing a description again is a paid call to the model, and the translation after it is another; both count against the daily, monthly and per-product budgets.
+        A description that was asked for with the same text, the same data and the same model before comes from the cache, at no cost.
+      </li>
       <li>Descriptions written so far stay as they are: <%= @descriptions[:written] %> prepared <%= @descriptions[:written] == 1 ? "product has" : "products have" %> one, <%= @descriptions[:corrected] %> of them corrected by a person.</li>
-    </ul>
-    <details class="disclosure mt-3 text-muted">
-      <summary><%= icon "chevron-right" %>When a description is written again, and what it costs</summary>
-      <ul class="mt-1 max-w-4xl list-disc space-y-1.5 pl-5">
-        <li>A description is written when a product is prepared for the first time, when what it is written from changes (the supplier's title or text, what the photos show, the franchise or the character, the material where the text in use adds it, and the approved photos where it shows them), or when a person runs the step again. A new text or another model alone starts nothing, and neither does switching the material or the photos on or off.</li>
-        <li>A description a person corrected is locked and stays as it is, also when the step runs again; so do its translations. To have it written with the text in use, click "Unlock" next to its lock in "Descriptions" on the product's "Prepared data" tab: that queues a run which writes it again, and its translations after it unless a person corrected them too.</li>
-        <li>
-          Writing a description again is a paid call to the model, and the translation after it is another; both count against the daily, monthly and per-product budgets.
-          A description that was asked for with the same text, the same data and the same model before comes from the cache, at no cost.
-          <% if @ai_blocker %><span class="text-muted">At the moment no model is asked: <%= blocked_reason_text(@ai_blocker) %>.</span><% end %>
+      <li>A description a person corrected is locked and stays as it is, also when the step runs again; so do its translations. To have it written with the text in use, click "Unlock" next to its lock in "Descriptions" on the product's "Prepared data" tab: that queues a run which writes it again, and its translations after it unless a person corrected them too.</li>
+      <% if copy_calls[:paid].positive? %>
+        <li id="cost-so-far">
+          What descriptions have cost so far: <%= copy_calls[:paid] %> <%= copy_calls[:paid] == 1 ? "call" : "calls" %> to the model, <%= usd(copy_calls[:cost]) %> estimated,
+          <%= usd(copy_calls[:cost] / copy_calls[:paid], 5) %> per call on average<%= "; #{copy_calls[:cached]} more answered from the cache" if copy_calls[:cached].positive? %>.
+          Translations: <%= translation_calls[:paid] %> <%= translation_calls[:paid] == 1 ? "call" : "calls" %>, <%= usd(translation_calls[:cost]) %> estimated.
+          <span class="text-muted">The estimates recorded with each call: from the tokens the provider reported, or the most the call could cost where it reported none. The provider's invoice is what counts.</span>
         </li>
-        <% if copy_calls[:paid].positive? %>
-          <li id="cost-so-far">
-              What descriptions have cost so far: <%= copy_calls[:paid] %> <%= copy_calls[:paid] == 1 ? "call" : "calls" %> to the model, <%= usd(copy_calls[:cost]) %> estimated,
-            <%= usd(copy_calls[:cost] / copy_calls[:paid], 5) %> per call on average<%= "; #{copy_calls[:cached]} more answered from the cache" if copy_calls[:cached].positive? %>.
-            Translations: <%= translation_calls[:paid] %> <%= translation_calls[:paid] == 1 ? "call" : "calls" %>, <%= usd(translation_calls[:cost]) %> estimated.
-            <span class="text-muted">The estimates recorded with each call: from the tokens the provider reported, or the most the call could cost where it reported none. The provider's invoice is what counts.</span>
-          </li>
-        <% end %>
-      </ul>
+      <% end %>
+    </ul>
+    <% if @ai_blocker %><p class="note note-review mt-3 max-w-4xl" id="no-model-now">At the moment no model is asked: <%= blocked_reason_text(@ai_blocker) %>.</p><% end %>
+    <details class="disclosure mt-3 text-muted">
+      <summary><%= icon "chevron-right" %>What counts as a change</summary>
+      <p class="mt-1 max-w-4xl">The supplier's title or text, what the photos show, the franchise or the character, the material where the text in use adds it, and the approved photos where it shows them. A new text or another model alone starts nothing, and neither does switching the material or the photos on or off.</p>
     </details>
   </div>
 </section>
@@ -179,14 +178,16 @@
         <%= check_box_tag "description_instruction[photos_in_data]", "1", @form.photos_in_data == true, id: "description_instruction_photos_in_data", class: "mt-0.5" %>
         <span><span class="font-medium">Show the photos</span>, after the product block: the photos the analysis is shown, <%= photos_sent %>. A call with photos costs more. Off in the built-in text.</span>
       </label>
+      <p class="ml-7 mt-1 max-w-3xl text-xs text-muted" id="photos-cost">
+        Every photo is input the model is billed for. The budgets reserve an estimate of up to <%= Ai::Estimate.image_tokens(width: photo_side, height: photo_side).to_fs(:delimited) %> input tokens for each photo;
+        what is recorded is what the provider counted.
+      </p>
       <details class="disclosure ml-7 text-xs text-muted">
-        <summary><%= icon "chevron-right" %>Which photos are sent, and what they cost</summary>
+        <summary><%= icon "chevron-right" %>Which photos are sent</summary>
         <p class="mt-1 max-w-3xl">
           An image the content review left out or could not decide about, and one a person left out, is never sent, and neither is a file that changed at
           the supplier since its review. While photos are shown, the frame says so in the paragraph above; a product without an approved photo is written
-          from the text alone, as before. Every photo is input the model is billed for. The budgets reserve an estimate of
-          up to <%= Ai::Estimate.image_tokens(width: photo_side, height: photo_side).to_fs(:delimited) %> input tokens for each photo; what is recorded is
-          what the provider counted.
+          from the text alone, as before.
         </p>
       </details>
     </div>
@@ -211,11 +212,11 @@
   <div class="flex flex-wrap items-center gap-3 border-t border-line p-4">
     <%= submit_tag "Save as the text in use", class: "btn btn-primary" %>
     <span class="text-sm text-muted">Saving asks no model and writes no description again.</span>
+    <p class="basis-full text-xs text-muted" id="length-costs">Your parts are sent, and paid for, with every description, and a long wording crowds out the rules of the frame.</p>
     <details class="disclosure basis-full text-xs text-muted">
       <summary><%= icon "chevron-right" %>How long each part may be</summary>
       <p class="mt-1 max-w-3xl">
-        Each of your parts: at most <%= prompt::TEXT_LIMIT.to_fs(:delimited) %> characters,
-        as it is sent, and paid for, with every description, and a long wording crowds out the rules of the frame.
+        Each of your parts: at most <%= prompt::TEXT_LIMIT.to_fs(:delimited) %> characters.
         Heading <%= prompt::HEADING_CHARACTERS.min %> to <%= prompt::HEADING_CHARACTERS.max %> characters; paragraph <%= prompt::PARAGRAPH_WORDS.min %> to <%= prompt::PARAGRAPH_WORDS.max %> words,
         the second number at least <%= prompt::MIN_WORD_SPAN %> above the first; <%= prompt::FEATURES.min %> to <%= prompt::FEATURES.max %> features. The length of a paragraph is counted, not taken from the model.
       </p>
