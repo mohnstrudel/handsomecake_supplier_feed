@@ -1,4 +1,5 @@
 require "rails_helper"
+require "open3"
 require "rake"
 
 # ops:check against the test database, with WebMock and no stub: a request
@@ -574,6 +575,59 @@ RSpec.describe "rake ops:check" do
       expect(line(output, "Report recipients")).to match(/\A!!  Report recipients\s+none of its entries is an address: the daily report is stored, not sent\z/)
       expect(line(output, "Needs a look")).to include("Report recipients")
       expect(output).not_to match(/qwxzjk|zjkqwx/)
+    end
+
+    it "says that the mailer can use the address in MAIL_FROM, and shows no part of it" do
+      [ "qwxzjk@zjkqwx.example", "Qwxzjk <qwxzjk@zjkqwx.example>", '"Qwxzjk, Zjkqwx" <qwxzjk@zjkqwx.example>' ].each do |value|
+        output = check(mail_on.merge("MAIL_FROM" => value))
+
+        expect(line(output, "MAIL_FROM")).to match(/\Aok  MAIL_FROM\s+set\z/)
+        expect(line(output, "Sender address")).to match(/\Aok  Sender address\s+one valid address\z/)
+        expect(output).not_to match(/qwxzjk|zjkqwx/i)
+      end
+    end
+
+    {
+      '"Qwxzjk <qwxzjk@zjkqwx.example>"' => "there are quotes around the whole value, take them out (Heroku's dashboard keeps them)",
+      "'qwxzjk@zjkqwx.example'" => "there are quotes around the whole value, take them out (Heroku's dashboard keeps them)",
+      "“qwxzjk@zjkqwx.example”" => "there are quotes around the whole value, take them out (Heroku's dashboard keeps them)",
+      "Qwxzjk" => "it has no @",
+      "qwxzjk@zjkqwx.example, zjkqwx@zjkqwx.example" => "more than one is read from it, enter one (a name with a comma needs quotes around the name)",
+      "Qwxzjk, Zjkqwx <qwxzjk@zjkqwx.example>" => "more than one is read from it, enter one (a name with a comma needs quotes around the name)",
+      "qwxzjk@" => "enter an address, or a name and an address in angle brackets",
+      "Qwxzjk <qwxzjk@zjkqwx.example" => "enter an address, or a name and an address in angle brackets"
+    }.each do |value, fault|
+      it "names the fault of the MAIL_FROM #{value.inspect}, and shows no part of it" do
+        output = check(mail_on.merge("MAIL_FROM" => value))
+
+        expect(line(output, "MAIL_FROM")).to match(/\Aok  MAIL_FROM\s+set\z/)
+        expect(line(output, "Sender address")).to match(/\A!!  Sender address\s+MAIL_FROM holds no address the mailer can use: #{Regexp.escape(fault)}\z/)
+        expect(line(output, "Needs a look")).to include("Sender address")
+        expect(output).to match(/For the daily report \(#23\), not for stage 1: .*MAIL_FROM/)
+        expect(output).not_to match(/qwxzjk|zjkqwx/i)
+      end
+    end
+
+    # The mail gem comes with Action Mailer, which this process has loaded once
+    # a mailer was used and `bin/rails ops:check` has not.
+    it "reads the sender in a process of its own as well" do
+      env = { "RAILS_ENV" => "test", "SMTP_ADDRESS" => "smtp.example.com", "MAIL_FROM" => "qwxzjk@zjkqwx.example" }
+      output, status = Open3.capture2e(env, RbConfig.ruby, "bin/rails", "ops:check", chdir: Rails.root.to_s)
+
+      expect(status).to be_success
+      expect(line(output, "Sender address")).to match(/\Aok  Sender address\s+one valid address\z/)
+    end
+
+    it "judges the sender in effect: the page's before Heroku's, and none where nothing is set" do
+      expect(line(check, "Sender address")).to be_nil
+
+      save_setting("MAIL_FROM", "Qwxzjk <qwxzjk@zjkqwx.example>")
+      expect(line(check("MAIL_FROM" => '"qwxzjk@zjkqwx.example"'), "Sender address")).to match(/\Aok  Sender address\s+one valid address\z/)
+
+      Setting.where(key: "MAIL_FROM").update_all(value: "Qwxzjk")
+      output = check("MAIL_FROM" => "zjkqwx@zjkqwx.example")
+      expect(line(output, "Sender address")).to match(/\A!!  Sender address\s+the saved value is no longer accepted: the default sender is used\z/)
+      expect(output).not_to match(/qwxzjk|zjkqwx/i)
     end
 
     it "marks a report that was refused or whose delivery is unknown, never as a need of stage 1" do
