@@ -6,7 +6,10 @@ module Imports
     # title, so that the text keeps it where the title of the product uses a
     # short form. The material and the product's photos are given where the
     # text in use says so; the photos are those the analysis is shown,
-    # approved images only (Ai::Photos).
+    # approved images only (Ai::Photos). Of the supplier's description it
+    # is given the lines code kept (ListingDescription, #100): no payment
+    # plan, no shipping table. Where none was kept, the description is
+    # written from the names, the title and what the photos show.
     class WriteDescription < Base
       step "copy"
       requires "identity"
@@ -14,19 +17,31 @@ module Imports
       # How many of the money amounts found a person is shown.
       MONEY_SHOWN = 3
 
-      # What the step reads: the material and the photos each only while
-      # the text in use sends them. The text and the model are not part of
-      # the input, so that saving them writes no description again
-      # (docs/AI.md, "The description prompt").
+      # What the step reads: the description as code cuts it, so that a new
+      # price in the payment plan writes nothing again; the material and the
+      # photos each only while the text in use sends them. The text and the
+      # model are not part of the input, so that saving them writes no
+      # description again (docs/AI.md, "The description prompt").
       def input = shape(in_use.wording.material_in_data, in_use.wording.photos_in_data)
 
       # Whether the material and the photos are sent is part of the text, so
-      # the input in each of its four shapes is the same input: a record
+      # the input in each of these four shapes is the same input: a record
       # taken in any of them holds while the values are the same. Switching
       # either on or off makes no step due, and neither did the deploys that
       # added them; a change of the material, or of the approved photos,
       # makes the step due where the description was written with it.
-      def alternate_fingerprints = [ false, true ].product([ false, true ]).map { |with_material, with_photos| Fingerprint.digest(shape(with_material, with_photos)) }
+      #
+      # Each of the four stands here a second time as it was until #100, with
+      # the stored description in place of its cut: a record taken then holds
+      # while what it read is the same, so the deploy writes no description
+      # again and asks no model (the owner said yes to #100 on 2026-12-24
+      # knowing that descriptions that exist stay). Such a record still ends
+      # with any change of the stored text.
+      def alternate_fingerprints
+        [ lines, stored ].product([ false, true ], [ false, true ]).map do |description, with_material, with_photos|
+          Fingerprint.digest(shape(with_material, with_photos, description: description))
+        end
+      end
 
       def call
         return outcome(details: { "locked" => true }) if prepared.locked?("copy")
@@ -35,7 +50,7 @@ module Imports
 
         context.require_model!
         result = Ai::Tasks::WriteCopy.new(client: context.client, workspace: context.workspace, wording: in_use.wording, model: in_use.model)
-                                     .call(product, analysis: facts, material: material, verdicts: prepared.images.map(&:verdict))
+                                     .call(product, analysis: facts, description: lines, material: material, verdicts: prepared.images.map(&:verdict))
         # Which instructions were refused matters as much as which were answered.
         refused = { "written" => false, "instructions" => result.wording.version, **photos_shown(result) }
         return store(nil, details: refused, review: [ reason("copy_refused", result.refusal.to_s.truncate(200)) ]) if result.refused?
@@ -55,19 +70,23 @@ module Imports
       # The text in use and its model, read once for the input and the call.
       def in_use = @in_use ||= DescriptionInstruction.in_use
 
-      # What the step reads whatever the text in use: its whole input before
-      # the material could be sent.
+      # The lines of the supplier's description code kept, as the model is
+      # given them.
+      def lines = @lines ||= ListingDescription.for(product).lines
+
+      # The description as the step read it and sent it until #100. Frozen:
+      # records hold by its digest, products of the shop included. Sent to
+      # nobody.
+      def stored = @stored ||= product.description.to_s.squish.truncate(Ai::Prompts::ProductAnalysis::DESCRIPTION_LIMIT)
+
+      # What the step reads whatever the text in use, but for the description.
       def data
-        @data ||= {
-          "facts" => facts, "title" => product.original_title,
-          "description" => product.description.to_s.squish.truncate(Ai::Prompts::ProductAnalysis::DESCRIPTION_LIMIT),
-          "studio" => product.studio, "locked" => prepared.locked?("copy")
-        }
+        @data ||= { "facts" => facts, "title" => product.original_title, "studio" => product.studio, "locked" => prepared.locked?("copy") }
       end
 
       # The input with the material and the photos, each where it is sent.
-      def shape(with_material, with_photos)
-        input = data
+      def shape(with_material, with_photos, description: lines)
+        input = data.merge("description" => description)
         input = input.merge("material" => material) if with_material
         input = input.merge("photos" => photos) if with_photos
         input

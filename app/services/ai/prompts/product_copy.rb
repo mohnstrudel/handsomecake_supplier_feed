@@ -2,8 +2,9 @@ module Ai
   module Prompts
     # The English product description: a heading and one paragraph, with an
     # optional list of features. Written from the product block, which
-    # carries what the product analysis saw on the photos, and, where the
-    # wording says so, from the product's photos themselves.
+    # carries what the product analysis saw on the photos and the lines of
+    # the supplier's description code kept, and, where the wording says so,
+    # from the product's photos themselves.
     #
     # The instructions are a frame with a wording in it (owner, 2026-12-10;
     # docs/AI.md, "The description prompt"). The frame stays here and is
@@ -22,8 +23,12 @@ module Ai
     # and so is the absence of a money amount; a model's count is not
     # trusted.
     module ProductCopy
-      VERSION = "1".freeze
+      # 2: the product block carries the supplier's description as code cuts
+      # it, a line to a field, no longer the stored text with its payment
+      # plan (owner, 2026-12-24, #100). The instructions are those of 1.
+      VERSION = "2".freeze
       PURPOSE = "product_copy".freeze
+      DESCRIPTION_LABEL = "Supplier's description".freeze
       MAX_OUTPUT_TOKENS = 2_500
 
       # {name} is a part of the wording; everything else is the frame.
@@ -183,8 +188,8 @@ module Ai
       end
 
       # The text in the code. It assembles to the instructions as they were
-      # before a wording could be given, byte for byte, and keeps their
-      # version: the first rule is the one of the data only, the further
+      # before a wording could be given, byte for byte, and its version is
+      # VERSION alone: the first rule is the one of the data only, the further
       # rules are the four the frame had, and neither the material nor the
       # photos are sent.
       BUILT_IN = Wording.new(
@@ -214,39 +219,39 @@ module Ai
 
       # facts: what the product analysis and the deterministic preparation
       # established (label => value). Only these and the supplier's text are
-      # written about. wording: the text in use (DescriptionInstruction).
+      # written about. description: the lines of the supplier's description
+      # code kept (Imports::ListingDescription#lines), never the stored text.
+      # wording: the text in use (DescriptionInstruction).
       # photos: the product's photos (Ai::ImagePart from Ai::Photos), sent
       # after the product block with a wording that sends them, and only
       # with one: the instructions say that they follow. Where a product has
       # none to send, its request is that of the wording without photos
       # (Ai::Tasks::WriteCopy).
-      def request(product, facts:, model:, wording: BUILT_IN, photos: [])
+      def request(product, facts:, description:, model:, wording: BUILT_IN, photos: [])
         unless wording.photos_in_data == !photos.empty?
           raise ArgumentError, "A wording that sends photos is sent with photos, and photos only with such a wording."
         end
 
         Request.new(
           model: model, purpose: PURPOSE, prompt_version: wording.version, instructions: wording.instructions,
-          parts: [ TextPart.new(text: product_block(product, facts)), *photos ], schema_name: "product_copy", schema: SCHEMA,
+          parts: [ TextPart.new(text: product_block(product, facts, description)), *photos ], schema_name: "product_copy", schema: SCHEMA,
           max_output_tokens: MAX_OUTPUT_TOKENS
         )
       end
 
-      def product_block(product, facts)
-        Prompts.data_block(
-          "product",
-          facts.merge(
-            "Supplier's title" => product.original_title,
-            "Supplier's description" => product.description.to_s.squish.truncate(ProductAnalysis::DESCRIPTION_LIMIT)
-          )
-        )
+      # A line of the description is a field of its own, so that a line that
+      # reads "Studio: …" is not taken for a field of the block. Without a
+      # line that was kept, the block says nothing of a description.
+      def product_block(product, facts, description)
+        lines = Array(description).each_with_index.to_h { |line, index| [ "#{DESCRIPTION_LABEL}, line #{index + 1}", line ] }
+        Prompts.data_block("product", facts.merge("Supplier's title" => product.original_title, **lines))
       end
 
       # What the product block carries, in its order (Ai::Tasks::WriteCopy):
       # the material only where the wording adds it. A value that is not
       # known is left out of the block.
       def data_labels(wording)
-        [ "Franchise", "Characters", "Studio", *("Material" if wording.material_in_data), "What the photos show", "Features", "Supplier's title", "Supplier's description" ]
+        [ "Franchise", "Characters", "Studio", *("Material" if wording.material_in_data), "What the photos show", "Features", "Supplier's title", DESCRIPTION_LABEL ]
       end
 
       # The further rules of a text as a person typed them: a rule to a line,
