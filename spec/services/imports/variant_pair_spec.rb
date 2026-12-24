@@ -221,7 +221,8 @@ RSpec.describe Imports::VariantPair do
       [ "No", "DLC Sold Out" ], [ "No", "DLC Free" ], [ "No", "Free DLC" ], [ "No DLC", "DLC out of stock" ], [ "No DLC", "DLC pre-order" ], [ "No DLC", "DLC preorder" ],
       [ "No DLC", "DLC unavailable" ], [ "No DLC", "DLC available later" ], [ "No bonus", "Bonus early bird" ], [ "No DLC", "DLC on sale" ], [ "No DLC", "DLC discount" ],
       [ "No", "Extra Large" ], [ "No extra", "Extra small base" ], [ "No", "Extra size" ], [ "No DLC", "DLC big head" ], [ "No DLC", "DLC mini bust" ], [ "No DLC", "DLC medium" ],
-      [ "No", "Bonus (Early Bird)" ], [ "No", "DLC Head (Replaces Default Head)" ], [ "No", "Extra bust 2" ], [ "No", "DLC [bust]" ], [ "No", "With 2 DLC" ]
+      [ "No", "Bonus (Early Bird)" ], [ "No", "DLC Head (Replaces Default Head)" ], [ "No", "Extra bust 2" ], [ "No", "DLC [bust]" ], [ "No", "With 2 DLC" ],
+      [ "No", "DLC（bust）" ], [ "No", "DLC【bust】" ]
     ].each do |texts|
       it "is none for #{texts.last.inspect}" do
         [ texts, texts.reverse ].each do |pair_of_values|
@@ -478,7 +479,7 @@ RSpec.describe Imports::VariantPair do
     end
 
     it "takes a name with a full stop, a hyphen or an apostrophe, and one with a number where the title has it whole" do
-      expect(which("Kim D'Okja", "Yoo-Joonghyuk Jr.", "Señor Ñandú", name: "Figure")).to be_read
+      expect(which("Tokomaki D'Artagnan", "O’Sufolaki-Third Jr.", "Señor Ñandú", name: "Figure")).to be_read
       expect(which("Android 18", "Android 17", "Both", name: "Figure", title: "Some Studio 1:6 Android 18 & Android 17")).to be_read
       expect(which("Gear 5 Luffy", "Kaido", title: "Some Studio 1:6 Gear 5 Luffy & Kaido")).to be_read
       # The title has the name, not the value whole; and a bracket is none with the title either.
@@ -551,19 +552,19 @@ RSpec.describe Imports::VariantPair do
     # A word of the shop's editions or colours, of three letters or more:
     # "Naughty Kim" is not a figure called so in a shop that has "Naughty".
     it "takes no value with a word of the shop's editions or colours for the name of a figure" do
-      store_shop_values(editions: [ "Long hair", "Limited", "Ex", "Of gold" ], colours: [ "Dark red" ], scales: [])
+      store_shop_values(editions: [ "Long hair", "Limited", "Ex", "The gold one", "Jr" ], colours: [ "Dark red" ], scales: [])
 
-      { "Naughty Kim" => "naughty", "Kim Dokja Limited" => "limited", "Kim the Dark" => "dark", "Kim Long" => "long", "Gold Kim" => "gold" }.each do |value, word|
+      { "Naughty Kim" => "naughty", "Kim Dokja Limited" => "limited", "Kim the Dark" => "dark", "Kim Long" => "long", "Gold Kim" => "gold", "Kim Red" => "red" }.each do |value, word|
         read = which(value, "Yoo Joonghyuk", name: "Figure")
 
         expect(read.refusal).to include("\"#{value}\" (Figure) is not read as the name of a figure: \"#{word}\" is a word of the shop's editions or colours"), value
         expect(read).to be_near
       end
-      # Not a word of two letters ("Ex"), and not the glue ("of").
+      # Not a word of two letters ("Ex", "Jr"), and not the glue ("the").
       expect(which("Ex Kim", "Yoo Joonghyuk", name: "Figure").refusal).to include("\"Ex Kim\" (Figure) itself says how rich a version is")
       expect(which("Kim Ex", "Yoo Joonghyuk", name: "Character", title: "Some Studio 1:6 Pair").refusal).to include("itself says how rich a version is")
-      expect(which("Kim of Dokja", "Yoo Joonghyuk", name: "Figure")).to be_read
-      expect(which("Kim Lo", "Yoo Joonghyuk", name: "Figure")).to be_read
+      expect(which("Kim the Great", "Yoo Joonghyuk", name: "Figure")).to be_read
+      expect(which("Kim Jr", "Yoo Joonghyuk", name: "Figure")).to be_read
     end
 
     # An option that says how large a version is offers no figures, and

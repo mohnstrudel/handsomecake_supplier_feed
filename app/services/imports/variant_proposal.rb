@@ -552,7 +552,7 @@ module Imports
       which = @by_name.fetch(pair.which)
       letters.each do |text, letter|
         name = VariantPair.words(text.sub(VariantPair::LABEL, ""))
-        next if letter.nil? || name.join.size < 2 || holders(which).any? { |held, prepared| held == text && letter_held(prepared) }
+        next if name.join.size < 2 || holders(which).any? { |held, prepared| held == text && letter_held(prepared) }
 
         other = (@description.labels - [ letter ]).detect { |label| @description.worded(label).any? { |rest| VariantPair.words(rest) == name } }
         return "\"#{text}\" (#{pair.which}) would get the letter #{letter} here, and the supplier's description letters it #{other}" if other
@@ -1349,14 +1349,13 @@ module Imports
     # never disagree. The initial of a name is none where the listing's
     # title has the name with it ("Monkey D. Luffy").
     def stated_letters(text)
-      text = VersionLines.without_initials(text) { |name| in_title?(name) }
-      (VersionLines.letters_in(text) + VersionLines.letters_in(text.gsub(VariantReading::FILLER, " "))).uniq
+      VersionLines.letters_in(VersionLines.without_initials(text) { |name| in_title?(name) })
     end
 
     # The words stand in the listing's title, whole and side by side.
     def in_title?(text)
       wanted = VariantPair.words(text)
-      wanted.any? && VariantPair.words(@title).each_cons(wanted.size).any?(wanted)
+      VariantPair.words(@title).each_cons(wanted.size).any?(wanted)
     end
 
     # Letters by code (check 9, 10): the supplier's own where every value

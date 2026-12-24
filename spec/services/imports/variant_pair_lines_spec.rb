@@ -200,6 +200,7 @@ RSpec.describe Imports::VersionLines, "with two options that are put together (#
     end
     expect(described_class.letters_in(nil)).to eq([])
     expect(described_class.letters_in("  Yoo   (B) ")).to eq(%w[B])
+    expect(described_class.letters_in(" b)  Yoo ")).to eq(%w[B])
   end
 
   it "leaves the initial of a name out where it is asked to: a capital with a full stop between two words" do

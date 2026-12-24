@@ -361,19 +361,21 @@ module Imports
       value = values[letter] or return nil
       details = { "option" => option, "value" => value }
       own = own_words(value, letter)
-      return Line.new(label: letter, text: own, source: "option", origin: "supplier", details: details) if passes?(own) && !tier_for?(letter, own)
+      return Line.new(label: letter, text: own, source: "option", origin: "supplier", details: details) if passes?(own)
 
       said = described(value, letter)
-      return nil unless passes?(said) && !tier_for?(letter, said)
+      return nil unless passes?(said) && !tier_word?(said)
 
       Line.new(label: letter, text: said, source: "description", origin: "supplier", details: details.merge("lines" => @description.labelled_lines(letter)))
     end
 
-    # A letter that is a figure of a tier ("Regular A", "Exclusive A"; #116)
-    # is never explained by a tier's word: "A: Regular version" is a line
-    # about the other option, whose label the description shares.
-    def tier_for?(letter, text)
-      lettered.any? { |variant| VariantPair.letter_of(variant.edition) == letter } && VariantPair.words(text).intersect?(VariantProposal::SCOPE_WORDS)
+    # Where the letters are figures of a tier ("Regular A", "Exclusive A";
+    # #116), none is explained by a line of the description with a tier's
+    # word: "A: Regular version" is about the other option, whose label the
+    # description shares. (The value of such a figure has no such word:
+    # Imports::VariantPair takes none.)
+    def tier_word?(text)
+      lettered.any? { |variant| VariantPair.letter_of(variant.edition) } && VariantPair.words(text).intersect?(VariantProposal::SCOPE_WORDS)
     end
 
     # The value's own words. A value that states another letter than the
@@ -384,8 +386,7 @@ module Imports
     # "Version B").
     def own_words(value, letter)
       held, rest = stated(value)
-      may = self.class.letters_in(self.class.without_initials(value))
-      return nil if (may - [ letter ]).any? || (held.nil? && may.any?)
+      return nil if (held && held != letter) || (held.nil? && self.class.letters_in(self.class.without_initials(value)).any?)
 
       (held ? rest : value)&.gsub(VariantReading::FILLER, " ")&.squish&.gsub(EDGES, "").presence
     end

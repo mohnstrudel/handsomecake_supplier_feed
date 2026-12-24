@@ -65,8 +65,8 @@ module Imports
     # inside or behind them ("C.C.", "K-On", "Mr."). A bracket or any other
     # sign is no part of a name code is sure of; a number only where the
     # listing's title has the value with it ("Android 18").
-    NAME = /\A\p{L}[\p{L}\p{M}.'’·-]*\z/
-    NUMBERED = /\A[\p{L}\d][\p{L}\p{M}\d.'’·-]*\z/
+    NAME = /\A\p{L}[\p{L}.'’-]*\z/
+    NUMBERED = /\A[\p{L}\d][\p{L}\d.'’-]*\z/
     # "2 in 1", "2-in-1", "3in1": so many of the other values in one.
     IN_ONE = /(?<![[:alnum:]])(\d+)[\s-]*in[\s-]*1(?![[:alnum:]])/i
     # The value with it: a noun first ("Extra … bust"), WITH and a noun
@@ -233,8 +233,8 @@ module Imports
     # is a noun of the extra, or the other value names one.
     def extra(name, texts)
       return nil unless texts.size == 2
-      # A number or a bracket says something code does not read ("Bonus (early bird)").
-      return nil if texts.any? { |text| text.match?(/[\d()\[\]（）【】]/) }
+      # A number or a bracket says something code does not read ("DLC head (replaces the head)").
+      return nil if texts.any? { |text| text.match?(/[\d(\[（【]/) }
 
       words = texts.map { |text| self.class.words(text) }
       named = noun?(self.class.words(name)) || words.any? { |list| list.intersect?(NOUNS) }
@@ -375,7 +375,6 @@ module Imports
       return "#{called} and \"#{inside.text}\" are the same name" if inside && inside.name == one.name
 
       return "#{called} names \"#{inside.text}\", another value, and adds to it" if inside
-      return nil if one.bare?
       return "#{called} is not read as the name of a figure: it has a number, a bracket or another sign" unless name_shaped?(one)
 
       word = (words & (TRADE + SALE + SIZES)).first

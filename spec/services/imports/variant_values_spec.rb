@@ -4422,6 +4422,7 @@ RSpec.describe "Proposing edition and colour of variants" do
           [ "Type B. Sufolaki", "Type A. Tokomaki" ] => "\"Type B. Sufolaki\" (Character) would get the letter A here, and may state the letter B itself",
           [ "Type II", "Type I" ] => "\"Type I\" (Character) would get the letter B here, and may state the letter I itself",
           [ "Tokomaki", "E.T" ] => "\"E.T\" (Character) would get the letter B here, and may state the letter E or T itself",
+          [ "A.C", "Tokomaki" ] => "\"A.C\" (Character) would get the letter A here, and may state the letter C itself",
           [ "Sufolaki J. Third", "Tokomaki" ] => "\"Sufolaki J. Third\" (Character) would get the letter A here, and may state the letter J itself",
           [ "Tokomaki", "Killer B", "Third" ] => nil,
           [ "Tokomaki", "Sufolaki", "Vitamin B" ] => "\"Vitamin B\" (Character) would get the letter C here, and may state the letter B itself"
@@ -4518,6 +4519,41 @@ RSpec.describe "Proposing edition and colour of variants" do
           expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B" ])
           expect(prepared.reload.state).to eq("ready")
           expect(variant_requests.size).to eq(requests)
+        end
+
+        # The lines are named in what the step read wherever the two options
+        # are read together, also where nothing was written yet.
+        it "is read again once the description letters the figures, where the pair waited for an entry of the shop" do
+          without_entry("Exclusive B")
+          prepared = described(nil)
+          expect(gap(prepared)).to include("The shop has no edition \"Exclusive B\"")
+          expect(due(prepared)).to be_nil
+
+          prepared.supplier_product.update_columns(description: "A: Kim Dokja\nB: Yoo Joonghyuk")
+          expect(due(prepared)).to eq("variant_values")
+          prepare(prepared.reload)
+
+          expect(gap(prepared)).to include("\"Yoo Joonghyuk\" (Figure) would get the letter A here, and the supplier's description letters it B")
+          expect(editions(prepared).compact.grep(/Regular|Exclusive/)).to be_empty
+        end
+
+        # As for the letters a value may state: a figure whose letter the
+        # variants hold is not asked about, and a figure added later gets
+        # the next letter.
+        it "goes on giving letters where the description letters otherwise a figure whose letter the variants hold" do
+          store_shop_values(editions: [ "Regular C", "Exclusive C" ], colours: [], scales: [])
+          prepared = described(nil, %w[Tokomaki Sufolaki], studio: "Some Studio", character: "Trio")
+          expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B" ])
+          product = prepared.supplier_product
+          product.update_columns(description: "A: Sufolaki\nB: Tokomaki")
+          add(product, "v4", { "DLC" => "No", "Figure" => "Third" }, position: 4)
+          add(product, "v5", { "DLC" => "Extra Kim Dokja Bust", "Figure" => "Third" }, position: 5)
+
+          prepare(prepared.reload)
+
+          expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B", "Regular C", "Exclusive C" ])
+          expect(prepared.reload.state).to eq("ready")
+          expect(variant_requests).to be_empty
         end
 
         it "moves no letter the variants hold where the description letters them otherwise later" do
