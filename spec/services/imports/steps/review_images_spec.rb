@@ -193,6 +193,15 @@ RSpec.describe Imports::Steps::ReviewImages do
       expect(prepared.images.reload.sole).to have_attributes(status: "manual_review", reasons: [ "download_failed" ], sha256: image.sha256, origin_hash: nil)
     end
 
+    it "is not taken from the response of a file that could not be read: nobody reviewed it" do
+      product = listing(images: 1)
+      image = product.images.sole
+
+      prepared = prepare(product, workspaces: workspaces(unreadable: [ image.id ], origins: { image.id => '"957f4a68fd580ac7"' })).prepared
+
+      expect(prepared.images.reload.sole).to have_attributes(status: "manual_review", reasons: [ "unreadable_image" ], origin_hash: nil)
+    end
+
     it "keeps verdict, hash, decision and fingerprint of a file the CDN compressed again, and asks no model" do
       stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "uncertain", "suggestive_pose" ]))
       product = listing(images: 2)
