@@ -96,10 +96,11 @@ module Shopify
       @shop_status = state&.status
       return refuse_alone("shop_product_missing", "The shop no longer has #{link.shopify_product_id}: nothing is written, and nothing is created again.") if state.nil?
 
-      ready = !plan.blocked?
+      ready = plan.refills?
       note("plan_blocked", plan_blocked(plan, link)) unless ready
       pairs = plan.variants.any? ? Completion.call(plan, state, references: references).variants : {}
-      Stock::Mapping.from_reading!(@prepared, plan, state, pairs) if pairs.any?
+      # Taken in for its stock alone (#51): a person said which variant is which, and one they left to the shop stays there.
+      Stock::Mapping.from_reading!(@prepared, plan, state, pairs) if pairs.any? && !@prepared.stock_only?
 
       intents = stock_intents(link.reload, location, ready) + (@values ? value_intents(link, plan, state, pairs, ready) : [])
       note("values_left", VALUES_LEFT) unless @values
@@ -306,6 +307,9 @@ module Shopify
       rows = Discount.not_closed.where(shop_variant_id: link.shop_variants.select(:id)).includes(:shop_variant).order(:id)
       rows.select { |discount| discount.written? || discount.on?(today) }.each_with_object({}) do |discount, writes|
         variant = discount.shop_variant
+        # Taken in for its stock alone: its price is the shop's as long as its stock is.
+        next if @prepared.stock_only? && !variant.managed?
+
         shop = state.variants.detect { |found| found["id"] == variant.shopify_variant_id }
         if shop.nil?
           note("discount_variant_missing", "#{label(variant)}: the shop no longer has the variant #{variant.shopify_variant_id} the discount of #{ProductPlan.amount(discount.amount_eur)} is for: nothing of it is written.")

@@ -3,7 +3,9 @@ module Stock
   # a time, through the synchronisation: Synchronization::Runner in refresh
   # mode, with its lock per supplier, its throttle, the robots policy and
   # NOT_FOUND_THRESHOLD. First the listings behind variants whose stock the
-  # import manages, then those of the other prepared products, each when its
+  # import manages, then those of the other prepared products (but not of a
+  # product taken in for its stock whose stock nobody took over yet, #51: no
+  # rule reads those listings), each when its
   # last reading is older than STOCK_CHECK_AFTER_HOURS. Every other listing
   # stays with the refresh of known listings (the daily run's job listings,
   # or suppliers:refresh_existing by hand).
@@ -57,8 +59,9 @@ module Stock
     # managed variants first.
     def due
       managed = self.class.managed_listings
-      others = (PreparedProductSource.joins(:prepared_product).where.not(prepared_products: { state: "excluded" }).distinct.pluck(:product_id) +
-                PreparedVariantSource.joins(:product_variant, prepared_variant: :prepared_product).where.not(prepared_products: { state: "excluded" })
+      prepared = PreparedProduct.prepared_for_shop.where.not(state: "excluded")
+      others = (PreparedProductSource.joins(:prepared_product).merge(prepared).distinct.pluck(:product_id) +
+                PreparedVariantSource.joins(:product_variant, prepared_variant: :prepared_product).merge(prepared)
                                      .distinct.pluck("product_variants.product_id")).uniq - managed
       first = waiting(managed).limit(@batch_size).to_a
       (first + waiting(others).limit(@batch_size - first.size).to_a).first(@batch_size)

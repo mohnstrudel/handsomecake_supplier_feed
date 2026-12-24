@@ -399,7 +399,7 @@ RSpec.describe "Admin shop import", type: :request do
       expect(more.at_css("summary [data-autosubmit-target='count']").text).to eq(" (1 set)")
       expect(form.css("[data-autosubmit-target='field']").map { |field| field["name"] }).to eq(%w[hold successor shop])
       expect(more.css("select").map { |select| select["name"] }).to eq(%w[hold successor shop])
-      expect(more.css("select[name='hold'] option").map(&:text)).to eq([ "With or without hold", "Paused (2)", "Excluded by a person (0)", "Joined into a product of the shop (0)" ])
+      expect(more.css("select[name='hold'] option").map(&:text)).to eq([ "With or without hold", "Paused (2)", "Excluded by a person (0)", "Joined into a product of the shop (0)", "Taken in for the stock only (0)" ])
       expect(more.at_css("select[name='hold'] option[selected]")["value"]).to eq("paused")
       expect(more.css("select[name='shop'] option").map { |option| option["value"] }).to eq([ "", *Admin::ShopLinks::FILTERS ])
       expect(more.at_css("input[type='submit']")["value"]).to eq("Apply")
@@ -540,7 +540,7 @@ RSpec.describe "Admin shop import", type: :request do
       end
     end
 
-    it "heads the page with its note, its two links and the switch to the supplier catalog" do
+    it "heads the page with its note, its three links and the switch to the supplier catalog" do
       create(:franchise, name: "Proposed", status: "proposed", origin: "model")
 
       get admin_imports_path(q: "reze", shop: "open", state: "ready")
@@ -548,7 +548,8 @@ RSpec.describe "Admin shop import", type: :request do
       expect(page.css("main h1").map(&:text)).to eq([ "Shop import" ])
       expect(page.at_css("header p").text).to eq("Products as the shop will offer them. Nothing on this list writes to the shop: a push is confirmed on a product's own page.")
       expect(page.css("header a.btn").map { |link| [ link.text, link["href"] ] }).to eq([
-        [ "Instructions for descriptions", admin_description_instructions_path ], [ "Franchises (1 to confirm)", admin_franchises_path ]
+        [ "Instructions for descriptions", admin_description_instructions_path ], [ "Franchises (1 to confirm)", admin_franchises_path ],
+        [ "Option words", admin_option_words_path ]
       ])
       expect(page.css("header nav.segmented a").map { |link| [ link.text, link["href"], link["aria-current"] ] }).to eq([
         [ "Shop import", "/admin/imports?q=reze", "true" ], [ "Supplier catalog", "/admin/products?q=reze", nil ]

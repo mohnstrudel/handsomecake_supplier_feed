@@ -319,6 +319,11 @@ Three kinds of findings are kept apart, each as a list of
 | `manual_exclusion` | – | A person ruled the product out. It ends when the person releases the product. |
 | `joined` | – | The listing was joined into a product of the shop, which reads it now (hold `joined`, see "A successor listing"). Only the undo on that product's page ends it. |
 
+A fourth hold, `stock_only`, is no exclusion: the product was in the shop
+before the app and was taken in for its stock alone
+([`SHOPIFY.md`](SHOPIFY.md), "Taken in for the stock"). No step runs for it,
+it keeps the state `new` and is in no count of the products being prepared.
+
 ### Reasons for a person
 
 | Code | Step | When |
@@ -560,6 +565,7 @@ runs inside a decision and no model is asked.
 | `join_successor` | On the product of the shop: the new listing is its successor (see "A successor listing"). Under the locks of both prepared products, with a log entry on each: the new listing becomes the product's primary listing, the old one an alias, each paired variant reads the new listing's variant, and the new listing's prepared product is held `joined`. A person's join needs the proposal to stand (the product and the new product still read the two listings it names) and a pair of variants, not the evidence; the code's join (who: `the import itself`) needs everything of the rule and one kind of evidence again, under the locks. Refused while the product of the shop is held, or the new listing's product is in the shop itself, joined already, or said to be another statue than it. |
 | `refuse_successor` | On the product of the shop: the new listing is another statue. The pair is not proposed again, and the new listing is prepared as a product of its own, with the guards against a second product of the shop as before (`possible_duplicate`, `similar_in_shop`): a refusal is no word that the shop's product is another statue. |
 | `undo_join` | A person's only: puts back what the join logged (the sources, the variants' keys and base sources, the new listing's prepared product with its hold and variants) and refuses the pair. A variant the product got since the join is withdrawn. Refused where the product reads another listing by now, or a variant it had is gone. What a maintenance run wrote in the meantime stays. A proposal opened for the product since the join names the listing it no longer reads, and lapses (`product_listing_changed`). |
+| `take_in_for_stock` | Takes a product the shop had in for its stock alone: the hold `stock_only`, a variant without a price for each variant of the listing, the link and the pairs a person confirmed, in one transaction ([`SHOPIFY.md`](SHOPIFY.md), "Taken in for the stock"). Refused for a listing the import works on, a product or a variant of the shop that is linked elsewhere, and a pair with a variant the listing does not have. Afterwards `set_discount` is refused until the variant's stock is taken over, and `link_shop_product` once its link was removed. `pause` and `exclude` are refused afterwards; `release` makes it an ordinary prepared product, which the next run prepares. |
 | `set_standing` | Sets the product apart from its franchise as a main or a side product, or hands it back ("as its franchise"; see "Main and side"). No prepared field: no step writes it, nothing is run for it, and it is never sent to the shop. |
 | `set_discount`, `end_discount` | Enters a fixed amount in EUR off a variant of the shop the import has paired, with an optional last day, or takes it back ([`SHOPIFY.md`](SHOPIFY.md), "Discounts"; owner, 2026-12-10). The amount is above 0 with at most two decimals, a `Float` is refused, and the last day is not before today in Europe/Berlin; where the regular price is known (the prepared price of a product the import created, or the regular price a run recorded) the amount is below it. A second entry changes the open discount in place; an unchanged one logs nothing. A discount no run wrote is closed at once when it is taken back; one that was written stays open until a maintenance run put the regular price back. Neither contacts the shop: the maintenance run writes it. A product with a discount, open or closed, keeps its link. |
 
@@ -795,6 +801,9 @@ shop's references by queries with a client built to read
 (`Shopify::ReferenceReading`), then prepares the product (`ProductPreparationJob`),
 whatever the reading's outcome. A held product is not prepared. Without
 Shopify's settings the button refuses (owner, 2026-12-14).
+
+`/admin/option_words` counts the words of the supplier's options the shop has
+no entry for ("Option words without an entry").
 
 A run is never executed inside a request. It is queued
 (`ProductPreparationJob`, Solid Queue) and obeys the same switches and
@@ -1350,6 +1359,60 @@ already contained in that variant's price and is not added again. An addon
 the supplier sells as a separate listing can be attached to a prepared variant
 as an `addon` source; its full price is then added, which can move the variant
 into another shipping tier.
+
+### Option words without an entry
+
+The page "Option words" (`/admin/option_words`, linked from Shop import; #99)
+counts the words of the supplier's options that are no edition and no colour
+of the shop (owner, 2026-12-21: "Vielleicht können wir irgendwie mitzählen,
+wieviele solche neue Optionen auftauchen und dann die Shopwerte bei Bedarf
+anpassen"), so that the owner can add an edition in Shopify where it pays
+off. `Admin::OptionWords` is its one reader. It reads the database only,
+proposes no entry and changes nothing.
+
+* **What counts.** The option values of the listing each prepared product is
+  read from, excluded products aside. They are read afresh with
+  `Imports::VariantProposal` and `Imports::VariantReading`, as the step reads
+  a listing whose variants hold nothing yet. What a variant holds therefore
+  plays no part, and the steps' records are not needed.
+* **A word** is the value without the scale, the filler words and the
+  supplier's letter (`VariantReading.word`), grouped by its key
+  (`Shopify::References.key`): "Anime ver.", "anime version" and "A: Anime"
+  are one. It counts once per listing. The page keeps a word whole that the
+  step's reading takes apart ("X-Mas", "Full-color").
+* **Not counted**: what code reads as an edition or a colour; bare letters
+  and numbers; the supplier's short words for Regular, Deluxe and Exclusive
+  (`VariantProposal::SCOPE_ABBREVIATIONS`: with an entry "DX" a listing would
+  get that in place of `Deluxe`); a value that names a set of the others (the
+  words of `VariantProposal::SET`, or letters, or other values of the option,
+  joined, "A & B", "A/B"; the shop's `Combo` is for it); and a listing whose
+  two options are read together (#116). A word the shop has as a colour is
+  read as that colour and so never listed.
+* **The lists.** Words at least two listings use come first, the most used at
+  the top; the words of one listing are behind the second tab, 50 a page.
+  Beside each word: how many of its listings the shop does not have, how the
+  supplier writes it, the editions its variants have now, whoever gave them,
+  and the three listings the import took in last.
+
+**After the owner added an entry** and the entries were read again (the button
+on a product's page, or a push or scheduled run that needed a new reading),
+the names of the shop's lists have changed, and they are part of the input of
+the step `variant_values`: every prepared listing with an option value to read
+is due once. Where the scheduled run is switched on, it takes them up within
+its limit, the least recently worked on first; where it is off, nothing is
+prepared again by itself. "Prepare again" on a product's page takes one at
+once in both cases. What a listing gets then:
+
+| The listing | What it gets |
+| --- | --- |
+| Every word of the option is an entry now ("Anime ver." / "Realistic ver.", "Regular" / "Anime") | the entries, by code, also in place of letters or of a model's edition; its SKUs follow |
+| Only one of its words is an entry ("Anime ver." / "Bareleg") | the one edition for its word, also where it had letters; the other word is left to the model, which may choose an edition the shop has, and otherwise the listing waits for a person (`variant_values_missing`): add all words of a listing |
+| The supplier lettered the values ("A: Anime") | the entries where its variants hold nothing yet; letters they hold stay |
+| A variant of the shop, or an edition a person set | nothing changes |
+
+Listings code does not settle are asked about again, because the question
+carries the shop's lists: a small cost of model work once per change of the
+lists, within the budgets. That was so before this page.
 
 ### What the letters stand for
 
@@ -3768,7 +3831,7 @@ never filled in.
 | Numbers | Listings the app first saw in the period, and how many of these were older at the supplier (old at first sight, "What a run takes"; version 9, #114; a stored report of an earlier version shows the first number alone), with a link to the supplier catalog's filter "Older when first seen", which lists those of every period, the last seen first; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `first_picture_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
 | Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry; `Admin::StatusLine.stale_suppliers`, the reader of the dashboard's status line, so that the two cannot name different suppliers); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended; the daily run's jobs of the day that were not finished when the report was built (not finished yet, still running, failed, or stopped because the supplier refused), with an error's class; a supplier of which more than five listings behind the kept stock answered "not found" at once in the period, so that none was read again that day (version 10, #110; a stored report from before has no such line and renders without it). A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports`, `daily_job_runs` (`Daily::Status`), `suppliers.not_found_held_at` (`Stock::NotFoundCheck.held_in`) |
 | Review cases | The products in state `review` with their open reasons; those in state `failed` with the step that failed and its error's class. | `prepared_products`, `import_steps` |
-| Missing metadata | From each product's latest push that creates or completes it, the problems that name something the shop lacks (an entry for the franchise, scale, edition, colour or warehouse location; the studio, the category, a metafield definition, a translation), by code; and how many products carry an assumed release date. Excluded products are left out. | `shop_pushes.problems` (the codes of `Shopify::ProductPlan`), `prepared_products.notes` |
+| Missing metadata | From each product's latest push that creates or completes it, the problems that name something the shop lacks (an entry for the franchise, scale, edition, colour or warehouse location; the studio, the category, a metafield definition, a translation), by code; and how many products carry an assumed release date. Excluded products are left out. Then the option words the shop has no entry for whose fifth listing the import took in during the period, counted by the listings that count now. Nothing is stored about it: a word is named again where a listing left the count (excluded, joined, its options changed) and a later one makes it five again, and not named where an older listing comes back into the count. It comes with a link to the page "Option words" (version 12, #99; 5 is `Content::OPTION_WORD_LISTINGS`, as built; a stored report of version 11 or older has no such line and renders without it). | `shop_pushes.problems` (the codes of `Shopify::ProductPlan`), `prepared_products.notes`, `Admin::OptionWords` |
 | Waiting | Products waiting, by step and reason; products not prepared yet; ready products the shop does not have, with what their dry runs say, those that would be created and those blocked, with what blocks them; drafts the import created that a push read as a draft, with what a dry run of their activation found; paused products; open proposals of a successor listing, with both products, what the titles say (the same, they differ, a title does not name the character; not on a row the step has not weighed since #68), the photos' numbers, the model's answer and why the code did not join. | `import_steps`, `Admin::ShopNumbers`, `Admin::ShopLinks`, `shop_products`, `shop_pushes`, `successor_candidates` |
 | Instalment plan | Products of the shop whose latest push left the instalment plan open (its step planned, skipped or failed, or a note that a person has to do it), and products a maintenance run found still in the plan. | `shop_pushes`: the step `selling_plan`, the notes `selling_plan_by_hand`, `selling_plan_group_missing` and `still_in_instalment_plan` |
 | Stock | The counts of the stock status, when the shop's levels were last read, the variants whose stock is due to be written (a closed or gone listing among them, with the reason `listing_closed`), and the products with a closed or gone listing that are still on offer: the shop does not state 0 for a variant of theirs. At 0 a product leaves that list by itself. | `Stock::Status`, `shop_variants` |

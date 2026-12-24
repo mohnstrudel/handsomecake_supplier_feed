@@ -59,7 +59,7 @@ module Shopify
 
     # What a person may say about a product the reading found. The decisions
     # check the same again (Imports::Decisions).
-    def linkable?(match) = link.nil? && !taken.key?(match.product_id) && other_statue(match).nil?
+    def linkable?(match) = link.nil? && !prepared.stock_only? && !taken.key?(match.product_id) && other_statue(match).nil?
     def declarable?(match) = !linked?(match) && other_statue(match).nil?
 
     def requests = @requests ||= prepared.shop_push_requests.recent.limit(5).to_a

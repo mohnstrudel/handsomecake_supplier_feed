@@ -197,7 +197,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     it "says in a sentence why it has its class, and what to do" do
       open_page
 
-      expect(why(1)).to eq("The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. There is nothing to do.")
+      expect(why(1)).to eq("The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. It can be taken in for its stock.")
       expect(why(2)).to eq("The catalogue has a listing of this studio that shares part of this product's title, but the two titles do not say the same: it may be this figure, or another version, edition or scale of it. " \
                            "Open the listing, compare, and choose.")
       expect(why(3)).to eq("The supplier's catalogue shows listings of this studio, but in two complete readings none of them has a word of the figure's name. If you know the supplier still lists it, leave it out.")
@@ -317,7 +317,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       open_page(tab: "still_listed")
       expect(answer(2)).to eq(%w[still_listed decided])
-      expect(why(2)).to eq("A decision of anna@example.com, 2026-12-24 10:00 UTC: it is the listing “【PRE-ORDER】Nimbus Studio Tavi Deluxe”. There is nothing to do.")
+      expect(why(2)).to eq("A decision of anna@example.com, 2026-12-24 10:00 UTC: it is the listing “【PRE-ORDER】Nimbus Studio Tavi Deluxe”. It can be taken in for its stock.")
       expect(verdict(2).css("[data-card]").map { |card| card["data-card"] }).to eq(%w[103])
       expect(choices(2)).to eq("left_out" => "Leave it out: no later step touches it until I take that back", "take_back" => "Take the decision back: let the app compare again", "" => "Keep it as it is")
     end

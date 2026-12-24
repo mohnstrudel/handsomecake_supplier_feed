@@ -106,6 +106,7 @@ it works.
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/models/scheduled_draft.rb`, `app/models/scheduled_maintenance.rb`, `app/models/automation_stop.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/controllers/admin/automation_stops_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), `Drafts` (the stages `drafts` and `activate`: creates new products as drafts; one attempt per product, table `scheduled_drafts`; an administrator's stop, table `automation_stops`), `DraftCheck` (why it does not create a product by itself), `Activations` (the stage `activate`: activates the run's own drafts; one attempt per product, table `scheduled_activations`, `app/models/scheduled_activation.rb`), `ActivationCheck` (which drafts, and why one waits), `Writer` (the third place that writes: builds the scheduled run's writing clients), `Maintenances` (keeps the stock where the owner released it; its attempts, table `scheduled_maintenances`), `MaintenanceCheck` (what calls for a maintenance run, and why a product waits), `Mode` (what the scheduled run may write now, for the pill of the dashboard and of Shop import's status bar: the stage and the releases, read through `Writer::RELEASES`; it decides nothing, and no run and no writer calls it), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/`, `app/services/admin/franchise_list.rb`, `app/views/admin/franchises/` | `Directory`: the shop's franchises, their spellings and characters, and the category a person files one under (#115: one of the shop's categories of the latest reading, `Shopify::References#categories`; the shop's own products come first). `Admin::FranchiseList`: what the page "Franchises" reads, from the database alone. `ShopEntry`: the one write of that page, the entry of a franchise a person confirmed (#115: a fresh and complete reading of the type under `Lock`, an entry of the name linked instead, `Similarity` for a similar one, `metaobjectCreate` once, the read-back); `app/jobs/franchise_push_job.rb`, the fourth place that builds a writing client, and its ledger, table `franchise_pushes` (`app/models/franchise_push.rb`); the row's words in `app/helpers/admin/franchises_helper.rb`. |
+| `app/services/admin/option_words.rb`, `app/controllers/admin/option_words_controller.rb`, `app/views/admin/option_words/` | The page "Option words" (#99): `Admin::OptionWords`, the one reader of the words of the supplier's options the shop has no entry for, with how many listings use each; the daily report reads it too. |
 | `app/services/imports/standing.rb`, `Franchises::Directory#sort`, `Imports::Decisions#set_standing` | Main or side (#121): `Imports::Standing`, the one reader of whether a prepared product is a main or a side product and whose word that is (the product's, its franchise's, or nobody's: not sorted and no franchise count as side); the sorting of the page "Franchises" (`franchises.standing`, with who and when; one form for the whole table) and the exception per product (`prepared_products.standing`, a decision). |
 | `app/services/imports/automation/spacing.rb`, `app/models/draft_wait.rb` | The distance of side products in the scheduled run (#121): `Spacing` (whether a side product may go now: after 3 main products, or a day after the last side one; from the database alone), and since when a side product waits for its turn (table `draft_waits`, written by `Drafts` alone, never changed). `DraftCheck` asks the distance last (`side_distance`) and, second, whether a product waited out its 14 days and is a person's (`side_waited_out`); `DraftCheck#waited` is those products as one query, for the dashboard's row, the daily report's section "Side products" and the line of `ops:check`; `DraftCheck.resting` is why the run creates no product at all now, for the page "Franchises", that section and that line. |
 | `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
@@ -114,6 +115,7 @@ it works.
 | `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb`, `app/services/shopify/auto_preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. `AutoPreview`: the dry run a person's POST queues without a click (#97). `app/services/shopify/push_and_activate.rb`: "Push & activate" (#97), the dry run, the push and the activation of one product as one request, run by `ShopPushJob` with its clients; when it is offered, its steps and how each ends. |
 | `app/services/shopify/inventory.rb`, `app/jobs/shop_inventory_job.rb`, `app/models/shop_inventory_reading.rb`, `shop_inventory_item.rb`, `app/services/admin/inventory_list.rb`, `app/controllers/admin/shop_inventory_controller.rb`, `app/helpers/admin/inventory_helper.rb`, `app/views/admin/shop_inventory/` | The page "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's inventory"): `Shopify::Inventory` (every variant of the shop with its product, whether it sells without stock, and its numbers at the stock location: queries only, complete or an error), `ShopInventoryJob` (the reading a person's button queues, with a client built to read; it keeps a complete reading and nothing of another), tables `shop_inventory_readings` (one row a reading, kept) and `shop_inventory_items` (the variants of the complete one, replaced by the next), `Admin::InventoryList` (the one reader of the variants and of the reading the page shows: the rows, the tabs' numbers, the figures), and the page, whose controller asks the readings' table itself only for the reading under way and the last that was not kept. Nothing here writes to the shop, and nothing else reads what a reading stores; the list hands it to the comparison and to the stock file, the next two rows. |
 | `app/services/older_products/`, `app/models/older_product_decision.rb`, `vendor_decision.rb`, `shop_product_sighting.rb`, `app/controllers/admin/inventory_decisions_controller.rb`, `inventory_vendors_controller.rb`, `app/helpers/admin/older_products_helper.rb`, `app/views/admin/shop_inventory/_comparison.html.erb`, `_verdict.html.erb`, `app/views/admin/inventory_vendors/` | The shop's older products compared with the supplier's catalogue (#51, the second pull request of its revised plan; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): `Fit` (what a shop title and a card's title say, and whether a card is of the studio, near the name or fits the whole title; pure), `Catalogue` (the basis of two complete walks, the cards the catalogue shows, the studios it has ever shown), `Classes` (the class of each product with its reason, worked out anew each time and stored nowhere: still listed, no longer listed, not clear, left out, not this supplier's), `Decisions` (the one writer of a person's words), tables `older_product_decisions` and `vendor_decisions` (rows only added; the latest of a product or a vendor holds) and `shop_product_sightings` (when a reading first found a product), the panel and the verdict of the page "Shop inventory" with their words (`Admin::OlderProductsHelper`), the save of a page's decisions, and the vendors' page. `Admin::InventoryList` hands the comparison the reading's products and takes the classes back for its tabs. Nothing here writes to the shop, asks a model or sends a request. |
+| `app/services/older_products/take_ins.rb`, `take_in_requests.rb`, `take_in.rb`, `pairing.rb`, `app/services/synchronization/stock_listings.rb`, `app/models/stock_take_in.rb`, `app/jobs/stock_take_in_job.rb`, `app/controllers/admin/stock_take_ins_controller.rb`, `app/helpers/admin/stock_take_ins_helper.rb`, `app/views/admin/stock_take_ins/`, `app/javascript/controllers/ticks_controller.js` | A product the shop had, taken in for its stock alone (#51, the fourth pull request of its revised plan; docs/SHOPIFY.md, "Taken in for the stock"): `TakeIns` (how far each product classed "still listed" is; worked out anew each time), `TakeInRequests` (the one writer of what a person asks for, table `stock_take_ins`), `StockListings` (the hourly portion that reads the listings asked for), `Pairing` (which variant is which; pure), `TakeIn` with its job (reads the product in the shop by queries, then `Imports::Decisions#take_in_for_stock`: the hold `stock_only`, the link, the pairs), and the page with its words. Nothing here writes to the shop, takes a stock over or asks a model. |
 | `app/services/inventory_files/`, `app/services/stock/storemate/shop_units.rb`, `app/models/inventory_file.rb`, `inventory_file_row.rb`, `inventory_header.rb`, `inventory_confirmation.rb`, `app/controllers/admin/inventory_files_controller.rb`, `app/helpers/admin/inventory_files_helper.rb`, `app/views/admin/inventory_files/` | The stock file (#51, the third pull request of its revised plan; docs/SHOPIFY.md, "The stock file"): the CSV a person downloads and imports in Shopify, which sets the products classed "no longer listed" to the owner's own free units, otherwise to 0. `Plan` (which variants, which numbers, what is left out and why, what holds a file back; from `Admin::InventoryList`, `Stock::Storemate::Holdings` and the database), `Maker` (the one writer of a file and of a person's "I have looked": every condition again, under locks), `Csv` (the columns and the cells; pure), `Header` (the first line of the shop's own export, as a person pastes it; pure), `Reversal` (the undo of a file), `Check` (what a later reading says about the latest file; the job of the reading calls it), `Refused` (why there is no file), `Stock::Storemate::ShopUnits` (the owner's units of every variant of the shop, and where they are in doubt), tables `inventory_files`, `inventory_file_rows`, `inventory_headers` and `inventory_confirmations`, and the pages with their words. Nothing here writes to the shop, sends a request or queues a job. |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
@@ -310,7 +312,8 @@ Both must be clean.
   earlier walk kept or by what the caller knows (`known_since`). Do not add
   * a product page, a `products` row, a change, a `sync_runs` row, a
     checkpoint, a not-found count or a delisting from a walk: a card becomes
-    a product as before, by the synchronisation or `ManualImport`;
+    a product as before, by the synchronisation or `ManualImport`, or where a
+    person asked for its page (`StockListings`, #51);
   * a card in the API, the feeds, the MCP endpoint, the preparation, the
     daily report or a count of "new"; a foreign key between the cards and
     `products`, or an association on `Product`;
@@ -896,6 +899,14 @@ Read `docs/IMPORT.md` first.
     it, or while a doubt is open; a run that takes a name the rule gave
     from a variant because the options are not read together any more; or
     a price added for the extra.
+* **The page "Option words" counts, the owner adds** (#99; owner,
+  2026-12-21: a word FNC gives once must not fill the shop's list of
+  editions; docs/IMPORT.md, "Option words without an entry").
+  `Admin::OptionWords` is the one reader, for the page and the daily
+  report: from the database alone, with `Imports::VariantProposal` and
+  `Imports::VariantReading`. Do not add a proposal of an entry, a button or
+  form that creates one, a model, a setting, a job, a stored count, or a
+  second way to read an option value.
 * **The first two images of a new product are chosen among the
   supplier's, and nothing else is reordered** (owner, 2026-12-15, #80: new
   products only; a person sets the order with two buttons; without a
@@ -2088,6 +2099,55 @@ Read `docs/SHOPIFY.md` first.
     file's, or for a variant the import keeps by now;
   * a class, a decision, a link, a purchase or a stock entry from a file or
     its check.
+* **A product the shop had is taken in for its stock alone** (built as the
+  revised plan of #51 gives it, not the owner's words; docs/SHOPIFY.md, "Taken
+  in for the stock"): on the hold `stock_only` no step runs, no model is
+  asked, it is never `ready`, and nothing of it is created, completed or
+  activated; its price changes only by a discount a person enters, and that
+  only once the stock of the variant is taken over (then the rule of a product
+  the shop had holds). Until its stock is taken over it stays in the
+  comparison and in the stock file (`ShopProduct.awaiting_take_over`): nothing
+  else lowers it when the supplier no longer lists it. Which listing it is
+  comes from the class "still listed", which variant is which from code
+  (`OlderProducts::Pairing`: the option values as they are written, option by
+  option, and only where every other variant is ruled out); a person confirms
+  every pair, can choose another for each, and chooses where code is not sure.
+  Its listing is read only where a person asked for it and its picture shows
+  that it is old, by the hourly `suppliers:sync` entry after its own run and
+  the slice of the walk, for at most ten minutes and never past minute 25
+  (`Synchronization::StockListings`). Until its page was read once, the
+  synchronisation's own queues leave such a listing out
+  (`StockTakeIn.reads_itself`). Its stock stays the shop's until a person
+  takes it over; `release` makes it an ordinary prepared product. Do not add
+  * a pair from a model, a score, a threshold, a position, a price or a
+    translation of a letter or a word ("A" as Regular, "LED" as "With LED"),
+    or one where a second is possible;
+  * a comparison of values that drops a sign or a letter ("A+" as "A", "白"
+    as nothing) or the option a value belongs to, or a certain pair that a
+    person cannot change on the page;
+  * a link of a product on this hold other than by `take_in_for_stock`: it
+    would have no pairs, and its stock could never be taken over;
+  * a discount for a variant of it whose stock is still the shop's;
+  * a second place that says whether such a product is refilled
+    (`Shopify::ProductPlan::Plan#refills?`);
+  * a link without a person's confirmation of what the page showed, or one
+    that does not read the product in the shop again first;
+  * a pair for a variant a person left to the shop, by a maintenance run or
+    by another reader;
+  * a listing read, or a `products` row made, for a card nobody asked for, or
+    for one nothing shows to be old; a date for it other than its first
+    picture's;
+  * a reading of these listings in a request, a job, the daily run or on a
+    schedule of its own, before the supplier's own run, past a refusal,
+    without the supplier's lock, or with its length or last minute as a
+    setting;
+  * a step, a model call, a price or a description for a product on this
+    hold, or a pause or an exclusion in its place;
+  * such a product in a count or a list of the products being prepared, of
+    new products or of what waits for a person, but where its hold is asked
+    for (`PreparedProduct.prepared_for_shop`);
+  * a take-over, a stock entry, a purchase or a write to the shop from the
+    page, its job or `take_in_for_stock`.
 * **StoreMate's export is counted unit by unit, and a person confirms it**
   (#107; docs/SHOPIFY.md, "StoreMate's export"). A unit is free where no
   sale is linked to it and its warehouse counts; the warehouse for goods
@@ -2272,6 +2332,7 @@ Read `docs/IMPORT.md`, "The daily report", first.
   step and queues no job.
 * **The numbers come from the readers the admin interface uses**
   (`Admin::ShopLinks`, `Admin::ShopNumbers`, `Admin::StatusLine`,
+  `Admin::OptionWords`,
   `Stock::Status`, `Stock::NotFoundCheck`, `Ai::Budget`,
   `Imports::Automation::Selection`, `Imports::Automation::DraftCheck`,
   `Imports::Automation::MaintenanceCheck`,

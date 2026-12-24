@@ -25,6 +25,7 @@
     <% when "without_stock" %>Products with a variant that continues selling when out of stock, or whose stock is not tracked. A number of 0 does not stop such a variant.
     <% when *Admin::InventoryList::CLASS_WORDS.keys %><%= Admin::OlderProductsHelper::CLASS_MEANS.fetch(@list.tab) %>
       <% if @list.tab == "no_longer_listed" && @list.comparison.unreadable.any? %><%= link_to "#{pluralize(@list.comparison.unreadable.size, 'listing')} the app cannot read", "#comparison-unreadable", class: "underline" %> may be among them too.<% end %>
+      <% if @list.tab == "still_listed" %><%= link_to "Take in for the stock", admin_shop_inventory_take_ins_path, class: "underline" %>.<% end %>
       <% if @list.tab == "not_suppliers" %><%= link_to "Open the vendors' page", admin_shop_inventory_vendors_path, class: "underline" %>.<% end %>
     <% else %>Every product of the shop, whatever its status.
     <% end %>

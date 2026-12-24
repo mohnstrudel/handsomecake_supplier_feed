@@ -50,6 +50,9 @@ Independent of the policy, the application never works around access controls:
   catalogue lost a listing since the page before, the page before is read
   again and then this one (two requests more). It asks for no product page,
   no price lookup and no image.
+* The listings a person asked for on "Take in for the stock"
+  ([`SHOPIFY.md`](SHOPIFY.md)) cost what a new product costs, in the ten
+  minutes after that and never past minute 25: 10 to 15 listings an hour.
 
 ## Site facts
 

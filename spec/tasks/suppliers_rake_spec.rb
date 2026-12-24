@@ -269,6 +269,37 @@ RSpec.describe "rake suppliers:*" do
       expect(supplier.sync_runs.sole.status).to eq("succeeded")
     end
 
+    # The listings behind the shop's older products (#51): the third and last thing of the entry.
+    describe "the listings a person asked for on \"Take in for the stock\"" do
+      before { StockTakeIn.create!(supplier: supplier, shopify_product_id: "gid://shopify/Product/1", product_title: "Made-up", card_external_id: "1", state: "asked", requested_by: "owner@example.com", requested_at: Time.current) }
+
+      it "are read after the synchronisation and the slice, and no other entry reads them" do
+        create(:catalog_walk, supplier: supplier)
+        order = []
+        allow(Synchronization::CatalogueWalk).to receive(:after_sync).and_wrap_original { |original, *arguments, **options| (order << :walk) && original.call(*arguments, **options) }
+        allow(Synchronization::StockListings).to receive(:after_sync).and_wrap_original do |original, given, run, **options|
+          order << [ :listings, run.status, options.fetch(:walk)&.outcome ]
+          original.call(given, run, **options)
+        end
+
+        output = invoke("suppliers:sync")
+        expect(order).to eq([ :walk, [ :listings, "succeeded", :complete ] ])
+        expect(output).to match(/fnc\s+for the stock (nothing_to_read|too_late)\s+read=0 failed=0 refused=\d left=\d\n/)
+
+        order.clear
+        %w[suppliers:refresh_existing suppliers:retry_failed].each { |task| invoke(task) if Rake::Task.task_defined?(task) }
+        expect(order).to be_empty
+      end
+
+      it "leave the hour's synchronisation and its exit status as they were where the reading raises" do
+        allow(Synchronization::StockListings).to receive(:after_sync).and_raise(ActiveRecord::ConnectionNotEstablished, "gone")
+        output = nil
+        expect { output = invoke("suppliers:sync") }.not_to raise_error
+        expect(output).to match(/fnc\s+for the stock ! ActiveRecord::ConnectionNotEstablished: no listing was read\n/)
+        expect(output).not_to include("gone")
+      end
+    end
+
     it "exits non-zero when the slice was refused, so that the scheduler log shows it" do
       create(:catalog_walk, supplier: supplier)
       page = { status: 200, body: fnc_catalog_html(%w[messmer yagami]), headers: { "Content-Type" => "text/html; charset=UTF-8" } }

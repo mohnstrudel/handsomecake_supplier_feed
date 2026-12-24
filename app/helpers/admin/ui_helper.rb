@@ -22,7 +22,7 @@ module Admin
       "interrupted" => :warn, "unverified" => :neutral, "out_of_stock" => :warn, "unknown" => :neutral,
       "failed" => :bad, "blocked" => :bad, "discontinued" => :bad, "error" => :bad, "review" => :warn, "info" => :neutral,
       # The import layer: states of a prepared product, its variants, images and model calls.
-      "new" => :neutral, "waiting" => :info, "ready" => :good, "excluded" => :bad, "paused" => :warn, "eligible" => :good,
+      "new" => :neutral, "waiting" => :info, "ready" => :good, "excluded" => :bad, "paused" => :warn, "stock_only" => :neutral, "eligible" => :good,
       "manual_review" => :warn, "undecided" => :neutral, "approved" => :good, "active" => :good, "withdrawn" => :neutral,
       "calculated" => :good, "manual" => :info, "manual_required" => :warn, "unavailable" => :bad,
       "cached" => :neutral, "refused" => :warn, "reserved" => :info, "confirmed" => :good, "proposed" => :warn,

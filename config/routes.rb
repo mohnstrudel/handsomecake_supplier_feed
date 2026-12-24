@@ -129,6 +129,14 @@ Rails.application.routes.draw do
       # Both write the two tables of those words and nothing else.
       resource :vendors, only: %i[show update], controller: "inventory_vendors"
       resource :decisions, only: :create, controller: "inventory_decisions"
+      # The products the supplier still lists, taken in for their stock (#51;
+      # docs/SHOPIFY.md, "Taken in for the stock"): which listings the hourly
+      # synchronisation shall read, and which product is linked with which
+      # variants. The page is the confirmation; its jobs write nothing to the shop.
+      resource :take_ins, only: :show, controller: "stock_take_ins" do
+        post :read
+        post :confirm
+      end
       # The file for Shopify's own inventory import (#51; docs/SHOPIFY.md,
       # "The stock file"): made here, downloaded and imported by a person.
       # Nothing here sends it anywhere or writes to the shop.
@@ -155,6 +163,8 @@ Rails.application.routes.draw do
     resources :import_runs, only: :index
     # The stop of the scheduled run's drafts, and its release (#28).
     resource :automation_stop, only: %i[create destroy]
+    # The option words the shop has no entry for, counted (#99): it reads the database only.
+    resources :option_words, only: :index
     resources :franchises, only: %i[index update] do
       # Main or side for every franchise the table shows, in one save
       # (#121): the app's directory only.

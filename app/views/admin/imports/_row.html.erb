@@ -7,7 +7,7 @@
 <%
   into = @joined_into[prepared.id]&.prepared_product
   path = prepared_product_path(into || prepared)
-  name = prepared.title.presence || prepared.character.presence || prepared.import_key
+  name = prepared.title.presence || prepared.character.presence || (prepared.shop_product&.title if prepared.stock_only?) || prepared.import_key
   active = prepared.variants.select(&:active?)
   prices = active.filter_map(&:price_eur)
   skus = sku_line(prepared, name, @list.q)
@@ -36,7 +36,7 @@
       if skus.more.positive? %><span class="shrink-0"> +<%= skus.more %> more</span><% end %></div>
   </td>
   <td role="cell" data-cell="state">
-    <div class="list-state flex flex-wrap gap-1"><%= badge prepared.state, icon: Admin::ImportsHelper::STATE_ICONS[prepared.state] %><% if prepared.paused? || prepared.joined? %> <%= badge prepared.hold %><% end %></div>
+    <div class="list-state flex flex-wrap gap-1"><%= badge prepared.state, icon: Admin::ImportsHelper::STATE_ICONS[prepared.state] %><% if prepared.paused? || prepared.joined? || prepared.stock_only? %> <%= badge prepared.hold %><% end %></div>
   </td>
   <td role="cell" data-cell="reason" class="cards:-order-1 <%= 'cards:hidden @max-[61rem]/product-list:hidden' unless reason %>">
     <% if reason %>

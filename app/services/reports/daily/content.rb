@@ -33,7 +33,10 @@ module Reports
       # 9: "listings_old_at_first_sight", how many of "listings_first_seen" were older at the supplier (#114).
       # 10: problems.not_found_held, the suppliers of which many listings behind the stock answered "not found" at once (#110).
       # 11: "side_products", the distance of side products: how many wait their turn, which waited out, the franchises not sorted (#121).
-      VERSION = 11
+      # 12: missing_metadata.option_words, the option words the shop has no entry for that came up in a fifth listing (#99).
+      VERSION = 12
+      # From how many listings on the report names an option word.
+      OPTION_WORD_LISTINGS = 5
       # A draft that becomes due within this time after the report is named
       # with its hour, so that a person can pause it: the next report.
       NEXT_REPORT = 1.day
@@ -141,8 +144,9 @@ module Reports
 
       # The listings the import took in during the period, newest first (owner's
       # open decision, #23: what the import took in, not only what the shop got).
+      # A product the shop had, taken in for its stock alone, is none (#51).
       def new_products
-        scope = PreparedProduct.where(created_at: @period)
+        scope = PreparedProduct.prepared_for_shop.where(created_at: @period)
         products = scope.order(created_at: :desc, id: :desc).limit(NEW_PRODUCTS)
                         .select(:id, :state, :hold, :review_reasons, :exclusion_reasons, :created_at).includes(:shop_product, :variants).to_a
         ids = products.map(&:id)
@@ -202,7 +206,7 @@ module Reports
           "listings_old_at_first_sight" => Product.old_at_first_sight.where(first_seen_at: @period).count,
           "listings_changed" => changes.distinct.count(:product_id),
           "changes_by_kind" => changes.group(:change_type).distinct.count(:product_id).sort.to_h,
-          "prepared_taken_in" => PreparedProduct.where(created_at: @period).count,
+          "prepared_taken_in" => PreparedProduct.prepared_for_shop.where(created_at: @period).count,
           # Taken in before the period, and a step of it finished in the period.
           "prepared_again" => PreparedProduct.where(created_at: ...@start).where(id: ImportStep.where(finished_at: @period).select(:prepared_product_id)).count,
           "scheduled_runs" => runs.map(&:first).tally.sort.to_h,
@@ -252,14 +256,26 @@ module Reports
       # lacks. An excluded product is pushed no more and is left out.
       def missing_metadata
         rows = ShopPush.latest_of(ShopPush.where(action: Admin::ShopLinks::PUSHES)).where(METADATA_SQL)
-                       .where.not(prepared_product_id: PreparedProduct.in_state("excluded").select(:id))
+                       .where(prepared_product_id: PreparedProduct.prepared_for_shop.where.not(state: "excluded").select(:id))
                        .order("shop_pushes.prepared_product_id").pluck(:prepared_product_id, PROBLEM_CODES)
         codes = METADATA.filter_map do |code|
           ids = rows.filter_map { |id, found| id if found.include?(code) }
           { "code" => code, "products" => capped(ids) { |id| named(id) } } if ids.any?
         end
         assumed = PreparedProduct.where.not(state: "excluded").where("prepared_products.notes @> ?", [ { code: "release_date_assumed" } ].to_json)
-        { "products" => rows.size, "codes" => codes, "release_date_assumed" => assumed.count }
+        { "products" => rows.size, "codes" => codes, "release_date_assumed" => assumed.count, "option_words" => option_words }
+      end
+
+      # The option words without an entry of the shop whose fifth listing the
+      # import took in during the period, by the listings that count now: a
+      # word is named again only where listings left the count (excluded,
+      # joined, changed) and a new one makes it five again. nil: the shop's entries were never read, nothing is known.
+      def option_words
+        reader = Admin::OptionWords.new
+        return unless reader.read?
+
+        words = reader.reached(OPTION_WORD_LISTINGS, @period)
+        { "listings" => OPTION_WORD_LISTINGS, "total" => words.size, "items" => words.first(LIST).map { |word| word.name.truncate(TEXT) } }
       end
 
       def waiting
@@ -273,7 +289,7 @@ module Reports
             "by_reason" => steps.group(:name, :blocked_reason).count.sort.map { |(step, reason), count| { "step" => step, "reason" => reason, "count" => count } },
             "products" => capped(waiting_ids) { |id| named(id).merge("codes" => reasons.fetch(id, []).map(&:last).uniq) }
           },
-          "new" => PreparedProduct.in_state("new").count,
+          "new" => PreparedProduct.prepared_for_shop.in_state("new").count,
           "ready_not_in_shop" => {
             "total" => Admin::ShopNumbers.new.ready_not_in_shop,
             "dry_runs" => Admin::ShopLinks.dry_run_counts(ready),

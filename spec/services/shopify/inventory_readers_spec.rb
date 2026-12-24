@@ -21,8 +21,12 @@ RSpec.describe "The readers of the shop's stored inventory" do
   # and the job asks what a reading says about the latest one. Its writer
   # holds the reading the list has; its rows name the reading they rest on.
   STOCK_FILE = %w[app/controllers/admin/inventory_files_controller.rb app/helpers/admin/inventory_files_helper.rb].freeze
+  # "Take in for the stock" (#51, the fourth pull request) hands the products
+  # still listed to OlderProducts::TakeIns; its job is told what the page
+  # showed and reads the shop itself.
+  TAKE_INS = %w[app/controllers/admin/stock_take_ins_controller.rb].freeze
   STOCK_FILE_MODELS = %w[app/models/inventory_file.rb app/models/inventory_file_row.rb app/models/inventory_confirmation.rb app/models/inventory_header.rb].freeze
-  VIEWS = %r{\Aapp/views/admin/(shop_inventory|inventory_vendors|inventory_files)/}
+  VIEWS = %r{\Aapp/views/admin/(shop_inventory|inventory_vendors|inventory_files|stock_take_ins)/}
 
   def sources
     @sources ||= %w[app lib config db/seeds.rb].flat_map { |root| File.file?(Rails.root.join(root)) ? [ Rails.root.join(root) ] : Rails.root.glob("#{root}/**/*.{rb,erb,rake,yml,js}") }
@@ -54,7 +58,7 @@ RSpec.describe "The readers of the shop's stored inventory" do
   end
 
   it "has one caller of the list, of the job and of the reading of the shop" do
-    expect(without_views(naming(/InventoryList/))).to eq([ CONTROLLER, *COMPARISON, LIST, JOB, STOCK_FILE.first ].sort)
+    expect(without_views(naming(/InventoryList/))).to eq([ CONTROLLER, *COMPARISON, LIST, JOB, STOCK_FILE.first, *TAKE_INS ].sort)
     expect(sources.fetch(JOB).scan(/^.*InventoryList.*$/).map(&:strip)).to eq([ "InventoryFiles::Check.note!(Admin::InventoryList.new({}, reading: reading)) if kept" ])
     expect(naming(/ShopInventoryJob/)).to eq([ CONTROLLER, JOB ].sort)
     expect(naming(/Shopify::Inventory\b|\bInventory\.new/)).to eq([ JOB ])
@@ -63,7 +67,7 @@ RSpec.describe "The readers of the shop's stored inventory" do
 
   it "hands the comparison its products through the list: the comparison names no table of the reading, and the one write beside a reading is when a product was first found" do
     Rails.root.glob("app/services/older_products/*.rb").each { |file| expect(file.read).not_to match(/ShopInventory|shop_inventory|InventoryList/), file.basename.to_s }
-    expect(COMPARISON.map { |path| sources.fetch(path) }.join).not_to match(/ShopInventoryReading|ShopInventoryItem|shop_inventory_items|\.items\b/)
+    expect([ *COMPARISON, *TAKE_INS ].map { |path| sources.fetch(path) }.join).not_to match(/ShopInventoryReading|ShopInventoryItem|shop_inventory_items|\.items\b/)
     expect(naming(/ShopProductSighting\.note!/)).to eq(%w[app/models/shop_inventory_reading.rb])
     expect(naming(/ShopProductSighting|shop_product_sightings/)).to eq(%w[app/models/shop_inventory_reading.rb app/models/shop_product_sighting.rb app/services/admin/inventory_list.rb])
   end

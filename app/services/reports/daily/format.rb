@@ -240,6 +240,19 @@ module Reports
       # Shop import with the side products that waited out, and the sorting
       # of the page "Franchises"; links use the mailer's host (APP_HOST).
       def report_waited_out_url = admin_imports_url(draft: "side_waited_out")
+      def report_option_words_url = admin_option_words_url
+
+      # The option words that reached the report's number of listings in the
+      # period (version 12, #99); nil where none did or the report has no such part.
+      def report_option_words(words)
+        total = words.to_h["total"].to_i
+        return unless total.positive?
+
+        more = total - words["items"].size
+        "Since the last report, #{total} option #{'word'.pluralize(total)} the shop has no entry for reached #{words['listings']} listings: " \
+          "#{words['items'].map { |name| "\"#{name}\"" }.join(', ')}#{" and #{more} more" if more.positive?}."
+      end
+
       def report_sorting_url = admin_franchises_url(anchor: "sorting")
 
       # The section "Settings" (version 6 on): a change of an owner switch in

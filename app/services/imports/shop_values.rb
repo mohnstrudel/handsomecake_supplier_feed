@@ -56,16 +56,16 @@ module Imports
 
     # The entry's own name for a text that names it, or nil: the one exact
     # match (Shopify::References#entry), however the text is spaced,
-    # punctuated or cased.
+    # punctuated or cased. Looked up once per text: the reading an instance
+    # has does not change, and a listing's values repeat in every scale.
     def name(kind, text)
-      key = Shopify::References.key(text)
-      return nil if key.blank?
-
-      text = EDITION_SPELLINGS.fetch(key) if kind == "edition" && EDITION_SPELLINGS.key?(key)
-      type = type(kind) or return nil
-      row = @references.entry(type, text)
-      row.name if row && !never?(kind, row)
+      known = (@found ||= {})[kind] ||= {}
+      known.fetch(text) { known[text] = look_up(kind, text) }
     end
+
+    # What Imports::VariantReading.scale read in a text against these
+    # entries, kept like the names above.
+    def scale_read(text) = (@scales_read ||= {}).fetch(text) { @scales_read[text] = yield.freeze }
 
     def name?(kind, text) = name(kind, text).present?
 
@@ -78,6 +78,18 @@ module Imports
     def self.ratio?(scale) = scale.to_s.match?(SCALE)
 
     private
+
+    def look_up(kind, text)
+      key = (@keys ||= {})[text] ||= Shopify::References.key(text)
+      return nil if key.blank?
+
+      text, key = EDITION_SPELLINGS.fetch(key).then { |name| [ name, Shopify::References.key(name) ] } if kind == "edition" && EDITION_SPELLINGS.key?(key)
+      type = type(kind) or return nil
+      return nil unless @references.key?(type, key)
+
+      row = @references.entry(type, text)
+      row.name if row && !never?(kind, row)
+    end
 
     def entries(kind)
       type = type(kind) or return []

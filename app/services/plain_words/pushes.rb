@@ -93,6 +93,7 @@ module PlainWords
     def on_hold(details)
       case details.first
       when /joined/ then say("This listing now belongs to another product of the shop.", "Go on with that product.")
+      when /stock alone/ then say("This product was taken in for its stock only, so nothing else of it is written.", "There is nothing to do.")
       when /excluded/ then say("A person excluded this product.", "To import it after all, press \"Release\".")
       else say("A person paused this product.", "Press \"Release\".")
       end
@@ -374,7 +375,11 @@ module PlainWords
 
     # --- notes of keeping the stock
 
-    def plan_blocked(_) = say("Something is in the way of this product, so nothing is refilled. The app still lowers the stock where it has to.", settle_first)
+    def plan_blocked(_)
+      return say("This product was taken in for its stock only, so nothing is refilled. The app lowers the stock where it has to.", "There is nothing to do.") if @c.prepared&.stock_only?
+
+      say("Something is in the way of this product, so nothing is refilled. The app still lowers the stock where it has to.", settle_first)
+    end
     def values_left(_) = say("This run only looks after the stock. Price, cost and discounts stay as they are.")
     # The form is there once the app knows which variant of the shop is which.
     def stock_not_taken_over(_)
