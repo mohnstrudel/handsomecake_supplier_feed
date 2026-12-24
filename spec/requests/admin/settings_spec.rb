@@ -35,7 +35,19 @@ RSpec.describe "Admin settings", type: :request do
       text = row_text("SYNC_MAX_PAGES")
       expect(text).to include("Pages a scan", FeedSettings::Registry["SYNC_MAX_PAGES"].description, "7 from Heroku", "10", "1 to 30")
       expect(row_text("SYNC_EXTRA_PAGES")).to include("1 from default", "0 to 5")
-      expect(row_text("IMPORT_AUTOMATION")).to include("owner switch", "off from default", "`off`, `dry_run`, `drafts`")
+      expect(row_text("IMPORT_AUTOMATION")).to include("owner switch", "off from default", "off, dry_run, drafts")
+      expect(row("IMPORT_AUTOMATION").css("details code").map(&:text)).to include("dry_run", "IMPORT_AUTOMATION_SHOP")
+    end
+
+    it "says of each setting in plain words what it means, before the exact description, which is folded" do
+      get "/admin/settings"
+
+      shown = page.css("tr[id^='setting-']").map { |tr| tr["id"].delete_prefix("setting-") }
+      expect(Admin::SettingsHelper::IN_SHORT.keys).to match_array(shown)
+      expect(row_text("IMPORT_AUTOMATION_SHOP")).to include("The shop the hourly run may write to. Without it the run writes nothing.")
+      Admin::SettingsHelper::IN_SHORT.each_value { |sentence| expect(sentence).not_to match(/`|_|\bOAuth|\bcron|bin\/rails/) }
+      expect(page.css("tr[id^='setting-'] > td:first-child > p").map(&:text)).to eq(shown.map { |key| Admin::SettingsHelper::IN_SHORT.fetch(key) })
+      expect(page.css("tr[id^='setting-'] details[open]")).to be_empty
     end
 
     it "names the page as the source of a saved value, and says when a saved value is no longer accepted" do

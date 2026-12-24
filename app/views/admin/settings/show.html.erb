@@ -1,83 +1,74 @@
 <% content_for :title, @entry.key %>
 <% owner_switch = @entry.owner? %>
-<% primary = "btn btn-primary" %>
-<% secondary = "btn btn-secondary" %>
+<%= back_link "All settings", admin_settings_path %>
+<%= render layout: "admin/shared/page_header", locals: { title: @entry.label, note: setting_in_short(@entry.key), beside: render("admin/settings/marks", entry: @entry) } do %><% end %>
 
-<div class="flex flex-wrap items-end justify-between gap-4">
-  <div>
-    <h1 class="page-title page-title-long font-mono"><%= @entry.key %></h1>
-    <p class="mt-1 text-sm text-zinc-600"><%= @entry.label %> · <%= FeedSettings::Registry::GROUPS.fetch(@entry.group) %></p>
-    <div class="mt-1"><%= render "admin/settings/marks", entry: @entry %></div>
-  </div>
-  <%= link_to "All settings", admin_settings_path, class: secondary %>
-</div>
-
-<section class="mt-4 card p-4">
-  <p class="max-w-3xl text-sm text-zinc-700"><%= @entry.description %></p>
-  <dl class="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[12rem_1fr]">
-    <dt class="text-zinc-500">In effect</dt>
-    <dd><%= render "admin/settings/value", entry: @entry %></dd>
+<section class="card mt-5 max-w-[46rem] p-4">
+  <p class="text-sm"><%= setting_key(@entry.key) %> <span class="text-muted">· <%= FeedSettings::Registry::GROUPS.fetch(@entry.group) %></span></p>
+  <dl class="facts mt-2">
+    <div><dt>In effect</dt> <dd><span class="font-mono"><%= @entry.shown %></span> <%= render "admin/settings/source", entry: @entry %></dd></div>
     <% if @entry.movable? %>
-      <dt class="text-zinc-500">Saved on this page</dt>
-      <dd class="font-mono"><%= @entry.saved || "nothing" %></dd>
-      <dt class="text-zinc-500">Heroku's config var</dt>
-      <dd class="font-mono"><%= @entry.heroku_set ? (@entry.heroku_shown || "set") : "not set" %></dd>
-      <dt class="text-zinc-500">Default</dt>
-      <dd class="font-mono"><%= @entry.default_text %></dd>
-      <dt class="text-zinc-500">The page accepts</dt>
-      <dd><%= @entry.accepts_text %></dd>
-      <dt class="text-zinc-500">Read</dt>
-      <dd>
-        <% if @entry.start? %>
-          When a process starts: a Scheduler run at its next start, the web and worker dynos after a restart (heroku restart, a deploy, or
-          Heroku's daily restart). The app cannot restart a dyno.
-        <% else %>
-          Where it is used: a web request reads the settings once, a run at its next read.
-        <% end %>
-      </dd>
+      <div><dt>Saved on this page</dt> <dd class="font-mono"><%= @entry.saved || "nothing" %></dd></div>
+      <div><dt>Heroku's config var</dt> <dd class="font-mono"><%= @entry.heroku_set ? (@entry.heroku_shown || "set") : "not set" %></dd></div>
+      <div><dt>Default</dt> <dd class="font-mono"><%= @entry.default_text %></dd></div>
+      <div><dt>The page accepts</dt> <dd><%= with_code(@entry.accepts_text) %></dd></div>
+      <div>
+        <dt>Read</dt>
+        <dd>
+          <% if @entry.start? %>
+            When a process starts: a Scheduler run at its next start, the web and worker dynos after a restart (heroku restart, a deploy, or
+            Heroku's daily restart). The app cannot restart a dyno.
+          <% else %>
+            Where it is used: a web request reads the settings once, a run at its next read.
+          <% end %>
+        </dd>
+      </div>
     <% else %>
-      <dt class="text-zinc-500">Stays in Heroku</dt>
-      <dd><%= FeedSettings::Registry::STAYS.fetch(@entry.stays, "") %></dd>
+      <div><dt>Stays in Heroku</dt> <dd><%= FeedSettings::Registry::STAYS.fetch(@entry.stays, "") %></dd></div>
     <% end %>
   </dl>
+  <details class="disclosure mt-2 text-sm text-muted">
+    <summary><%= icon "chevron-right" %>The exact description</summary>
+    <p class="mt-1"><%= with_code(@entry.description) %></p>
+  </details>
 </section>
 
 <% if @entry.movable? %>
-  <section class="mt-4 card p-4" id="change">
+  <section class="card mt-5 max-w-[46rem] p-4" id="change">
     <h2 class="card-title p-0">Change it</h2>
     <% if @refusal.present? %>
-      <div class="mt-2 note note-error" role="alert" id="refusal">
+      <div class="note note-error mt-2" role="alert" id="refusal">
         Not saved: <%= @refusal.join("; ") %>.
       </div>
     <% end %>
     <% if owner_switch && !current_admin.owner? %>
-      <p class="mt-2 text-sm text-zinc-600" id="read-only">
+      <p class="mt-2 text-sm text-muted" id="read-only">
         An owner switch: only an administrator marked as owner changes it, on a confirmation page with the password. You see it read-only.
         <% if AdminUser.where(owner: true).none? %>No administrator is an owner yet: until one is marked on the app (bin/rails admin:owner), it is changed in Heroku only.<% end %>
       </p>
     <% elsif owner_switch %>
-      <p class="mt-1 text-xs text-zinc-500">An owner switch: the next page names the change and asks for your password.</p>
+      <p class="mt-1 text-sm text-muted">An owner switch: the next page names the change and asks for your password.</p>
       <%# A POST, so that the value is in the body and never in an address; the confirmation page is a page of its own, not a Turbo answer. %>
       <%= form_with url: review_admin_setting_path(@entry.key), method: :post, data: { turbo: false }, class: "mt-3 flex flex-wrap items-end gap-2", id: "change-form" do %>
         <%= render "admin/settings/field", entry: @entry, typed: @typed %>
-        <%= submit_tag "Review the change", name: nil, class: primary %>
+        <%= submit_tag "Review the change", name: nil, class: "btn btn-primary" %>
       <% end %>
       <% if @entry.saved? %>
         <%= form_with url: confirm_admin_setting_path(@entry.key), method: :get, class: "mt-3", id: "clear-form" do %>
           <%= hidden_field_tag :clear, "1" %>
-          <%= submit_tag "Back to Heroku or the default", name: nil, class: secondary %>
+          <%= submit_tag "Back to Heroku or the default", name: nil, class: "btn btn-secondary" %>
         <% end %>
       <% end %>
     <% else %>
       <%= form_with url: admin_setting_path(@entry.key), method: :patch, class: "mt-3 flex flex-wrap items-end gap-2", id: "change-form" do %>
         <%= hidden_field_tag :basis, FeedSettings::Save.basis(@entry.key), id: nil %>
         <%= render "admin/settings/field", entry: @entry, typed: @typed %>
-        <%= submit_tag "Save", name: nil, class: primary %>
+        <%= submit_tag "Save", name: nil, class: "btn btn-primary" %>
       <% end %>
       <% if @entry.saved? %>
         <%= form_with url: admin_setting_path(@entry.key), method: :delete, class: "mt-3", id: "clear-form" do %>
           <%= hidden_field_tag :basis, FeedSettings::Save.basis(@entry.key), id: nil %>
-          <%= submit_tag "Back to Heroku or the default", name: nil, class: secondary %>
+          <%= submit_tag "Back to Heroku or the default", name: nil, class: "btn btn-secondary" %>
         <% end %>
       <% end %>
     <% end %>
@@ -86,34 +77,20 @@
     <% end %>
   </section>
 
-  <section class="mt-4" id="history">
+  <section class="card mt-5 max-w-[46rem] p-4" id="history">
     <h2 class="card-title p-0">History</h2>
     <% if @history.empty? %>
-      <p class="mt-1 text-sm text-zinc-500">Never changed on this page.</p>
+      <p class="mt-1 text-sm text-muted">Never changed on this page.</p>
     <% else %>
-      <div class="mt-2 overflow-x-auto card">
-        <table class="min-w-full text-sm">
-          <thead class="border-b border-ink text-left label-text">
-            <tr><th class="px-3 py-2 font-medium">When</th><th class="px-3 py-2 font-medium">What</th><th class="px-3 py-2 font-medium">Before</th><th class="px-3 py-2 font-medium">After</th><th class="px-3 py-2 font-medium">Who</th></tr>
-          </thead>
-          <tbody class="divide-y divide-zinc-100">
-            <% @history.each do |change| %>
-              <tr>
-                <td class="px-3 py-2 text-xs text-zinc-600"><%= timestamp(change.created_at) %></td>
-                <td class="px-3 py-2"><%= change.action.tr("_", " ") %></td>
-                <% if change.values_kept %>
-                  <td class="px-3 py-2 font-mono text-xs"><%= change.old_value || "none" %> <span class="text-zinc-500">(<%= change.source_before %>)</span></td>
-                  <td class="px-3 py-2 font-mono text-xs"><%= change.new_value || "none" %> <span class="text-zinc-500">(<%= change.source_after %>)</span></td>
-                <% else %>
-                  <td class="px-3 py-2 text-xs text-zinc-500" colspan="2">a personal value: not kept</td>
-                <% end %>
-                <td class="px-3 py-2 text-xs text-zinc-600"><%= change.changed_by %></td>
-              </tr>
-            <% end %>
-          </tbody>
-        </table>
-      </div>
-      <%= render "admin/shared/pagination" %>
+      <ol class="mt-2 divide-y divide-line text-sm">
+        <% @history.each do |change| %>
+          <li class="py-2">
+            <div class="text-xs text-muted"><%= timestamp(change.created_at) %></div>
+            <%= setting_change(action: change.action, values_kept: change.values_kept, before: [ change.old_value, change.source_before ], after: [ change.new_value, change.source_after ], by: change.changed_by) %>
+          </li>
+        <% end %>
+      </ol>
     <% end %>
   </section>
+  <% unless @history.empty? %><div class="max-w-[46rem]"><%= render "admin/shared/pagination" %></div><% end %>
 <% end %>

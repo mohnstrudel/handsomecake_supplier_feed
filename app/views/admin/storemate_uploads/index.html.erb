@@ -1,10 +1,5 @@
 <% content_for :title, "Purchases from StoreMate" %>
 <%# The page "Purchases" (#107; docs/SHOPIFY.md, "StoreMate's export"): the upload, the export in use, the one that waits, the decisions about the warehouses and what was uploaded before. It reads the database only, and nothing here records a purchase or writes stock. %>
-<%
-  th = "px-2 py-2 font-medium first:pl-4 last:pr-4"
-  td = "px-2 py-2 first:pl-4 last:pr-4"
-%>
-
 <%= render layout: "admin/shared/page_header", locals: {
       title: "Purchases from StoreMate",
       note: "Upload StoreMate's purchases export. The page shows first what it would do; a new export counts only once you confirm it. A decision about a warehouse holds at once. The page writes no stock and sends nothing to the shop."
@@ -13,18 +8,22 @@
 <section class="card mt-5" id="upload">
   <h2 class="card-title">Upload an export</h2>
   <%= form_with url: admin_storemate_uploads_path, method: :post, multipart: true, class: "space-y-3 px-4 pb-4" do |form| %>
+    <p class="max-w-3xl text-sm text-muted">Make both exports in StoreMate right before you upload them.</p>
     <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
-      <label class="field-label">Purchases export (CSV)
+      <label class="field-label min-w-0 max-w-full">Purchases export (CSV)
         <%= file_field_tag :purchases_file, accept: ".csv,text/csv", required: true, class: "field mt-1 block w-full max-w-sm font-normal" %></label>
-      <label class="field-label">Sold and not linked yet (CSV, optional)
+      <label class="field-label min-w-0 max-w-full">Sold and not linked yet (CSV, optional)
         <%= file_field_tag :sales_file, accept: ".csv,text/csv", class: "field mt-1 block w-full max-w-sm font-normal" %></label>
       <%= form.submit "Read the files", class: "btn btn-primary" %>
     </div>
-    <p class="max-w-3xl text-xs text-muted">At most 20 MB. Kept of each purchase: its number, StoreMate's and the shop's numbers of the product and the variant, their titles, the SKU, the date, the order reference, the amount, and per warehouse how many units have a sale. Customers, sales, tracking numbers and the file itself are not kept. Make both exports right before you upload.</p>
+    <details class="disclosure text-xs text-muted">
+      <summary><%= icon "chevron-right" %>What is kept of the files</summary>
+      <p class="mt-1 max-w-3xl">At most 20 MB. Kept of each purchase: its number, StoreMate's and the shop's numbers of the product and the variant, their titles, the SKU, the date, the order reference, the amount, and per warehouse how many units have a sale. Customers, sales, tracking numbers and the file itself are not kept.</p>
+    </details>
   <% end %>
 </section>
 
-<div class="mt-5 grid gap-5 lg:grid-cols-2">
+<div class="mt-5 grid gap-5 items-start lg:grid-cols-2">
   <section class="card" id="in-use">
     <h2 class="card-title">In use</h2>
     <div class="px-4 pb-4 text-sm text-ink">
@@ -60,11 +59,11 @@
 
 <section class="card mt-5" id="warehouses">
   <h2 class="card-title">Warehouses</h2>
-  <p class="card-subtitle">(whether a unit without a sale counts as the owner's stock there; changed on an upload's page, and holds at once, for the export in use too)</p>
+  <p class="card-subtitle">Whether a unit without a sale counts as your stock there. You change it on an upload's page; it holds at once, for the export in use too.</p>
   <% if @warehouses.any? %>
     <ul class="divide-y divide-line border-t border-line text-sm text-ink">
       <% @warehouses.each do |warehouse| %>
-        <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+        <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
           <span class="min-w-0 break-words sm:w-72"><%= warehouse.name %></span>
           <%= badge(*(warehouse.counts ? [ "counts", :good ] : [ "left out", :neutral ])) %>
           <span class="text-xs text-muted">by <%= warehouse.decided_by %></span>
@@ -76,25 +75,26 @@
   <% end %>
 </section>
 
-<section class="card mt-5" id="earlier">
+<section class="card table-frame mt-5" id="earlier">
   <h2 class="card-title">Earlier uploads</h2>
-  <div class="overflow-x-auto">
-    <table class="min-w-full text-sm">
-      <thead class="text-left label-text">
-        <tr><th class="<%= th %>">Uploaded</th><th class="<%= th %>">By</th><th class="<%= th %> text-right">Purchases</th><th class="<%= th %>">State</th></tr>
+  <% if @earlier.empty? %>
+    <p class="px-4 py-6 text-center text-sm text-muted">No earlier upload.</p>
+  <% else %>
+    <table class="table-tile table-stack" role="table" aria-label="Earlier uploads">
+      <thead role="rowgroup">
+        <tr role="row"><th role="columnheader" scope="col">Uploaded</th><th role="columnheader" scope="col">By</th><th role="columnheader" scope="col" class="number">Purchases</th><th role="columnheader" scope="col">State</th></tr>
       </thead>
-      <tbody class="divide-y divide-line border-t border-line text-ink">
+      <tbody role="rowgroup">
         <% @earlier.each do |upload| %>
-          <tr>
-            <td class="<%= td %>"><%= link_to admin_storemate_upload_path(upload), class: "underline" do %><%= timestamp(upload.created_at) %><% end %></td>
-            <td class="<%= td %>"><%= upload.uploaded_by %></td>
-            <td class="<%= td %> text-right tabular-nums"><%= number_with_delimiter(upload.purchases_count) %></td>
-            <td class="<%= td %>"><%= storemate_state(upload) %></td>
+          <tr role="row">
+            <td role="cell"><%= link_to admin_storemate_upload_path(upload), class: "row-link font-medium underline" do %><%= timestamp(upload.created_at) %><% end %></td>
+            <td role="cell" class="cell-wide break-words" data-label="By"><%= upload.uploaded_by %></td>
+            <td role="cell" class="number" data-label="Purchases"><%= number_with_delimiter(upload.purchases_count) %></td>
+            <td role="cell" data-label="State"><%= storemate_state(upload) %></td>
           </tr>
         <% end %>
-        <% if @earlier.empty? %><tr><td colspan="4" class="px-4 py-6 text-center text-muted">No earlier upload.</td></tr><% end %>
       </tbody>
     </table>
-  </div>
+  <% end %>
 </section>
 <%= render "admin/shared/pagination" if @pagination[:pages] > 1 %>

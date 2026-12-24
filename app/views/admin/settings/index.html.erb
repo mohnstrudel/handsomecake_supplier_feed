@@ -1,124 +1,99 @@
 <% content_for :title, "Settings" %>
-<% field = "field" %>
-
-<div class="flex flex-wrap items-end justify-between gap-4">
-  <div>
-    <h1 class="page-title">Settings</h1>
-    <p class="mt-1 max-w-3xl text-sm text-zinc-500">
-      Every setting the app reads, with what it does, the value in effect and where it comes from: a value saved on this page, else
-      Heroku's config var, else the default. A value saved here wins over Heroku's. An owner switch is changed by an administrator marked
-      as owner, on a confirmation page with the password. A secret stays in Heroku and is shown as "set" or "not set", never its value.
-    </p>
-  </div>
+<%= render layout: "admin/shared/page_header", locals: { title: "Settings", note: "What the app may do and how it works: every setting with its value and where that value comes from." } do %>
   <% if current_admin.owner? %>
     <%= link_to "Take over from Heroku", takeover_admin_settings_path, class: "btn btn-secondary" %>
   <% end %>
+<% end %>
+
+<div class="card mt-5 p-4 text-sm">
+  <p id="owners">
+    <% if @owners.zero? %>
+      No administrator is an owner yet: the owner switches are read-only here and are changed in Heroku, until one is marked on the app
+      (<span class="break-all font-mono">heroku run bin/rails admin:owner EMAIL=&lt;address&gt;</span>).
+    <% elsif current_admin.owner? %>
+      You are an owner: you change the owner switches, each on a confirmation page with your password.
+    <% else %>
+      The owner switches are read-only for you: only an administrator marked as owner changes them.
+    <% end %>
+  </p>
+  <details class="disclosure mt-2 text-xs text-muted">
+    <summary><%= icon "chevron-right" %>Where a value comes from</summary>
+    <p class="mt-1 max-w-3xl">
+      A value saved on this page holds first, else Heroku's config var, else the default. An owner switch is changed by an administrator marked as owner, on a confirmation page with the password.
+      A secret stays in Heroku and is shown as "set" or "not set", never its value.
+    </p>
+  </details>
 </div>
 
-<p class="mt-4 card px-4 py-3 text-sm text-ink" id="owners">
-  <% if @owners.zero? %>
-    No administrator is an owner yet: the owner switches are read-only here and are changed in Heroku, until one is marked on the app
-    (<span class="font-mono">heroku run bin/rails admin:owner EMAIL=&lt;address&gt;</span>).
-  <% elsif current_admin.owner? %>
-    You are an owner: you change the owner switches, each on a confirmation page with your password.
-  <% else %>
-    The owner switches are read-only for you: only an administrator marked as owner changes them.
+<div class="mt-3 space-y-3 empty:hidden">
+  <% if @takeover.positive? && current_admin.owner? %>
+    <p class="note note-info" id="takeover">
+      Heroku holds <%= pluralize(@takeover, "value") %> this page could take over without changing what is in effect:
+      <%= link_to "take them over", takeover_admin_settings_path, class: "underline" %>.
+    </p>
   <% end %>
-</p>
+  <% if @boot_state == :unreadable %>
+    <p class="note note-error">This process could not read the settings table when it started: the process settings come from Heroku, else their default.</p>
+  <% end %>
+  <% if @invalid.any? %>
+    <p class="note note-error break-words" id="invalid">No longer accepted, so their default holds: <%= @invalid.map(&:key).join(", ") %>.</p>
+  <% end %>
+  <% if @refused.any? %>
+    <p class="note note-review break-words" id="refused">Heroku holds values this page would not accept, each read as before: <%= @refused.map(&:key).join(", ") %>.</p>
+  <% end %>
+  <% if @waiting.any? %>
+    <p class="note note-info break-words">Saved and waiting for the next restart of the process: <%= @waiting.map(&:key).join(", ") %>.</p>
+  <% end %>
+  <% if @overridden.any? %>
+    <div class="card p-4 text-sm" id="overridden">
+      <p>A value saved here overrides these config vars in Heroku, which may be removed (it restarts the dynos, which also applies what waits for a restart):</p>
+      <pre class="code-box mt-2 whitespace-pre-wrap">heroku config:unset <%= @overridden.map(&:key).join(" ") %></pre>
+    </div>
+  <% end %>
+  <% if @owner_changes.any? %>
+    <section class="card p-4" id="owner-changes">
+      <h2 class="card-title p-0">Changes of owner switches</h2>
+      <ul class="mt-2 divide-y divide-line text-sm">
+        <% @owner_changes.each do |change| %>
+          <li class="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5">
+            <span class="text-xs text-muted"><%= timestamp(Time.iso8601(change["at"])) %></span>
+            <%= link_to setting_key(change["key"]), admin_setting_path(change["key"]), class: "row-link hover:underline" %>
+            <%= setting_change(action: change["action"], values_kept: change["values_kept"], before: change.values_at("old_value", "source_before"), after: change.values_at("new_value", "source_after")) %>
+          </li>
+        <% end %>
+      </ul>
+    </section>
+  <% end %>
+</div>
 
-<% if @takeover.positive? && current_admin.owner? %>
-  <p class="mt-4 note note-info" id="takeover">
-    Heroku holds <%= pluralize(@takeover, "value") %> this page could take over without changing what is in effect:
-    <%= link_to "take them over", takeover_admin_settings_path, class: "underline" %>.
-  </p>
-<% end %>
-<% if @overridden.any? %>
-  <div class="mt-4 card px-4 py-3 text-sm text-ink" id="overridden">
-    A value saved here overrides these config vars, which may be removed (it restarts the dynos, which also applies what waits for a restart):
-    <pre class="mt-1 overflow-x-auto rounded bg-zinc-50 px-2 py-1 font-mono text-xs">heroku config:unset <%= @overridden.map(&:key).join(" ") %></pre>
-  </div>
-<% end %>
-
-<% if @boot_state == :unreadable %>
-  <p class="mt-4 note note-error">
-    This process could not read the settings table when it started: the process settings come from Heroku, else their default.
-  </p>
-<% end %>
-<% if @invalid.any? %>
-  <p class="mt-4 note note-error" id="invalid">
-    No longer accepted, so their default holds: <%= @invalid.map(&:key).join(", ") %>.
-  </p>
-<% end %>
-<% if @refused.any? %>
-  <p class="mt-4 note note-review" id="refused">
-    Heroku holds values this page would not accept, each read as before: <%= @refused.map(&:key).join(", ") %>.
-  </p>
-<% end %>
-<% if @waiting.any? %>
-  <p class="mt-4 note note-info">
-    Saved and waiting for the next restart of the process: <%= @waiting.map(&:key).join(", ") %>.
-  </p>
-<% end %>
-
-<% if @owner_changes.any? %>
-  <section class="mt-4" id="owner-changes">
-    <h2 class="card-title p-0">Changes of owner switches</h2>
-    <ul class="mt-1 space-y-0.5 text-sm text-zinc-700">
-      <% @owner_changes.each do |change| %>
-        <li>
-          <span class="text-xs text-zinc-500"><%= timestamp(Time.iso8601(change["at"])) %></span>
-          <%= link_to change["key"], admin_setting_path(change["key"]), class: "font-mono hover:underline" %> <%= change["action"].tr("_", " ") %><% if change["values_kept"] %>:
-            <span class="font-mono"><%= change["old_value"] || "none" %></span> (<%= change["source_before"] %>) → <span class="font-mono"><%= change["new_value"] || "none" %></span> (<%= change["source_after"] %>)<% end %>
-        </li>
-      <% end %>
-    </ul>
-  </section>
-<% end %>
-
-<%= form_with url: admin_settings_path, method: :get, class: "mt-4 flex flex-wrap items-end gap-2" do |form| %>
-  <label class="text-xs font-medium text-zinc-600">Search
-    <%= form.search_field :q, value: @query, placeholder: "Key, name or description", class: "#{field} mt-1 block w-72" %>
+<%= form_with url: admin_settings_path, method: :get, class: "mt-5 flex flex-wrap items-end gap-2" do |form| %>
+  <label class="field-label min-w-0 max-sm:w-full">Search
+    <%= form.search_field :q, value: @query, placeholder: "Key, name or description", class: "field mt-1 block w-72 max-w-full" %>
   </label>
-  <%= form.submit "Search", name: nil, class: "btn btn-primary" %>
+  <%= form.submit "Search", name: nil, class: "btn btn-secondary" %>
   <% if @query %><%= link_to "Reset", admin_settings_path, class: "btn btn-ghost" %><% end %>
+<% end %>
+<% if @groups.size > 1 %>
+  <nav class="page-jumps mt-3" aria-label="Groups of settings">
+    <% @groups.each do |group, title, _| %><a href="#group-<%= group %>"><%= title %></a><% end %>
+  </nav>
 <% end %>
 
 <% if @groups.empty? %>
-  <p class="mt-6 text-sm text-zinc-500">No setting matches.</p>
+  <p class="card mt-5 px-4 py-10 text-center text-muted">No setting matches.</p>
 <% end %>
 
 <% @groups.each do |group, title, entries| %>
-  <section class="mt-6" id="group-<%= group %>">
-    <h2 class="card-title p-0"><%= title %></h2>
+  <section class="card table-frame mt-5 scroll-mt-4" id="group-<%= group %>" aria-labelledby="group-title-<%= group %>">
+    <h2 class="card-title" id="group-title-<%= group %>"><%= title %></h2>
     <% if group == :heroku %>
-      <p class="mt-1 text-xs text-zinc-500">These stay in Heroku: a secret, or what is needed before the database can be read. The page shows whether they are set.</p>
+      <p class="card-subtitle">These stay in Heroku: a secret, or what is needed before the database can be read. The page shows whether they are set.</p>
     <% end %>
-    <div class="mt-2 overflow-x-auto card">
-      <table class="min-w-full text-sm">
-        <thead class="border-b border-ink text-left label-text">
-          <tr>
-            <th class="px-3 py-2 font-medium">Setting</th>
-            <th class="px-3 py-2 font-medium">Value</th>
-            <th class="px-3 py-2 font-medium">Default</th>
-            <th class="px-3 py-2 font-medium">The page accepts</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-zinc-100">
-          <% entries.each do |entry| %>
-            <tr id="setting-<%= entry.key %>" class="align-top">
-              <td class="px-3 py-2">
-                <%= link_to entry.key, admin_setting_path(entry.key), class: "font-mono text-sm font-medium text-zinc-900 hover:underline" %>
-                <div class="text-xs text-zinc-600"><%= entry.label %></div>
-                <div class="mt-1"><%= render "admin/settings/marks", entry: entry %></div>
-                <p class="mt-1 max-w-xl text-xs text-zinc-500"><%= entry.description %></p>
-              </td>
-              <td class="px-3 py-2 min-w-48"><%= render "admin/settings/value", entry: entry %></td>
-              <td class="px-3 py-2 font-mono text-xs text-zinc-700"><%= entry.movable? ? entry.default_text : "" %></td>
-              <td class="px-3 py-2 text-xs text-zinc-700"><%= entry.movable? ? entry.accepts_text : FeedSettings::Registry::STAYS.fetch(entry.stays, "") %></td>
-            </tr>
-          <% end %>
-        </tbody>
-      </table>
-    </div>
+    <table class="table-tile table-stack table-top" role="table" aria-labelledby="group-title-<%= group %>">
+      <thead role="rowgroup">
+        <tr role="row"><th role="columnheader" scope="col">Setting</th><th role="columnheader" scope="col">Value</th><th role="columnheader" scope="col">Comes from</th><th role="columnheader" scope="col">Default</th></tr>
+      </thead>
+      <tbody role="rowgroup"><%= render partial: "admin/settings/row", collection: entries, as: :entry %></tbody>
+    </table>
   </section>
 <% end %>

@@ -1,18 +1,17 @@
 <%# The field of a value: a list to choose from for a choice, a switch and the shop of the drafts, else a text. A personal value is typed anew, never shown. %>
 <% definition = entry.definition %>
-<% field = "field" %>
 <% current = typed.nil? ? (entry.personal? ? nil : entry.saved) : typed %>
 <% if definition.key == "IMPORT_AUTOMATION_SHOP" %>
   <% if (domain = FeedSettings.shopify_shop_domain) %>
-    <%= select_tag :value, options_for_select([ domain ], current), class: "#{field} font-mono", id: "setting-value" %>
+    <%= select_tag :value, options_for_select([ domain ], current), class: "field max-w-full font-mono", id: "setting-value", aria: { label: "New value" } %>
   <% else %>
-    <p class="text-sm text-zinc-600">No shop is configured (SHOPIFY_SHOP_DOMAIN): there is no shop to release.</p>
+    <p class="text-sm text-muted">No shop is configured (SHOPIFY_SHOP_DOMAIN): there is no shop to release.</p>
   <% end %>
 <% elsif definition.type == :boolean %>
-  <%= select_tag :value, options_for_select(%w[true false], current), class: "#{field} font-mono", id: "setting-value" %>
+  <%= select_tag :value, options_for_select(%w[true false], current), class: "field font-mono", id: "setting-value", aria: { label: "New value" } %>
 <% elsif definition.choices %>
-  <%= select_tag :value, options_for_select(definition.choices, current), class: "#{field} font-mono", id: "setting-value" %>
+  <%= select_tag :value, options_for_select(definition.choices, current), class: "field max-w-full font-mono", id: "setting-value", aria: { label: "New value" } %>
 <% else %>
-  <%= text_field_tag :value, current, class: "#{field} w-full max-w-xl font-mono", id: "setting-value", autocomplete: "off",
+  <%= text_field_tag :value, current, class: "field w-full max-w-xl font-mono", id: "setting-value", autocomplete: "off", aria: { label: "New value" },
                      placeholder: (entry.personal? ? "Type the whole value: the saved one is not shown" : entry.default_text) %>
 <% end %>

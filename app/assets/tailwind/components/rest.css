@@ -27,6 +27,11 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* A row whose cells begin at the top: text beside a value. */
+  .table-top tbody > tr > * {
+    vertical-align: top;
+  }
+
   .table-tile tbody th {
     padding: 0.5rem 0.75rem;
     border-bottom: 1px solid var(--color-line);
@@ -57,15 +62,16 @@
 
     .table-stack tbody tr {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(5.75rem, 1fr));
       gap: 0.625rem 1rem;
       padding: 0.875rem 1rem;
       border-top: 1px solid var(--color-line);
     }
 
-    .table-stack tbody th,
-    .table-stack tbody td,
-    .table-stack tbody td.number {
+    .table-stack tbody tr > *,
+    .table-stack tbody tr > .number,
+    .table-stack tbody tr > :first-child,
+    .table-stack tbody tr > :last-child {
       display: block;
       min-width: 0;
       padding: 0;
