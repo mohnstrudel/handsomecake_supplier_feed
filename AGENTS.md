@@ -2232,7 +2232,9 @@ Read `docs/SHOPIFY.md` first.
   such a product that lost its pair with the supplier's listing is paired
   again (`Imports::Decisions#pair_again`) by the scheduled run where exactly
   one variant of the listing has the options and the scale the pair was
-  confirmed with, and by a person otherwise. The ledger counts from a variant's latest
+  confirmed with, and by a person otherwise. A wrong pair is released by a
+  person (`Imports::Decisions#release_pair`), and code does not pair that
+  variant again. The ledger counts from a variant's latest
   take-over on (`StockEntry.counting`). Do not add
   * a take-over without a person's tick, a tick set beforehand, a "Tick all"
     that ticks a product whose proposed own units are more than the shop
@@ -2245,8 +2247,9 @@ Read `docs/SHOPIFY.md` first.
     scheduled run or by a person's;
   * a comparison of the app's clock with the shop's to tell whether a write
     arrived, or a bare HTTP 429 taken for a refusal;
-  * a pair made again by a name, a price or a likeness, over a person's, or
-    for a product that is prepared for the shop;
+  * a pair made again by a name, a price or a likeness, over a person's or
+    after a person released it, or for a product that is prepared for the
+    shop; a pair released by code;
   * an undo by code, by a schedule or for a product the import created; one
     that writes a price, or puts back more than the shop had;
   * a second reader of what counts as offered;

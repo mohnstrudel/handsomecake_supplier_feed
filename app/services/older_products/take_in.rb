@@ -30,6 +30,10 @@ module OlderProducts
       rescue Shopify::Error, Http::Error => e
         EventLog.error("stock.take_in_not_asked", take_in: @ask.id, error: e.class.name)
         "shop_not_asked"
+      rescue StandardError => e
+        # Nothing foreseen: the row says it was not done, and the others of the job go on.
+        EventLog.error("stock.take_in_failed", take_in: @ask.id, error: e.class.name)
+        "not_possible"
       end
       problem ? @ask.finish!("refused", problem: problem) : @ask.finish!("taken_in")
       @ask

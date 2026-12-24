@@ -437,6 +437,22 @@ module Imports
       end
     end
 
+    # Takes back which variant of the listing a variant of the shop is: a
+    # wrong pair, or a label the supplier uses for another variant now. Only a
+    # person does it, and only for a product taken in for its stock. The
+    # variant is unpaired then until a person pairs it (#pair_again): code
+    # never does again (OlderProducts::PairAgain#certain).
+    def release_pair(shop_variant)
+      change("release_pair") do
+        raise Error, "This product was not taken in for its stock alone: its preparation pairs its variants." unless @prepared.stock_only?
+        raise Error, "That variant does not belong to this product. Load the page again." unless shop_variant.shop_product_id == @prepared.shop_product&.id
+
+        source = shop_variant.prepared_variant.sources.find_by(role: "base") or raise Error, "This variant is not paired with the listing. Load the page again."
+        source.destroy!
+        { "shop_variant" => shop_variant.shopify_variant_id, "listed" => source.product_variant.variant_key, "options" => source.product_variant.options }
+      end
+    end
+
     # Says that a product of the shop is another statue than this one
     # (owner, 2026-12-09): that the shop has it no longer stands in the way
     # of creating this product (docs/SHOPIFY.md). Nothing else lifts that.
@@ -959,15 +975,18 @@ module Imports
     # { variant_key => the prepared variant }: one for each variant of the
     # listing, as the step "variants" makes them (Imports::Steps::ReadVariants),
     # without a price: nothing calculates one. One the listing no longer has
-    # is withdrawn.
+    # is withdrawn. The pairs of an earlier link go first: a variant may have
+    # been paired with a row of another key since (#pair_again), and it has one
+    # base alone.
     def stock_only_variants(listing)
+      PreparedVariantSource.where(prepared_variant_id: @prepared.variants.reload.map(&:id), role: "base").destroy_all
       rows = @prepared.variants.reload.index_by(&:variant_key)
       made = listing.variants.reload.each_with_index.to_h do |listed, position|
         variant = rows[listed.variant_key] || @prepared.variants.build(variant_key: listed.variant_key)
         variant.assign_attributes(position: position, status: "active", status_reasons: [])
         variant.prepare("supplier", name: listed.name.presence || listed.variant_key, scale: listed.scale.presence, dimensions: listed.dimensions.presence)
         variant.save!
-        variant.sources.find_or_create_by!(product_variant: listed) { |source| source.role = "base" }
+        variant.sources.create!(product_variant: listed, role: "base")
         [ listed.variant_key, variant ]
       end
       rows.except(*made.keys).each_value { |variant| variant.update!(status: "withdrawn", status_reasons: [ "not_listed" ]) unless variant.withdrawn? }

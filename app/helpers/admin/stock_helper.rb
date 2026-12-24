@@ -75,8 +75,9 @@ module Admin
       end
     end
 
-    # A variant of the listing a lost pair may be made with again.
-    def free_listed_words(listed) = [ listed.name.presence || listed.variant_key, listed.scale.presence, listed.availability&.tr("_", " ") ].compact.uniq.join(" · ")
+    # A variant of the supplier's listing by its name, and one a lost pair may be made with again.
+    def listed_words(listed) = [ listed.name.presence || listed.variant_key, listed.scale.presence ].compact.uniq.join(" · ")
+    def free_listed_words(listed) = [ listed_words(listed), listed.availability&.tr("_", " ") ].compact.join(" · ")
 
     # --- StoreMate's export (docs/SHOPIFY.md, "StoreMate's export") ---
 

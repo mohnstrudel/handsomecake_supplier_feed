@@ -1376,13 +1376,25 @@ is prepared by nothing, so `OlderProducts::PairAgain` does it:
   them then, and nothing here is paired with it. The scheduled run does this
   while it keeps the stock, before it asks what is due; it leaves out a
   product somebody is working on, a listing whose last reading failed, and a
-  variant a person paired again;
+  variant a person paired again or released the pair of since the product was
+  taken in;
 * otherwise by a person, on the product's page: "Pair with the listing again"
   offers the free variants of the listing. Where there is none, the page says
-  to set the stock to 0 in Shopify if the supplier no longer sells it.
+  to set the stock to 0 in Shopify if the supplier no longer sells it; where
+  the listing could not be read, is closed or is gone, that nothing needs to
+  be done.
 
 Both are the decision `pair_again`. It writes import tables only; the stock
 follows the listing from the next run on.
+
+**A pair that is wrong.** The stock table names the listing's variant each
+variant of the shop is paired with. For a product taken in for its stock a
+person releases a wrong pair on its page ("A pair is wrong", the decision
+`release_pair`), also where the supplier uses a label for another variant now.
+The variant is then not paired: while the listing is open nothing is lowered
+or refilled for it but the owner's own units, and code does not pair it again. The
+person chooses the right one under "Pair with the listing again". A pair
+that is given to the wrong variant is released first, so that it is free.
 
 A refusal by the supplier (401, 403, 451, robots.txt, a challenge) stops
 the run before anything is recorded on the listing, so the listing stays as

@@ -118,6 +118,7 @@ Rails.application.routes.draw do
         post :give_back
         # Which variant of the listing a variant is, after the pair was lost (#51).
         post :pair_again
+        post :release_pair
         # A discount on a variant of the shop (docs/SHOPIFY.md, "Discounts"):
         # entered, changed and ended here, written by a maintenance run.
         post :discount, action: :set_discount

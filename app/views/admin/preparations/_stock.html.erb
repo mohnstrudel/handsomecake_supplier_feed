@@ -21,7 +21,8 @@
               <% variant = row.variant %>
               <tr role="row" class="scroll-mt-4" id="<%= dom_id(variant) %>">
                 <td role="cell" class="product-table-whole font-mono text-xs font-medium wrap-anywhere"><%= row.sku %></td>
-                <td role="cell" data-label="Supplier" class="text-sm"><%= stock_supplier_text(row.supplier) %></td>
+                <td role="cell" data-label="Supplier" class="text-sm"><%= stock_supplier_text(row.supplier) %>
+                  <% if (listed = shop.listed_variants[variant.prepared_variant_id]) %><span class="block wrap-anywhere text-muted" data-listed>paired with: <%= listed_words(listed) %></span><% end %></td>
                 <td role="cell" data-label="Bought" class="product-table-number tabular-nums"><%= variant.managed? ? variant.purchased : "—" %></td>
                 <td role="cell" data-label="Offered" class="product-table-number tabular-nums"><%= variant.managed? ? variant.offered : "—" %></td>
                 <td role="cell" data-label="Sold" class="product-table-number tabular-nums"><%= row.decision ? row.decision.sold : "—" %></td>
@@ -53,7 +54,12 @@
       <%# Taken in for its stock (#51): the supplier's row behind a variant is gone, and nothing prepares the product. %>
       <div class="border-t border-line px-5 py-4" id="pair-again">
         <h4 class="part-title">Pair with the listing again</h4>
-        <p class="mt-1 text-xs text-muted">The supplier changed the listing, and the app no longer knows which of its variants this is. While the listing is open, the stock stays as it is.</p>
+        <p class="mt-1 text-xs text-muted">The supplier changed the listing or somebody released the pair, so the app no longer knows which of its variants this is.</p>
+        <p class="mt-1 text-xs text-muted">
+          <% if !shop.pair_again.open? %>The listing is closed or gone. Where the app keeps the stock, it offers your own units, otherwise 0. Nothing needs to be done.
+          <% elsif shop.pair_again.unread? %>The listing could not be read the last time, so its variants are not known. The stock stays as it is, and the app reads the listing again. Nothing needs to be done now.
+          <% else %>Until a variant is paired, its stock stays as it is.<% end %>
+        </p>
         <% shop.lost_pairs.each do |variant| %>
           <% if shop.free_listed.any? %>
             <%= form_with url: pair_again_admin_product_shop_path(@product), method: :post, class: "mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm", data: { turbo_confirm: "Pair these two variants? From then on the stock follows this variant of the listing." } do |form| %>
@@ -62,11 +68,31 @@
               <%= select_tag :listed, options_for_select([ [ "Choose…", "" ], *shop.free_listed.map { |listed| [ free_listed_words(listed), listed.variant_key ] } ], shop.pair_again.certain(variant)&.variant_key), required: true, id: "listed_#{variant.id}", class: "field field-sm" %>
               <%= form.submit "Pair", class: "btn btn-secondary btn-sm" %>
             <% end %>
+          <% elsif !shop.pair_again.open? || shop.pair_again.unread? %>
+            <p class="mt-2 font-mono text-xs font-medium wrap-anywhere text-ink"><%= variant.sku || variant.shopify_variant_id %></p>
           <% else %>
             <p class="mt-2 text-sm text-ink"><span class="font-mono text-xs font-medium wrap-anywhere"><%= variant.sku || variant.shopify_variant_id %></span>: the listing has no free variant to pair it with. If the supplier no longer sells it, set its stock to 0 in Shopify.</p>
           <% end %>
         <% end %>
       </div>
+    <% end %>
+
+    <% if (paired = shop.paired_rows).any? %>
+      <%# Taken in for its stock (#51): a wrong pair is a person's to take back. %>
+      <details class="disclosure border-t border-line px-5 py-4" id="release-pair">
+        <summary><%= icon("chevron-right") %>A pair is wrong</summary>
+        <div class="mt-2 space-y-2 text-sm text-ink">
+          <p>Release it, then choose the right variant of the listing. While the listing is open, the stock stays as it is until then.</p>
+          <% paired.each do |row| %>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span class="font-mono text-xs font-medium wrap-anywhere sm:w-56"><%= row.sku %></span>
+              <span class="wrap-anywhere"><%= listed_words(shop.listed_variants.fetch(row.variant.prepared_variant_id)) %></span>
+              <%= button_to "Release", release_pair_admin_product_shop_path(@product), params: { shop_variant: row.variant.id }, class: "btn btn-secondary btn-sm", disabled: shop.busy?, "aria-label": "Release the pair of #{row.sku}",
+                    form: { data: { turbo_confirm: "Release this pair? The app then no longer knows which variant of the listing it is, until you choose one." } } %>
+            </div>
+          <% end %>
+        </div>
+      </details>
     <% end %>
 
     <% if (holds = shop.successor_holds).any? %>

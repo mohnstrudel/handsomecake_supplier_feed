@@ -203,6 +203,13 @@ module Admin
       back notice: "The variant is paired with the listing again. #{PlainWords.write_stock}"
     end
 
+    # A wrong pair is taken back; nothing pairs the variant again but a person.
+    def release_pair
+      variant = shop_variant or return back(alert: "That variant does not belong to this product. Load the page again.")
+      decisions.release_pair(variant)
+      back notice: "The pair is released. Choose the right variant under \"Pair with the listing again\"."
+    end
+
     # A fixed amount off a variant's price (owner, 2026-12-10). Nothing is
     # sent: a confirmed dry run of keeping the stock and prices writes it.
     def set_discount

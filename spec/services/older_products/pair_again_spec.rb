@@ -97,6 +97,67 @@ RSpec.describe OlderProducts::PairAgain do
     expect(PreparedVariantSource.where(prepared_variant_id: lost.prepared_variant_id)).to be_empty
   end
 
+  describe "a pair that is wrong" do
+    let(:decide) { -> { Imports::Decisions.new(PreparedProduct.find(prepared.id), by: "owner@example.com") } }
+    let(:large) { variant_of("tavi-large") }
+
+    def paired_with(variant) = variant.reload.prepared_variant.sources.where(role: "base").sole.product_variant
+
+    it "is released by a person, stays unpaired for code, and is made anew by a person" do
+      right = @row
+      read_waiting
+      take_over(prepared)
+      shop.sell("tavi-small", 2)
+      travel(1.minute)
+      decide.call.release_pair(lost)
+      expect(prepared.decisions.last).to have_attributes(action: "release_pair", decided_by: "owner@example.com", details: { "shop_variant" => lost.shopify_variant_id, "listed" => right.variant_key, "options" => right.options })
+      expect([ call, again.lost, again.certain(lost), again.free ]).to eq([ 0, [ lost ], nil, [ right ] ])
+
+      # On offer nowhere, and the supplier delivers: a paired variant would be refilled.
+      with_env(stock_released) { Imports::Automation::Run.new(workspaces: import_workspaces).call }
+      expect(shop.mutations).to be_empty
+      expect(Stock::Status.rows.detect { |row| row.sku == "tavi-small" }).to have_attributes(dropped?: true, supplier: have_attributes(kind: :unknown))
+
+      decide.call.pair_again(lost, key: right.variant_key)
+      expect(paired_with(lost)).to eq(right)
+    end
+
+    it "frees the listing's variant for the one it belongs to" do
+      small, big = @row, paired_with(large)
+      decide.call.release_pair(lost)
+      decide.call.release_pair(large)
+      decide.call.pair_again(lost, key: big.variant_key)
+      decide.call.release_pair(lost)
+      decide.call.pair_again(lost, key: small.variant_key)
+      decide.call.pair_again(large, key: big.variant_key)
+      expect([ paired_with(lost), paired_with(large) ]).to eq([ small, big ])
+    end
+
+    it "is refused where there is none, for another product's variant and for a product that is prepared for the shop" do
+      other = stocked_product(skus: %w[someone-else]).shop_variants.sole
+      expect { decide.call.release_pair(other) }.to raise_error(Imports::Error, /does not belong/)
+      prepared.reload.update!(hold: "paused")
+      expect { decide.call.release_pair(lost) }.to raise_error(Imports::Error, /not taken in/)
+      prepared.update!(hold: "stock_only")
+      decide.call.release_pair(lost)
+      expect { decide.call.release_pair(lost) }.to raise_error(Imports::Error, /is not paired/)
+      expect(paired_with(other)).to be_present
+    end
+
+    it "is taken in anew after the link was removed, and what is confirmed then holds for code again" do
+      big = paired_with(large)
+      decide.call.release_pair(large)
+      decide.call.release_pair(lost)
+      decide.call.pair_again(lost, key: big.variant_key)
+      decide.call.unlink_shop_product
+      travel(1.minute)
+      taken_in("yagami", supplier: supplier)
+      expect([ paired_with(variant_of("tavi-small")), paired_with(variant_of("tavi-large")) ]).to eq([ @row, big ])
+      returns
+      expect(call).to eq(1)
+    end
+  end
+
   # Q10 of the review: such a variant stayed on offer for good.
   it "is paired by the scheduled run before it asks what is due, so that a listing that sold out goes to 0" do
     read_waiting
@@ -132,6 +193,32 @@ RSpec.describe OlderProducts::PairAgain do
       follow_redirect!
       expect(response.body).to include("The variant is paired with the listing again.")
       expect(shop.mutations).to be_empty
+    end
+
+    it "names the listing's variant beside each of the shop's, and releases the pair a person names" do
+      get admin_product_preparation_path(listing)
+      expect(html.css("#stock [data-listed]").map { |node| node.text.squish }).to match_array(listing.variants.map { |listed| "paired with: #{[ listed.name, listed.scale ].compact.uniq.join(' · ')}" })
+      form = html.css("#release-pair form").detect { |one| one.at_css("input[name='shop_variant']")["value"] == lost.id.to_s }
+      post form["action"], params: { shop_variant: lost.id }
+      follow_redirect!
+      page = Nokogiri::HTML(response.body)
+      expect(page.text).to include("The pair is released.")
+      expect(page.css("#release-pair form").size).to eq(1)
+      expect(page.at_css("#pair-again option[selected]")).to be_nil
+      expect(page.at_css("#pair-again").text.squish).to include("Until a variant is paired, its stock stays as it is.")
+      expect(shop.mutations).to be_empty
+    end
+
+    { "could not be read" => [ { last_error: { "class" => "Timeout" } }, "could not be read the last time", "Nothing needs to be done now." ],
+      "is closed" => [ { availability: "discontinued" }, "The listing is closed or gone.", "Nothing needs to be done." ],
+      "is gone" => [ { delisted_at: Time.utc(2026, 12, 24), last_error: { "class" => "Http::NotFoundError" } }, "The listing is closed or gone.", "Nothing needs to be done." ] }.each do |name, (changes, why, what)|
+      it "asks for nothing where the listing #{name}" do
+        @row.destroy!
+        listing.update_columns(changes)
+        get admin_product_preparation_path(listing)
+        expect(html.at_css("#pair-again").text.squish).to include(why, what, "tavi-small")
+        expect(html.at_css("#pair-again").text).not_to include("set its stock to 0")
+      end
     end
 
     it "says what to do where the listing has no variant left" do

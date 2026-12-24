@@ -30,6 +30,11 @@ module OlderProducts
       @listing = prepared.supplier_product if prepared.stock_only?
     end
 
+    # Of a listing that is open, whether its last reading failed: which variants it has now is not known.
+    def unread? = open? && @listing.last_error.present?
+    # Closed or gone: the stock rule needs no pair for that.
+    def open? = !@listing.nil? && !@listing.delisted? && (@listing.last_error.present? || @listing.availability != "discontinued")
+
     # The shop's variants without a variant of the listing behind them.
     def lost = @listing ? of_shop.where.not(prepared_variant_id: self.class.paired.select(:prepared_variant_id)).order(:id).to_a : []
 
@@ -43,8 +48,8 @@ module OlderProducts
     # The one variant of the listing with the options and the scale the pair
     # was confirmed with (stock_take_ins), where the listing had one such
     # variant then, has one now, and it is free; else nil. Not where a
-    # person paired the variant again: then what was confirmed first no
-    # longer says what it is.
+    # person has paired the variant again or released its pair since: then
+    # what was confirmed no longer says what it is.
     def certain(shop_variant)
       made = made_with[shop_variant.prepared_variant.variant_key] or return
       return unless made_with.values.count(made) == 1 && !by_person?(shop_variant)
@@ -68,7 +73,9 @@ module OlderProducts
     def said(listed) = Array(listed["variants"]).to_h { |key, _name, options, scale| [ key, [ options, scale.presence || listed["scale"] ] ] }
 
     def by_person?(shop_variant)
-      @prepared.decisions.where(action: "pair_again").where.not(decided_by: Imports::Automation::BY).any? { |decision| decision.details["shop_variant"] == shop_variant.shopify_variant_id }
+      confirmed = @prepared.decisions.where(action: "take_in_for_stock").maximum(:id).to_i
+      said = @prepared.decisions.where(action: "release_pair").or(@prepared.decisions.where(action: "pair_again").where.not(decided_by: Imports::Automation::BY))
+      said.where("import_decisions.id > ?", confirmed).any? { |decision| decision.details["shop_variant"] == shop_variant.shopify_variant_id }
     end
   end
 end

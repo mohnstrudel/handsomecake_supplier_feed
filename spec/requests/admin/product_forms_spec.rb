@@ -146,7 +146,9 @@ RSpec.describe "The forms of a product's page", type: :request do
     # 44, new with #51: "Give the stock back", the undo of a take-over.
     [ "post", "/admin/products/:id/shop/give_back", [], "Give the stock back to the shop? The stock rule no longer applies to this product." ],
     # 45, new with #51: "Pair", for a variant that lost its pair with the listing.
-    [ "post", "/admin/products/:id/shop/pair_again", %w[commit listed shop_variant], "Pair these two variants? From then on the stock follows this variant of the listing." ]
+    [ "post", "/admin/products/:id/shop/pair_again", %w[commit listed shop_variant], "Pair these two variants? From then on the stock follows this variant of the listing." ],
+    # 46, new with #51: "Release", for a pair that is wrong.
+    [ "post", "/admin/products/:id/shop/release_pair", %w[shop_variant], "Release this pair? The app then no longer knows which variant of the listing it is, until you choose one." ]
   ].freeze
 
   before do
@@ -434,13 +436,13 @@ RSpec.describe "The forms of a product's page", type: :request do
       taken_over(had)
       look_at(tab(had), had)
 
-      # A product taken in for its stock, one variant of which lost its pair with the listing (row 45).
-      taken_in = stocked_product(skus: %w[lost-pair])
+      # A product taken in for its stock, one variant of which lost its pair with the listing (rows 45, 46).
+      taken_in = stocked_product(skus: %w[lost-pair kept-pair])
       taken_in.update!(hold: "stock_only")
-      PreparedVariantSource.where(prepared_variant: taken_in.variants).delete_all
+      PreparedVariantSource.where(prepared_variant: taken_in.variants.first).delete_all
       get tab(taken_in.supplier_product)
-      # Of this page the new form alone: "Remove link" asks another question on this hold, which this list never had.
-      seen.concat(forms_of(taken_in.supplier_product).select { |_, path, _, _| path.end_with?("/pair_again") })
+      # Of this page the new forms alone: "Remove link" asks another question on this hold, which this list never had.
+      seen.concat(forms_of(taken_in.supplier_product).select { |_, path, _, _| path.end_with?("/pair_again", "/release_pair") })
 
       # A successor listing proposed, on the pages of both listings (rows 31, 32), and joined (row 33).
       old, successor, candidate = proposal
