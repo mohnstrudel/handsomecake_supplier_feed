@@ -10,27 +10,32 @@ module Imports
     #   check.candidates                  # the ready products without a product in the shop whose latest dry run would create
     #   check.refusal(prepared, preview)  # => Refusal or nil; preview: the product's latest push
     #   check.summary                     # => { "would_create" => n, "waiting" => { code => n }, "first" => [ids] }
-    #   check.turn(prepared)              # => the Refusal of a side product that waits for its turn, for its page
+    #   check.turn(prepared)              # => the Refusal of a side product that waits for its turn or waited out, for its page
     class DraftCheck
       Refusal = Data.define(:code, :detail)
 
       # The refusals, in the order they are asked; the first that holds is
       # the reason.
-      # The last two are the distance of side products (#121; Spacing):
-      # they are asked after everything else, so that every other reason is
-      # named first, and a product waits for its turn only where nothing
-      # else holds it.
+      # Two are of the distance of side products (#121; Spacing). The
+      # distance itself is asked last, so that every other reason is named
+      # first and a product waits for its turn only where nothing else
+      # holds it. That a product waited out is asked second, before
+      # everything a dry run or a step could say: such a product stays a
+      # person's, on its list, whatever else is open, and its sentence
+      # names that too.
       CODES = %w[
-        not_ready old_at_first_sight in_shop attempted person_at person_write_failed successor_open variant_values_from_model
-        no_dry_run dry_run_blocked not_a_creation step_not_planned draft_would_lack preparation_due side_waited_out side_distance
+        not_ready side_waited_out old_at_first_sight in_shop attempted person_at person_write_failed successor_open variant_values_from_model
+        no_dry_run dry_run_blocked not_a_creation step_not_planned draft_would_lack preparation_due side_distance
       ].freeze
       # A side product that waited out its 14 days: the run creates it no
-      # more, and a person decides (owner, 2026-12-24: "Und aus der
+      # more, and a person decides (owner, 2026-12-23: "Und aus der
       # Stau-Liste nichts veröffentlichen, das entscheide ich dann manuell").
+      # It stays so until a person pushes it or marks the product itself as
+      # main: a franchise sorted as main, a merge or another franchise does
+      # not hand it back to the run.
       WAITED_OUT = "side_waited_out".freeze
       # A side product whose turn has not come: the run passes it over.
       DISTANCE = "side_distance".freeze
-      TURN = [ WAITED_OUT, DISTANCE ].freeze
       # What #candidates leaves out, never counted as waiting and no filter.
       # They are asked again under the lock: the run's own dry run may read
       # the listing again, which may date its first picture (#114).
@@ -65,6 +70,19 @@ module Imports
         still_missing differs_after_write stock_not_recorded already_active channels_pending similar_beside_link
       ].freeze
 
+      # What the walk over many products knows of all of them at once, so
+      # that no question costs a query per product: the IDs with an attempt,
+      # with a failed write of a person and with an open successor proposal,
+      # and each product's open requests.
+      Known = Data.define(:attempted, :write_failed, :successors, :requests)
+
+      # The products that waited out their days and are a person's: not in
+      # the shop, and the product itself not marked as main. now: a time.
+      def self.waited_out(now)
+        PreparedProduct.where(id: DraftWait.over(now).select(:prepared_product_id)).where("prepared_products.standing IS DISTINCT FROM ?", Imports::Standing::MAIN)
+                       .where.not(id: ShopProduct.select(:prepared_product_id))
+      end
+
       # now: a time, or what tells it (the run's clock: a run takes minutes).
       # since: IMPORT_AUTOMATION_SINCE, the start date in force.
       def initialize(now: Time.current, since: FeedSettings.import_automation_since)
@@ -98,37 +116,43 @@ module Imports
       # replaces where it is not the run's and fresh (#write_refusal).
       # gate: the distance of side products as a walk over the candidates
       # has it by now (#verdicts); without one it is read from the database.
-      def refusal(prepared, preview, gate: nil)
-        return refuse("not_ready", "The product is not ready, is held, or is not eligible.") if !prepared.ready? || prepared.held? || prepared.eligibility != "eligible"
-        return refuse("old_at_first_sight", "Its listing was old when the app first saw it: creating it is a person's push.") if prepared.supplier_product&.old_at_first_sight?
-        return refuse("in_shop", "The shop has the product: completing it is a person's push.") if prepared.shop_product
-        return refuse("attempted", "The scheduled run set out to create it before: a second attempt is a person's push.") if attempted?(prepared)
-        return refuse("person_at", "A person is at the product.") if Automation.person_at?(prepared, now: now)
-        return refuse("person_write_failed", "A person's write of it failed: it is theirs to settle.") if person_write_failed?(prepared)
-        return refuse("successor_open", "A successor listing is proposed for it: a person decides first.") if successor_open?(prepared)
-        return refuse("variant_values_from_model", "A model named an edition or a colour of a variant (IMPORT_AUTOMATION_MODEL_VARIANTS is off).") if model_values?(prepared)
-        return refuse("no_dry_run", "It has no dry run.") unless preview&.dry_run?
+      # known: what such a walk read of all its products at once.
+      def refusal(prepared, preview, gate: nil, known: nil)
+        return refuse("not_ready", "The product is not ready, is held, or is not eligible.") unless offered?(prepared)
+        return refuse(WAITED_OUT, waited_out(prepared, preview, known)) if waited_out?(prepared)
 
-        dry_run_refusal(preview) || preparation_refusal(prepared) || turn_refusal(prepared, gate)
+        other_refusal(prepared, preview, known) || distance_refusal(prepared, gate)
       end
 
       # The same, for the write itself: and its dry run is the run's own
       # and at most Drafts::FRESH old. The distance stays the last reason.
       def write_refusal(prepared, preview)
         found = refusal(prepared, preview)
-        return found if found && TURN.exclude?(found.code)
+        return found if found && found.code != DISTANCE
 
         (refuse(NOT_OWN, "The dry run is not the scheduled run's own, or is older than #{Drafts::FRESH.in_minutes.to_i} minutes.") unless own?(preview)) || found
       end
 
-      # Why a product waits for its turn as a side product, as the walk over
-      # the candidates has it, for its page; nil where it does not, or where
-      # another reason holds it. A product that is no candidate is not
-      # walked for.
-      def turn(prepared)
-        return nil unless prepared.ready? && prepared.shop_product.nil?
+      # Why a product waits for its turn as a side product, or is a person's
+      # because it waited out, for its page; nil where neither holds, or
+      # where another reason holds it. Only a side product that waits for
+      # its turn needs the walk over the candidates (the line before it
+      # decides); a product that waited out is told by itself, and any
+      # other product costs the lookup of its wait and nothing more.
+      #
+      # walk: false asks only whether the product waited out (the page in
+      # a stage that creates no drafts, where no product waits for a turn).
+      # The wait is looked up before the state is asked, so that a
+      # product's page asks the same of a ready product and of any other.
+      def turn(prepared, walk: true)
+        return nil unless prepared.shop_product.nil?
 
-        verdicts.to_h[prepared.id]&.then { |found| found if TURN.include?(found.code) }
+        waited = waited_out?(prepared)
+        return nil unless offered?(prepared)
+        return refusal(prepared, prepared.shop_pushes.order(:id).last) if waited
+        return nil unless walk && Imports::Standing.of(prepared).side? && Imports::Standing.any_main?
+
+        verdicts.to_h[prepared.id]&.then { |found| found if found.code == DISTANCE }
       end
 
       # What the page of the scheduled runs, ops:check and the daily report
@@ -154,19 +178,24 @@ module Imports
       # The candidates nothing holds back now, in the order the run takes them.
       def qualifying = verdicts.filter_map { |id, found| id if found.nil? }
 
-      # [[candidate ID, its refusal or nil]], in the order of the candidates,
-      # which is the order the run takes them in. The walk counts each
-      # product it lets through as created (Spacing::Gate#pass): of several
-      # side products in line one would be created and the others wait, and
-      # a side product behind three main ones would follow them.
+      # [[product ID, its refusal or nil]]: the candidates in their order,
+      # which is the order the run takes them in, and after them the
+      # products that waited out and are no candidates any more (a dry run
+      # that is blocked meanwhile, a closed pre-order): they stay on their
+      # list until a person decides. The walk lets each product through
+      # that nothing holds (Spacing::Gate#pass): of several side products in
+      # line one would be created and the others wait, and a side product
+      # behind three main ones would follow them.
       def verdicts
         ids = candidates.pluck(:id)
-        loaded = PreparedProduct.where(id: ids).includes(:shop_product, :variants, :supplier_product, :franchise, :draft_wait).index_by(&:id)
+        ids += offered.merge(self.class.waited_out(now)).order(:id).pluck(:id) - ids
+        loaded = PreparedProduct.where(id: ids).includes(:shop_product, :variants, :supplier_product, :franchise, :draft_wait, :steps).index_by(&:id)
         latest = ShopPush.latest_of(ShopPush.where(prepared_product_id: ids)).index_by(&:prepared_product_id)
+        known = known_of(ids)
         gate = Spacing.new(now: now).gate
         ids.filter_map do |id|
           prepared = loaded[id] or next
-          found = refusal(prepared, latest[id], gate: gate)
+          found = refusal(prepared, latest[id], gate: gate, known: known)
           gate.pass(Imports::Standing.of(prepared)) if found.nil?
           [ id, found ]
         end
@@ -176,11 +205,51 @@ module Imports
 
       def refuse(code, detail) = Refusal.new(code: code, detail: detail)
 
-      def attempted?(prepared) = ScheduledDraft.exists?(prepared_product_id: prepared.id)
+      # The ready products nobody holds that are eligible: what the run may
+      # offer at all.
+      def offered = PreparedProduct.in_state("ready").where(hold: nil, eligibility: "eligible")
+      def offered?(prepared) = prepared.ready? && !prepared.held? && prepared.eligibility == "eligible"
+
+      # Every reason but the two of the distance, in the order of CODES.
+      def other_refusal(prepared, preview, known)
+        return refuse("old_at_first_sight", "Its listing was old when the app first saw it: creating it is a person's push.") if prepared.supplier_product&.old_at_first_sight?
+        return refuse("in_shop", "The shop has the product: completing it is a person's push.") if prepared.shop_product
+        return refuse("attempted", "The scheduled run set out to create it before: a second attempt is a person's push.") if attempted?(prepared, known)
+        return refuse("person_at", "A person is at the product.") if person_at?(prepared, preview, known)
+        return refuse("person_write_failed", "A person's write of it failed: it is theirs to settle.") if person_write_failed?(prepared, known)
+        return refuse("successor_open", "A successor listing is proposed for it: a person decides first.") if successor_open?(prepared, known)
+        return refuse("variant_values_from_model", "A model named an edition or a colour of a variant (IMPORT_AUTOMATION_MODEL_VARIANTS is off).") if model_values?(prepared)
+        return refuse("no_dry_run", "It has no dry run.") unless preview&.dry_run?
+
+        dry_run_refusal(preview) || preparation_refusal(prepared)
+      end
+
+      def known_of(ids)
+        successors = SuccessorCandidate.open.where(prepared_product_id: ids).pluck(:prepared_product_id) + SuccessorCandidate.open.where(successor_id: ids).pluck(:successor_id)
+        Known.new(
+          attempted: ScheduledDraft.where(prepared_product_id: ids).pluck(:prepared_product_id).to_set,
+          write_failed: ShopPush.written.where(prepared_product_id: ids, status: "failed").where.not(started_by: BY).pluck(:prepared_product_id).to_set,
+          successors: successors.to_set,
+          requests: ShopPushRequest.where(prepared_product_id: ids, finished_at: nil).group_by(&:prepared_product_id)
+        )
+      end
+
+      def attempted?(prepared, known)
+        known ? known.attempted.include?(prepared.id) : ScheduledDraft.exists?(prepared_product_id: prepared.id)
+      end
+
+      # As Automation.person_at? says; a walk hands it what it has read.
+      def person_at?(prepared, preview, known)
+        return Automation.person_at?(prepared, now: now) unless known
+
+        Automation.person_at?(prepared, now: now, requests: known.requests.fetch(prepared.id, []), latest: preview)
+      end
 
       # A write of a person that failed, and nothing links the product: what
       # it left in the shop is the person's to settle.
-      def person_write_failed?(prepared)
+      def person_write_failed?(prepared, known)
+        return known.write_failed.include?(prepared.id) if known
+
         prepared.shop_pushes.written.where(status: "failed").where.not(started_by: BY).exists?
       end
 
@@ -195,7 +264,9 @@ module Imports
         refuse("preparation_due", "The step \"#{step}\" of its preparation is due: the run prepares it first, and creates no product without what the step writes.")
       end
 
-      def successor_open?(prepared)
+      def successor_open?(prepared, known)
+        return known.successors.include?(prepared.id) if known
+
         SuccessorCandidate.open.where(prepared_product_id: prepared.id).or(SuccessorCandidate.open.where(successor_id: prepared.id)).exists?
       end
 
@@ -221,36 +292,63 @@ module Imports
         refuse("draft_would_lack", "Its dry run notes #{lacking.join(', ')}: a person looks first.") if lacking.any?
       end
 
+      # A product that waited out its days and is a person's since: it had a
+      # wait for 14 days, is not in the shop, and no person marked the
+      # product itself as main. Whether its franchise is main now plays no
+      # part, nor whether the rule holds at the moment.
+      def waited_out?(prepared)
+        prepared.shop_product.nil? && prepared.standing != Imports::Standing::MAIN && prepared.draft_wait&.over?(now) == true
+      end
+
       # The distance of side products (#121), after every other reason. A
-      # main product is never held. A side product that waited out its days
-      # is a person's, whatever the distance says, also while no franchise
-      # is main; otherwise it waits while the gate is closed.
-      def turn_refusal(prepared, gate)
+      # main product is never held; a side product waits while the gate is
+      # closed.
+      def distance_refusal(prepared, gate)
         standing = Imports::Standing.of(prepared)
         return nil if standing.main?
-
-        wait = prepared.draft_wait
-        return refuse(WAITED_OUT, waited_out(wait, prepared, standing)) if wait&.over?(now)
 
         gate ||= Spacing.new(now: now).gate
         refuse(DISTANCE, distance(gate, prepared, standing)) unless gate.open?
       end
 
-      # What is the matter, then what to do (#118).
-      def waited_out(wait, prepared, standing)
-        since = wait.waiting_since.in_time_zone(FeedSettings.business_time_zone).strftime("%-d %B")
-        "Waited #{Spacing::WAIT_LIMIT.in_days.to_i} days for its turn, since #{since}. The scheduled run no longer creates it. " \
-          "Push it yourself, exclude it, or mark it as a main product.#{unsaid(prepared, standing)}"
+      # What is the matter, then what to do (#118), and what else is open:
+      # the product stays on its list with that reason too.
+      def waited_out(prepared, preview, known)
+        since = prepared.draft_wait.waiting_since.in_time_zone(FeedSettings.business_time_zone).strftime("%-d %B")
+        other = other_refusal(prepared, preview, known)
+        "Waited #{Spacing::WAIT_LIMIT.in_days.to_i} days for its turn, since #{since}. The scheduled run no longer creates it, also if its franchise is sorted as main. " \
+          "Push it yourself, exclude it, or mark this product itself as a main product.#{" Something else is open too: #{other.detail}" if other}"
       end
 
+      # Only what is true (#121, review): what was created is said as
+      # created, an attempt nobody knows the outcome of as that, and a
+      # product in line as in line.
       def distance(gate, prepared, standing)
         rule = "after #{Spacing::MAINS_BETWEEN} main products, or a day after the last side one"
         matter = if gate.ahead?
           "It is a side product, and another side product is ahead of it in line: the scheduled run creates that one first, and this one #{rule}."
         else
-          "It is a side product, and the last side product went out #{ago(gate.last_side_at)} and #{counted(gate.mains_since, 'main product')} ago. The scheduled run creates it #{rule}."
+          "It is a side product, and #{last_side(gate)}. Since then #{were_created(gate.mains_created)}#{in_line(gate.mains_ahead)}. The scheduled run creates it #{rule}."
         end
         "Waits its turn. #{matter} Push it yourself to send it now.#{unsaid(prepared, standing)}"
+      end
+
+      def last_side(gate)
+        return "the last side product went out #{ago(gate.last_side_at)} ago" unless gate.attempt?
+
+        "the scheduled run set out to create a side product #{ago(gate.last_side_at)} ago and nobody knows what came of it, so it counts as gone out"
+      end
+
+      def were_created(number)
+        return "no main product was created" if number.zero?
+
+        number == 1 ? "1 main product was created" : "#{number} main products were created"
+      end
+
+      def in_line(number)
+        return "" if number.zero?
+
+        number == 1 ? ", and 1 main product is ahead of it in line" : ", and #{number} main products are ahead of it in line"
       end
 
       # Where nobody said that the product is a side product, the sentence

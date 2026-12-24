@@ -298,6 +298,69 @@ RSpec.describe "The scheduled run and side products" do
     end
   end
 
+  # The run's dry runs (#121, review): a side product that waits does not cost another product its dry run.
+  describe "the dry runs that are due" do
+    let(:now) { Time.utc(2026, 12, 15, 12) }
+    let(:old_run) { ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: now - 20.days, finished_at: now - 20.days, batch_limit: 1) }
+    let!(:main) { create(:franchise, name: "Main Saga", standing: "main", standing_set_by: "anna@example.com", standing_set_at: now - 30.days) }
+    let!(:side) { create(:franchise, name: "Side Story", standing: "side", standing_set_by: "anna@example.com", standing_set_at: now - 30.days) }
+
+    around { |example| travel_to(now) { example.run } }
+
+    def due = Imports::Automation::DryRuns.new(run: ImportRun.new(batch_limit: 10), now: -> { now }, over_time: -> { false }).due_ids
+
+    # A ready product, prepared long ago, whose dry run is so old (nil: it has none).
+    def product(franchise, dry_run_age, waiting: nil, **attributes)
+      prepared = create(:prepared_product, franchise: franchise, state: "ready", eligibility: "eligible", updated_at: now - 60.days, **attributes)
+      prepared.update_columns(updated_at: now - 60.days)
+      if dry_run_age
+        at = now - dry_run_age
+        prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "create", started_by: Imports::Automation::BY, created_at: at, updated_at: at, finished_at: at)
+      end
+      DraftWait.create!(prepared_product: prepared, import_run: old_run, waiting_since: now - waiting) if waiting
+      prepared
+    end
+
+    it "puts a side product the run passed over after every other product, however old its dry run is" do
+      passed_over = product(side, 5.days, waiting: 3.days)
+      without_wait = product(side, 3.days)
+      of_main = product(main, 2.days)
+      fresh = product(main, nil)
+
+      expect(due).to eq([ fresh.id, without_wait.id, of_main.id, passed_over.id ])
+    end
+
+    it "orders the passed-over products among themselves as before, and takes one back that counts as main or is in the shop" do
+      older = product(side, 5.days, waiting: 3.days)
+      newer = product(side, 4.days, waiting: 3.days)
+      now_main = product(main, 3.days, waiting: 3.days)
+      set_main = product(side, 2.days, waiting: 3.days, standing: "main")
+      in_shop = product(side, 26.hours, waiting: 3.days)
+      ShopProduct.create!(prepared_product: in_shop, shopify_product_id: "gid://shopify/Product/31", origin: "created", linked_by: "owner@example.com")
+
+      expect(due).to eq([ now_main.id, set_main.id, in_shop.id, older.id, newer.id ])
+    end
+
+    it "makes no dry run for a product that waited out: it is a person's, and their button makes one" do
+      waited = product(side, 5.days, waiting: 14.days)
+      almost = product(side, 5.days, waiting: 14.days - 1.minute)
+      never_had = product(side, nil, waiting: 20.days)
+
+      expect(due).to eq([ almost.id ])
+      expect(Imports::Automation::DraftCheck.waited_out(now).pluck(:id)).to match_array([ waited.id, never_had.id ])
+    end
+
+    it "goes on with the dry runs of a product that waited out once a person marked the product as main, or pushed it" do
+      marked = product(side, 5.days, waiting: 20.days, standing: "main")
+      pushed = product(side, 4.days, waiting: 20.days)
+      ShopProduct.create!(prepared_product: pushed, shopify_product_id: "gid://shopify/Product/32", origin: "created", linked_by: "owner@example.com")
+      of_main_franchise = product(main, 3.days, waiting: 20.days)
+
+      expect(due).to eq([ marked.id, pushed.id ])
+      expect(Imports::Automation::DraftCheck.waited_out(now).pluck(:id)).to eq([ of_main_franchise.id ])
+    end
+  end
+
   # Only Drafts writes a wait, and nothing changes, deletes or reopens one (AGENTS.md).
   describe "the wait" do
     it "has one writer" do

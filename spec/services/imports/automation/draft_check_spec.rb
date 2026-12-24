@@ -48,6 +48,8 @@ RSpec.describe Imports::Automation::DraftCheck do
   it "holds a product back for each reason, in the order of CODES" do
     cases = {
       "not_ready" => ->(prepared) { prepared.update!(hold: "paused") },
+      # The distance of side products (#121): a product that waited out its 14 days is a person's, whatever else is open.
+      "side_waited_out" => ->(prepared) { DraftWait.create!(prepared_product: prepared, import_run: a_run, waiting_since: now - 14.days) },
       "old_at_first_sight" => ->(prepared) { prepared.supplier_product.update_columns(first_picture_at: now - 1.year) },
       "in_shop" => ->(prepared) { ShopProduct.create!(prepared_product: prepared, shopify_product_id: "gid://shopify/Product/9#{prepared.id}", origin: "existing", linked_by: "owner@example.com") },
       "attempted" => lambda do |prepared|
@@ -72,8 +74,7 @@ RSpec.describe Imports::Automation::DraftCheck do
           original.call(row, **options).tap { |pipeline| allow(pipeline).to receive(:due_for_creation).and_return("version_lines") if row.id == prepared.id }
         end
       end,
-      # The distance of side products (#121), with a main franchise and a side product that went out an hour ago.
-      "side_waited_out" => ->(prepared) { DraftWait.create!(prepared_product: prepared, import_run: a_run, waiting_since: now - 14.days) },
+      # The distance itself, with a main franchise and a side product that went out an hour ago.
       "side_distance" => ->(_prepared) { }
     }
     sort_as("main")
@@ -229,7 +230,7 @@ RSpec.describe Imports::Automation::DraftCheck do
       went_out("main", 2.hours)
       expect(refusal(prepared)).to eq("side_distance")
       expect(detail(prepared)).to eq(
-        "Waits its turn. It is a side product, and the last side product went out 5 hours and 1 main product ago. " \
+        "Waits its turn. It is a side product, and the last side product went out 5 hours ago. Since then 1 main product was created. " \
         "The scheduled run creates it after 3 main products, or a day after the last side one. Push it yourself to send it now."
       )
     end
@@ -238,7 +239,7 @@ RSpec.describe Imports::Automation::DraftCheck do
       prepared = candidate(side, 1)
       went_out("side", 50.minutes)
       2.times { |index| went_out("main", (40 - index).minutes) }
-      expect(detail(prepared)).to start_with("Waits its turn. It is a side product, and the last side product went out 50 minutes and 2 main products ago.")
+      expect(detail(prepared)).to start_with("Waits its turn. It is a side product, and the last side product went out 50 minutes ago. Since then 2 main products were created. The")
       expect(refusal(candidate(main, 2))).to be_nil
 
       went_out("main", 10.minutes)
@@ -248,9 +249,9 @@ RSpec.describe Imports::Automation::DraftCheck do
     it "words a moment ago as a minute, and an hour as one hour" do
       prepared = candidate(side, 1)
       row = went_out("side", 20.seconds)
-      expect(detail(prepared)).to include("went out 1 minute and 0 main products ago")
+      expect(detail(prepared)).to include("went out 1 minute ago. Since then no main product was created. The")
       row.update_columns(created_at: now - 119.minutes)
-      expect(detail(prepared)).to include("went out 1 hour and 0 main products ago")
+      expect(detail(prepared)).to include("went out 1 hour ago. Since then no main product was created. The")
     end
 
     it "says why a product counts as side where nobody said so, and where that is settled" do
@@ -273,16 +274,58 @@ RSpec.describe Imports::Automation::DraftCheck do
       expect(check.summary).to include("would_create" => 2, "waiting" => {})
     end
 
-    it "is named last: every other reason of the product comes first, a blocked dry run of a closed pre-order too" do
+    it "names the distance last: every other reason of the product comes first" do
       went_out("side", 1.hour)
       prepared = ready(franchise: side)
-      waiting_since(prepared, 20.days)
       dry_run(prepared, status: "blocked", problems: [ { "code" => "stock_undecided", "detail" => "…", "blocks" => true } ])
       expect(refusal(prepared)).to eq("dry_run_blocked")
 
       dry_run(prepared, problems: [ note("translation_missing") ])
       expect(refusal(prepared)).to eq("draft_would_lack")
-      expect(described_class::CODES.last(2)).to eq(%w[side_waited_out side_distance])
+      expect(described_class::CODES.last).to eq("side_distance")
+    end
+
+    # Only what is true (#121, review): a product in line is not one that went out.
+    describe "the sentence of a product that waits" do
+      it "says of the main products in line that they are in line, and counts as created only what was created" do
+        went_out("side", 2.hours)
+        mains = [ candidate(main, 1), candidate(main, 2) ]
+        last = candidate(side, 3)
+        expect(ShopProduct.where(origin: "created").count).to eq(1)
+
+        found = check.turn(last.reload)
+
+        expect(found.detail).to eq(
+          "Waits its turn. It is a side product, and the last side product went out 2 hours ago. Since then no main product was created, " \
+          "and 2 main products are ahead of it in line. The scheduled run creates it after 3 main products, or a day after the last side one. " \
+          "Push it yourself to send it now."
+        )
+        expect(mains.map { |prepared| check.turn(prepared.reload) }).to eq([ nil, nil ])
+      end
+
+      it "counts apart what was created and what is in line" do
+        went_out("side", 3.hours)
+        went_out("main", 2.hours)
+        candidate(main, 1)
+        last = candidate(side, 2)
+
+        expect(check.turn(last.reload).detail).to include("went out 3 hours ago. Since then 1 main product was created, and 1 main product is ahead of it in line. The")
+      end
+
+      it "says of an attempt nobody knows the outcome of that it is one, not that a product went out" do
+        attempted = create(:prepared_product, franchise: side)
+        preview = attempted.shop_pushes.create!(dry_run: true, status: "planned", started_by: Imports::Automation::BY, finished_at: now - 2.hours)
+        ScheduledDraft.create!(prepared_product: attempted, import_run: a_run, preview: preview, shop_domain: "test-shop.myshopify.com", started_at: now - 2.hours,
+                               status: "failed", finished_at: now - 2.hours)
+        prepared = candidate(side, 1)
+
+        expect(detail(prepared)).to eq(
+          "Waits its turn. It is a side product, and the scheduled run set out to create a side product 2 hours ago and nobody knows what came of it, " \
+          "so it counts as gone out. Since then no main product was created. The scheduled run creates it after 3 main products, " \
+          "or a day after the last side one. Push it yourself to send it now."
+        )
+        expect(detail(prepared)).not_to include("went out")
+      end
     end
 
     # The walk: what the page, the report and the filters show is what the next runs would do.
@@ -338,6 +381,11 @@ RSpec.describe Imports::Automation::DraftCheck do
     end
 
     describe "that waited 14 days" do
+      def sentence(since = "1 December")
+        "Waited 14 days for its turn, since #{since}. The scheduled run no longer creates it, also if its franchise is sorted as main. " \
+          "Push it yourself, exclude it, or mark this product itself as a main product."
+      end
+
       it "is no longer created by the run, and is a person's to decide, from the fourteenth day on" do
         prepared = candidate(side, 1)
         wait = waiting_since(prepared, 14.days - 1.minute)
@@ -345,9 +393,7 @@ RSpec.describe Imports::Automation::DraftCheck do
 
         DraftWait.where(id: wait.id).update_all(waiting_since: now - 14.days)
         expect(refusal(prepared)).to eq("side_waited_out")
-        expect(detail(prepared)).to eq(
-          "Waited 14 days for its turn, since 1 December. The scheduled run no longer creates it. Push it yourself, exclude it, or mark it as a main product."
-        )
+        expect(detail(prepared)).to eq(sentence)
       end
 
       it "stays so whatever the distance says, and while no franchise is main" do
@@ -370,31 +416,109 @@ RSpec.describe Imports::Automation::DraftCheck do
         expect(verdicts).to eq(waited.id => "side_waited_out", following.id => nil)
       end
 
-      it "comes back only as a main product: its franchise sorted as main, or the product marked main, and holds again where it is side again" do
+      # The owner, 2026-12-23: "Und aus der Stau-Liste nichts veröffentlichen, das entscheide ich dann manuell".
+      it "is not handed back to the run in bulk: not by its franchise sorted as main, a merge into a main franchise or another franchise" do
+        waited = [ candidate(side, 1), candidate(side, 2), candidate(side, 3) ]
+        waited.each { |prepared| waiting_since(prepared, 15.days) }
+        directory = Franchises::Directory.new
+
+        directory.set_standing(side, "main", by: "anna@example.com")
+        expect(waited.map { |prepared| refusal(prepared) }).to eq([ "side_waited_out" ] * 3)
+        expect(check.summary).to include("would_create" => 0, "waiting" => { "side_waited_out" => 3 })
+
+        directory.set_standing(side, "side", by: "anna@example.com")
+        directory.merge(side, into: main)
+        expect(waited.map { |prepared| Imports::Standing.of(prepared.reload).value }).to eq([ "main" ] * 3)
+        expect(waited.map { |prepared| refusal(prepared) }).to eq([ "side_waited_out" ] * 3)
+
+        waited.first.update_columns(franchise_id: create(:franchise, name: "Another Main", standing: "main", standing_set_by: "anna@example.com", standing_set_at: now).id)
+        expect(refusal(waited.first)).to eq("side_waited_out")
+      end
+
+      it "comes back to the run only where a person marks the product itself as main, and is a person's again once that word is taken back" do
         prepared = candidate(side, 1)
         waiting_since(prepared, 15.days)
 
         # A person's word for this product alone (Imports::Decisions#set_standing).
         prepared.update_columns(standing: "main")
         expect(refusal(prepared)).to be_nil
-        prepared.update_columns(standing: nil)
+        expect(check.summary).to include("would_create" => 1, "waiting" => {})
+        prepared.update_columns(standing: "side")
         expect(refusal(prepared)).to eq("side_waited_out")
-
-        Franchises::Directory.new.set_standing(side, "main", by: "anna@example.com")
-        expect(refusal(prepared)).to be_nil
-        Franchises::Directory.new.set_standing(side, "side", by: "anna@example.com")
+        prepared.update_columns(standing: nil)
         expect(refusal(prepared)).to eq("side_waited_out")
       end
 
-      it "names the day in the shop's time zone, and says where nobody sorted the franchise" do
+      it "names the day in the shop's time zone" do
         prepared = candidate(create(:franchise, name: "New Arrival"), 1)
         # 23:30 UTC on 30 November is 00:30 on 1 December in Berlin.
         DraftWait.create!(prepared_product: prepared, import_run: a_run, waiting_since: Time.utc(2026, 11, 30, 23, 30))
 
-        expect(detail(prepared)).to eq(
-          "Waited 14 days for its turn, since 1 December. The scheduled run no longer creates it. Push it yourself, exclude it, or mark it as a main product. " \
-          "It counts as a side product because nobody sorted its franchise \"New Arrival\" yet: sort it on the page \"Franchises\"."
-        )
+        expect(detail(prepared)).to eq(sentence)
+      end
+
+      # A closed pre-order: its dry run is blocked, and it is no candidate any more.
+      describe "and has something else open" do
+        let(:blocked) { { "code" => "stock_undecided", "detail" => "…", "blocks" => true } }
+
+        it "stays on its list with that reason, until a person decides" do
+          prepared = candidate(side, 1)
+          waiting_since(prepared, 15.days)
+          dry_run(prepared, status: "blocked", problems: [ blocked ])
+          expect(check.candidates.pluck(:id)).to eq([])
+
+          expect(refusal(prepared)).to eq("side_waited_out")
+          expect(detail(prepared)).to eq("#{sentence('30 November')} Something else is open too: Its dry run found something in the way: stock_undecided.")
+          expect(verdicts).to eq(prepared.id => "side_waited_out")
+          expect(check.summary).to eq("would_create" => 0, "waiting" => { "side_waited_out" => 1 }, "first" => [])
+          expect(check.ids_with("side_waited_out")).to eq([ prepared.id ])
+          expect(check.turn(prepared.reload).detail).to end_with("Something else is open too: Its dry run found something in the way: stock_undecided.")
+        end
+
+        it "names every other reason the same way, and comes after the candidates in the list" do
+          closed = candidate(side, 1)
+          waiting_since(closed, 15.days)
+          dry_run(closed, status: "blocked", problems: [ blocked ])
+          lacking = candidate(side, 2)
+          waiting_since(lacking, 15.days)
+          dry_run(lacking, problems: [ note("translation_missing") ])
+          busy = candidate(side, 3)
+          waiting_since(busy, 15.days)
+          busy.update_columns(run_requested_at: now - 1.minute)
+          of_main = candidate(main, 4)
+
+          expect(detail(lacking)).to end_with("Something else is open too: Its dry run notes translation_missing: a person looks first.")
+          expect(detail(busy)).to end_with("Something else is open too: A person is at the product.")
+          # The candidates in the run's order, then the product that is none any more.
+          expect(verdicts.to_a).to eq([ [ lacking.id, "side_waited_out" ], [ busy.id, "side_waited_out" ], [ of_main.id, nil ], [ closed.id, "side_waited_out" ] ])
+        end
+
+        it "leaves the list once a person decided: pushed, paused, excluded, or the product marked as main" do
+          pushed, paused, excluded, marked = Array.new(4) do |index|
+            candidate(side, index + 1).tap do |prepared|
+              waiting_since(prepared, 15.days)
+              dry_run(prepared, status: "blocked", problems: [ blocked ])
+            end
+          end
+          expect(check.ids_with("side_waited_out")).to match_array([ pushed, paused, excluded, marked ].map(&:id))
+
+          ShopProduct.create!(prepared_product: pushed, shopify_product_id: "gid://shopify/Product/6", origin: "created", linked_by: "owner@example.com")
+          paused.update_columns(hold: "paused")
+          excluded.update_columns(state: "excluded")
+          marked.update_columns(standing: "main")
+
+          expect(check.ids_with("side_waited_out")).to eq([])
+          expect(refusal(marked)).to eq("dry_run_blocked")
+        end
+
+        it "does not list a product whose wait is younger, or that never waited" do
+          young = candidate(side, 1)
+          waiting_since(young, 13.days)
+          never = candidate(side, 2)
+          [ young, never ].each { |prepared| dry_run(prepared, status: "blocked", problems: [ blocked ]) }
+
+          expect(verdicts).to eq({})
+        end
       end
     end
 
@@ -422,13 +546,72 @@ RSpec.describe Imports::Automation::DraftCheck do
       expect([ lacking, in_shop, candidate(main, 5), create(:prepared_product, franchise: side, state: "review") ].map { |prepared| check.turn(prepared.reload) }).to eq([ nil ] * 4)
     end
 
-    it "does not walk the line for a product that is no candidate: one the shop has, or one that is not ready" do
-      in_shop = candidate(side, 1)
-      ShopProduct.create!(prepared_product: in_shop, shopify_product_id: "gid://shopify/Product/5", origin: "created", linked_by: "owner@example.com")
-      in_review = create(:prepared_product, franchise: side, state: "review")
-      expect(check).not_to receive(:verdicts)
+    # The page of a product (#121, review): the line is walked only for a side product that may wait for its turn.
+    describe "for a product's page" do
+      it "does not walk the line for a product that is no side candidate: in the shop, not ready, held, not eligible, main, or waited out" do
+        in_shop = candidate(side, 1)
+        ShopProduct.create!(prepared_product: in_shop, shopify_product_id: "gid://shopify/Product/5", origin: "created", linked_by: "owner@example.com")
+        in_review = create(:prepared_product, franchise: side, state: "review")
+        held = candidate(side, 2, hold: "paused")
+        ineligible = candidate(side, 3, eligibility: "manual_review")
+        of_main = candidate(main, 4)
+        waited = candidate(side, 5)
+        waiting_since(waited, 15.days)
+        expect(check).not_to receive(:verdicts)
 
-      expect([ check.turn(in_shop.reload), check.turn(in_review) ]).to eq([ nil, nil ])
+        expect([ in_shop, in_review, held, ineligible, of_main ].map { |prepared| check.turn(prepared.reload) }).to eq([ nil ] * 5)
+        expect(check.turn(waited.reload).code).to eq("side_waited_out")
+      end
+
+      it "says only that a product waited out where it is asked not to walk the line, and looks the wait up for a product in any state" do
+        went_out("side", 1.hour)
+        waits = candidate(side, 1)
+        waited = candidate(side, 2)
+        waiting_since(waited, 15.days)
+        in_review = create(:prepared_product, franchise: side, state: "review")
+        expect(check).not_to receive(:verdicts)
+
+        expect(check.turn(waits.reload, walk: false)).to be_nil
+        expect(check.turn(waited.reload, walk: false).code).to eq("side_waited_out")
+        # The same lookups for a ready product and for one in review: a product's page costs the same in every state.
+        lookups = lambda do |prepared|
+          found = []
+          counter = ->(*, payload) { found << payload[:sql][/FROM "(\w+)"/, 1] unless payload[:name].in?(%w[SCHEMA TRANSACTION]) || payload[:cached] }
+          FeedSettings::Store.with_snapshot { ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { check.turn(prepared, walk: false) } }
+          found
+        end
+        expect(lookups.call(PreparedProduct.find(waits.id))).to eq(lookups.call(PreparedProduct.find(in_review.id)))
+      end
+
+      it "does not walk the line while no franchise is main" do
+        Franchise.update_all(standing: "side")
+        prepared = candidate(side, 1)
+        expect(check).not_to receive(:verdicts)
+
+        expect(check.turn(prepared.reload)).to be_nil
+      end
+
+      it "asks the same number of queries for a line of 4 and a line of 24" do
+        went_out("side", 1.hour)
+        count = lambda do |prepared|
+          queries = 0
+          counter = ->(*, payload) { queries += 1 unless payload[:name].in?(%w[SCHEMA TRANSACTION]) || payload[:cached] }
+          # As in a request, which reads the settings once (FeedSettings::Store.memoize!).
+          FeedSettings::Store.with_snapshot do
+            ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { described_class.new(now: now, since: since).turn(prepared) }
+          end
+          queries
+        end
+        4.times { |index| candidate(index.even? ? main : side, index + 1) }
+        last = candidate(side, 100)
+        few = count.call(PreparedProduct.find(last.id))
+
+        20.times { |index| candidate(index.even? ? main : side, index + 10) }
+        many = count.call(PreparedProduct.find(last.id))
+
+        expect(described_class.new(now: now, since: since).turn(PreparedProduct.find(last.id)).code).to eq("side_distance")
+        expect(many).to eq(few)
+      end
     end
 
     it "has words for every reason a list filters by" do

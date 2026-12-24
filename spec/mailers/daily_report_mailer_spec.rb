@@ -254,7 +254,7 @@ RSpec.describe DailyReportMailer do
 
     [ mail.text_part.body.to_s, CGI.unescapeHTML(mail.html_part.body.to_s) ].each do |body|
       expect(body.squish).to include(
-        "Would be created now: 2. Waiting: the draft would lack something: 1; side product that waited 14 days, yours to decide: 2; " \
+        "Would be created now: 2. Waiting: side product that waited 14 days, yours to decide: 2; the draft would lack something: 1; " \
         "side product, its turn has not come: 3; a code of later: 1."
       )
     end

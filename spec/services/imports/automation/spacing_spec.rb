@@ -164,17 +164,30 @@ RSpec.describe Imports::Automation::Spacing do
       expect(state).to eq([ false, now - 6.hours, 0 ])
     end
 
-    it "counts once: an attempt whose product is linked is the product's row, and the main products after it count from its time" do
-      doubt = attempted(side, 5.hours, status: "failed")
+    it "counts the main products created after it, from its time" do
+      attempted(side, 5.hours, status: "failed")
       created(main, 6.hours)
       created(main, 4.hours)
       created(main, 3.hours)
-      expect(state).to eq([ false, now - 5.hours, 2 ])
 
-      # A person found the draft in the shop and linked it: a product the shop had, which does not count.
+      expect(state).to eq([ false, now - 5.hours, 2 ])
+      expect(gate).to have_attributes(attempt?: true, last_side: :attempt, mains_created: 2, mains_ahead: 0)
+    end
+
+    it "goes on counting once a person found the draft in the shop and linked it: the product is in the shop since the attempt" do
+      doubt = attempted(side, 5.hours, status: "failed")
       ShopProduct.create!(prepared_product: doubt, shopify_product_id: "gid://shopify/Product/1", origin: "existing", basis: "manual", linked_by: "owner@example.com",
                           created_at: now - 1.hour)
-      expect(gate).to have_attributes(open?: true, last_side_at: nil)
+
+      expect(state).to eq([ false, now - 5.hours, 0 ])
+    end
+
+    it "counts once where the import linked the product as created: that row is the product's" do
+      doubt = attempted(side, 5.hours, status: "failed")
+      ShopProduct.create!(prepared_product: doubt, shopify_product_id: "gid://shopify/Product/2", origin: "created", linked_by: "owner@example.com", created_at: now - 2.hours)
+
+      expect(state).to eq([ false, now - 2.hours, 0 ])
+      expect(gate).to have_attributes(attempt?: false, last_side: :created)
     end
 
     it "is the last side product where it came after the last side product created" do
@@ -200,6 +213,29 @@ RSpec.describe Imports::Automation::Spacing do
       expect(walk.open?).to be(false)
       walk.pass(reading.call("main"))
       expect(walk.open?).to be(true)
+    end
+
+    it "starts counting anew at each side product: three main products before it do not open the gate after it" do
+      created(side, 5.hours)
+      created(main, 4.hours)
+      walk = gate
+      2.times { walk.pass(reading.call("main")) }
+      expect(walk).to have_attributes(open?: true, mains_created: 1, mains_ahead: 2)
+
+      walk.pass(reading.call("side"))
+
+      expect(walk).to have_attributes(open?: false, mains_since: 0, mains_created: 0, mains_ahead: 0)
+    end
+
+    it "keeps apart what was created and what stands in line" do
+      created(side, 2.hours)
+      created(main, 1.hour)
+      walk = gate
+      expect(walk).to have_attributes(last_side: :created, ahead?: false, attempt?: false, mains_created: 1, mains_ahead: 0, mains_missing: 2)
+
+      walk.pass(reading.call("main"))
+
+      expect(walk).to have_attributes(last_side: :created, last_side_at: now - 2.hours, mains_created: 1, mains_ahead: 1, mains_since: 2, mains_missing: 1)
     end
 
     it "counts the main products it lets through towards a side product that was created" do

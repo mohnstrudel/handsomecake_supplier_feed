@@ -13,6 +13,9 @@ class DraftWait < ApplicationRecord
 
   validates :waiting_since, presence: true
 
+  # The waits that reached the limit by the moment.
+  scope :over, ->(now) { where(waiting_since: ..(now - Imports::Automation::Spacing::WAIT_LIMIT)) }
+
   before_destroy { raise ActiveRecord::ReadOnlyRecord, "A wait of a side product is kept for good." }
 
   # Whether the wait reached the limit: from then on the product is a

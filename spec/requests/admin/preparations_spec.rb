@@ -128,6 +128,17 @@ RSpec.describe "Admin prepared product", type: :request do
       def line = page.at_css("#field-franchise [data-standing-line]").text.squish
       def sort_franchise(standing) = Franchises::Directory.new.set_standing(Franchise.find_by!(name: "Elden Ring"), standing, by: admin.email)
 
+      # The first choice names what the franchise is, not what the product counts as now.
+      it "names in \"as its franchise\" what the franchise is, also for a product set apart" do
+        sort_franchise("main")
+        prepared.update_columns(standing: "side")
+        get tab(product)
+
+        expect(form.css("select[name='standing'] option").map(&:text)).to eq([ "As its franchise (main now)", "Main product", "Side product" ])
+        expect(chosen).to eq([ "side", "Side product" ])
+        expect(line).to eq("Counts as a side product: set for this product alone, whatever its franchise is.")
+      end
+
       it "offers \"as its franchise\", main and side, and says what the product counts as and whose word that is" do
         prepared
         get tab(product)
@@ -173,20 +184,74 @@ RSpec.describe "Admin prepared product", type: :request do
           with_env(drafts) { get tab(product) }
 
           expect(turn).to eq(
-            "Waits its turn. It is a side product, and the last side product went out 1 hour and 0 main products ago. " \
+            "Waits its turn. It is a side product, and the last side product went out 1 hour ago. Since then no main product was created. " \
             "The scheduled run creates it after 3 main products, or a day after the last side one. Push it yourself to send it now. " \
             "It counts as a side product because nobody sorted its franchise \"Elden Ring\" yet: sort it on the page \"Franchises\"."
           )
         end
 
-        it "says that it is a person's to decide once it waited 14 days" do
-          run = ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: 15.days.ago, finished_at: 15.days.ago, batch_limit: 1)
-          DraftWait.create!(prepared_product: prepared, import_run: run, waiting_since: 14.days.ago)
+        # Only what is true: main products the run would create next are in line, they did not go out.
+        it "says of main products that stand before it that they are in line, not that they were created" do
+          2.times do |index|
+            ahead = create(:prepared_product, state: "ready", eligibility: "eligible", standing: "main",
+                                              supplier_product: create(:product, :published, first_seen_at: (index + 1).minutes.ago))
+            ahead.shop_pushes.create!(dry_run: true, status: "planned", action: "create", started_by: Imports::Automation::BY, finished_at: Time.current,
+                                      steps: [ { "name" => "create_product", "status" => "planned" } ])
+          end
+          # The newest listing comes first in the line: this one is older than the two.
+          product.update_columns(first_seen_at: 1.day.ago)
 
           with_env(drafts) { get tab(product) }
 
-          expect(turn).to start_with("Waited 14 days for its turn, since ")
-          expect(turn).to include("The scheduled run no longer creates it. Push it yourself, exclude it, or mark it as a main product.")
+          expect(turn).to include("the last side product went out 1 hour ago. Since then no main product was created, and 2 main products are ahead of it in line. The scheduled run")
+        end
+
+        describe "that waited 14 days" do
+          let(:waited) do
+            "The scheduled run no longer creates it, also if its franchise is sorted as main. Push it yourself, exclude it, or mark this product itself as a main product."
+          end
+
+          before do
+            run = ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: 15.days.ago, finished_at: 15.days.ago, batch_limit: 1)
+            DraftWait.create!(prepared_product: prepared, import_run: run, waiting_since: 14.days.ago)
+          end
+
+          it "says that it is a person's to decide, in every stage" do
+            with_env(drafts) { get tab(product) }
+            expect(turn).to start_with("Waited 14 days for its turn, since ")
+            expect(turn).to end_with(waited)
+
+            get tab(product)
+            expect(turn).to end_with(waited)
+          end
+
+          # The owner, 2026-12-23: "Und aus der Stau-Liste nichts veröffentlichen, das entscheide ich dann manuell".
+          it "goes on saying so once its franchise is sorted as main, beside the line that says it counts as main" do
+            sort_franchise("main")
+
+            with_env(drafts) { get tab(product) }
+
+            expect(line).to eq("Counts as a main product, as its franchise “Elden Ring”.")
+            expect(turn).to end_with(waited)
+          end
+
+          it "says it no more once a person marked the product itself as main" do
+            patch standing_admin_product_preparation_path(product), params: { standing: "main" }
+
+            with_env(drafts) { get tab(product) }
+
+            expect(line).to eq("Counts as a main product: set for this product alone, whatever its franchise is.")
+            expect(turn).to be_nil
+          end
+
+          it "names what else is open, a blocked dry run of a closed pre-order too" do
+            prepared.shop_pushes.create!(dry_run: true, status: "blocked", action: "create", started_by: Imports::Automation::BY, finished_at: Time.current,
+                                         problems: [ { "code" => "stock_undecided", "detail" => "…", "blocks" => true } ])
+
+            with_env(drafts) { get tab(product) }
+
+            expect(turn).to end_with("#{waited} Something else is open too: Its dry run found something in the way: stock_undecided.")
+          end
         end
 
         it "says nothing where the scheduled run creates no drafts, where the product is main, or where another reason holds it" do

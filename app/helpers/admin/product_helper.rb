@@ -212,14 +212,15 @@ module Admin
       end
     end
 
-    # Why the scheduled run does not create this side product now, in a
-    # sentence that ends in what to do, or nil: only in a stage that creates
-    # drafts, and only where nothing else holds the product
-    # (Imports::Automation::DraftCheck#turn, from the database alone).
+    # Why the scheduled run does not create this side product, in a
+    # sentence that ends in what to do, or nil
+    # (Imports::Automation::DraftCheck#turn, from the database alone). That
+    # it waits for its turn is said only in a stage that creates drafts, and
+    # only where nothing else holds the product. That it waited out its 14
+    # days is said in every stage: from then on it is a person's, whatever
+    # the run does and whatever its franchise is sorted as later.
     def turn_line(prepared)
-      return nil unless FeedSettings.import_automation_creates_drafts?
-
-      Imports::Automation::DraftCheck.new.turn(prepared)&.detail
+      Imports::Automation::DraftCheck.new.turn(prepared, walk: FeedSettings.import_automation_creates_drafts?)&.detail
     end
 
     # The choices of the product's own "Main or side": as its franchise
