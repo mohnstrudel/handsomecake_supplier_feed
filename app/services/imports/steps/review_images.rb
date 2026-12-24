@@ -66,7 +66,7 @@ module Imports
       def record(row, verdict, image_review)
         image = verdict.image
         place = { reviewed_url: image.original_url, listed_hash: Images::ReviewedFile.origin_hash(image.content_hash) } if verdict.placed
-        if Ai::Tasks::ReviewGallery::STANDING.include?(verdict.source)
+        if Ai::Tasks::ReviewGallery::AS_IT_WAS.include?(verdict.source)
           row.seen_at(origin_hash: origin_hash(verdict), **place) if place
           return
         end

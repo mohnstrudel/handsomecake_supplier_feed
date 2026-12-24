@@ -67,7 +67,7 @@ module Ai
       # Reasons the application writes where no file could be judged.
       NOT_SEEN = %w[download_failed unreadable_image].freeze
       # Sources of a verdict that stands as the product has it.
-      STANDING = %i[kept not_fetched].freeze
+      AS_IT_WAS = %i[kept not_fetched].freeze
 
       # origin_hash: the hash the origin stated for the reviewed file, where
       # the verdict was stored with one (PreparedImage#verdict).
@@ -247,7 +247,7 @@ module Ai
       # of another file takes the row, and a person's decision goes with
       # the bytes: it is measured against the verdict as it counts now.
       def no_less_strict(verdict, stored)
-        return verdict if stored.nil? || STANDING.include?(verdict.source) || @others.include?(verdict.image.id)
+        return verdict if stored.nil? || AS_IT_WAS.include?(verdict.source) || @others.include?(verdict.image.id)
 
         before = verdict.sha256 == stored.sha256 ? stored.reviewed_status : stored.status
         strictness(verdict.status, verdict.reasons) < strictness(before, stored.reasons) ? kept(verdict.image, stored) : verdict
