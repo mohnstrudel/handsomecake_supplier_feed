@@ -40,15 +40,16 @@ module PlainWords
     LINES = "\"What the letters stand for\"".freeze
 
     # The findings of a list of stored entries: entries of one code and one
-    # standing (open, accepted) together, in the order of the list.
-    def self.call(entries, prepared: nil)
-      reasons = new(prepared)
+    # standing (open, accepted) together, in the order of the list. look_up:
+    # false for a list of products (Context).
+    def self.call(entries, prepared: nil, look_up: true)
+      reasons = new(prepared, look_up: look_up)
       entries.group_by { |entry| [ entry["code"].to_s, entry["acknowledged"] == true, entry["acknowledged_by"] ] }.map { |(code, *), own| reasons.finding(code, own) }
     end
 
     def self.label(code) = LABELS.fetch(code.to_s) { code.to_s.humanize }
 
-    def initialize(prepared) = @c = Context.new(prepared: prepared)
+    def initialize(prepared, look_up: true) = @c = Context.new(prepared: prepared, look_up: look_up)
 
     def finding(code, entries)
       details = entries.map { |entry| entry["detail"].to_s.strip }
@@ -76,7 +77,7 @@ module PlainWords
     end
 
     def not_a_statue(details)
-      type = details.first[/\AThe model sees: (.+)\.\z/, 1]
+      type = seen_type(details.first[/\AThe model sees: (.+)\.\z/, 1])
       say("In the photos this is not a statue#{": the AI sees \"#{type}\"" if type}.", nothing)
     end
 
@@ -156,7 +157,7 @@ module PlainWords
 
     def no_approved_image(details)
       total = details.first[/None of the (\d+) images/, 1]
-      says = "#{total ? "None of the #{total} images" : 'No image'} may be used in the shop."
+      says = total == "1" ? "The only image may not be used in the shop." : "#{total ? "None of the #{total} images" : 'No image'} may be used in the shop."
       say(says, @c.approve_an_image)
     end
 
@@ -207,13 +208,12 @@ module PlainWords
     def analysis_refused(_) = say("The AI did not look at this product, so nobody checked what the photos show.", @c.accept("Look at the photos, the character and the franchise yourself", "all is right"))
 
     def product_type_unclear(details)
-      type = details.first[/\AThe model sees: (.+?) \(/, 1]
-      type = nil if type == "unclear"
+      type = seen_type(details.first[/\AThe model sees: (.+?) \(/, 1])
       say("The AI is not sure that this is a statue#{": it may be \"#{type}\"" if type}.", @c.accept("Look at the photos", "it belongs in the shop"))
     end
 
     # The AI's own words, one line each (Admin::ProductHelper#point): only what to do is said here.
-    def model_concerns(_) = say("The AI noticed something in the photos or the listing.", @c.accept("Compare it with the photos", "nothing is wrong"))
+    def model_concerns(_) = say("The AI found a possible problem, listed below.", @c.accept("Compare it with the photos", "nothing is wrong"))
 
     def versions_in_photos(details) = say(details.first.presence || "The AI described the versions in the photos.")
 
@@ -233,7 +233,7 @@ module PlainWords
 
     def franchise_uncertain(details)
       found = details.first.match(/\APossibly (?<name>.+), recognised as (?<seen>.+)\.\z/)
-      says = found ? "The franchise may be \"#{found[:name]}\": the AI read \"#{found[:seen]}\"." : "The AI is not sure about the franchise."
+      says = found ? "The name \"#{found[:seen]}\" may mean the franchise \"#{found[:name]}\". The app is not sure." : "The AI is not sure about the franchise."
       return say(says, "Choose it in the field \"Franchise\" #{SAVE}.") if @c.prepared && @c.prepared.franchise.nil?
 
       say(says, @c.accept("Check the field \"Franchise\""))
@@ -261,7 +261,7 @@ module PlainWords
 
     def theme_in_sku(details)
       theme = details.first[/\A"(.+)" tells this statue apart/, 1]
-      say("#{theme ? "\"#{theme}\"" : 'The theme'} is part of the SKU, so that it differs from another statue of the same character.")
+      say("The SKU contains #{theme ? "\"#{theme}\"" : 'the theme'} to tell it apart from this character's other statue.")
     end
 
     def number_in_sku(details)
@@ -274,17 +274,21 @@ module PlainWords
       return say("Another product already has a SKU of this one.", @c.accept("Compare the two products", "this is another statue")) unless found
 
       used = found[:used].scan(/(\S+) \((?:prepared product \d+|[^()]*)\)/).flatten.presence || [ found[:used] ]
-      others = found[:used].scan(/\(prepared product (\d+)\)/).flatten.uniq
+      others = @c.look_up? ? PreparedProduct.where(id: found[:used].scan(/\(prepared product (\d+)\)/).flatten.uniq).order(:id).filter_map { |other| other.title.presence }.uniq : []
       proposed = found[:proposed].split(", ")
       todo = if @c.finishable? then "If it is another statue, press #{FINISH}: this one then keeps the new #{'SKU'.pluralize(proposed.size)} #{few(proposed)}. If it is the same statue, press \"Exclude from the import\" under \"More\"."
       else "Compare the two products."
       end
-      say("Another product#{" (number #{others.first})" if others.one?} already has the #{'SKU'.pluralize(used.size)} #{few(used)}.", todo)
+      say("#{others.any? ? PlainWords.quoted(others) : 'Another product'} already #{others.size > 1 ? 'have' : 'has'} the #{'SKU'.pluralize(used.size)} #{few(used)}.", todo)
     end
 
     def sku_incomplete(details)
       text = details.first
-      return say("This SKU and every number after it are taken.", "Enter a SKU of your own under #{VARIANTS}.") if text.include?("every numbered one up to")
+      if text.include?("every numbered one up to")
+        return say("Another statue has this title, and all its numbered versions (2.0, 3.0…) are taken.", "Enter a title of your own in the field \"Title\" #{SAVE}.") if text.start_with?("The title is")
+
+        return say("Other products use this SKU and all its numbered versions (2.0, 3.0…).", "Enter a SKU of your own under #{VARIANTS}.")
+      end
 
       missing = text[/\ANo SKU without (.+)\.\z/, 1]
       return say("The app cannot make a SKU from the edition and the scale of the variants.", "Enter a SKU of your own under #{VARIANTS}.") if missing.nil? || missing.include?("that a SKU can name")
@@ -314,7 +318,7 @@ module PlainWords
 
     def copy_money_amount(details)
       found = details.first[/\AThe description names .+?: (.+)\. Correct the description where/m, 1]
-      say("The description names an amount of money#{": #{found}" if found}. Customers must not read a price there.", @c.accept("Look at it under \"Descriptions\"", "it is not a price"))
+      say("The description names an amount of money#{": #{found}" if found}. Customers must not read a price there.", @c.accept("Correct it under \"Descriptions\" #{SAVE}", "it is not a price"))
     end
 
     def translation_refused(_) = say("The AI did not translate the description.", @c.accept("Write German and French under \"Descriptions\"", "you want to go on without them"))
@@ -324,8 +328,10 @@ module PlainWords
         if (found = detail.match(/\AWhat (?<said>.+) stands? for has no usable (?<language>\w+) translation:/m))
           say("In #{found[:language]} there are no words yet for what #{found[:said]} #{found[:said].match?(/\) and /) ? 'stand' : 'stands'} for, so customers read the English ones.", @c.accept("Write them under #{LINES}", "the English words are fine"))
         else
+          # A translation that lacks a part is not kept (Steps::TranslateDescription): there is none at all.
           names = detail[/\AIncomplete: (.+)\.\z/, 1].to_s.split(", ").map { |code| LANGUAGES.fetch(code, code) }
-          say("The #{names.any? ? "#{names.to_sentence} #{'text'.pluralize(names.size)}" : 'translated text'} #{names.size > 1 ? 'lack' : 'lacks'} a part of the description.", @c.accept("Complete it under \"Descriptions\"", "it can stay like this"))
+          say("There is no #{names.any? ? names.to_sentence(two_words_connector: ' and no ', last_word_connector: ' and no ') : 'translated'} text: the AI's translation was not complete.",
+              @c.accept("Write it under \"Descriptions\" #{SAVE}", "customers may read the English text there"))
         end
       end
     end
@@ -346,14 +352,20 @@ module PlainWords
     def version_lines_outdated(details)
       details.map do |detail|
         lines = detail[/the lines? of (.+?) (?:when|for another English line)/m, 1] || "a letter"
-        why = detail.include?("for another English line") ? "the English line changed since" : "the letter now belongs to other variants"
-        say("The line a person wrote for #{lines} may no longer fit: #{why}. It is kept, but the shop does not get it.", "Tick \"Still right\" under #{LINES}, or change the line.")
+        many = lines.include?(" and ")
+        why = if detail.include?("for another English line") then many ? "the English lines changed since" : "the English line changed since"
+        else many ? "the letters now belong to other variants" : "the letter now belongs to other variants"
+        end
+        say("The #{many ? 'lines' : 'line'} a person wrote for #{lines} may no longer fit: #{why}. #{many ? 'They are' : 'It is'} kept, but the shop does not get #{many ? 'them' : 'it'}.",
+            "Tick \"Still right\" under #{LINES}, or change the #{many ? 'lines' : 'line'}. Then press \"Save lines\".")
       end
     end
 
     # --- a listing that may be in the shop already
 
     def successor_undecided(details)
+      return say("The app found a product of the shop that may be the same statue. That question was closed before it was answered.", "#{@c.prepare.upcase_first}. The app then looks again.") unless @c.successor_open?
+
       details.map do |detail|
         title = detail[/\AMay be the successor of prepared product \d+ \("(.+?)"\), /m, 1]
         say("This may be the same statue as #{title ? "\"#{title}\"" : 'a product'} in the shop, listed again by the supplier.",
@@ -369,12 +381,16 @@ module PlainWords
     private
 
     def say(says, todo = nil) = Sentence.new(says: says, todo: todo)
-    # What a person wrote, quoted, with one full stop.
-    def said(note) = "\"#{note.delete_suffix('.')}\"."
+    # What a person wrote, quoted, with one full stop; a quotation within it in single marks.
+    def said(note) = "\"#{note.delete_suffix('.').tr('"', "'")}\"."
+
+    # What the AI took it for, where that is the name of a thing (Ai::Prompts::ProductAnalysis).
+    def seen_type(type) = (type unless %w[statue unclear other].include?(type))
     # The first of a list of SKUs, and how many more.
     def few(skus) = skus.size > 3 ? "#{skus.first(2).join(', ')} and #{skus.size - 2} more" : skus.to_sentence
     def nothing = "There is nothing to do."
-    def fetch = "Press #{FETCH} to see whether that changed."
+    # Reading the listing again prepares nothing: the wait ends with the preparation.
+    def fetch = "Press #{FETCH} to see whether that changed. When it is done, #{@c.prepare}."
 
     # The variants' names as Steps::ReadVariants joins them.
     def labels(details) = details.flat_map { |detail| detail.split("; ") }.reject(&:empty?)

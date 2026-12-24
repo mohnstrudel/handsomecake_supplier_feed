@@ -3,8 +3,13 @@ module PlainWords
   # variant_values_unconfirmed) in plain sentences. The text is a row of
   # sentences code wrote (Imports::VariantProposal, VariantCompleteness,
   # VariantPair, Ai::Tasks::ReadVariantOptions), so it is read back sentence
-  # by sentence; variants with the same problem are said once. nil where a
-  # part of it is not one of these sentences.
+  # by sentence; variants with the same problem are said once. Where a part
+  # of it is not one of these sentences, the variants as they are now say
+  # what is missing (VariantCompleteness); nil where they do not either.
+  #
+  # A sentence names a variant only where the stored text says that this
+  # variant lacks something. What a text quotes beside it (the versions that
+  # are settled, what the photos were compared with) names nobody.
   class Variants
     CHOOSE = "under #{VARIANTS}".freeze
 
@@ -44,8 +49,8 @@ module PlainWords
       pair_letters: [], pair_open: [], pair_together: [], doubt: [], doubt_colour: [], doubt_kept: %w[kind], unread: []
     }.freeze
 
-    # What says why a variant lacks its edition or colour.
-    CAUSES = %i[two_values no_entry_for_variant no_entry no_letter pair_entry pair_open waits_for_person waits_for_photo].freeze
+    # What says why a variant lacks its edition or colour, and names it.
+    CAUSES = %i[two_values no_entry_for_variant no_entry no_letter pair_entry pair_open waits_for_photo].freeze
 
     Part = Data.define(:kind, :found) do
       def [](name) = found[name.to_s]
@@ -58,11 +63,20 @@ module PlainWords
     end
 
     # The sentences of the stored text, or nil. c: a PlainWords::Context.
-    def self.call(text, c) = new(text.to_s.strip, c).call
+    def self.call(text, c) = new(text.to_s.strip, c).call || new(gaps_now(c), c).call
+
+    # What the variants lack as they are now, in the words of the stored text.
+    def self.gaps_now(c)
+      return "" if c.prepared.nil?
+
+      offered = c.prepared.variants.reject { |variant| variant.withdrawn? || variant.excluded? }
+      Imports::VariantCompleteness.gaps(offered.map { |variant| [ variant.supplier_variant&.name.presence || variant.name.presence || variant.variant_key, variant.attributes.slice("edition", "color", "scale") ] }).join(" ")
+    end
 
     def initialize(text, c)
-      @text = text
       @c = c
+      @names = hard_names
+      @text = @names.each_with_index.reduce(text) { |hidden, (name, index)| hidden.gsub(name, "⟦#{index}⟧") }
       @dead = {}
     end
 
@@ -70,7 +84,7 @@ module PlainWords
       parts = read(0)
       return nil if parts.blank?
 
-      one_todo(needed(grouped(parts)).filter_map { |kind, own| public_send(:"say_#{kind}", own) }).presence
+      one_todo(needed(grouped(parts)).filter_map { |kind, own| public_send(:"say_#{kind}", own) }).map { |sentence| sentence.with(says: shown(sentence.says), todo: shown(sentence.todo)) }.presence
     end
 
     def say_entries_not_read(_parts) = say("The shop's editions and colours are not known yet.", "Press #{READ_ENTRIES} #{CHOOSE}.")
@@ -117,7 +131,7 @@ module PlainWords
     def say_pair_together(_parts) = nil
 
     def say_pair_disagree(_parts)
-      say("The editions of the variants do not fit together: one version has different letters, or two versions have the same letter.", "Choose the edition of each variant #{CHOOSE}.")
+      say("The edition letters do not match: each version needs one letter of its own.", "Choose the edition of each variant #{CHOOSE}.")
     end
 
     def say_pair_open(parts)
@@ -141,14 +155,12 @@ module PlainWords
           "Decide on the photo under \"Gallery\", or choose the editions #{CHOOSE}.")
     end
 
+    # Why code left the option open is not said for sure of one variant: the
+    # variants without an edition are named by the sentence that says so.
     def say_waits_for_person(parts)
       part = parts.first
-      names = part[:about].count('"').even? ? part[:about].scan(/"([^"]+)"/).flatten.uniq : []
       kind = part[:colour] ? "edition and colour" : "edition"
-      verb = part[:colour] ? "are" : "is"
-      return say("The #{kind} of the option \"#{part[:option]}\" #{verb} not clear.", "Choose the #{kind} of each variant #{CHOOSE}.") if names.empty?
-
-      say("The #{kind} of #{PlainWords.quoted(names)} #{verb} not clear.", "Choose #{the(names, kind)} #{CHOOSE}.")
+      say("The #{kind} of the option \"#{part[:option]}\" #{part[:colour] ? 'are' : 'is'} not clear.", "Choose the #{kind} of each variant #{CHOOSE}.")
     end
 
     def say_doubt_everywhere(parts)
@@ -174,26 +186,47 @@ module PlainWords
 
     private
 
+    # Names of the product's options and variants that would be cut when the
+    # text is read back: with a quotation mark ("12\" Version"), or with a
+    # full stop ("Ver. B"). Something that has neither stands for them
+    # meanwhile. The longest first, since one may be a part of another.
+    def hard_names
+      return [] if @c.prepared.nil?
+
+      # Read with the variants by the page and the list (their supplier_variant), so that no row asks for them.
+      variants = @c.prepared.variants.to_a
+      listed = variants.filter_map(&:supplier_variant)
+      names = [ *listed, *variants ].flat_map { |variant| [ variant.name, variant.variant_key ] } + listed.flat_map { |variant| variant.options.to_h.to_a.flatten }
+      names.flat_map { |name| [ name.to_s, *name.to_s.split(%r{ [|/] }) ] }.map(&:strip).uniq.select { |name| name.size > 1 && name.match?(/"|\.(?:\s|\z)/) }.sort_by { |name| -name.size }
+    end
+
+    def shown(text) = text&.gsub(/⟦(\d+)⟧/) { @names.fetch($1.to_i) }
+
     # What only follows from something said already of the same variants is
     # left out: that they have no edition where the sentence before says why,
-    # and that they look alike while all but one of them are open.
+    # why they have none where the names of those without are there, and that
+    # they look alike while all but one of them are open.
     def needed(groups)
       kinds = groups.map(&:first)
       named = groups.flat_map { |kind, own| CAUSES.include?(kind) ? own.flat_map { |part| caused(part) } : [] }
       lacking = groups.flat_map { |kind, own| kind == :missing ? own.flat_map(&:names) : [] }
-      open = ->(name) { named.include?(name) || name.split(" | ").any? { |value| named.include?(value) } }
+      without = groups.flat_map { |kind, own| kind == :missing ? [ own.first[:kind] ] : [] }
+      about = groups.flat_map { |kind, own| kind == :waits_for_person ? own.map { |part| part[:about] } : [] }
+      open = ->(name) { [ name, *name.split(" | ") ].any? { |value| named.include?(value) } }
+      waits = ->(name) { [ name, *name.split(" | ") ].any? { |value| about.any? { |text| text.include?("\"#{value}\"") } } }
       groups.reject do |kind, own|
         names = own.flat_map(&:names).uniq if %i[missing alike].include?(kind)
         case kind
-        when :alike then kinds.include?(:entries_not_read) || names.count { |name| !lacking.include?(name) && !open.call(name) } <= 1 && (named + lacking).any?
+        when :alike then kinds.include?(:entries_not_read) || names.count { |name| !lacking.include?(name) && !open.call(name) && !waits.call(name) } <= 1 && (named + lacking + about).any?
         when :missing then names.all?(&open)
+        when :waits_for_person then without.include?("edition") || (own.first[:colour] && without.include?("colour"))
         when :pair_not_combined then kinds.include?(:two_values)
         end
       end
     end
 
     # The variants, or the option values, a sentence of CAUSES is about.
-    def caused(part) = [ part[:name], *(part.names if part.found["names"]), *part[:about].to_s.scan(/"([^"]+)"/).flatten ].compact
+    def caused(part) = [ part[:name], *(part.names if part.found["names"]) ].compact
 
     # Several problems that are all settled by choosing in the same table ask for that once.
     def one_todo(sentences)

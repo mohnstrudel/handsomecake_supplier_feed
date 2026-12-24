@@ -135,7 +135,7 @@ module Admin
       detail = entry["detail"].to_s.presence
       concern = detail if code == "model_concerns"
       label = concern ? concern.split(" | ").first.truncate(CONCERN_LENGTH) : reason_words(code)
-      Reason.new(code: code, label: label, title: concern || PlainWords::Reasons.call([ entry ], prepared: prepared).first.says,
+      Reason.new(code: code, label: label, title: concern || PlainWords::Reasons.call([ entry ], prepared: prepared, look_up: false).first.says,
                  tone: REASON_TONES.fetch(kind), anchor: REASON_SECTIONS[code], action: REASON_ACTIONS.fetch(code, "Open"))
     end
 

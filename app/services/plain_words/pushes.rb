@@ -98,9 +98,10 @@ module PlainWords
       end
     end
 
-    def not_ready(_) = say("This product is not ready for the shop yet.", "Do what stands under \"What was found\" first, then press #{@c.again}")
-    def preparation_due(_) = say("Something about the listing or the product changed, so it has to be prepared again first.", "Press \"Prepare again\".")
-    def no_variant(_) = say("No variant of this product can be sold.", "Press #{FETCH} to see whether the supplier has one again.")
+    # From the product as it is now: the dry run may be older than what holds it.
+    def not_ready(_) = @c.not_ready.then { |now| now.todo ? now : say(now.says, "Press #{@c.again}") }
+    def preparation_due(_) = say("Something about the listing or the product changed, so it has to be prepared again first.", "#{@c.prepare.upcase_first}.")
+    def no_variant(_) = say("No variant of this product can be sold.", "Press #{FETCH} to see whether the supplier has one again. When it is done, #{@c.prepare}.")
     def sku_missing(details) = say("#{variants(details)} no SKU.", "Enter it under #{VARIANTS}.")
     def price_missing(details) = say("#{variants(details)} no price.", "Enter it under #{VARIANTS}.")
 
@@ -111,15 +112,16 @@ module PlainWords
         names = named(own).then { |found| found.any? ? PlainWords.quoted(found) : "a variant" }
         one = own.one?
         if shipping then say("The shipping cost of #{names} is missing, so the app does not know what #{one ? 'it costs' : 'they cost'} you.", "Enter \"Shipping EUR\" under #{VARIANTS}.")
-        else say("The app does not know what #{names} #{one ? 'costs' : 'cost'} you, because the supplier's price is missing.", "Press #{FETCH}, then \"Prepare again\".")
+        else say("The app does not know what #{names} #{one ? 'costs' : 'cost'} you, because the supplier's price is missing.", "Press #{FETCH}. When it is done, #{@c.prepare}.")
         end
       end
     end
 
     def option_value_missing(details)
       details.group_by { |detail| detail[/no value for the option (\w+),/, 1] }.map do |option, own|
-        kind = option.to_s == "Color" ? "colour" : option.to_s.downcase
-        say("#{variants(own)} no #{kind}, but other variants have one.", "Choose it under #{VARIANTS}.")
+        next say("A variant lacks its edition, colour or scale, but other variants have one.", "Choose it under #{VARIANTS}.") if option.nil?
+
+        say("#{variants(own)} no #{option == 'Color' ? 'colour' : option.downcase}, but other variants have one.", "Choose it under #{VARIANTS}.")
       end
     end
 
@@ -128,7 +130,7 @@ module PlainWords
     def stock_undecided(details)
       names = named(details)
       if details.any? { |detail| detail.match?(/listing is (?:closed|gone)/) }
-        return say("The supplier's listing is closed or gone, so there is no starting stock#{" for #{PlainWords.quoted(names)}" if names.any?}. A new product cannot start like this.",
+        return say("The supplier no longer sells #{names.any? ? PlainWords.quoted(names) : 'this product'}, so the app cannot create #{names.any? ? 'this product' : 'it'}.",
                    "If you do not want it any more, press \"Exclude from the import\" under \"More\".")
       end
       todo = if details.any? { |detail| detail.match?(/refused/) } then "The supplier's page refused the last request. Wait for the next successful synchronisation, then press #{FETCH}."
@@ -168,8 +170,8 @@ module PlainWords
       decide(titles.any? ? "The shop already has #{titles.one? ? 'a product that looks' : 'products that look'} like this one: #{PlainWords.quoted(titles)}." : "The shop already has a product that looks like this one.")
     end
 
-    def sku_of_other_statue(details) = say("#{other(details)} has the SKU this product would get. Two products cannot share one.", own_value("SKU", "under #{VARIANTS}"))
-    def title_of_other_statue(details) = say("#{other(details)} has the title this product would get.", own_value("title", "in the field \"Title\""))
+    def sku_of_other_statue(details) = say("#{other(details)} has the SKU this product would get. Two products cannot share one.", own_value("SKU", "under #{VARIANTS}", locked: locked_sku?(details)))
+    def title_of_other_statue(details) = say("#{other(details)} has the title this product would get.", own_value("title", "in the field \"Title\"", locked: @c.prepared&.locked?("title")))
 
     def product_category_missing(details)
       category = details.first[/the full name "(.+?)"/, 1]
@@ -213,12 +215,12 @@ module PlainWords
       say("The shop does not allow the app to do everything this needs#{" (missing: \"#{scopes}\")" if scopes}.", @c.then_again("Approve the app's new version in Shopify"))
     end
 
-    def preview_outdated(_) = say("Something changed after the dry run, so nothing was written.", "Press #{@c.again}")
+    def preview_outdated(_) = say("Something changed after the dry run, so nothing was written.", @c.again_and_write)
 
     # --- in the way of an activation
 
-    def nothing_to_activate(_) = say("The shop does not have this product yet.", "Press #{READ_SHOP}")
-    def nothing_to_maintain(_) = say("The shop does not have this product yet, so there is no stock to keep.", "Press #{READ_SHOP}")
+    def nothing_to_activate(_) = say("The shop does not have this product yet.", push_it)
+    def nothing_to_maintain(_) = say("The shop does not have this product yet, so there is no stock to keep.", push_it)
     def not_created_by_import(_) = say("The shop had this product before the app. The app does not change whether customers see it.", "Change its status in Shopify.")
 
     def not_a_draft(details)
@@ -228,7 +230,7 @@ module PlainWords
 
     def draft_incomplete(details)
       lacking = details.first[/still lacks (.+?): push it first/, 1].to_s.split(", ").map { |name| self.class.field(name) }.uniq
-      say("The draft in the shop still lacks #{lacking.any? ? lacking.to_sentence : 'something'}.", "Press #{READ_SHOP}. It says what a push adds.")
+      say("The draft in the shop still lacks #{lacking.any? ? lacking.to_sentence : 'something'}.", push_it)
     end
 
     def draft_differs(details)
@@ -244,10 +246,30 @@ module PlainWords
 
     # --- "Push & activate"
 
-    def chain_outdated(_) = say("Something changed after the click, so \"Push & activate\" stopped.", "Press #{READ_SHOP}")
-    def chain_out_of_time(_) = say("\"Push & activate\" took too long and stopped.", "Press #{READ_SHOP}")
-    def product_busy(_) = say("Something else was working on this product, so \"Push & activate\" stopped.", "Press #{READ_SHOP}")
-    def push_not_confirmed(_) = say("The app could not tell who confirmed this push, or the shop or the product changed. Nothing was sent.", "Press #{READ_SHOP}, then confirm again.")
+    def chain_outdated(_) = say("Something changed after the click, so \"Push & activate\" stopped.", click_again)
+    def chain_out_of_time(_) = say("\"Push & activate\" took too long and stopped.", click_again)
+
+    # Of any push, dry runs included: only the sentence of "Push & activate" names it.
+    def product_busy(details)
+      return say("Something else was working on this product, so \"Push & activate\" stopped.", click_again) if details.first.include?("Push & activate")
+      return say("Something else was working on this product, so nothing was read.", "Wait a minute, then press #{@c.again}") if details.first.include?("Nothing was read")
+
+      say("Something else was working on this product, so nothing was sent.", "Wait a minute. #{@c.again_and_write}")
+    end
+
+    def push_not_confirmed(details)
+      why = case details.first
+      when /is not an administrator/ then "The person who confirmed this is no longer an administrator"
+      when /the shop configured now|does not name the configured shop/ then "The app is connected to another shop now"
+      else "Something changed after this was confirmed"
+      end
+      # "Push & activate" may have sent its first part before.
+      said = "#{why}, so #{details.first.include?('Nothing was sent') ? 'nothing was sent' : 'the app stopped there'}."
+      return say(said, "An owner names the shop of the scheduled run under \"Settings\".") if details.first.start_with?("IMPORT_AUTOMATION_SHOP")
+
+      say(said, @c.again_and_write)
+    end
+
     def push_not_released(_) = say("Pushes from this page are switched off.", "An owner switches them on under \"Settings\".")
 
     # --- notes of a push
@@ -280,7 +302,7 @@ module PlainWords
       say("The shop does not have the studio#{" \"#{name}\"" if name} yet. It is created together with the product.")
     end
 
-    def warehouse_location_open(_) = say("It is not known where the goods are, so the warehouse location stays empty.")
+    def warehouse_location_open(_) = say("The app does not know where the goods are (in production, or in a warehouse), so it leaves this empty.")
 
     def translation_missing(details)
       languages = details.filter_map { |detail| detail[/The shop publishes "(.+?)"/, 1] }.map { |code| PreparedVersionLine::LANGUAGES.fetch(code, code) }
@@ -323,19 +345,26 @@ module PlainWords
       return say("The shop does not show this product as active.", "Look at it in Shopify.") if details.any? { |detail| detail.start_with?("status:") }
 
       fields = details.filter_map { |detail| detail[/\A(.+?): /, 1]&.then { |name| self.class.field(name) } }.uniq
-      say("After the push the shop still lacks #{fields.to_sentence.presence || 'something'}.", "Press #{READ_SHOP}")
+      say("After the push the shop still lacks #{fields.to_sentence.presence || 'something'}.", push_it)
     end
 
     def differs_after_write(details)
       stock, other = details.partition { |detail| detail.match?(/\A(?:variant\.)?stock \(/) }
       fields = other.map { |detail| self.class.field(detail[/\A(.+?)(?: \(.+?\))?(?:: | is not )/, 1] || "a value") }.uniq
       [
-        (say("The shop's stock of #{stock.filter_map { |detail| detail[/stock \((.*?)\)/, 1] }.uniq.to_sentence} is not the number the app wrote.", "Press #{READ_STOCK}") if stock.any?),
+        (say("The shop's stock of #{stock.filter_map { |detail| detail[/stock \((.*?)\)/, 1] }.uniq.to_sentence} is not the number the app wrote.", PlainWords.write_stock) if stock.any?),
         (say("The shop shows something else than this page for: #{fields.to_sentence}.", "Change it here or in Shopify.") if fields.any?)
       ].compact
     end
 
-    def stock_not_recorded(_) = say("The app cannot tell some variants of the shop's product apart, so it does not keep their stock.", "Give each variant its SKU in Shopify, then press #{READ_STOCK}")
+    # A variant is known again by the SKU the creating push sent (Stock::Mapping), which need not be the one of the page any more.
+    def stock_not_recorded(_)
+      link = @c.prepared&.shop_product
+      sent = link ? Stock::Mapping.creation_of(@c.prepared, link)&.variants.to_a.filter_map { |entry| entry["sku"].presence } : []
+      say("The app cannot tell some variants of the shop's product apart, so it does not keep their stock.",
+          "Give each variant in Shopify the SKU the app gave it#{" (#{PlainWords.quoted(sent)})" if sent.any?}, then press #{READ_STOCK}")
+    end
+
     def already_active(_) = say("Customers can see this product already.")
 
     def channels_pending(details)
@@ -345,7 +374,7 @@ module PlainWords
 
     # --- notes of keeping the stock
 
-    def plan_blocked(_) = say("Something is in the way of this product, so nothing is refilled. The app still lowers the stock where it has to.", "Press #{READ_SHOP}. It says what is in the way.")
+    def plan_blocked(_) = say("Something is in the way of this product, so nothing is refilled. The app still lowers the stock where it has to.", settle_first)
     def values_left(_) = say("This run only looks after the stock. Price, cost and discounts stay as they are.")
     # The form is there once the app knows which variant of the shop is which.
     def stock_not_taken_over(_)
@@ -358,26 +387,26 @@ module PlainWords
     def stock_not_at_location(details) = say("The shop keeps no stock of #{skus(details)} at its location, so nothing is written.", "Switch the location on for this variant in Shopify.")
 
     def refill_waits(details)
-      return say("#{skus(details)} should be refilled, but something is in the way of this product.", "Press #{READ_SHOP}. It says what is in the way.") if details.all? { |detail| detail.include?("something blocks the plan") }
+      return say("#{skus(details)} should be refilled, but something is in the way of this product.", settle_first) if details.all? { |detail| detail.include?("something blocks the plan") }
 
-      say("#{skus(details)} should be refilled, but the supplier's listing could not be read now.", "Press #{FETCH}, then press #{READ_STOCK}")
+      say("#{skus(details)} should be refilled, but the supplier's listing could not be read now.", "Press #{FETCH}. When it is done, come back. #{PlainWords.write_stock}")
     end
 
     def successor_proposed(details) = say("The stock of #{skus(details)} stays as it is, because the supplier may have listed this statue again.", "Decide that under \"A successor listing\".")
 
     def supplier_unknown(details)
-      say("The app does not know whether the supplier still has #{skus(details)}, so the stock stays as it is.", "Press #{FETCH}, then press #{READ_STOCK}")
+      say("The app does not know whether the supplier still has #{skus(details)}, so the stock stays as it is.", "Press #{FETCH}. When it is done, come back. #{PlainWords.write_stock}")
     end
 
     def price_kept(details) = say("The price of #{skus(details)} is higher in the shop than here. A price never goes down by itself, so it stays.")
     def discount_variant_missing(details) = say("The shop no longer has the variant #{skus(details)}, so its discount is not written.", "End the discount under \"Discounts\".")
-    def compare_at_in_shop(details) = say("#{skus(details)} already has a crossed-out price in the shop, so your discount does not start.", "Remove the crossed-out price in Shopify, then press #{READ_STOCK}")
+    def compare_at_in_shop(details) = say("#{skus(details)} already has a crossed-out price in the shop, so your discount does not start.", "Remove the crossed-out price in Shopify. #{PlainWords.write_stock}")
     def discount_not_below_price(details) = say("The discount of #{skus(details)} is not smaller than its price, so it is not written.", "Enter a smaller amount under \"Discounts\".")
 
     def discount_changed_in_shop(details)
       found = details.first.match(/wrote the price (?<price>\S+) and the compare-at price (?<regular>\S+),/)
-      todo = found && details.one? ? "Set them in Shopify to #{found[:price]} and #{found[:regular]} (crossed out) again, then press #{READ_STOCK}" : "Set them in Shopify as the app wrote them, then press #{READ_STOCK}"
-      say("Somebody changed the price or the crossed-out price of #{skus(details)} in the shop. The app does not overwrite that.", todo)
+      todo = found && details.one? ? "Set them in Shopify to #{found[:price]} and #{found[:regular]} (crossed out) again." : "Set them in Shopify as the app wrote them."
+      say("Somebody changed the price or the crossed-out price of #{skus(details)} in the shop. The app does not overwrite that.", "#{todo} #{PlainWords.write_stock}")
     end
 
     def still_in_instalment_plan(details)
@@ -385,7 +414,7 @@ module PlainWords
       say("The goods are in stock now, and the product is still in the instalment plan#{" #{names}" if names}.", "If it should not be there any more, take it out in Seal.")
     end
 
-    def stock_changed_meanwhile(details) = say("The shop's stock of #{skus(details)} changed while the app was working (maybe a sale), so nothing was written.", "Press #{READ_STOCK}")
+    def stock_changed_meanwhile(details) = say("The shop's stock of #{skus(details)} changed while the app was working (maybe a sale), so nothing was written.", PlainWords.write_stock)
 
     private
 
@@ -393,7 +422,13 @@ module PlainWords
     def say(says, todo = nil) = Sentence.new(says: says, todo: todo&.then { |text| text.end_with?(".") ? text : "#{text}." })
 
     def decide(says) = say(says, "Decide under \"What the shop has\": \"This is the product\" or \"Another statue\".")
-    def named(details) = details.filter_map { |detail| detail[/Variant "(.+?)" /m, 1] }.uniq
+    # The names before the words of the stored text: a name may have quotation marks of its own.
+    def named(details) = details.filter_map { |detail| detail[/Variant "(.+?)" (?:has no|gets no|is created|was not found)/m, 1] || detail[/Variant "(.+?)" /m, 1] }.uniq
+
+    # What a push adds. The dry run says it and sends nothing.
+    def push_it = PlainWords.look_and_write(READ_SHOP, WRITE_PRODUCT)
+    def click_again = "Press #{READ_SHOP}. If nothing is in the way, click \"Push & activate\" again."
+    def settle_first = "Press #{READ_SHOP}: it says what is in the way. When that is settled, come back to the stock. #{PlainWords.write_stock}"
     def variants(details) = named(details).then { |names| names.any? ? "#{PlainWords.quoted(names)} #{names.one? ? 'has' : 'have'}" : "A variant has" }
 
     # The SKUs before the first colon (Shopify::Maintenance).
@@ -403,12 +438,16 @@ module PlainWords
     def other(details) = details.first[/\A"(.*?)" \(/m, 1].then { |title| title ? "\"#{title}\" in the shop" : "Another product in the shop" }
 
     # A value a run can number, and one a person set, which only they change.
-    def own_value(what, place)
-      record = @c.prepared
-      locked = record && (what == "title" ? record.locked?("title") : record.variants.any? { |variant| variant.locked?("sku") })
+    def own_value(what, place, locked:)
       return "You set the #{what} yourself: change it #{place}." if locked
 
-      "Press \"Prepare again\": it then gets a #{what} of its own."
+      "#{@c.prepare.upcase_first}: it then gets a #{what} of its own."
+    end
+
+    # Whether the SKU the shop's product has is one a person set here, not another variant's.
+    def locked_sku?(details)
+      taken = details.filter_map { |detail| detail[/ has the SKU (.+?), and /m, 1] }.flat_map { |skus| skus.split(", ") }.map(&:downcase)
+      @c.prepared&.variants&.any? { |variant| variant.locked?("sku") && (taken.empty? || taken.include?(variant.sku.to_s.downcase)) }
     end
 
     def entry(kind, details)

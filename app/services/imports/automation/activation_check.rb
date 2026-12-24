@@ -30,6 +30,9 @@ module Imports
         preparation_due stock_unknown supplier_unknown stock_to_lower nothing_on_offer activation_error looked_at
       ].freeze
       ACTIVATE = "would_activate".freeze
+      # A push is offered only where the shop's product lacks something, so
+      # that a push alone would be no way out of a draft that lacks nothing.
+      SEE_AND_ACTIVATE = "Press \"Read the shop (dry run)\" to see whether something is missing. Then activate it yourself.".freeze
       # What each count says, in a few words, on the pages that show it.
       LABELS = {
         ACTIVATE => "would be activated", "attempted" => "tried once already", "on_hold" => "on hold", "not_ready" => "not ready",
@@ -85,23 +88,23 @@ module Imports
       # the run that asks, whose own drafts are never activated in it.
       def refusal(prepared, run: nil)
         return refuse("attempted", "The scheduled run already tried to activate it, and it tries only once. Activate it yourself.") if attempted?(prepared)
-        return refuse("on_hold", "The product is on hold. Release it first.") if prepared.held?
-        return refuse("not_ready", "The product is not ready. Look at \"What was found\".") if !prepared.ready? || prepared.eligibility != "eligible"
+        return refuse("on_hold", "The product is on hold. Press \"Release\".") if prepared.held?
+        return refuse("not_ready", PlainWords.not_ready(prepared).to_s) if !prepared.ready? || prepared.eligibility != "eligible"
         if (waiting = waiting_time(prepared, run))
           return waiting
         end
         if draft_in_doubt?(prepared)
-          return refuse("draft_in_doubt", "The scheduled run may not have created this draft completely. Look at it in the shop, then push it yourself.")
+          return refuse("draft_in_doubt", "The scheduled run may not have created this draft completely. #{SEE_AND_ACTIVATE}")
         end
         return refuse("person_at", "Somebody is working on this product. The scheduled run waits until they are done.") if Automation.person_at?(prepared, now: now)
-        return refuse("person_write_failed", "The last push somebody made failed. Read the shop and push it yourself.") if person_write_failed?(prepared)
+        return refuse("person_write_failed", "The last push somebody made failed. #{SEE_AND_ACTIVATE}") if person_write_failed?(prepared)
         return refuse("successor_open", "The supplier may have listed this statue again. Decide that under \"A successor listing\".") if successor_open?(prepared)
         if (step = preparation_due(prepared))
           return refuse("preparation_due", "It has to be prepared again first (#{PlainWords.step(step)}). The scheduled run does that by itself.")
         end
         stock = stock_refusal(prepared)
         return stock if stock
-        return refuse("activation_error", "An error stopped the scheduled run at this draft today. It tries again on the next working day of the shop.") if errored?(prepared)
+        return refuse("activation_error", "An error stopped the scheduled run at this draft today. It tries again tomorrow.") if errored?(prepared)
         return refuse("looked_at", "Reading the draft found something the app cannot settle. Look at it under \"Shop\".") if looked_at?(prepared)
 
         nil
@@ -205,7 +208,7 @@ module Imports
           return refuse("supplier_unknown", "The app does not know whether the supplier still has a variant. It reads the listing again by itself.")
         end
         if rows.any? { |row| row.decision&.lowers?(row.available) }
-          return refuse("stock_to_lower", "The shop offers more of a variant than there is. Press \"Check stock and prices (dry run)\" to lower it.")
+          return refuse("stock_to_lower", "The shop offers more of a variant than there is. #{PlainWords.write_stock}")
         end
         return nil if rows.any? { |row| row.available.positive? }
 

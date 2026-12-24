@@ -162,7 +162,7 @@ module Admin
     def record_purchase
       variant = shop_variant or return back(alert: "That variant does not belong to this product. Load the page again.")
       recorded = decisions.record_purchase(variant, quantity: text_param(:quantity), purchased_on: text_param(:purchased_on), reference: text_param(:reference))
-      back notice: recorded ? "Purchase saved. Press \"Check stock and prices (dry run)\" to see what it changes in the shop." : "That purchase was saved already."
+      back notice: recorded ? "Purchase saved. The shop does not have it yet. #{PlainWords.write_stock}" : "That purchase was saved already."
     end
 
     def void_purchase
@@ -170,7 +170,7 @@ module Admin
       return back(alert: "That purchase does not belong to this product. Load the page again.") unless purchase
 
       changed = decisions.void_purchase(purchase)
-      back notice: changed ? "The purchase no longer counts. It stays in the list." : "That purchase was taken out before. Nothing was changed."
+      back notice: changed ? "The purchase no longer counts. It stays in the list. #{PlainWords.write_stock}" : "That purchase was taken out before. Nothing was changed."
     end
 
     # The stock of a product the shop had becomes the import's (owner,
@@ -179,7 +179,7 @@ module Admin
     def take_over
       ids = @prepared.shop_variants.map { |variant| variant.id.to_s }
       decisions.take_over_stock(keyed(:units, ids), seen: keyed(:seen, ids))
-      back notice: "The app keeps the stock from now on. Press \"Check stock and prices (dry run)\" to see what it would change."
+      back notice: "The app keeps the stock from now on. #{PlainWords.write_stock}"
     end
 
     # A fixed amount off a variant's price (owner, 2026-12-10). Nothing is
@@ -187,7 +187,7 @@ module Admin
     def set_discount
       variant = shop_variant or return back(alert: "That variant does not belong to this product. Load the page again.")
       changed = decisions.set_discount(variant, amount: text_param(:amount).to_s, ends_on: text_param(:ends_on))
-      back notice: changed ? "Discount saved. It is not in the shop yet: press \"Check stock and prices (dry run)\"." : "Nothing was changed."
+      back notice: changed ? "Discount saved. It is not in the shop yet. #{PlainWords.write_stock}" : "Nothing was changed."
     end
 
     def end_discount
@@ -196,7 +196,7 @@ module Admin
       return back(notice: "There is no discount to end.") unless changed
 
       ended = variant.discounts.last
-      back notice: ended.closed? ? "Discount ended. It was never in the shop." : "Discount ended. The shop still shows it: press \"Check stock and prices (dry run)\" to put the regular price back."
+      back notice: ended.closed? ? "Discount ended. It was never in the shop." : "Discount ended. The shop still shows it. #{PlainWords.write_stock}"
     end
 
     private

@@ -50,7 +50,7 @@ module Imports
       # What each count says, in a few words, on the pages that show it.
       LABELS = {
         "lowers" => "would be lowered", "raises" => "would be raised", "person_at" => "somebody is working on it", "stock_in_doubt" => "the stock may be wrong",
-        "restless" => "changed #{PER_PRODUCT} times today", "stock_error" => "an error today", "looked_at" => "waits for you", "supplier_refused" => "the supplier's page refused the app"
+        "restless" => "tried #{PER_PRODUCT} times today", "stock_error" => "an error today", "looked_at" => "waits for you", "supplier_refused" => "the supplier's page refused the app"
       }.freeze
       LOWERS = "lowers".freeze
       RAISES = "raises".freeze
@@ -113,8 +113,8 @@ module Imports
         if in_doubt?(prepared)
           return refuse("stock_in_doubt", "The scheduled run may have written a wrong stock. Press \"Check stock and prices (dry run)\": the app then shows the real numbers.")
         end
-        return refuse("restless", "The scheduled run wrote this stock #{PER_PRODUCT} times today, and something keeps changing it back. Look at the product's stock in Shopify.") if restless?(prepared)
-        return refuse("stock_error", "An error stopped the scheduled run at this stock today. It tries again on the next working day of the shop.") if errored?(prepared)
+        return refuse("restless", "The scheduled run set out to write this stock #{PER_PRODUCT} times today and goes on tomorrow. Look at the product's stock in Shopify: something may be changing it back.") if restless?(prepared)
+        return refuse("stock_error", "An error stopped the scheduled run at this stock today. It tries again tomorrow.") if errored?(prepared)
         return refuse("looked_at", "Reading the stock found something the app cannot settle. Look at it under \"Shop\".") if looked_at?(prepared, item)
         return refuse("supplier_refused", "The stock should be refilled, but the supplier's page refused the app. It waits for the next successful synchronisation.") if refused?(item)
 
@@ -243,7 +243,7 @@ module Imports
         return refuse("nothing_to_send", "The shop's stock is right. There is nothing to do.") unless Shopify::Preview.sends?(preview)
 
         other = preview.steps_after_readings.reject { |step| step["name"] == "stock" && step["status"] == "planned" }
-        return refuse("not_stock_alone", "More than the stock would change. Check it yourself with \"Check stock and prices (dry run)\".") if other.any?
+        return refuse("not_stock_alone", "More than the stock would change, and the scheduled run writes only the stock. #{PlainWords.write_stock}") if other.any?
 
         lacking = preview.notes.reject { |problem| NOTES_THAT_PASS.include?(problem["code"]) }
         refuse("notes_wait", "Something should be looked at first: #{Automation.in_words(lacking)}. Look under \"Shop\".") if lacking.any?

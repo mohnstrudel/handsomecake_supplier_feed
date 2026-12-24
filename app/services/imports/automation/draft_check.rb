@@ -148,7 +148,7 @@ module Imports
       # has it by now (#verdicts); without one it is read from the database.
       # known: what such a walk read of all its products at once.
       def refusal(prepared, preview, gate: nil, known: nil)
-        return refuse("not_ready", "The product is not ready, or it is on hold. Look at \"What was found\".") unless offered?(prepared)
+        return refuse("not_ready", PlainWords.not_ready(prepared).to_s) unless offered?(prepared)
         return refuse(WAITED_OUT, waited_out(prepared, preview, known)) if waited_out?(prepared)
 
         other_refusal(prepared, preview, known) || distance_refusal(prepared, gate)
@@ -319,7 +319,7 @@ module Imports
         return refuse("not_a_creation", "The last dry run would not create it. Read the shop again.") unless preview.action == "create" && creates
 
         open = preview.steps_after_readings.reject { |step| step["status"] == "planned" }
-        return refuse("step_not_planned", "The last dry run could not find out everything it needs (#{open.map { |step| step['name'].tr('_', ' ') }.join(', ')}). Read the shop again.") if open.any?
+        return refuse("step_not_planned", "The last check of the shop was incomplete. Press \"Read the shop (dry run)\".") if open.any?
 
         lacking = preview.notes.reject { |problem| NOTES_THAT_PASS.include?(problem["code"]) }
         refuse("draft_would_lack", "The draft would not be complete: #{Automation.in_words(lacking)}. Look at it and push it yourself.") if lacking.any?

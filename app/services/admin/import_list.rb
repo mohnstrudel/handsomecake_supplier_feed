@@ -53,7 +53,7 @@ module Admin
     # The prepared products the filters leave, newest change first.
     def scope
       conditions(PreparedProduct.all).then { |scope| @state ? scope.where(state: @state) : scope }
-                                     .includes(:franchise, :variants, :sources).order(updated_at: :desc, id: :desc)
+                                     .includes(:franchise, :sources, variants: :supplier_variant).order(updated_at: :desc, id: :desc)
     end
 
     # { state => count } of what every other filter that is set leaves: the

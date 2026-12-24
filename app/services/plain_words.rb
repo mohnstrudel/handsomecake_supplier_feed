@@ -39,6 +39,11 @@ module PlainWords
   READ_STOCK = "\"Check stock and prices (dry run)\"".freeze
   READ_DRAFT = "\"Check the draft for activation (dry run)\"".freeze
   FINISH = "\"Finish review\"".freeze
+  PREPARE = "\"Prepare again\"".freeze
+  # What a good dry run offers: the only thing on the page that changes the shop.
+  WRITE_STOCK = "\"Write the stock and prices…\"".freeze
+  WRITE_PRODUCT = "\"Push into the shop…\"".freeze
+  WRITE_DRAFT = "\"Activate the draft…\"".freeze
   FETCH = "\"Re-fetch details\" on the tab \"Supplier data\"".freeze
 
   # The parts of the preparation (Imports::Pipeline::STEP_NAMES) in words.
@@ -52,6 +57,22 @@ module PlainWords
   module_function
 
   def step(name) = STEPS.fetch(name.to_s) { name.to_s.tr("_", " ") }
+
+  # How something gets into the shop: the dry run (read) only looks, and
+  # what ends a wait is the write it then offers. Where pushes are switched
+  # off there is no such button, and the page says so.
+  def look_and_write(read, write)
+    return "Press #{read}." unless FeedSettings.shopify_admin_push_enabled?
+
+    "Press #{read}. If it finds something to write, press #{write} and confirm."
+  end
+
+  # The stock, the prices and the discounts.
+  def write_stock = look_and_write(READ_STOCK, WRITE_STOCK)
+
+  # Why a product is not ready, and what to do about it, as a sentence:
+  # from the product as it is now, not from when it was noted.
+  def not_ready(prepared) = Context.new(prepared: prepared).not_ready
 
   # "A", "B" and "C": names as the page shows them.
   def quoted(names)

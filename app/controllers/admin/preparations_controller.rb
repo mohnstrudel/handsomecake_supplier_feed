@@ -13,7 +13,7 @@ module Admin
       }
     ].freeze
     VARIANT_FIELDS = [ *Imports::CorrectionForm::VARIANT_TEXT.map(&:to_sym), :scale, :price_eur, :manual_shipping_cost_eur ].freeze
-    READING_SHOP = "The app now reads the shop. This is a dry run: nothing is written.".freeze
+    READING_SHOP = "The app is now looking at the shop. Nothing there will change.".freeze
 
     before_action :set_product
     before_action :set_prepared, except: :create
@@ -30,7 +30,9 @@ module Admin
       return @head = ProductHead.new(@product, prepared: nil) unless @prepared
 
       @steps = @prepared.steps.to_a
-      @variants = @prepared.variants.includes(:supplier_variant).to_a
+      # Through the association, so that the sentences about the variants (PlainWords) read them once.
+      ActiveRecord::Associations::Preloader.new(records: [ @prepared ], associations: { variants: :supplier_variant }).call
+      @variants = @prepared.variants.to_a
       # What the supplier's page states about shipping, beside the shipping cost a person enters.
       @shipping_stated = Array(@prepared.supplier_product&.source_values&.dig("shipping_costs"))
       # The labels the description explains (#117): the letters the active variants hold, and their set.
