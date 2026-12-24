@@ -156,6 +156,10 @@ module Admin
     # works out from (OlderProducts::TakeIns).
     def still_listed = groups(comparison.ids("still_listed"))
 
+    # { the shop's ID of a variant => its row }, of those among them that the
+    # shop sells without stock: for a remark beside a take-over (#51).
+    def selling_without_stock(ids) = items.selling_without_stock.where(shopify_variant_id: ids).index_by(&:shopify_variant_id)
+
     # Every variant of the reading, whatever the filters: what the stock file
     # and the check after its import are worked out from (InventoryFiles).
     def variants

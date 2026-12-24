@@ -1,0 +1,46 @@
+<%# locals: (row:, export:, without_stock:) -%>
+<%# One product that was taken in (OlderProducts::TakeOvers::Row), with a line per variant. Where it can be ticked, its fields are those of the page's one form: the
+    tick, the signature of what is shown here, and the owner's own units of each variant. -%>
+<%
+  number = row.number
+  in_shop = Shopify::Overview.admin_url(row.id)
+  page = prepared_product_path(row.prepared)
+%>
+<li class="space-y-2 px-4 py-3 text-sm text-ink" data-product="<%= number %>">
+  <div class="flex items-start gap-3">
+    <% if row.ready? %>
+      <%= hidden_field_tag "seen[#{number}]", row.signature, id: nil %>
+      <%= check_box_tag "take[#{number}]", "1", false, id: "take_#{number}", class: "mt-1 shrink-0", data: { ticks_target: "one" }, aria: { label: "Tick #{row.title}" } %>
+    <% end %>
+    <div class="min-w-0 flex-1">
+      <p><span class="font-semibold"><%= in_shop ? external_link(row.title, in_shop, class: "rounded underline-offset-2 hover:underline") : row.title %></span>
+        <% if row.urgent? %><%= badge "on offer without a supplier", :warn %><% end %>
+        <% if page %><%= link_to "Open its page", "#{page}#shop", class: "text-xs underline" %><% end %></p>
+      <% unless row.ready? %><p class="text-muted" data-cell="not-ready">The shop's numbers have to be read first.</p><% end %>
+    </div>
+  </div>
+  <ul class="space-y-3 border-l-2 border-line pl-3 sm:ml-8" aria-label="Variants of <%= row.title %>">
+    <% row.lines.each do |line| %>
+      <li class="space-y-1" data-variant="<%= line.id %>">
+        <p class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="font-mono text-xs font-medium wrap-anywhere"><%= line.row.sku %></span>
+          <span data-cell="shop">the shop has <span class="font-semibold tabular-nums"><%= line.available || "?" %></span><% if line.variant.shop_read_at %>, read <%= timestamp(line.variant.shop_read_at) %><% end %></span>
+          <% if row.ready? %>
+            <%= label_tag "units_#{line.id}", "your own units", class: "text-xs font-semibold text-muted" %>
+            <%= number_field_tag "units[#{number}][#{line.id}]", line.proposal, min: 0, max: 9999, step: 1, id: "units_#{line.id}", class: "field field-sm w-20" %>
+          <% end %>
+        </p>
+        <p class="text-xs text-muted" data-cell="supplier">Supplier: <%= Admin::StockHelper::SUPPLIER_KINDS.fetch(line.row.supplier.kind) %>. <%= line.row.supplier.detail %></p>
+        <% unless line.available.nil? %>
+          <p data-cell="outcome">With 0 own units: <%= take_over_outcome_text(line) %>. With 1 or more: the shop offers exactly these.</p>
+        <% end %>
+        <p class="text-xs text-muted" data-cell="basis"><%= take_over_basis_text(line, export) %></p>
+        <% if line.more_than_shop? %><p class="note note-review" data-cell="more">StoreMate shows <%= pluralize(line.proposal, "free unit") %>, and the shop offers <%= line.available %>. One may have been sold since the export was made. Check it in StoreMate before you take this over.</p><% end %>
+        <% if (warning = take_over_export_warning(line.holding)) %><p class="note note-review"><%= warning %></p><% end %>
+        <% item = without_stock[line.variant.shopify_variant_id] %>
+        <% if item&.continues? %><p class="note note-review" data-cell="sells-on">The shop sells this variant also at 0. The stock rule does not stop that: change it in Shopify.</p><% end %>
+        <% if item && !item.tracked %><p class="note note-review" data-cell="untracked">Shopify does not count this variant's stock, so the stock rule has no effect. Switch it on in Shopify first.</p><% end %>
+      </li>
+    <% end %>
+  </ul>
+</li>

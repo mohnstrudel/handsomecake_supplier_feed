@@ -182,6 +182,16 @@ module Admin
       back notice: "The app keeps the stock from now on. #{PlainWords.write_stock}"
     end
 
+    # The undo of a take-over (#51): the shop gets back what it had less what
+    # was sold since. A maintenance run writes it, nothing here does.
+    def give_back
+      changed = decisions.give_stock_back
+      return back(notice: "Nothing was changed: the app keeps no stock of this product, or it is being given back already.") unless changed
+      return back(notice: "The stock is the shop's again. The app had changed nothing of it, so nothing is written.") if @prepared.shop_variants.reload.none?(&:managed?)
+
+      back notice: "The stock is being given back. The shop does not have the numbers yet. #{PlainWords.write_stock}"
+    end
+
     # A fixed amount off a variant's price (owner, 2026-12-10). Nothing is
     # sent: a confirmed dry run of keeping the stock and prices writes it.
     def set_discount

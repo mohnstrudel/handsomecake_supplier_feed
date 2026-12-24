@@ -87,9 +87,10 @@ RSpec.describe "Admin shop inventory: taking older products in for their stock",
     expect(ShopProduct.sole).to have_attributes(shopify_product_id: older_id("yagami"), linked_by: "anna@example.com")
     expect(shop.mutations).to be_empty
     open_page(stage: "taken_in")
+    expect(html.css("#taken-in a").pluck("href")).to include(admin_shop_inventory_take_overs_path)
     expect(row("yagami").at_css("input")).to be_nil
     expect(row("yagami").at_css("a[href$='#shop']").text).to eq("Take its stock over")
-    expect(html.at_css("#after-take-over").text.squish).to include("more than 2 on offer is cut to 2", "Units that are sold are not filled up again.")
+    expect(html.at_css("#after-take-over").text.squish).to include("more than 2 on offer is cut to 2", "Once all of them are sold, the app fills them up again")
     expect(main).not_to include("no longer in the comparison")
     open_page
     expect(row("yagami")).to be_nil
@@ -210,10 +211,10 @@ RSpec.describe "Admin shop inventory: taking older products in for their stock",
       Shopify::ReferenceSync.call(client: shopify_client)
       Shopify::Push.new(by: "owner@example.com", client: shopify_client, seal: Seal::Client.new(token: nil), maintain: true).call(@prepared.reload)
       get admin_product_preparation_path(@prepared.supplier_product)
-      expect(main).to include("This product was taken in for its stock only, so nothing is refilled. The app lowers the stock where it has to. There is nothing to do.")
+      expect(main).not_to include("so nothing is refilled")
       expect(main).not_to include("Something is in the way of this product")
       expect(html.css("input[type='submit']").pluck("value")).to include("Take the stock over")
-      expect(html.at_css("#after-take-over").text.squish).to include("more than 2 on offer is cut to 2", "Units that are sold are not filled up again.")
+      expect(html.at_css("#after-take-over").text.squish).to include("more than 2 on offer is cut to 2", "Once all of them are sold, the app fills them up again")
       expect(html.at_css("#discounts").text).to include("Take the stock over first; then a discount can be entered.")
       expect(html.css("#discounts form")).to be_empty
     end

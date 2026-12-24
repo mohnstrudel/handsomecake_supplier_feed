@@ -138,7 +138,9 @@ RSpec.describe "The forms of a product's page", type: :request do
     ],
     [ "patch", "/admin/products/:id/preparation/version_lines/unlock?label=A", %w[_method], nil ],
     # 43, new with #121: "Main or side" of this product alone, "Save". A form of its own beside the franchise; row 5 is as it was.
-    [ "patch", "/admin/products/:id/preparation/standing", %w[_method commit standing], nil ]
+    [ "patch", "/admin/products/:id/preparation/standing", %w[_method commit standing], nil ],
+    # 44, new with #51: "Give the stock back", the undo of a take-over.
+    [ "post", "/admin/products/:id/shop/give_back", [], "Give the stock back to the shop? The stock rule no longer applies to this product." ]
   ].freeze
 
   before do
@@ -510,7 +512,7 @@ RSpec.describe "The forms of a product's page", type: :request do
       expect(buttons_in("#shop", without: "#stock")).to match_array(own)
       expect(buttons_in("#stock", without: "#discounts")).to match_array(
         variant.purchases.map { |purchase| [ "Void", "delete", "#{shop_path(had, 'purchases')}/#{purchase.id}", nil ] } +
-        [ [ "Record the purchase", "post", shop_path(had, "purchases"), nil ] ]
+        [ [ "Record the purchase", "post", shop_path(had, "purchases"), nil ], [ "Give the stock back", "post", shop_path(had, "give_back"), nil ] ]
       )
       expect(buttons_in("#discounts")).to contain_exactly(
         [ "Save the discount", "post", shop_path(had, "discount"), nil ], [ "End the discount", "delete", shop_path(had, "discount"), nil ]
@@ -601,7 +603,7 @@ RSpec.describe "The forms of a product's page", type: :request do
       read_shop(had, maintain: "1")
       taken_over(had)
       before, during = while_the_shop_is_read(had, "#shop")
-      labels += [ "Void", "Record the purchase", "End the discount" ]
+      labels += [ "Void", "Record the purchase", "Give the stock back", "End the discount" ]
       expect(before).to eq(labels.index_with(false))
       expect(during).to eq(labels.index_with(true))
 

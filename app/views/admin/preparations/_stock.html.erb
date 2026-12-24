@@ -34,6 +34,7 @@
                 <td role="cell" data-label="The rule" class="text-sm"><%= stock_rule_text(row) %></td>
                 <td role="cell" data-label="Managed" class="text-sm">
                   <% if variant.managed? %>by the import since <%= timestamp(variant.managed_since) %><span class="block wrap-anywhere text-muted"><%= variant.managed_by %></span>
+                    <% if variant.giving_back? %><span class="block wrap-anywhere text-review-ink">given back <%= timestamp(variant.giving_back_since) %> by <%= variant.giving_back_by %>, not written yet</span><% end %>
                   <% else %><span class="text-muted">the shop's stock</span>
                   <% end %>
                 </td>
@@ -84,6 +85,23 @@
           <p class="mt-1 text-xs text-muted">Press "Check stock and prices (dry run)" first. The app needs the shop's numbers of the last <%= Shopify::Preview::MAX_AGE.in_minutes.to_i %> minutes.</p>
         <% end %>
       </div>
+    <% end %>
+
+    <% if (kept = shop.give_back_rows).any? %>
+      <%# The undo of a take-over (#51): what the next run would put back, per variant, as the database knows it now. %>
+      <details class="disclosure border-t border-line px-5 py-4" id="give-back">
+        <summary><%= icon("chevron-right") %>Give the stock back</summary>
+        <div class="mt-2 space-y-2 text-sm text-ink">
+          <p>Use this if the take-over was wrong. The app then stops keeping this product's stock.</p>
+          <ul class="space-y-1">
+            <% kept.each do |row| %><li><span class="font-mono text-xs font-medium wrap-anywhere"><%= row.sku %></span>: <%= give_back_text(row.variant) %></li><% end %>
+          </ul>
+          <p class="text-muted">What is written: this one number per variant, by the next run of keeping the stock. It is what the shop had at the take-over, less what was sold since. A sale until then is counted.
+            What is not written: the price, a discount, and anything else of the product. The link to the listing stays, and so does the list of what the app did. The own units entered at the take-over no longer count.</p>
+          <%= button_to "Give the stock back", give_back_admin_product_shop_path(@product), class: "btn btn-secondary btn-sm", disabled: shop.busy?,
+                form: { data: { turbo_confirm: "Give the stock back to the shop? The stock rule no longer applies to this product." } } %>
+        </div>
+      </details>
     <% end %>
   </div>
 

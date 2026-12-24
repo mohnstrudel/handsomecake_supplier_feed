@@ -39,6 +39,18 @@ module Admin
       safe_join([ what, why ])
     end
 
+    # What giving a variant's stock back would put into the shop, from what the shop last stated.
+    def give_back_text(variant)
+      had = variant.had_at_take_over
+      return "the app does not know what the shop had before" if had.nil?
+      return "the app changed nothing, so nothing is written" if variant.offered == had
+
+      back = Stock::Policy.put_back(had: had, offered: variant.offered, available: variant.shop_available)
+      return "the shop had #{had} at the take-over; its number now is not known yet" if back.leaves?
+
+      "the shop had #{had} at the take-over, #{back.sold} sold since: #{back.write?(variant.shop_available) ? "#{variant.shop_available} → #{back.target}" : "#{back.target} stays"}"
+    end
+
     # --- StoreMate's export (docs/SHOPIFY.md, "StoreMate's export") ---
 
     STOREMATE_STATES = {
