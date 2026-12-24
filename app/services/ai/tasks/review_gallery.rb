@@ -174,27 +174,28 @@ module Ai
       def held_back?(stored) = stored.status != "approved"
 
       # Whether the file is asked for. An approved image: unless its file is
-      # the one the last download delivered, the verdict names the origin's
-      # hash (so that other bytes of it will be recognised by the steps
-      # that show it) and a review of the present model, prompt and rules
-      # has it. A verdict that holds the image back: where such a review
-      # has its file, only where an answer could prove another picture,
-      # which takes the hash the origin stated for the reviewed file and a
-      # last download that delivered other bytes; where none has, to have
-      # the reviewed file judged again, unless nothing could tell that the
-      # file is the reviewed one (no hash of the origin, and other bytes at
-      # the last download).
+      # the one the last download delivered and the verdict names the
+      # origin's hash, so that other bytes of it will be recognised by the
+      # steps that show it. A verdict that holds the image back: where a
+      # review of the present model, prompt and rules has its file, only
+      # where an answer could prove another picture, which takes the hash
+      # the origin stated for the reviewed file and a last download that
+      # delivered other bytes; where none has, to have the reviewed file
+      # judged again, unless nothing could tell that the file is the
+      # reviewed one (no hash of the origin, and other bytes at the last
+      # download).
       def fetch?(stored, image)
         named = stored.sha256.present? && stored.origin_hash.present?
         last = stored.sha256.present? && image.sha256 == stored.sha256
-        judged = stored.sha256.present? && reviews.exists?(sha256: stored.sha256)
-        return !(named && last && judged) unless held_back?(stored)
+        return !(named && last) unless held_back?(stored)
 
-        judged ? named && !last : named || last
+        reviews.exists?(sha256: stored.sha256) ? named && !last : named || last
       end
 
       # Without a download: what holds the image back stands as it is; an
-      # approved image has the verdict the present review of its file gives.
+      # approved image has the verdict the present review of its file
+      # gives, and where there is none (nil) its file is fetched after all,
+      # to be judged.
       def served(image, stored)
         held_back?(stored) ? kept(image, stored) : known_verdict(image, stored.sha256)
       end

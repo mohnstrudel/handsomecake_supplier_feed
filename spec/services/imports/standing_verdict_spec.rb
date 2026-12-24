@@ -161,6 +161,8 @@ RSpec.describe "A verdict the product has of an image" do
               wanted = !was[:held_back] || hash
               expect(asked_for?(factory, first)).to be(wanted) if fetched
               expect(notes(prepared).include?("images_not_fetched")).to be(!fetched && wanted)
+              # The step counts what the review found, as before: a person's decision is not the review's exclusion.
+              expect(notes(prepared).include?("images_excluded")).to be(Array(was[:answer]).first == "excluded")
             end
           end
         end
@@ -181,6 +183,19 @@ RSpec.describe "A verdict the product has of an image" do
       expect(row_of(prepared, first)).to have_attributes(status: "approved", reasons: [], sha256: sha("bytes of image #{first.id}"))
     end
 
+    it "is such an image also where an earlier download left its hash on the listing's row" do
+      listing = supplier_listing(supplier: supplier, images: 2, original_title: "Elden Ring Messmer Statue", studio: "Dragon Studio")
+      first = listing.images.first
+      first.update_columns(sha256: sha("bytes of image #{first.id}"), sha256_at: Time.current)
+      model_says("approved")
+      prepared = prepare(listing, workspaces: workspaces(failures: { first.id => Http::RequestFailedError.new("timeout", url: first.original_url) })).prepared
+      expect(row_of(prepared, first)).to have_attributes(status: "manual_review", reasons: %w[download_failed], sha256: first.sha256)
+
+      prepare(prepared.reload, force: %w[image_review])
+
+      expect(row_of(prepared, first)).to have_attributes(status: "approved", reasons: [])
+    end
+
     it "except where a person left that image out: their word stands until the image is at another address" do
       listing = supplier_listing(supplier: supplier, images: 2, original_title: "Elden Ring Messmer Statue", studio: "Dragon Studio")
       first = listing.images.first
@@ -195,6 +210,20 @@ RSpec.describe "A verdict the product has of an image" do
       first.update_columns(original_url: first.original_url.sub("?", "-again?"))
       prepare(PreparedProduct.find(prepared.id))
       expect(row_of(prepared, first)).to have_attributes(status: "approved", decision: nil, reviewed_url: first.original_url)
+    end
+  end
+
+  describe "a file that holds the image back" do
+    it "is not asked for where the last download delivered the reviewed bytes and the present review has it: nothing could be learnt" do
+      prepared, first, second = product_with(stored.fetch("possibly of a minor"), hash: true)
+      before = kept(row_of(prepared, first))
+      factory = workspaces(origins: { first.id => %("another-origin"), second.id => %("origin-#{second.id}") })
+
+      prepare(prepared, workspaces: factory, force: %w[image_review])
+
+      expect(asked_for?(factory, first)).to be(false)
+      expect(asked_for?(factory, second)).to be(false)
+      expect(kept(row_of(prepared, first))).to eq(before)
     end
   end
 
