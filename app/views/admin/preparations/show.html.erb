@@ -76,7 +76,7 @@
             <% prepared.sources.each do |source| %>
               <li class="flex items-center gap-2 px-4 py-2">
                 <%= badge source.role, (source.primary? ? :good : :neutral) %>
-                <%= link_to "Product #{source.product_id}", admin_product_path(source.product_id), class: "font-medium text-primary hover:underline" %>
+                <%= link_to "Product #{source.product_id}", admin_product_path(source.product_id), class: "flex-none font-medium text-primary hover:underline" %>
                 <span class="truncate text-xs text-muted"><%= source.source_url %></span>
               </li>
             <% end %>

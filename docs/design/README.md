@@ -1,40 +1,59 @@
 # The look of the admin interface
 
 What the admin interface looks like, where each part of that look lives, and
-how to change it. The redesign is ticket #77, built in four pull requests:
-the foundation, the dashboard, the lists, and the product page (its head
-and the work area of "Prepared data" in PR 4a; the sections "Shop", the
-stock and a successor listing in PR 4b).
+how to change it. The look is called "Docket" (#111): the docket that
+travels with a parcel through a workshop. Tiles lie on a warm ground with one
+soft shadow, buttons can be pressed, words of state are pills, headings and
+figures are set narrow, and a strip of masking tape lies on what waits for a
+person.
 
-## The mockups
+#111 is built in five pull requests, and this file says what is there:
+
+| Step | Brings |
+| --- | --- |
+| 1, the foundation | the colours and the three grounds, the fonts, the components, the frame, the sign-in page. Every page wears the new look in the arrangement #77 gave it |
+| 2 | the dashboard's new arrangement |
+| 3 | the lists' |
+| 4 | the product page's |
+| 5 | the further pages, and the end of the bridge for `zinc` |
+
+The stylesheet has one file per area (`components/base`, `frame`,
+`dashboard`, `lists`, `product`, `rest`), so that the steps do not touch one
+another's files. What more than one area uses belongs in `base`.
+
+## The preview and the mockups
 
 | File | Shows | Used for |
 | --- | --- | --- |
-| `dashboard.png` | the dashboard the owner asked for | the frame (sidebar, logo, profile), the type, the primary button, the shape of a card; and the dashboard itself ("The dashboard" below says where the page differs from it, and why) |
-| `product.png` | the page of one product | the same, and the product page of PR 4 |
+| `docket.html` | the preview the owner chose: the dashboard, Shop import and a product, on the three grounds, with everything in it made up. Open it from the disk; the app does not serve it. Its fonts are the app's own files | the direction of every step of #111 |
+| `dashboard.png`, `product.png` | the owner's two mockups for #77 | how the pages of #77 are arranged; their colours and type are history |
 
-They are the direction, not a specification to the pixel: where a mockup
+They are the direction, not a specification to the pixel: where a preview
 shows something a rule of `AGENTS.md` forbids (a product picture that is not
-approved, a name the app does not have), the rule holds.
+approved, a name the app does not have), the rule holds. The preview's
+drawings are its own, made of simple shapes; its products, numbers and
+people do not exist, and none may be replaced by a real one.
 
 ## Where to change what
 
 | To change | Edit | Then |
 | --- | --- | --- |
-| a colour, a radius, the shadow, the font's name, the sidebar's width | `app/assets/tailwind/tokens.css` | `spec/assets/design_tokens_spec.rb` holds the ten colours of the brief and every contrast |
-| the font file | `app/assets/fonts/`, the `@font-face` in `base.css`, the two `preload_link_tag`s of the layouts, `LICENSES.md` | the checksum in `spec/assets/stylesheet_build_spec.rb` |
+| a colour, a radius, the shadow, a font's name, the rail's width | `app/assets/tailwind/tokens.css` | `spec/assets/design_tokens_spec.rb` holds the colours the owner chose and computes every contrast on each ground |
+| a colour of one ground, or a further ground | the six colours in `tokens.css` (`body[data-ground="…"]`) and the sample; for a further one `AdminUser::GROUNDS`, the check constraint `admin_users_ground_known` and `Admin::NavigationHelper::GROUND_SAMPLES` ("The ground" below) | `design_tokens_spec.rb`, `spec/requests/admin/grounds_spec.rb` |
+| a font file | `app/assets/fonts/`, its `@font-face` in `base.css`, the `preload_link_tag`s of the two layouts, `LICENSES.md` | the checksums in `spec/assets/stylesheet_build_spec.rb` |
 | an icon | `Admin::IconHelper::ICONS` (`app/helpers/admin/icon_helper.rb`): the inner shapes of the icon's SVG, under its name | `LICENSES.md` if the source changes |
 | the logo | `app/assets/images/logo.svg`: the grid of letters in its comment, then the rectangles (below) | `spec/assets/logo_spec.rb` compares the two |
-| an entry of the sidebar, its order, its icon, what it marks | `Admin::NavigationHelper::ENTRIES` (`app/helpers/admin/navigation_helper.rb`) | `spec/helpers/admin/navigation_helper_spec.rb`, and `ENTRIES` and `PAGES` of `spec/requests/admin/frame_spec.rb` |
-| a button, a badge, a card, a field, the flash | `app/assets/tailwind/components.css` | nothing: views name the class |
+| an entry of the rail, its order, its icon, what it marks; an entry of the bar of a narrow screen | `Admin::NavigationHelper::ENTRIES`, `BAR` (`app/helpers/admin/navigation_helper.rb`) | `spec/helpers/admin/navigation_helper_spec.rb`, and `ENTRIES` and `PAGES` of `spec/requests/admin/frame_spec.rb` |
+| a button, a badge, a card, a field, the tape, the flash | `app/assets/tailwind/components/base.css` | `spec/assets/stylesheet_build_spec.rb`; views name the class |
+| where the tape lies | the helper that decides it ("Tape" below) | its spec |
 | a part of the dashboard | its partial under `app/views/admin/dashboard/`; a wording in `Admin::DashboardHelper`; a number in its reader ("The dashboard" below) | `spec/requests/admin/dashboard_spec.rb` |
 | the chart of the model cost | `Admin::ChartHelper` (the geometry), `admin/dashboard/_cost_chart` (the drawing), the `chart-*` classes, `chart_controller.js` | `spec/helpers/admin/chart_helper_spec.rb`, `spec/javascript/chart_controller_source_spec.rb` |
 | how a day or a time is written | `Admin::UiHelper::DAY` (a day the server writes), `local_time_controller.js` (a time, in the viewer's zone) | `spec/helpers/admin/ui_helper_spec.rb`, `spec/javascript/local_time_controller_source_spec.rb`: the two read alike ("Days and times" below) |
-| the frame (sidebar, top bar, drawer, profile) | `app/views/layouts/admin.html.erb`, `app/views/admin/shared/_sidebar`, `_topbar`, `_profile`, `_logo`, `app/javascript/controllers/sidebar_controller.js` | `spec/requests/admin/frame_spec.rb` |
+| the frame (rail, phone bar, drawer, profile) | `app/views/layouts/admin.html.erb`, `app/views/admin/shared/_sidebar`, `_phonebar`, `_profile`, `_logo`, `components/frame.css`, `app/javascript/controllers/sidebar_controller.js` | `spec/requests/admin/frame_spec.rb`, `spec/javascript/frame_controllers_source_spec.rb` |
 | a filter of a list, its words, a tab | the list's reader (`Admin::ImportList`, `Admin::CatalogList`: the filter, its words, `FILTERS` for the order of the chips), the field in the list's `_filters`, the chip's words in its `_list` ("The lists" below) | `spec/services/admin/import_list_spec.rb`, `catalog_list_spec.rb`; the list's request spec |
 | a column of a list | the list's `_row` (a cell with its `data-cell`) and the heading in its `_list`; what a card shows of it with `cards:` | the list's request spec, which reads the cells by `data-cell` |
 | the reason a row of Shop import shows, its words, where it leads, the card's action | `Admin::ImportsHelper`: `main_reason`, `REASON_WORDS`, `REASON_SECTIONS`, `REASON_ACTIONS` | `spec/helpers/admin/imports_helper_spec.rb`, which reads every anchor from the product page's source |
-| the three layouts of a list | `.product-list` and the variant `cards:` in `components.css`, `listview_controller.js` | `spec/assets/stylesheet_build_spec.rb`, `spec/javascript/listview_controller_source_spec.rb`; the screenshots |
+| the three layouts of a list | `.product-list` and the variant `cards:` in `components/`, `listview_controller.js` | `spec/assets/stylesheet_build_spec.rb`, `spec/javascript/listview_controller_source_spec.rb`; the screenshots |
 | the head of a product's page, its cards, the main action | `Admin::ProductHead` (what it reads), `Admin::ProductHelper` (the words), `admin/products/_header`, `_context`, `_ai_row` ("The product page" below) | `spec/services/admin/product_head_spec.rb`, `spec/helpers/admin/product_helper_spec.rb`, `spec/requests/admin/product_page_spec.rb` |
 | a part of the tab "Prepared data" | its partial under `app/views/admin/preparations/` (`_gallery`, `_image`, `_open_points`, `_details`, `_variants`, `_variant`, `_descriptions`, `_version_lines`, `_savebar`, `_steps`, `_step`, `_menu`) | `spec/requests/admin/product_forms_spec.rb` (every form posts what it posted), `product_page_spec.rb` |
 | the section "Shop" of that tab, the stock, a successor panel | `admin/preparations/_shop` (the status, the action, the pushes, what the shop has), `_push` (one push), `_stock` (the stock, the purchases, the discounts), `_successors`; the words of a stock row in `Admin::StockHelper`; every condition in `Shopify::Overview` | `product_forms_spec.rb`, `product_page_spec.rb`, `shop_spec.rb`, `successors_spec.rb` |
@@ -49,70 +68,133 @@ approved, a name the app does not have), the rule holds.
 
 `bin/rails tailwindcss:build` compiles the stylesheet; `bin/dev` watches it.
 
-## Tokens
+## Colours
 
-Colours, radii, the shadow and the font are CSS variables, defined once in
+Colours, radii, the shadow and the fonts are CSS variables, defined once in
 `@theme` (`tokens.css`). Each is a variable (`var(--color-ink)`) and a
-utility (`text-ink`, `bg-canvas`, `rounded-card`, `shadow-card`).
+utility (`text-ink`, `bg-canvas`, `rounded-card`, `shadow-card`,
+`font-display`). No other stylesheet and no view writes a colour: a shade in
+between is `color-mix` of two tokens.
+
+**What a colour means.** Yellow is "your turn": the tape, the marker, the
+one main action. Petrol is "where you are": the rail, a chosen tab, a link,
+the focus. A tone's `-ink` on its `-soft` is a state. Amber (`ai`) is a value
+a model wrote, and nothing else; a chip, a chosen tab or a word that is no
+state is petrol (`accent-soft`).
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--color-canvas` | `#F7F8FC` | page background |
-| `--color-card` | `#FFFFFF` | cards, sidebar |
-| `--color-ink` | `#22243A` | main text |
-| `--color-muted` | `#596176` | secondary text |
-| `--color-line`, `--color-line-strong`, `--color-subtle` | `#E6E8F0`, `#CFD4E1`, `#F1F3F9` | hairlines, field borders, hover |
-| `--color-primary`, `--color-primary-deep` | `#5946C8`, `#3F3096` | the primary action with white text; the key's bottom edge |
-| `--color-ai-soft` / `-strong` / `-ink` | `#EEE9FF` / `#5946C8` / `#4A38B0` | what a model wrote or found; the marked entry of the sidebar |
-| `--color-ai-mid` | `#8E7CE0` | the chart's bars of earlier days (3.4:1 on a card); today's bar is `primary` |
-| `--color-success-soft` / `-strong` / `-ink` | `#DDF6EA` / `#2FB56B` / `#17693F` | success |
-| `--color-success-solid` | `#269B5C` | the icon tile of a green key figure, under a white icon (3.5:1) |
-| `--color-review-soft` / `-strong` / `-ink` | `#FFEBD9` / `#F28A2E` / `#98480A` | needs review |
-| `--color-review-solid` | `#D26F1C` | the icon tile of an amber key figure, under a white icon (3.5:1) |
-| `--color-error-soft` / `-strong` / `-ink`, `--color-error-deep` | `#FDE4E7` / `#EE5A74` / `#B0233D`, `#7F162A` | error; the face and the edge of the danger key |
-| `--color-info-soft` / `-strong` / `-ink` | `#E3EFFF` / `#3D83F0` / `#1F55A8` | information |
-| `--radius-card`, `--radius-control` | `1rem`, `0.625rem` | cards (16 px); buttons and fields (10 px) |
-| `--shadow-card` | `0 2px 4px rgb(34 36 58 / 0.04), 0 8px 24px rgb(34 36 58 / 0.05)` | cards |
-| `--font-sans` | `"Inter", ui-sans-serif, system-ui, sans-serif` | everything |
-| `--spacing-sidebar`, `--spacing-rail` | `15.5rem`, `4.5rem` | the sidebar (248 px) and its rail (72 px) |
+| `ink` | `#1E1A14` | text, the borders of buttons and fields |
+| `muted` | `#5A5347` | secondary text |
+| `disabled` | `#6B6354` | the text of a control that is off |
+| `primary`, `primary-deep` | `#0D5B66`, `#0C4A53` | links, the focus ring, meters; the rail, what is chosen, a petrol button |
+| `accent-soft` | `#D7E8E7` | a chip, a person's value |
+| `rail-text` | `#CFE3E2` | text on the rail |
+| `tape`, `tape-soft` | `#F2CE4A`, `#F9E08A` | the tape and the yellow button; the marker |
+| `ai-ink`, `ai-soft` | `#7A4E00`, `#FBEBC4` | a model's value |
+| `success-ink`, `success-soft` | `#2A6418`, `#E0EFD6` | success |
+| `review-ink`, `review-soft` | `#874800`, `#FCE6C4` | needs review |
+| `error-ink`, `error-soft` | `#A5261B`, `#FADBD4` | error; the face of a button that writes for good |
+| `info-ink`, `info-soft` | `#3344A8`, `#E0E4F8` | information |
+| `chart-bar` | `#45838B` | the chart's earlier days; today is `primary-deep` |
+| `--radius-card`, `--radius-control` | 14 px, 10 px | tiles; buttons and fields |
+| `--shadow-card` | a hairline of shade, an edge of 1 px, a soft shadow below | tiles |
+| `--font-sans`, `--font-display` | Barlow; Barlow Condensed | text; headings, figures, buttons, labels |
+| `--spacing-rail`, `--spacing-phonebar` | 116 px, 62 px | the frame |
 
-The ten colours of the owner's brief (canvas, card, ink, muted, primary and
-the five `-soft`) are exact, and a spec holds them. The `-strong` and `-ink`
-colours were read off the mockup and may be adjusted: the spec only demands
-that every text colour reaches 4.5:1 on the surface it stands on. White on
-`error-strong` does not (3.3:1), which is why the danger key's face is
-`error-ink`.
+`*-strong` and `*-solid` are second names of a tone's `-ink` that a few views
+of #77 still use. A page that is rebuilt names the `-ink`; the last step of
+#111 removes them.
 
-**Marks and icons reach 3:1**, text 4.5:1. A white icon on `review-strong`
-(2.4:1) or `success-strong` (2.7:1) does not, so the tiles of the amber and
-the green key figure are a shade deeper than the mockup's
-(`review-solid`, `success-solid`), and the lilac of the chart's earlier
-days is `ai-mid`, not the mockup's lighter one (owner, 2026-12-18, decision
-O). The mockup's hue stays; the spec holds each of the three numbers.
+**Contrast.** Text reaches 4.5:1 on every surface it stands on, and a mark
+(the border of a field, a bar of the chart, the focus ring) 3:1, on all three
+grounds: `design_tokens_spec.rb` computes each pair on each ground. A new
+colour gets its pairs there. Below 3:1, and therefore never the only sign of
+anything: the tape against a tile, a tile against the ground, a hairline, and
+the chart's two bar colours against each other (today's bar also has its
+word in bold). `disabled` does not stand on `canvas-deep`.
 
 **The bridge.** The pages not yet rebuilt name Tailwind's `zinc` scale.
-`tokens.css` re-points its steps at the new neutrals, so that those pages
-fit the frame without a change of their markup. A rebuilt page names token
-classes (`text-ink`, `text-muted`, `border-line`) and no `zinc` class; the
-spec counts the files that still do (`VIEWS_THAT_NAME_ZINC`), and the number
-only goes down. The last pull request of #77 removes the block.
+`tokens.css` re-points its steps at the neutrals, in `@theme inline`: the
+variable then stands in the class itself, so that such a page follows the
+ground. A rebuilt page names token classes (`text-ink`, `text-muted`,
+`border-line`) and no `zinc` class; the spec counts the files that still do
+(`VIEWS_THAT_NAME_ZINC`), and the number only goes down. No view names any
+other colour of Tailwind's palette. The last step of #111 removes the block.
+
+## The ground
+
+A person chooses the ground of the interface in the panel under their
+initials: Cream, Sage or Mist. It is their own taste, not a setting.
+
+| Token | Cream | Sage | Mist | Is |
+| --- | --- | --- | --- | --- |
+| `canvas` | `#F3EAD6` | `#E1EADC` | `#E0E7F1` | the page |
+| `canvas-deep` | `#E7DBBF` | `#CEDAC7` | `#CAD5E4` | a meter's track, a neutral pill, the mat under a picture |
+| `card` | `#FFFCF5` | `#FCFDF9` | `#FCFDFE` | a tile |
+| `subtle` | `#FAF4E7` | `#F0F4EC` | `#EFF3F8` | a row under the pointer, a fold |
+| `line` | `#E6DCC6` | `#DCE4D6` | `#DAE1EB` | a hairline |
+| `line-strong` | `#7D725C` | `#6B7765` | `#667187` | the border of a field in a table, of a checkbox |
+
+* These six differ and nothing else does.
+* The choice is `admin_users.ground`, one of `AdminUser::GROUNDS`, with a
+  check constraint. `PATCH /admin/ground` writes it for the signed-in person
+  and leads back to the page they were on; an unknown value changes nothing
+  and is answered with an alert.
+* The layout writes it as `data-ground` on `<body>`, from the row alone.
+  Turbo replaces `<body>` from page to page and keeps `<html>`: on `<html>`
+  the choice would show only after a reload.
+* The sign-in page and the OAuth pages carry no such attribute and are
+  Cream, also for somebody who is signed in.
+* No row of `settings`, no log line, no script, no inline style.
 
 ## Type, depth, motion, focus
 
-* **Type:** Inter, one variable file served by the app. The page title is 28
-  to 40 px (`clamp`), weight 800; a card title 20 px, weight 700; text 15 px.
-  Figures in a table stand under each other (`tabular-nums`).
-* **Depth:** one shadow, for cards. Only a card that is a link lifts on
-  hover (`card-link`, 1 px). No border inside a border.
-* **Motion:** 160 ms on hover and focus, 80 ms when pressed, on `transform`
-  and `box-shadow` only. `prefers-reduced-motion` switches every transition
-  and movement off (`base.css`).
-* **Focus:** one ring everywhere: `:focus-visible`, 2 px primary, 2 px
-  offset.
+* **Type:** Barlow for text, Barlow Condensed for headings, figures,
+  buttons and labels, five files served by the app, one per weight (Barlow's
+  releases have no variable font). `font-synthesis: none`: no browser draws
+  a weight the files do not have. Text is 15 px; `text-sm` and `text-xs` are
+  14.5 and 13 px, a little larger than Tailwind's, since Barlow runs small.
+  A page title is 40 to 60 px, 30 on a phone; one of more than 28
+  characters, as a supplier's title often is, 28 to 36 px, 24 on a phone
+  (`Admin::UiHelper#page_title_class`). No capitals for a label:
+  `label-text` is Condensed in the muted colour. Figures in a table stand
+  under each other (`tabular-nums`).
+* **Depth:** one shadow, for tiles, and no border around one. A button has
+  an ink border; a petrol, a red and the yellow one also an ink edge below.
+* **Motion:** a pressed button sinks by the height of its edge, a tile that
+  is a link lifts its shadow, a loading list has a line running along its
+  top. On `transform` and `box-shadow` only. `prefers-reduced-motion`
+  switches every transition and movement off (`base.css`); the loading list
+  says "Loading…" then.
+* **Focus:** one ring everywhere: `:focus-visible`, 3 px petrol, 2 px
+  offset; on the rail and the phone bar it is the tape's yellow.
+* **More contrast**, where the system asks for it (`prefers-contrast`,
+  `forced-colors`): tiles get a border, secondary text becomes ink, what is
+  chosen a thicker border.
+* **A finger** gets 44 px: on a screen narrower than 768 px, and on any that
+  is touched, buttons, fields, tabs, chips and the summaries of a fold grow.
+
+## Tape
+
+The tape says "this waits for you". It lies on a title while something in
+its tile waits for a person, and is gone when nothing does. The server
+decides it, in a helper with a spec (`Admin::UiHelper#tape_title(waiting,
+inside: false)` writes the class); no script and no `:has()`.
+
+| Title | While | Decided by |
+| --- | --- | --- |
+| "Waits for a person" on the dashboard (called "Needs attention" until step 2 of #111) | it has a row | the card's rows |
+| "On offer, though the supplier no longer delivers" (step 2) | it has a row | the card's rows |
+| "Open points" of a product (called "What was found" until step 4) | something is to settle, was found or failed; never for an excluded product: nobody is asked anything there | `Admin::ProductHelper::OpenPoints#waiting?` |
+
+It lies on these three and nowhere else: not on a list, a notice, a fourth
+title or a decoration. The marker (`mark-wait`) is its small sister inside a
+table: a stroke under one line of a row that waits.
 
 ## Components
 
-A component is a class of `components.css`, or a partial under
+A component is a class of `components/`, or a partial under
 `app/views/admin/shared/` where it has structure. A view names the class; it
 does not repeat a string of utilities for a button or a card. Layout stays
 with utilities beside the class (`class="field block w-full"`,
@@ -121,74 +203,86 @@ where it stands.
 
 | Component | Class or partial | Notes |
 | --- | --- | --- |
-| Button | `btn` with `btn-primary`, `btn-secondary`, `btn-danger`, `btn-ghost`; `btn-sm` (32 px instead of 40), `btn-icon` (square, for an icon alone) | `btn-primary` is the key: a bottom edge that grows by 1 px on hover and gives way when pressed. `btn-danger` is the same key in the error colour, for a confirmation that writes. Disabled, or in a form that is being sent (`form[data-sending]`, the mark of `submit_controller.js`), a button is flat. |
-| Badge | `Admin::UiHelper#badge(text, tone = nil, icon: nil)` → `badge badge-success`, `-review`, `-error`, `-info`, `-ai`, `-neutral` | A status is always text; the colour and an icon only support it. |
-| Card | `card`, `card-title`, `card-subtitle`, `card-link` | `card` sets the surface, never the padding. `card-subtitle` is a sentence that belongs to the title, directly under it (the bracketed sentences of Stock, Purchases and Discounts). |
-| Field | `field`, `field-sm`, `field-label` | `field` sets the look of an input, a select or a textarea, never its width. |
-| Page title, page header | `page-title`; `admin/shared/_page_header` (title, a note, a block of actions) | Exactly one `<h1>` a page. |
-| Flash | `admin/shared/_flash` | A notice (`role="status"`) and an alert (`role="alert"`), each with a button "Dismiss". Neither vanishes by itself. |
+| Button | `btn` with `btn-primary`, `btn-secondary`, `btn-danger`, `btn-ghost`, `btn-main`; `btn-sm` (32 px instead of 38), `btn-icon` (square, for an icon alone) | An ink border on a tile. `btn-primary` is petrol with an ink edge below, which gives way when pressed; `btn-danger` the same in the error colour, for a confirmation that writes; `btn-main` the same in yellow and larger, for the one main action of a page where it is a person's turn, one per page and never on a confirmation. `btn-ghost` is an underlined word. Disabled, or in a form that is being sent (`form[data-sending]`, the mark of `submit_controller.js`), a button is flat, in the colour `disabled`. |
+| Badge | `Admin::UiHelper#badge(text, tone = nil, icon: nil)` → `badge badge-success`, `-review`, `-error`, `-info`, `-ai`, `-accent`, `-neutral` | A pill. A status is always text; the colour and an icon only support it. `ai` is for a model's work alone, `accent` (petrol) for a word that is no state. |
+| Tile | `card`, `card-title`, `card-subtitle`, `card-link` | `card` sets the surface, never the padding. `card-title` has the room of a tile without padding; in one that has its own (`p-4`) it takes `p-0`. `card-subtitle` is a sentence that belongs to the title, directly under it (the bracketed sentences of Stock, Purchases and Discounts). |
+| Tape | `tape` on a title, `tape-inside` in a tile with its own padding, `tape-note`; `Admin::UiHelper#tape_title` | "Tape" above. |
+| Marker | `mark-wait` | A stroke of the tape's soft yellow under a line that waits, one per row. |
+| Label | `label-text` | A small label over a value or a column: Condensed, muted, no capitals. |
+| Field | `field`, `field-sm`, `field-label` | `field` sets the look of an input, a select or a textarea, never its width. In a table (`field-sm`) it is 34 px high with the border `line-strong`; `aria-invalid="true"` gives the red border, and the sentence that says why stands below it. |
+| Page title, page header | `page-title`, `page-title-long` (`Admin::UiHelper#page_title_class`); `Admin::UiHelper#back_link` for the way back above it; `admin/shared/_page_header` (title, a note, a block of actions) | Exactly one `<h1>` a page. |
+| Flash | `admin/shared/_flash` | A notice (`role="status"`) and an alert (`role="alert"`), each with a button "Dismiss". Neither vanishes by itself. A tile with a green or a red edge at the left, never yellow. |
 | Icon | `Admin::IconHelper#icon(name, **attributes)` | Inline SVG in the colour of the text, hidden from screen readers. An unknown name raises. |
-| Logo | `admin/shared/_logo` (`variant: :sidebar`, `:topbar`, `:mark`) | The one logo; the favicon is the same file. |
-| Navigation | `nav-item`, `nav-item-child`; `Admin::NavigationHelper` | The page's entry carries `aria-current="page"`. |
+| Logo | `admin/shared/_logo` (`variant: :rail`, `:mark`) | The one logo; the favicon is the same file. |
+| Navigation | `rail`, `nav-item`, `nav-item-child`; `phonebar`, `phonebar-item`; `Admin::NavigationHelper` | The page's entry carries `aria-current="page"`; an item of the phone bar also `"true"` on the other pages it stands for. |
 | Pill | `pill` | A small rounded label that is no status: the date beside the page title. |
 | Status line | `status-line`, `status-dot` with `status-dot-good`, `-warn`, `-bad` | One card, a list of entries, from 768 px in a row with a divider between two of them. No row starts with a divider, a wrapped row neither: every entry draws its divider at its start, and the list is moved left by a divider and its room and cut off there (`clip-path`), so no entry is told apart by its place. The dot is decoration; the words beside it say the same. |
-| Key figure | `stat` with `stat-info`, `stat-review`, `stat-error`, `stat-success`; inside it `stat-icon`, `stat-label`, `stat-value` | A card that is a link: a tinted surface, a full-colour tile with a white icon, the label and a large figure. It lifts by 1 px on hover, like `card-link`. |
+| Key figure | `stat` with `stat-info`, `stat-review`, `stat-error`, `stat-success`; inside it `stat-icon`, `stat-label`, `stat-value` | A tile that is a link: the icon in its tone on that tone's soft disc, the label and a large figure in Condensed. |
 | Row link | `list-row` | A row of a card's list that is one link, as a grid; the view gives the columns (`grid-cols-[…]`) and the lines (`divide-y divide-line`). |
-| Icon tile | `icon-tile` with `icon-tile-info`, `-review`, `-error`, `-success`, `-ai`, `-neutral` | A soft square behind an icon, 36 px. |
-| Switch of two or three | `segmented`, `segmented-item` | Links in one frame; the chosen one carries `aria-current="true"`. Where they replace a Turbo frame they are in, `segmented_controller.js` on the frame puts the focus back on the chosen link once the frame has rendered (the link that was followed is gone by then); it moves no focus on a page that is loaded. |
-| Meter | `<progress class="meter">`, `meter-full` once the limit is reached | A share of a limit. The value and the maximum are attributes; the text beside it says both. |
+| Icon tile | `icon-tile` with `icon-tile-info`, `-review`, `-error`, `-success`, `-ai`, `-accent`, `-neutral` | A soft square behind an icon, 36 px. |
+| Switch of two or three | `segmented`, `segmented-item` | Links or buttons beside each other, each with its border; the chosen one is petrol and carries `aria-current="true"` or `aria-pressed="true"`. Where they replace a Turbo frame they are in, `segmented_controller.js` on the frame puts the focus back on the chosen link once the frame has rendered (the link that was followed is gone by then); it moves no focus on a page that is loaded. |
+| Table in a tile | `table-tile` | Hairlines between the rows, an ink line under the head, a row turns `subtle` under the pointer; the room at the sides is the table's own. For steps 2 to 5. |
+| Label strip | `label-strip` | A `<dl>` in cells: a small label over its value, lines between them. How many stand beside each other is the view's. For steps 2 to 5. |
+| Ladder | `ladder`, `ladder-below`, `ladder-number` | The stages of the scheduled run, an `<ol>`; the one in force carries `aria-current="step"`. For step 2. |
+| Meter | `<progress class="meter">`, `meter-full` once the limit is reached | A share of a limit: petrol, red once it is used up. The value and the maximum are attributes; the text beside it says both. |
 | Disclosure | `<details class="disclosure">` | What most visits do not need: a summary with a chevron that turns. Open without JavaScript. |
 | Chart | `chart-plot`, `chart-grid`, `chart-label`, `chart-bar`, `chart-bar-today`, `chart-gap`, `chart-day` | "The chart" below. |
 | Page header with something beside the title | `admin/shared/_page_header`, local `beside:` | Without it the header is as before. |
-| Tabs | `tabs`, `tab`, `tab-count`; `Admin::FiltersHelper#filter_tabs` | The status filter of a list: links that wrap, each with its number. The current one carries `aria-current="true"` and is `ai-soft` with `ai-ink`, bold. |
-| Chip | `chip`; `Admin::FiltersHelper#filter_chips` | A filter that is set: a link that removes it, 32 px high, `ai-soft` with `ai-ink` and a cross. Its text is "Label: value", its name "Remove filter Label: value". |
-| Picture of a product | `admin/shared/_thumbnail` → `thumb`, `thumb-image`, `thumb-preview`, `thumb-empty` | 60 × 80 px in a list and on the dashboard (owner, decision U), never squeezed; in the grid the card's width at 3:4, the same file. The placeholder is `subtle`. The larger preview beside it (`preview_controller.js`) is the same file, and off in the grid. |
+| Tabs | `tabs`, `tab`, `tab-count`; `Admin::FiltersHelper#filter_tabs` | The status filter of a list: links that wrap, each with its number. Pills with an ink border; the current one carries `aria-current="true"` and is petrol. |
+| Chip | `chip`; `Admin::FiltersHelper#filter_chips` | A filter that is set: a link that removes it, 32 px high, `accent-soft` with `primary` and a cross. Its text is "Label: value", its name "Remove filter Label: value". |
+| Picture of a product | `admin/shared/_thumbnail` → `thumb`, `thumb-image`, `thumb-preview`, `thumb-empty` | 48 × 64 px in a list and on the dashboard (#111; 60 × 80 before), never squeezed; in the grid the card's width at 3:4, the same file. The placeholder is `subtle`. The larger preview beside it (`preview_controller.js`) is the same file, and off in the grid. |
 | Product list | `product-list-frame` (on the card) and `product-list` (on the table); the variant `cards:` | "The lists" below. |
 | Switch List · Grid | `admin/shared/_list_toggle`: `segmented` with two buttons, the pressed one `aria-pressed="true"` (drawn as `aria-current`) | Shown by `listview_controller.js`; without JavaScript there is no grid and no switch. |
-| A frame that loads | `turbo-frame[busy]` | Dimmed while Turbo loads it; nothing moves. |
-| Tabs of a page | `tabline`, `tabline-item`, `tabline-note` | Underlined tabs: the tabs of a product's page (links, the current one `aria-current="page"`) and the descriptions' tabs (buttons, the chosen one `aria-selected="true"`), both in `primary`. A tab's word (`tabline-note`) is not shown below 640 px, where the panel's heading says it. |
-| Card of the product's head | `ai-row`; `ai-card` with `ai-card-ai`, `-success`, `-info`, `-review`, `-error`, `-neutral`, and inside it `ai-card-icon`, `-text`, `-label`, `-line`, `-mark` | A tinted link with an icon, the label, one line and a mark at the right. Three in a row from 40 rem; below, three rows of one card, the line beside its label and wrapping, never cut. |
+| A frame that loads | `turbo-frame[busy]` | A line runs along its top while Turbo loads it and the list stays readable; with reduced motion the word "Loading…". |
+| Tabs of a page | `tabline`, `tabline-item`, `tabline-note` | Pills like `tab`: the tabs of a product's page (links, the current one `aria-current="page"`) and the descriptions' tabs (buttons, the chosen one `aria-selected="true"`), the chosen one petrol. A tab's word (`tabline-note`) is not shown below 640 px, where the panel's heading says it. |
+| Card of the product's head | `ai-row`; `ai-card` with `ai-card-ai`, `-success`, `-info`, `-review`, `-error`, `-neutral`, and inside it `ai-card-icon`, `-text`, `-label`, `-line`, `-mark` | A tile that is a link, with an icon on its tone's soft disc, the label, one line and a mark at the right. Three in a row from 40 rem; below, three rows of one card, the line beside its label and wrapping, never cut. |
 | Gallery | `gallery-stage`, `gallery-quiet`, `gallery-zoom`, `gallery-strip`, `gallery-thumb`, `gallery-thumb-mark`, `gallery-thumb-flag`; `lightbox` | One large picture at most 60 % of the window's height, the strip of small ones under it, the large view a `<dialog>` on a backdrop of `ink`. An image that is not approved is a quiet tile (`gallery-quiet`) with its status, never a picture. `gallery-thumb-mark` is a word at the foot of a small picture ("1st"), `gallery-thumb-flag` a word across its top on `review-soft` ("unverified" in the supplier's gallery): a status is text, never a dot. |
 | Note | `note` with `note-success`, `note-review`, `note-error`, `note-info` | A boxed sentence inside a card or a page: a tone's soft surface with its ink, `radius-control`. For what a person should read before acting (a write that never finished, a stock in doubt, a closed listing, a last error, the refusal of the confirmation page), and with `note-success` for what a check found in order. It carries no role by itself: the flash is the page's `role="alert"` and `role="status"`, and a note takes a role only where it is the page's one message (the refusal). |
-| Origin of a value | `origin`, `origin-ai`, `origin-locked`, `origin-unlock`; `Admin::ProductHelper#origin_mark` | After a field's label: a star with "AI-generated" for the stored origin `model`, a lock with "Locked" and "Unlock" for a locked field, else the origin's word. |
+| Origin of a value | `origin`, `origin-ai`, `origin-locked`, `origin-unlock`; `Admin::ProductHelper#origin_mark`, `#locked_mark` | After a field's label, a pill with an icon and a word, from the stored origin: "Supplier", "Rule" (`derived`: what the code worked out), "Model" with a star in amber, "Person". At a locked field "Person" carries a lock and "Unlock". A value without a stored origin shows nothing. |
 | Save bar | `savebar` | At the foot of the window while a form is changed: "Unsaved changes" and the button of each changed form. |
-| Menu | `<details class="menu">`, `menu-panel` | "More" beside the main action: a summary and a panel of forms, closed by Escape or a click outside (`menu_controller.js`). Open without JavaScript as a disclosure. |
+| Menu | `<details class="menu">`, `menu-panel` | "More" beside the main action: a summary and a panel of forms, closed by Escape or a click outside (`menu_controller.js`); on a phone a sheet above the bar. Open without JavaScript as a disclosure. |
 | Field that grows | `field-grow` around a `<textarea>` | The textarea grows with its text (`autogrow_controller.js`); without JavaScript it keeps its rows and its handle. |
 
 ## The frame
 
-`layouts/admin.html.erb`: a skip link, the top bar, the sidebar, and the
+`layouts/admin.html.erb`: a skip link, the phone bar, the rail, and the
 page in `<main id="main">`, whose first element is the flash: the skip link
 lands on a notice or an alert and does not jump over it.
 
-* **1024 px and wider:** the sidebar is fixed to the left, 248 px wide. The
-  button "Collapse sidebar" turns it into a rail of icons, 72 px wide; each
-  entry keeps its name for screen readers and shows it as a tooltip on hover
-  and on keyboard focus. The choice is kept in the browser (`localStorage`,
-  key `hsmc:sidebar`).
-* **Below 1024 px:** a top bar with the button "Open menu" and the logo. The
-  sidebar is a drawer over the page. While it is open the page behind it is
-  `inert` and does not scroll; Escape, the backdrop, a tap on an entry or a
-  wider window close it, and the focus returns to the menu button. A page
-  starts with the drawer closed; only the same page drawn again while it is
-  open (a busy product's page reloads itself every few seconds) keeps it.
-* **Two attributes on `<html>`** carry the states, and the stylesheet reads
-  them through two variants: `data-sidebar="collapsed"` (`rail:`) and
-  `data-drawer="open"` (`drawer:`). Turbo keeps `<html>` between two pages.
-* **Without JavaScript**, 1024 px and wider, the sidebar is there,
-  expanded, and the profile opens (it is a `<details>`). Below 1024 px the
-  drawer needs JavaScript to open: without it the top bar shows the logo,
-  which leads to the dashboard, and the sidebar stays out of sight.
-* The frame is built from `header`, `aside`, `nav`, `ul`, `details`,
-  `button` and `main`. It holds no `section`, `table`, `dl`, `time` or
-  `h1`: those are the page's, and specs select the pages' content by them.
+* **1024 px and wider:** the rail is fixed to the left, 116 px wide: the
+  logo, each entry with its icon over its name, the views under an entry
+  always in sight, and at the foot the initials of the signed-in person.
+  Nothing collapses it, and nothing about it is remembered. On a low screen
+  its list scrolls and the initials stay.
+* **The panel under the initials** (`_profile`, a `<details>`): the e-mail
+  address, the ground, "Sign out".
+* **Below 1024 px:** a bar at the foot of the screen with the four pages
+  used most (`Admin::NavigationHelper::BAR`) and "Menu", which opens the
+  rail as a drawer over the page, with every entry and the profile. While it
+  is open the page and the bar are `inert`; Escape, the backdrop, a tap on
+  an entry or a wider window close it, and the focus returns to "Menu". A
+  page starts with the drawer closed; only the same page drawn again while
+  it is open (a busy product's page reloads itself every few seconds) keeps
+  it. A field the keyboard jumps to never hides behind the bar
+  (`scroll-padding-bottom`), and what is fixed to the foot of the window (the
+  save bar) stands above it.
+* **One attribute on `<html>`** carries the drawer, and the stylesheet reads
+  it through the variant `drawer:`: `data-drawer="open"`. Turbo keeps
+  `<html>` between two pages.
+* **Without JavaScript** the rail is there on a wide screen, and the profile
+  opens (it is a `<details>`). On a narrow one the bar leads to its four
+  pages; the drawer needs JavaScript to open.
+* The frame is built from `aside`, `nav`, `ul`, `details`, `form`,
+  `fieldset`, `button` and `main`. It holds no `section`, `table`, `dl`,
+  `time` or `h1`: those are the page's, and specs select the pages' content
+  by them.
 
 `layouts/admin_login.html.erb` (the sign-in page and the two pages of the
-OAuth consent) shows the logo's drawing above one card, and nothing of the
+OAuth consent) shows the logo's drawing above one card on Cream, and nothing of the
 frame.
 
 Three Stimulus controllers belong to it, each importing Stimulus only:
-`sidebar` (the drawer and the rail), `flash` (removes a message on
+`sidebar` (the drawer), `flash` (removes a message on
 "Dismiss") and `submit` (on `<body>`: a form that writes is sent once and
 carries `data-sending` meanwhile; a form that only reads, a filter, is left
 alone. A form the browser sends without Turbo is released again after ten
@@ -222,7 +316,7 @@ syncs" puts a run's mode under its start and drops its heading row, and
 the chart names fewer days (Tailwind's `@container` on the card, `@sm:` and
 `@lg:` on what changes; "The chart" below). The four key figures stand in
 two columns below 1280 px, and below 640 px in two compact columns: the tile
-above the label, the figure at 28 px (owner, decision S).
+above the label, the figure at 40 px (owner, decision S).
 
 **The panel "Catalogue walk"** (`admin/sync_runs/_catalogue_walk`, #114, part
 2) stands on the synchronisation page, which is not rebuilt yet; the panel
@@ -259,11 +353,11 @@ person's confirmed push is not meant.
 | --- | --- | --- |
 | The stage is off, or the setting is no stage of this version | Scheduled run off | neutral |
 | `dry_run`, the stock not released | Preview only · No Shopify writes | info |
-| writes the stock only | Dry runs · Keeps the stock | ai |
-| writes drafts | Creates drafts | ai |
-| writes drafts and the stock | Creates drafts · Keeps the stock | ai |
-| writes drafts and activations | Creates and activates drafts | ai |
-| writes drafts, activations and the stock | Creates and activates drafts · Keeps the stock | ai |
+| writes the stock only | Dry runs · Keeps the stock | accent |
+| writes drafts | Creates drafts | accent |
+| writes drafts and the stock | Creates drafts · Keeps the stock | accent |
+| writes drafts and activations | Creates and activates drafts | accent |
+| writes drafts, activations and the stock | Creates and activates drafts · Keeps the stock | accent |
 | something is released, and `IMPORT_AUTOMATION_SHOP` does not name the configured shop | No Shopify writes · IMPORT_AUTOMATION_SHOP does not name the shop | review |
 | something is released, and an administrator's stop is in force | No Shopify writes · stopped by an administrator | review |
 
@@ -273,8 +367,7 @@ doubt is not part of it: that is on the page of the scheduled runs.
 **Where the page differs from the mockup, and why.** The pill says what the
 scheduled run may write, in the app's own words, where the mockup says
 "Preview only" at all times. The status line shows dates with its times,
-because an old time must not look like today's. Three colours are a shade
-deeper (above). A cost is "USD", written out, as everywhere in the app. The
+because an old time must not look like today's. The colours and the type are #111's. A cost is "USD", written out, as everywhere in the app. The
 thumbnails are the supplier's, at the size the list shows them. The mockup's
 profile shows a name and a role; the app has an e-mail address. And below
 the mockup's part the page keeps what the old dashboard had: the supplier
@@ -309,8 +402,8 @@ library, no script that draws, no `<canvas>`.
 * **No label reaches past the plot.** A label stands under the middle of
   its band; of thirty days the bands are narrower than "Today" is long, so
   today's label ends where the plot ends (`Bar#label_x`, `#label_anchor`).
-* **Colour is never the only sign.** Today's bar is `primary` and its label
-  says "Today" in bold; earlier days are `ai-mid`. Every text of the chart
+* **Colour is never the only sign.** Today's bar is `primary-deep` and its
+  label says "Today" in bold; earlier days are `chart-bar`. Every text of the chart
   is `ink` or `muted`, never a bar's colour.
 * **Each day carries its sentence three times:** as the group's
   `aria-label` (`role="img"`), as its `<title>` (the browser's tooltip, also
@@ -407,13 +500,12 @@ other two (`hidden cards:block`). An empty reason (Shop import) or
 attention cell (catalog) keeps its dash in the table's column and is left
 out of a block and a card (`@max-[56rem]/product-list:hidden`,
 `cards:hidden`). The product's column keeps 14 rem in the table only
-(`components.css`): a utility on a cell would beat the component and hold a
+(`components/`): a utility on a cell would beat the component and hold a
 card wider than its column.
 
 **List or grid** is one choice for both lists, kept in the browser (decision
 Z): `listview_controller.js` keeps it in `localStorage` under `hsmc:list`
-and sets `data-list` on `<html>`, which Turbo keeps from page to page, as
-the sidebar's `data-sidebar`. The list is the default. Without JavaScript
+and sets `data-list` on `<html>`, which Turbo keeps from page to page. The list is the default. Without JavaScript
 the switch is hidden and the list is a list.
 
 **Pictures.** Shop import shows a prepared product's first approved image
@@ -512,11 +604,11 @@ successor panel, the section "Shop", the steps and the supplier's listings
   original loaded lazily). Only an approved image is a picture, at the
   supplier's stored address; any other is a quiet tile with its status, and
   one waiting for a person links to the supplier ("Open at the supplier").
-  Every picture but the first loads lazily. A place a person set is
-  "Locked" at its image with "Hand back". For a product the shop has, no
+  Every picture but the first loads lazily. A place a person set
+  carries the mark "Person" with a lock at its image, and "Hand back". For a product the shop has, no
   image carries a place and there is no place button; a place a person set
   before the shop had the product, like one whose image no panel shows any
-  more, is "Locked" under the gallery with its "Hand back". There is no
+  more, carries it under the gallery with its "Hand back". There is no
   strip for one image.
 * **The open points** (`_open_points`, `#open-points`): excluded, to
   settle, the model's findings (each concern on its line) and technical
@@ -537,7 +629,7 @@ successor panel, the section "Shop", the steps and the supplier's listings
   open while a reason of the product leads to `#shop-entries` (decision
   AF), each variant its own form; the calculation folded.
 * **The descriptions** (`_descriptions`, `#descriptions`): English, German
-  and French as tabs, each with its state ("AI-generated", "Locked",
+  and French as tabs, each with its state ("Model", "Person",
   "Missing"; German and French by the one origin of the translations,
   decision L, each with its "Unlock" where they are locked, which hands
   back both); from 80 rem "Compare with English" shows English beside the
@@ -551,8 +643,8 @@ successor panel, the section "Shop", the steps and the supplier's listings
   one, whose label is the letter, across the card, and below it "German"
   and "French", beside each other from 40 rem and one under the other on
   a phone, so that a line of some length is read whole. Beside each
-  label the origin mark (a star at a translated line, none at an English
-  one: no model writes it; a lock with "Unlock" at a person's), under
+  label the origin mark ("Model" at a translated line, never at an English
+  one: no model writes it; "Person" with a lock and "Unlock" at a person's), under
   each field a line of muted text that says where it is from. An empty
   field of another language shows as its placeholder what the shop gets
   there. The fields belong to one form of their own ("Save lines"),
@@ -734,7 +826,7 @@ contacts the shop.
 
 One markup in two layouts, chosen by the width of the card (`@container`,
 `@5xl:`), not of the window: a table with fixed columns where the card is
-64 rem wide or more (1440 px with the sidebar open), and narrower each
+64 rem wide or more (a window of 1440 px), and narrower each
 franchise a block with its cells under one another, "Category", "Main or
 side" and "In the shop" under a small heading of their own. Nothing scrolls sideways at any
 width. The roles are written out (`role="table"`, `"row"`, `"cell"`), so
@@ -863,7 +955,8 @@ script that is not part of the repository:
    agent is left as it is. Everything else fails in the browser. The script
    writes every outside request with its answer to `requests.txt`, and the
    pull request names their number.
-7. The states a spec cannot see: the sidebar expanded and collapsed, the
+7. The states a spec cannot see: the rail with a focus on it, the panel
+   under the initials, each of the three grounds, the
    drawer closed and open, the primary button at rest, hovered and pressed,
    the keyboard focus on an entry, a notice and an alert; on the dashboard
    the focus on a key figure and on a bar of the chart, the pointer over a

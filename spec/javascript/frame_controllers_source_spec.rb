@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The three Stimulus controllers of the frame (#77, PR 1), read as text. The
+# The three Stimulus controllers of the frame (#77, PR 1; the drawer alone since #111), read as text. The
 # repository has no browser tests (owner, 2026-12-18) and no JavaScript
 # runtime, so no spec runs them. What a spec can hold on to is their source:
 # what it must not contain, and the lines each behaviour rests on, method by
@@ -101,27 +101,14 @@ RSpec.describe "The controllers of the frame" do
 
     it "remembers the drawer in the module alone: no storage, no cookie" do
       expect(code("sidebar")).to include("let openedOn = null", "let focusAt = -1")
-      expect(code("sidebar").scan(/Storage\.\w+|document\.cookie/)).to eq(%w[Storage.getItem Storage.setItem])
+      expect(code("sidebar").scan(/Storage|document\.cookie/)).to be_empty
     end
   end
 
-  describe "the sidebar's rail" do
-    it "says whether the sidebar is collapsed, on <html> and on its button" do
-      expect(body("sidebar", "toggle()")).to eq('this.collapsed = !this.collapsed this.remember(this.collapsed ? "collapsed" : "expanded")')
-      expect(body("sidebar", "get collapsed()")).to eq('return this.root.getAttribute("data-sidebar") === "collapsed"')
-      expect(body("sidebar", "set collapsed(value)")).to eq(
-        'if (value) this.root.setAttribute("data-sidebar", "collapsed") else this.root.removeAttribute("data-sidebar") ' \
-        'if (this.hasCollapseTarget) this.collapseTarget.setAttribute("aria-pressed", String(value))'
-      )
-      expect(body("sidebar", "connect()")).to include("this.root = document.documentElement", 'this.collapsed = this.remembered() === "collapsed"')
-    end
-
-    it "remembers the choice where the browser allows, each use of its storage in a try" do
-      expect(code("sidebar")).to include('const STORE = "hsmc:sidebar"')
-      expect(body("sidebar", "remembered()")).to eq("try { return window.localStorage.getItem(STORE) } catch { return null }")
-      expect(body("sidebar", "remember(value)")).to eq("try { window.localStorage.setItem(STORE, value) } catch { }")
-      expect(code("sidebar").scan(/localStorage/).size).to eq(2)
-    end
+  # Nothing collapses the rail (#111), so nothing about it is remembered.
+  it "leaves the wide screen's rail alone" do
+    expect(code("sidebar")).not_to match(/collapse|data-sidebar"/)
+    expect(code("sidebar")).to include('const WIDE = "(min-width: 64rem)"')
   end
 
   describe "the form guard" do

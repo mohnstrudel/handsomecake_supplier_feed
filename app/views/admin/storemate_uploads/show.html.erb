@@ -2,13 +2,13 @@
 <% content_for :title, title %>
 <%# One uploaded export (#107; docs/SHOPIFY.md, "StoreMate's export"): what it says, which warehouses count, and, while it waits, its confirmation. Every number and list is Stock::Storemate::Holdings'. %>
 
-<div class="mb-3 text-sm"><%= link_to "← Purchases from StoreMate", admin_storemate_uploads_path, class: "text-muted underline" %></div>
+<%= back_link "Purchases from StoreMate", admin_storemate_uploads_path %>
 <%= render layout: "admin/shared/page_header", locals: { title: title, beside: storemate_state(@upload) } do %>
   <% if @upload.read? %><%= button_to "Discard", admin_storemate_upload_path(@upload), method: :delete, class: "btn btn-secondary" %><% end %>
 <% end %>
 <p class="mt-1 text-sm text-muted">Uploaded by <%= @upload.uploaded_by %> <%= timestamp(@upload.created_at) %><% if @upload.confirmed_at %>, confirmed by <%= @upload.confirmed_by %> <%= timestamp(@upload.confirmed_at) %><% end %>.</p>
 
-<section class="card mt-5" id="figures">
+<section class="card mt-5 flow-root" id="figures">
   <h2 class="card-title">What the export says</h2>
   <% totals = @holdings&.totals %>
   <dl class="flex flex-wrap gap-x-8 gap-y-3 px-4 pb-3 text-sm">
@@ -29,10 +29,10 @@
     <% if @holdings %><li>Sales since <%= timestamp(@upload.as_of) %> are not in it.</li><% else %><li>Its rows are gone.</li><% end %>
   </ul>
   <% if @holdings %>
-    <% if @upload.old? %><p class="note note-review mx-4 mb-3">These figures are more than a day old. What was sold since then is not subtracted: upload a new one before you take a stock over.</p><% end %>
-    <% if @upload.files_apart? %><p class="note note-review mx-4 mb-3">The two files are more than a day apart: the sales file was made <%= timestamp(@upload.sales_exported_at) %>, the export was uploaded <%= timestamp(@upload.created_at) %>. Make both right before you upload.</p><% end %>
-    <% if @upload.unreadable_count.positive? %><p class="note note-review mx-4 mb-3"><%= pluralize(number_with_delimiter(@upload.unreadable_count), "row") %> could not be read. The units of such a row are in no number here, and whether it has the SKU of another purchase is not known.</p><% end %>
-    <% if @upload.read? && !@upload.usable? %><p class="note note-review mx-4 mb-3">No purchase could be read. This export cannot be put in use.</p><% end %>
+    <% if @upload.old? %><p class="note note-review mx-4 mb-4">These figures are more than a day old. What was sold since then is not subtracted: upload a new one before you take a stock over.</p><% end %>
+    <% if @upload.files_apart? %><p class="note note-review mx-4 mb-4">The two files are more than a day apart: the sales file was made <%= timestamp(@upload.sales_exported_at) %>, the export was uploaded <%= timestamp(@upload.created_at) %>. Make both right before you upload.</p><% end %>
+    <% if @upload.unreadable_count.positive? %><p class="note note-review mx-4 mb-4"><%= pluralize(number_with_delimiter(@upload.unreadable_count), "row") %> could not be read. The units of such a row are in no number here, and whether it has the SKU of another purchase is not known.</p><% end %>
+    <% if @upload.read? && !@upload.usable? %><p class="note note-review mx-4 mb-4">No purchase could be read. This export cannot be put in use.</p><% end %>
   <% end %>
 </section>
 

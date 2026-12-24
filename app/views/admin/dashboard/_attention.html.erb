@@ -4,7 +4,7 @@
     "Franchises not sorted" would be a number that means nothing: one sentence says what is so and what to do, and stands
     in for "Nothing needs attention." where no row is. -%>
 <section class="card pb-2" aria-labelledby="needs-attention">
-  <h2 id="needs-attention" class="card-title">Needs attention</h2>
+  <h2 id="needs-attention" class="<%= tape_title(rows.any?) %>">Needs attention</h2>
   <% if rows.any? %>
     <ul class="divide-y divide-line px-2">
       <% rows.each do |row| %>

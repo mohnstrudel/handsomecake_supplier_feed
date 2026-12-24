@@ -8,7 +8,7 @@
 %>
 
 <div class="mb-3"><%= link_to safe_join([ icon("arrow-left"), "Back to the product" ]), admin_product_preparation_path(@product, anchor: "shop"), class: "btn btn-secondary" %></div>
-<h1 class="page-title"><%= what %></h1>
+<h1 class="<%= page_title_class(what) %>"><%= what %></h1>
 
 <section class="card mt-5">
   <h2 class="card-title">What would be written</h2>
@@ -44,7 +44,7 @@
 
   <% if preview %>
     <div class="border-t border-line px-4 py-3">
-      <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">What the dry run would send</h3>
+      <h3 class="label-text">What the dry run would send</h3>
       <%= render "admin/shop/sends", push: preview %>
       <% PlainWords::Pushes.call(preview.problems, push: preview).each do |finding| %>
         <p class="mt-1 text-xs <%= finding.entries.first['blocks'] ? 'text-error-ink' : 'text-muted' %>"><span class="font-semibold"><%= finding.label %>:</span> <%= finding.says %></p>

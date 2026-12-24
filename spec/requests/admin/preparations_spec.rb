@@ -322,7 +322,7 @@ RSpec.describe "Admin prepared product", type: :request do
       get tab(product)
       # A locked field carries its lock and its "Unlock" (#77, PR 4: no card "Locked fields").
       expect(%w[character edition_size release_date].map { |name| page.at_css("label[for='prepared_#{name}']").parent.text.squish })
-        .to eq([ "Character Locked Unlock", "Edition size Locked Unlock", "Release date Locked Unlock" ])
+        .to eq([ "Character Person Unlock", "Edition size Person Unlock", "Release date Person Unlock" ])
       expect(page.css("form[action*='unlock']").map { |form| form["action"][/field=(\w+)/, 1] }).to match_array(%w[character edition_size release_date])
     end
 
@@ -562,7 +562,7 @@ RSpec.describe "Admin prepared product", type: :request do
           expect(field(name)["form"]).to eq("variant-#{prepared.variants.first.id}")
         end
         row = field("edition").ancestors("td").first.text.squish
-        expect(row).to include("derived")
+        expect(row).to include("Edition Rule")
         expect(page_text).to include("Scale, edition and colour are the shop's entries", "2 editions, 2 colours", "Read the shop's entries again")
       end
 

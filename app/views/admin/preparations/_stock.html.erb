@@ -9,7 +9,7 @@
       <%# The table scrolls sideways by itself on a narrow screen; the page never does. %>
       <div class="overflow-x-auto">
         <table class="min-w-full text-sm text-ink">
-          <thead class="text-left text-xs uppercase tracking-wide text-muted">
+          <thead class="text-left label-text">
             <tr>
               <th class="py-2 pl-4 pr-2 font-medium">Variant</th><th class="px-2 py-2 font-medium">Supplier</th>
               <th class="px-2 py-2 text-right font-medium">Bought</th><th class="px-2 py-2 text-right font-medium">Offered</th><th class="px-2 py-2 text-right font-medium">Sold</th>
@@ -58,7 +58,7 @@
 
     <% if shop.take_over_rows.any? %>
       <div class="border-t border-line px-4 py-4">
-        <h4 class="text-xs font-semibold uppercase tracking-wide text-muted">Take the stock over</h4>
+        <h4 class="label-text">Take the stock over</h4>
         <p class="mt-1 text-xs text-muted">The shop had this product: its stock stays the shop's until a person takes it over. Then what the shop has counts as offered, the units you state as the owner's own, and the stock rule keeps it from then on.</p>
         <% if shop.take_over_ready? %>
           <%= form_with url: take_over_admin_product_shop_path(@product), method: :post, class: "mt-3 space-y-3", data: { turbo_confirm: "Take the stock of these variants over? From then on the stock rule writes it." } do |form| %>
@@ -167,7 +167,7 @@
       </ul>
       <% if shop.closed_discounts.any? %>
         <div class="border-t border-line px-4 py-3">
-          <p class="text-xs font-semibold uppercase tracking-wide text-muted">Closed</p>
+          <p class="label-text">Closed</p>
           <ul class="mt-1 divide-y divide-line text-xs text-muted">
             <% shop.closed_discounts.each do |closed| %>
               <li class="flex flex-wrap items-center gap-2 py-1.5">

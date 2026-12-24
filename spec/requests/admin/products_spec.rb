@@ -721,7 +721,7 @@ RSpec.describe "Admin products", type: :request do
 
         headings = page.css("table thead th a").to_h { |link| [ link.text, [ query(link["href"]), link["data-turbo-frame"] ] ] }
         expect(headings).to eq(
-          "Product" => [ { "sort" => "title", "direction" => "desc" }, "_top" ], "Full price ↑" => [ { "sort" => "price", "direction" => "desc" }, "_top" ],
+          "Product" => [ { "sort" => "title", "direction" => "desc" }, "_top" ], "Full price" => [ { "sort" => "price", "direction" => "desc" }, "_top" ],
           "Extraction" => [ { "sort" => "status", "direction" => "desc" }, "_top" ], "First picture" => [ { "sort" => "first_picture", "direction" => "desc" }, "_top" ]
         )
         expect(page.at_css("table thead th[data-cell='price']")["aria-sort"]).to eq("ascending")

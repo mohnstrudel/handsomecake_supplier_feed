@@ -8,8 +8,8 @@
   shop = ready.any? { |candidate| candidate.definition.shop }
 %>
 
-<div class="mb-3 text-sm"><%= link_to "← All settings", admin_settings_path, class: "text-zinc-500 underline" %></div>
-<h1 class="page-title">Take the settings over from Heroku</h1>
+<%= back_link "All settings", admin_settings_path %>
+<h1 class="page-title page-title-long">Take the settings over from Heroku</h1>
 <p class="mt-1 max-w-3xl text-sm text-zinc-500">
   Copies each value Heroku holds for a setting this page takes, and has no value for, to this page once: the value the app reads today, as
   the page would save it. No value in effect changes. A value the page would not accept stays in Heroku. Afterwards the settings page lists
@@ -20,22 +20,22 @@
   <% if @candidates.empty? %>
     <p class="px-4 py-3 text-sm text-zinc-600">Nothing to take over: Heroku holds no value this page has none for.</p>
   <% else %>
-    <table class="min-w-full text-sm" id="candidates">
-      <thead class="border-b border-zinc-200 bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
+    <div class="overflow-x-auto"><table class="min-w-full text-sm" id="candidates">
+      <thead class="border-b border-ink text-left label-text">
         <tr><th class="px-3 py-2 font-medium">Setting</th><th class="px-3 py-2 font-medium">Would be saved as</th></tr>
       </thead>
       <tbody class="divide-y divide-zinc-100">
         <% @candidates.each do |candidate| %>
           <tr id="candidate-<%= candidate.key %>">
-            <td class="px-3 py-2"><span class="font-mono"><%= candidate.key %></span><% if candidate.owner? %> <span class="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800">owner switch</span><% end %></td>
+            <td class="px-3 py-2"><span class="font-mono"><%= candidate.key %></span><% if candidate.owner? %> <span class="badge badge-review">owner switch</span><% end %></td>
             <td class="px-3 py-2">
               <% if candidate.ready? %><span class="font-mono"><%= candidate.shown %></span>
-              <% else %><span class="text-xs text-amber-800">Stays in Heroku: <%= candidate.reason %></span><% end %>
+              <% else %><span class="text-xs text-review-ink">Stays in Heroku: <%= candidate.reason %></span><% end %>
             </td>
           </tr>
         <% end %>
       </tbody>
-    </table>
+    </table></div>
     <div class="border-t border-zinc-200 px-4 py-3">
       <% if ready.empty? %>
         <p class="text-sm text-zinc-600">Nothing here can be taken over by you.</p>

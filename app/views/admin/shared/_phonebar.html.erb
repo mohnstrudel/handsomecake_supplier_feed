@@ -1,0 +1,10 @@
+<%# The bar at the foot of a screen narrower than 1024 px: the four pages used most
+    (Admin::NavigationHelper::BAR) and "Menu", which opens the drawer with every entry, the profile and the
+    ground. It stands first in the page, so that the keyboard meets the way to everything before the page. -%>
+<% marked = marked_entry %>
+<nav class="phonebar" aria-label="Main pages" data-sidebar-inert>
+  <% navigation_bar.each do |item| %>
+    <%= navigation_bar_link(item, marked) %>
+  <% end %>
+  <button type="button" class="phonebar-item" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false" data-sidebar-control="open"><%= icon "menu" %><span>Menu</span></button>
+</nav>

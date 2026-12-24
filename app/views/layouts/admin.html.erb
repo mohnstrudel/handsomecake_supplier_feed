@@ -11,24 +11,27 @@
     <%= csrf_meta_tags %>
     <%= csp_meta_tag %>
     <%= favicon_link_tag "logo.svg", type: "image/svg+xml" %>
-    <%# The font is the app's own file (app/assets/fonts); until it is there the system font shows. %>
-    <%= preload_link_tag "InterVariable.woff2", as: "font", type: "font/woff2", crossorigin: "anonymous" %>
+    <%# The fonts are the app's own files (app/assets/fonts), the three every page shows at once; until one is there the system font shows. %>
+    <%= preload_link_tag "Barlow-Regular.woff2", as: "font", type: "font/woff2", crossorigin: "anonymous" %>
+    <%= preload_link_tag "BarlowCondensed-SemiBold.woff2", as: "font", type: "font/woff2", crossorigin: "anonymous" %>
+    <%= preload_link_tag "BarlowCondensed-Bold.woff2", as: "font", type: "font/woff2", crossorigin: "anonymous" %>
     <%= stylesheet_link_tag :app, "data-turbo-track": "reload" %>
     <%= javascript_importmap_tags %>
   </head>
 
-  <%# The frame (docs/design/README.md): the sidebar, on a narrow screen a top bar and the sidebar as a
-      drawer, and the page beside it. It is built from header, aside, nav, ul, details, button and main,
-      and holds no section, table, dl, time or h1: those are the page's. %>
-  <body class="min-h-full antialiased" data-controller="submit"
+  <%# The frame (docs/design/README.md): the rail at the left, on a narrow screen a bar at the foot and the rail as
+      a drawer, and the page beside it. It is built from aside, nav, ul, details, form, button and main, and holds no
+      section, table, dl, time or h1: those are the page's. data-ground is the signed-in person's own choice
+      (AdminUser::GROUNDS). It stands on <body>, which Turbo replaces from page to page; <html> it keeps. %>
+  <body class="min-h-full antialiased" data-ground="<%= current_admin.ground %>" data-controller="submit"
         data-action="submit->submit#sent turbo:submit-start->submit#busy turbo:submit-end->submit#done pageshow@window->submit#reset visibilitychange@document->submit#returned">
     <a href="#main" class="skip-link">Skip to content</a>
-    <%= render "admin/shared/topbar" %>
+    <%= render "admin/shared/phonebar" %>
     <%= render "admin/shared/sidebar" %>
 
     <%# The flash comes first in <main>: the skip link lands on it, so that an alert is not jumped over. %>
-    <div class="lg:pl-sidebar lg:rail:pl-rail" data-sidebar-inert>
-      <main id="main" tabindex="-1" class="mx-auto max-w-[90rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+    <div class="page" data-sidebar-inert>
+      <main id="main" tabindex="-1" class="max-w-[95rem]">
         <%= render "admin/shared/flash" %>
         <%= yield %>
       </main>

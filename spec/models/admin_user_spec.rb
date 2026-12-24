@@ -51,4 +51,12 @@ RSpec.describe AdminUser do
       expect(Doorkeeper::AccessToken.exists?(token.id)).to be(false)
     end
   end
+
+  # The interface's ground (#111; docs/design/README.md, "The ground").
+  it "has Cream as its ground until the person chooses, and one of three then" do
+    expect(described_class.new.ground).to eq("cream")
+    expect(described_class::GROUNDS.map { |ground| build(:admin_user, ground: ground) }).to all(be_valid)
+    expect(build(:admin_user, ground: "midnight")).not_to be_valid
+    expect(build(:admin_user, ground: nil)).not_to be_valid
+  end
 end

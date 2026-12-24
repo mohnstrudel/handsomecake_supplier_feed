@@ -1,7 +1,7 @@
 <%# The marks of a setting: owner switch, read at the start, personal, secret. %>
 <span class="inline-flex flex-wrap gap-1">
-  <% if entry.owner? %><span class="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800" title="Only an owner may change it, on a confirmation page">owner switch</span><% end %>
-  <% if entry.start? %><span class="rounded bg-sky-100 px-1.5 py-0.5 text-xs font-medium text-sky-800" title="Read when a process starts">takes effect after the next restart</span><% end %>
-  <% if entry.personal? %><span class="rounded bg-zinc-100 px-1.5 py-0.5 text-xs font-medium text-zinc-700">personal</span><% end %>
-  <% if entry.secret? %><span class="rounded bg-zinc-100 px-1.5 py-0.5 text-xs font-medium text-zinc-700">secret</span><% end %>
+  <% if entry.owner? %><span class="badge badge-review" title="Only an owner may change it, on a confirmation page">owner switch</span><% end %>
+  <% if entry.start? %><span class="badge badge-info" title="Read when a process starts">takes effect after the next restart</span><% end %>
+  <% if entry.personal? %><span class="badge badge-neutral">personal</span><% end %>
+  <% if entry.secret? %><span class="badge badge-neutral">secret</span><% end %>
 </span>

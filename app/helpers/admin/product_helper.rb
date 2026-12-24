@@ -81,6 +81,10 @@ module Admin
     OpenPoints = Data.define(:excluded, :to_settle, :findings, :errors, :accepted, :notes) do
       def any? = [ excluded, to_settle, findings, errors, accepted, notes ].any?(&:any?)
       def open? = [ excluded, to_settle, findings, errors ].any?(&:any?)
+
+      # Whether a person is asked for something: the tape over the title
+      # (UiHelper#tape_title). Of an excluded product nobody is asked anything.
+      def waiting? = excluded.none? && [ to_settle, findings, errors ].any?(&:any?)
     end
 
     # ------------------------------------------------------------ the cards
@@ -141,13 +145,22 @@ module Admin
 
     # ------------------------------------------------------------ the marks
 
-    # Where a prepared value comes from, after its label. It reads the
-    # field's stored origin and whether it is locked, and nothing else: a
-    # star only for the origin `model`, a lock only for a locked field.
+    # The word and the icon of a stored origin (PreparedFields::ORIGINS):
+    # "Rule" for what the code worked out, a title, a SKU or a price.
+    ORIGIN_MARKS = {
+      "supplier" => [ "truck", "Supplier", "Read from the supplier's listing" ],
+      "derived" => [ "ruler", "Rule", "Worked out by a rule of the app" ],
+      "model" => [ "sparkles", "Model", "Written or recognised by a model" ],
+      "manual" => [ "user-round", "Person", "Set by a person" ]
+    }.freeze
+
+    # Where a prepared value comes from, after its label, as a word. It
+    # reads the field's stored origin and whether it is locked, and nothing
+    # else: the lock stands only at a locked field.
     # unlock: the address that hands the field back (a product's field).
     def origin_mark(record, field, unlock: nil, busy: false)
       if record.locked?(field)
-        mark = tag.span(safe_join([ icon("lock"), "Locked" ]), class: "origin origin-locked", title: LOCKED)
+        mark = locked_mark
         return mark unless unlock
 
         button = button_to("Unlock", unlock, method: :patch, class: "origin-unlock", disabled: busy, title: "Hands the field back to the automatic preparation",
@@ -155,12 +168,14 @@ module Admin
         return safe_join([ mark, button ], " ")
       end
 
-      case (origin = record.origin_of(field))
-      when nil then nil
-      when "model" then tag.span(safe_join([ icon("sparkles"), tag.span("AI-generated", class: "sr-only") ]), class: "origin origin-ai", title: "AI-generated")
-      else tag.span(origin, class: "origin")
-      end
+      return unless (origin = record.origin_of(field))
+
+      symbol, word, title = ORIGIN_MARKS.fetch(origin)
+      tag.span(safe_join([ icon(symbol), word ]), class: [ "origin", ("origin-ai" if origin == "model") ], title: title)
     end
+
+    # A value a person set, which no later run overwrites.
+    def locked_mark = tag.span(safe_join([ icon("lock"), "Person" ]), class: "origin origin-locked", title: LOCKED)
 
     # Where a line of "What the letters stand for" has its text from, in
     # words (#117): what the step stored of its source, or that a person

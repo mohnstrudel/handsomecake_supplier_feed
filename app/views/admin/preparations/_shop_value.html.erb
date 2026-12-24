@@ -20,7 +20,7 @@
     <template data-combobox-target="template">
       <div data-combobox-part="widget">
         <input type="text" form="<%= form_id %>" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="<%= id %>-list" aria-label="<%= label %>" autocomplete="off" spellcheck="false" placeholder="<%= placeholder %>" class="<%= field %>" data-combobox-part="input">
-        <div class="fixed z-50 hidden max-h-64 min-w-40 overflow-y-auto rounded-lg border border-line-strong bg-card py-1 text-sm text-ink shadow-lg" data-combobox-part="popup">
+        <div class="fixed z-50 hidden max-h-64 min-w-40 overflow-y-auto rounded-xl border-2 border-ink bg-card py-1 text-sm text-ink shadow-lg" data-combobox-part="popup">
           <ul id="<%= id %>-list" role="listbox" aria-label="<%= label %>: the shop's entries" data-combobox-part="listbox"></ul>
           <p role="status" aria-live="polite" class="px-2.5 py-1 text-xs text-muted empty:hidden" data-combobox-part="empty" data-message="No entry of the shop matches."></p>
         </div>

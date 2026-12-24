@@ -2,7 +2,7 @@
 <%# The shop in numbers (Admin::ShopNumbers): what the database knows, nothing asked of the shop. A number links to the list of /admin/imports it counts; the statuses and the listings have no such list. "Ready, not in the shop yet" is a key figure at the top of the page. -%>
 <%
   tile = "card p-4"
-  label = "text-xs font-semibold uppercase tracking-wide text-muted"
+  label = "label-text"
   number = "rounded text-2xl font-bold tabular-nums text-ink hover:underline"
   note = "mt-0.5 text-xs text-muted"
   link = "rounded underline decoration-line-strong hover:text-ink"
@@ -11,7 +11,7 @@
   statuses = readings.statuses.sort_by { |status, _| [ order.index(status) || order.size, status ] }
 %>
 <section class="mt-8" aria-labelledby="shop-numbers">
-  <h2 id="shop-numbers" class="text-lg font-bold text-ink">Shop</h2>
+  <h2 id="shop-numbers" class="card-title p-0">Shop</h2>
   <dl class="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-5">
     <div class="<%= tile %> col-span-2" id="in-the-shop">
       <dt class="<%= label %>">In the shop</dt>

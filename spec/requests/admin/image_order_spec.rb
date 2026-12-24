@@ -96,7 +96,7 @@ RSpec.describe "Admin image order", type: :request do
     expect(prepared).to be_locked("first_image_sha256")
     expect(page.css("#images li").first.at_css("[data-place='first']").text.squish).to eq("1st in shop (set by a person)")
     # The place a person set is locked at its image, with the way to hand it back (#77, PR 4: no card "Locked fields").
-    expect(page.css("#images li").first.at_css(".origin-locked").text.squish).to eq("Locked")
+    expect(page.css("#images li").first.at_css(".origin-locked").text.squish).to eq("Person")
     expect(page.css("#images li").first.css("form[action*='unlock']").map { |form| [ form["action"], form.text.squish ] })
       .to eq([ [ unlock_admin_product_preparation_path(product, field: "first_image_sha256"), "Hand back" ] ])
 
@@ -161,8 +161,8 @@ RSpec.describe "Admin image order", type: :request do
     expect(place_forms).to be_empty
     stray = page.css("#images [data-stray-place]")
     expect(stray.map { |line| line.text.squish }).to eq([
-      "Locked First image in the shop: set by a person, before the shop had the product. Hand back",
-      "Locked Second image (hover): set by a person, before the shop had the product. Hand back"
+      "Person First image in the shop: set by a person, before the shop had the product. Hand back",
+      "Person Second image (hover): set by a person, before the shop had the product. Hand back"
     ])
     expect(page.css("#images form[action*='unlock']").map { |form| form["action"] }).to eq([
       unlock_admin_product_preparation_path(product, field: "first_image_sha256"), unlock_admin_product_preparation_path(product, field: "second_image_sha256")
@@ -183,7 +183,7 @@ RSpec.describe "Admin image order", type: :request do
     get tab
 
     expect(tiles.css(".origin-locked")).to be_empty
-    expect(page.css("#images [data-stray-place]").map { |line| line.text.squish }).to eq([ "Locked First image in the shop: set by a person. Hand back" ])
+    expect(page.css("#images [data-stray-place]").map { |line| line.text.squish }).to eq([ "Person First image in the shop: set by a person. Hand back" ])
     expect(page.css("#images form[action*='unlock']").map { |form| form["action"] }).to eq([ unlock_admin_product_preparation_path(product, field: "first_image_sha256") ])
   end
 

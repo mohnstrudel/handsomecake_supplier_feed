@@ -1,6 +1,6 @@
 <% content_for :title, "Franchises" %>
 
-<div class="mb-3 text-sm"><%= link_to "← Shop import", admin_imports_path, class: "text-muted underline" %></div>
+<%= back_link "Shop import", admin_imports_path %>
 <h1 class="page-title">Franchises</h1>
 <p class="mt-1 max-w-3xl text-sm text-muted">
   The name is what stands in a product title; the official name is the full title, used in descriptions. A franchise a model proposed keeps its
@@ -30,7 +30,7 @@
       and beside them each row sends what the page showed for it, so that one save writes the rows a person changed and the proposals of the rows nobody sorted,
       and nothing else. A proposed franchise has no radio buttons here: its "Confirm" sorts it. It changes the app's directory only. %>
   <div class="border-b border-line p-4" id="sorting" data-sorting>
-    <h2 class="text-base font-bold text-ink">Main or side</h2>
+    <h2 class="card-title p-0">Main or side</h2>
     <p class="mt-1 max-w-3xl text-sm text-muted">
       Say for each franchise whether it is one of the shop's main franchises or a side one. A franchise nobody sorted counts as side.
       <%= render "sorting_use", list: @list %>
@@ -52,7 +52,7 @@
     <% end %>
   </div>
   <table class="block w-full text-sm text-ink @5xl:table @5xl:table-fixed" role="table" aria-label="Franchises">
-    <thead class="sr-only text-left text-xs uppercase tracking-wide text-muted @5xl:not-sr-only @5xl:table-header-group" role="rowgroup">
+    <thead class="sr-only text-left label-text @5xl:not-sr-only @5xl:table-header-group" role="rowgroup">
       <tr class="@5xl:table-row" role="row">
         <th class="px-2 py-2 pl-4 font-medium @5xl:w-28" role="columnheader">Status</th><th class="px-2 py-2 font-medium @5xl:w-48" role="columnheader">Name and official name</th>
         <th class="px-2 py-2 font-medium @5xl:w-52" role="columnheader">Category</th><th class="px-2 py-2 font-medium @5xl:w-36" role="columnheader">Main or side</th>

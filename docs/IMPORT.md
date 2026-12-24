@@ -637,8 +637,8 @@ from the admin interface").
   that settles it (`#field-franchise`, `#field-character`, `#field-studio`,
   `#shop-entries`, `#images`, `#descriptions`, `#successors`, `#steps`;
   `Admin::ImportsHelper::REASON_SECTIONS`), the accepted ones folded; every
-  prepared field with its origin, a star at a value whose stored origin is
-  `model` and a lock with "Unlock" at a field a person set; one form for the
+  prepared field with its origin as a word ("Supplier", "Rule", "Model",
+  "Person"), with a lock and "Unlock" at a field a person set; one form for the
   product's fields and the three descriptions ("Save & prepare again"),
   which a bar at the foot of the window offers while something is changed,
   a form for what the letters of the variants stand for where a variant

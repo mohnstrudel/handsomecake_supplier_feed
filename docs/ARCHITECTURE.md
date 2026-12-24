@@ -943,37 +943,39 @@ row keeps no address, only how many recipients there were.
 the font are variables of Tailwind's `@theme` in
 `app/assets/tailwind/tokens.css`, each a utility as well (`text-ink`,
 `rounded-card`). What every page shares is a class of
-`app/assets/tailwind/components.css` (`btn`, `badge`, `card`, `field`,
+`app/assets/tailwind/components/base.css` (`btn`, `badge`, `card`, `field`,
 `nav-item`, `flash`), written with those variables and with no colour of its
 own, or a partial under `app/views/admin/shared/` where it has structure.
-`app/assets/tailwind/application.css` imports the three files, and the
+`app/assets/tailwind/application.css` imports the tokens, the base and one
+file of components per area, and the
 Tailwind CLI of `tailwindcss-rails` bundles them: there is still no Node.js
 build. Views name a component class and lay it out with utilities beside it.
 
 **The frame.** `layouts/admin.html.erb` puts every page of the admin
-interface beside one sidebar, whose entries are a frozen list
+interface beside one rail, whose entries are a frozen list
 (`Admin::NavigationHelper::ENTRIES`) that also says which page marks which
-entry. Its two states, the rail on a wide screen and the drawer on a narrow
-one, are attributes of `<html>` that `sidebar_controller.js` sets and two
-Tailwind variants read (`rail:`, `drawer:`); Turbo replaces `<body>` and
-keeps `<html>`, so a state holds from page to page. Without JavaScript the
-sidebar is there, expanded, on a screen of 1024 px and wider; below that the
-drawer cannot be opened without it. `spec/requests/admin/frame_spec.rb`
+entry. On a screen narrower than 1024 px a bar at its foot leads to four
+pages, and the rail is a drawer: an attribute of `<html>` that
+`sidebar_controller.js` sets and a Tailwind variant reads (`drawer:`). Without
+JavaScript the rail and the bar are there, and only the drawer cannot be
+opened. The ground a person chose (`admin_users.ground`) is an attribute of
+`<body>`, from which the stylesheet takes six colours: Turbo replaces `<body>`
+and keeps `<html>`, so the choice shows without a reload. `spec/requests/admin/frame_spec.rb`
 opens every GET route under `/admin` and fails for one it does not know.
 
 **The bridge.** The pages are rebuilt one pull request after the other
-(#77). Until its turn a page keeps its `zinc` utilities, and `tokens.css`
-re-points that scale at the new neutrals so that it fits the frame. The
+(#77, #111). Until its turn a page keeps its `zinc` utilities, and `tokens.css`
+re-points that scale at the neutrals of the tokens so that it fits the frame. The
 block goes with the last of those pull requests;
 `spec/assets/design_tokens_spec.rb` counts the files that still name `zinc`.
 
-**Two additions, and why.** A font file (`app/assets/fonts/InterVariable.woff2`,
-Inter, SIL Open Font License) and the path data of about twenty icons
+**Two additions, and why.** Five font files (`app/assets/fonts/`, Barlow
+and Barlow Condensed, SIL Open Font License) and the path data of the icons
 (`Admin::IconHelper::ICONS`, Lucide, ISC) are in the repository, with their
 licences in [`design/LICENSES.md`](design/LICENSES.md). Both are what the
 owner's design asks for, and both come without what the application avoids:
-the font is one static file that Propshaft serves with a digest
-(`font-src 'self'` covers it), the icons are inline SVG drawn by a helper
+the fonts are static files that Propshaft serves with a digest
+(`font-src 'self'` covers them), the icons are inline SVG drawn by a helper
 from a constant of the code. Neither needs a build step, a package, a
 request to another host or a change of the content security policy. The logo
 (`app/assets/images/logo.svg`) is the application's own drawing.

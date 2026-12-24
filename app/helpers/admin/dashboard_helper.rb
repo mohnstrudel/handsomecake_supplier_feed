@@ -9,10 +9,10 @@ module Admin
     # exactly that number.
     AttentionRow = Data.define(:label, :number, :path, :icon, :tone)
 
-    # The tile of a row by its tone (app/assets/tailwind/components.css).
+    # The tile of a row by its tone (app/assets/tailwind/components/base.css).
     ICON_TILES = {
       good: "icon-tile-success", warn: "icon-tile-review", bad: "icon-tile-error", info: "icon-tile-info", ai: "icon-tile-ai",
-      neutral: "icon-tile-neutral"
+      accent: "icon-tile-accent", neutral: "icon-tile-neutral"
     }.freeze
 
     # What the status line's dot says, in words: the dot itself is decoration.
@@ -78,12 +78,12 @@ module Admin
         [ "Failed preparations", shop.failed, admin_imports_path(state: "failed"), "triangle-exclamation-point", :bad ],
         [ "Shop import reviews", shop.review, admin_imports_path(state: "review"), "search", :warn ],
         [ "Side products that waited #{Imports::Automation::Spacing::WAIT_LIMIT.in_days.to_i} days", shop.side_waited_out, admin_imports_path(draft: Imports::Automation::DraftCheck::WAITED_OUT), "calendar", :warn ],
-        [ "Successor listings to decide", shop.successors_proposed, admin_imports_path(successor: "proposed"), "git-merge", :ai ],
+        [ "Successor listings to decide", shop.successors_proposed, admin_imports_path(successor: "proposed"), "git-merge", :accent ],
         [ "Franchises to confirm", shop.franchises_to_confirm, admin_franchises_path, "store", :info ],
         [ "Franchises not sorted", sorting_in_use?(shop) ? shop.franchises_not_sorted : 0, admin_franchises_path(anchor: "sorting"), "sliders-horizontal", :info ],
         [ "In the shop, something open", shop.something_open, admin_imports_path(shop: "open"), "shopping-bag", :warn ],
         [ "Manual supplier checks", catalog.needs_review, admin_products_path(flag: "needs_review"), "flag", :warn ],
-        [ "Missing full price", catalog.unknown_price, admin_products_path(flag: "unknown_price"), "tag", :ai ],
+        [ "Missing full price", catalog.unknown_price, admin_products_path(flag: "unknown_price"), "tag", :accent ],
         [ "Missing images", catalog.missing_images, admin_products_path(flag: "missing_images"), "image", :neutral ],
         [ "Details not read", catalog.failed, admin_products_path(status: "failed"), "file-x", :bad ]
       ].filter_map { |label, number, path, icon, tone| AttentionRow.new(label:, number:, path:, icon:, tone:) if number.positive? }
@@ -193,7 +193,7 @@ module Admin
       return [ "No Shopify writes · IMPORT_AUTOMATION_SHOP does not name the shop", :warn ] if mode.held == :shop_not_named
       return [ "No Shopify writes · stopped by an administrator", :warn ] if mode.held
 
-      [ written(mode.writes), :ai ]
+      [ written(mode.writes), :accent ]
     end
 
     def written(writes)

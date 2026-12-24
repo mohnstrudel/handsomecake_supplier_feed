@@ -149,7 +149,7 @@
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <% [ [ "The product of the shop", old_photos.values ], [ "The new listing", new_photos.values ] ].each do |title, images| %>
             <div>
-              <p class="text-xs font-semibold uppercase tracking-wide text-muted"><%= title %></p>
+              <p class="label-text"><%= title %></p>
               <% if images.any? %>
                 <div class="mt-1 grid grid-cols-3 gap-2"><% images.first(3).each do |image| %><%= photo.call(image) %><% end %></div>
               <% else %>

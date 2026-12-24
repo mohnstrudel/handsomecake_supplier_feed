@@ -495,7 +495,7 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(words("IMPORT_AUTOMATION" => "activate")).to eq("Creates and activates drafts")
       link = pill("IMPORT_AUTOMATION" => "activate", "IMPORT_AUTOMATION_STOCK" => "true")
       expect(link.text.squish).to eq("Creates and activates drafts · Keeps the stock")
-      expect(tone(link)).to eq("badge-ai")
+      expect(tone(link)).to eq("badge-accent")
     end
 
     it "says that nothing is written where something is released and IMPORT_AUTOMATION_SHOP does not name the shop, without printing a domain" do

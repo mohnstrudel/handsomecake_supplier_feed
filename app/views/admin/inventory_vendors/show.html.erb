@@ -31,7 +31,7 @@
     <% if @vendors.any? %>
       <%= form_with url: admin_shop_inventory_vendors_path, method: :patch, id: "vendors-form" do |form| %>
         <table class="min-w-full text-sm max-sm:block" role="table" aria-label="Vendors of the shop's older products">
-          <thead class="text-left text-xs uppercase tracking-wide text-muted max-sm:sr-only" role="rowgroup">
+          <thead class="text-left label-text max-sm:sr-only" role="rowgroup">
             <tr role="row">
               <th role="columnheader" scope="col" class="<%= th %>">Vendor</th>
               <th role="columnheader" scope="col" class="<%= th %> text-right">Older products</th>

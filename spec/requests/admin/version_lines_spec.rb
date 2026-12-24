@@ -59,7 +59,7 @@ RSpec.describe "Admin version lines", type: :request do
         "Nothing says it: neither the supplier's option values nor a labelled line of its description. Write the line.",
         "From “A+B set” of the supplier's option “Version”: the letters of the set"
       )
-      expect(panel.css(".origin").map { |mark| mark.text.squish }).to eq(%w[supplier derived])
+      expect(panel.css(".origin").map { |mark| mark.text.squish }).to eq(%w[Supplier Rule])
       expect(panel.css(".origin-ai, .origin-locked")).to be_empty
       form = panel.at_css("form#version-lines-form")
       expect([ form["action"], form.at_css("input[name='_method']")["value"], form["data-changes-target"] ]).to eq([ save_path(product), "patch", "form" ])
