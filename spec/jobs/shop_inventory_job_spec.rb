@@ -3,7 +3,8 @@ require "rails_helper"
 # The button "Read the shop's inventory" (#51): the job reads the shop by
 # queries, with a client built to read, keeps a reading that was complete
 # and nothing of one that was not, and writes its own two tables and, with
-# a complete reading, when a product was first found (shop_product_sightings).
+# a complete reading, when a product was first found (shop_product_sightings)
+# and what the reading says about the latest stock file (InventoryFiles::Check).
 RSpec.describe ShopInventoryJob do
   include ShopifyHelpers
 
@@ -62,6 +63,24 @@ RSpec.describe ShopInventoryJob do
     # The number the import knows of its variant is the reconciliation's, not this reading's.
     expect(kept.shop_variants.sole.reload.shop_available).to be_nil
     expect(WebMock::RequestRegistry.instance.requested_signatures.hash.keys.map { |signature| signature.uri.host }.uniq).to eq([ ShopifyHelpers::SHOP ])
+  end
+
+  # The check itself: spec/services/inventory_files/check_spec.rb.
+  it "notes what a complete reading says about the latest stock file, and leaves the file alone where the reading failed" do
+    before = store_inventory([ inventory_row(1, level: [ 3, 5, 2 ]), inventory_row(2) ], at: 1.hour.ago)
+    file = InventoryFile.create!(kind: "one_product", made_by: "owner@example.com", shop_domain: before.shop_domain, format: InventoryFiles::Csv::FORMAT, reading: before, created_at: 1.hour.ago,
+                                 storemate_upload: StoremateUpload.create!(uploaded_by: "owner@example.com"), location_id: before.location_id, location_name: before.location_name, rows_count: 1, others: { "2" => 2 })
+    file.rows.create!(shopify_product_id: "gid://shopify/Product/1", shopify_variant_id: "gid://shopify/ProductVariant/1", handle: "made-up", product_title: "Made-up", free_units: 0,
+                      available: 3, committed: 2, unavailable: 0, on_hand_current: 5, on_hand_new: 2)
+    read_shop_references("ShopInventory" => shopify_ok(shop_inventory([ inventory_variant(1, level: [ 0, 2, 2 ]) ], variants: 2)))
+    described_class.perform_now(request.id)
+    expect(file.reload).not_to be_checked
+
+    stub_shop_references("ShopInventory" => shopify_ok(shop_inventory([ inventory_variant(1, level: [ 0, 2, 2 ]), inventory_variant(2, product: 2) ])))
+    reading = request
+    described_class.perform_now(reading.id)
+
+    expect(file.reload).to have_attributes(worked?: true, checked_reading: reading, others_changed_count: 0)
   end
 
   it "keeps nothing of a reading that was not complete, says why, and leaves the complete one" do

@@ -13,9 +13,11 @@
 # like "the shop has no such variant".
 #
 # What a reading stores is read by the page "Shop inventory" alone
-# (Admin::InventoryList). No plan, dry run, write, link or take-over reads
-# it: who writes reads the shop itself (AGENTS.md, "Whether the shop has a
-# product is asked of a complete reading").
+# (Admin::InventoryList), which hands it to the comparison with the
+# supplier's catalogue and to the stock file (InventoryFiles). No push plan,
+# dry run, write, link or take-over reads it: who writes reads the shop
+# itself (AGENTS.md, "Whether the shop has a product is asked of a complete
+# reading").
 class ShopInventoryReading < ApplicationRecord
   STATES = %w[reading complete replaced failed].freeze
   # How long the page waits for a reading before it offers the next one. A

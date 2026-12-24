@@ -119,6 +119,14 @@ module Stock
       # The units sold and not linked yet: how many, and of how many products.
       def unlinked_sales = [ upload.unlinked_sales.values.sum { |variants| variants.values.sum }, upload.unlinked_sales.size ]
 
+      # The free units of every variant of a complete reading of the shop, each
+      # with a doubt where they are not sure (#51; ShopUnits). read_at: when
+      # the shop was read.
+      def shop_units(variants, read_at:) = ShopUnits.new(upload: upload, purchases: purchases, variants: variants, tally: method(:tally), read_at: read_at)
+
+      # Whether the export's purchases are not all there: a newer export took its place meanwhile.
+      def incomplete? = purchases.size != upload.purchases_count
+
       # What a confirmation page was shown with: the upload and the decisions
       # about its warehouses.
       def basis = Digest::SHA256.hexdigest(JSON.generate([ upload.id, warehouses.map { |warehouse| [ warehouse.name, warehouse.counts ] }.sort_by(&:first) ]))
