@@ -2747,9 +2747,10 @@ four runs of `Shopify::Push`, each a row of `shop_pushes` for that person.
 1. **The dry run of the push**, with clients built to read. Not made where
    the push shown is a person's dry run a write may rest on as it is
    (`Shopify::Preview`). The chain goes on only where it found nothing in
-   the way, has the digest the person confirmed, notes no code the push
-   shown did not note, names nothing that no push adds, and plans no step
-   the push shown did not show as planned (`PushAndActivate.unseen`). A
+   the way, could ask Seal what it had to ask, has the digest the person
+   confirmed, notes no code the push shown did not note, names nothing that
+   no push adds, and plans no step the push shown did not show as planned
+   (`PushAndActivate.unseen`). A
    write shows no step, nor does the dry run of an activation: where the
    button was "Activate", this dry run must plan nothing. Otherwise the
    chain ends here: that dry run is the product's latest push, the page
@@ -2798,15 +2799,22 @@ out that the sentence names:
   (`PushAndActivate.stock_refusal`). The question is raised by the creating
   push: it noted the stock (`differs_after_write`, "variant.stock (<SKU>):
   …"), or it never read the product back (a request that only reads
-  failed, or the run broke). It is answered by what the shop states now and
+  failed, the run broke, or it was stopped right after the creating call
+  because the shop did not show the new product yet:
+  `shop_product_missing`), or no row of it is there (the process was
+  killed). It is answered by what the shop states now and
   by nothing else: every variant of the product has a number at the shop's
   location that was read after the product was created
   (`shop_variants.shop_read_at`, from a stock dry run, a maintenance run,
   the daily reading or a webhook), and the stock rule would not change it
   (`Stock::Status`); where the rule leaves the number as it is because the
   supplier's state is not known, the number is at least what the import
-  put there. A maintenance run that wrote a price alone answers nothing,
-  and a number a person set in Shopify answers it once it is read. The
+  put there; and for a variant the import does not manage, because its
+  starting stock is not known, it is not 0. "Every variant" is every
+  variant of the plan: one the import cannot tell in the shop's product
+  has no number, and the sentence names it. A maintenance run that wrote a
+  price alone answers nothing, and a number a person set in Shopify answers
+  it once it is read. The
   sentence ends in "Check stock and prices (dry run)"; on that dry run it
   says "Write the stock and prices…" where the dry run plans the stock and
   may be confirmed, and where the app writes none (the shop keeps no stock
@@ -2826,21 +2834,32 @@ out that the sentence names:
   run)"); a dry run of a push compares nothing.
 * *A product the plan names something for that no push adds*
   (`PushAndActivate.by_hand`): the instalment plan where Seal cannot be
-  asked or has no rule of that name, a variant the shop lacks, an assumed
-  value. The sentence carries the step's own words ("Seal is not
-  configured (SEAL_API_TOKEN): "Partial Payments" has to be assigned by
-  hand."), which the push on the page shows with its steps, and the button
+  asked or has no rule of that name, the plan Seal was told already and
+  the shop does not show on the product (`LISTED`: the push has nothing to
+  send for it), a variant the shop lacks, an assumed value. The sentence
+  carries the step's own words ("Seal is not configured (SEAL_API_TOKEN):
+  "Partial Payments" has to be assigned by hand."), which the push on the
+  page shows with its steps, and what to do in Seal (`HOW`: "That is done
+  in the shop's Seal Subscriptions app: add the product to the
+  subscription rule of that name."), and the button
   is not offered: for a new product the draft is created under "Step by
   step" and completed by hand; for a draft the next "Read the shop (dry
   run)" that no longer names it brings the button back.
+* *A dry run that could not ask Seal* (`PushAndActivate.unread`: Seal
+  answered with an error or rejected the token). Nothing stands in the way
+  of the push, and what it would do about the instalment plan is not known:
+  a draft without it is not activated. The button waits until a dry run
+  read it all.
 * *A scope the shop has not granted* (`scopes_missing`, a note of a dry
   run): a write would be refused, so the button waits until a dry run no
   longer notes it.
 * *A request the shop did not keep* (`PushAndActivate.sent_before`): the
   last write sent a step, the shop did not show it when the draft was read
   back (`still_missing`), and the dry run plans the very same request
-  again. The sentence says to add it in the shop by hand. A step with other
-  content, or one the shop showed then and lost since, is sent.
+  again (translations are compared without the digest of their source text,
+  which a dry run does not read). The sentence says to add it in the shop
+  by hand. A step with other content, or one the shop showed then and lost
+  since, is sent.
 
 A draft the shop is still processing images of stays offered: that passes
 by itself, and the chain reads the images again.
@@ -2860,12 +2879,13 @@ begins with what that push sent ("The product was created as a draft." or
 | Its dry run noted something new, planned a step the page had not shown, or gave another plan | "Nothing was written: reading the shop again noted something the page had not shown (<codes>). The button now rests on this dry run, which shows what it would send: click it if that is right." (or "planned a step the page had not shown (<steps>)", "gave another plan than the page showed") | the button, on that dry run: "Push & activate in <domain>", or "Complete & activate…" for a draft. Where the button is not offered on it (a scope the shop has not granted, say), the sentence ends in why and what to do instead |
 | Its dry run named something no push adds | "Nothing was written. The app cannot add everything the plan names, so the button would leave a draft it could not activate: <the step's words> Create the draft under "Step by step", settle that by hand, then read the shop (…)." | "Push into the shop…" under "Step by step" |
 | Its dry run could not read the shop | "Nothing was written: the shop could not be read (a request failed). Read the shop (the button "Read the shop (dry run)"): where that dry run finds nothing in the way, "Push & activate" is offered again from it." | "Read the shop (dry run)" |
+| Its dry run could not ask Seal | "Nothing was written. The dry run could not find out everything a push would send (selling plan: <Seal's error>). Read the shop again (…): once that dry run reads it all, the button is offered from it." | "Read the shop (dry run)" |
 | A studio's entry needs more than a name | "Nothing was written: <the step's words> Once the entry is in the shop, read the shop's entries (the button "Read the shop's entries again" above the variants), then read the shop (…)." | "Read the shop's entries again", then "Read the shop (dry run)" |
-| The shop did not show what the push sent (`still_missing`) | "The product was created as a draft, not activated. The shop did not show <fields> when the draft was read back, although the push sent it. Read the shop (…): that dry run says what a push would send now, and "Complete & activate" is offered from it. What the shop still lacks after a second write is added in the shop by hand." | "Read the shop (dry run)" |
+| The shop did not show what the push sent (`still_missing`) | "The product was created as a draft, not activated. The shop did not show <fields> when the draft was read back, although the push sent it. Read the shop (…): that dry run says whether the shop shows it by now, what a push would still send, or what is added in the shop by hand." | "Read the shop (dry run)" |
 | The push left something no push adds | "…, not activated. The draft lacks something the app does not add: <the step's words> Settle that by hand, then read the shop (…): once that dry run no longer names it, the button is offered again." | "Read the shop (dry run)" |
 | The push read back other values than the plan | "…, not activated: the shop has other values than the plan, and the push below names them. Settle that in the shop or in the prepared product, then check the draft again (the button "Check the draft for activation (dry run)"): where that dry run finds nothing in the way, "Activate" is offered from it." | "Check draft for activation" |
 | The starting stock did not read back | "The product was created as a draft, not activated: the starting stock of <SKUs> was not in the shop when the product was read back. Read the shop's stock (the button "Check stock and prices (dry run)"): it reads each variant's number at the shop's location and says what the app would write." | "Check stock and prices" |
-| The new product could not be read back | "The product was created as a draft, not activated: it could not be read back (a request that only reads failed), so its starting stock is not known to be in the shop. Read the shop's stock (…)" | "Check stock and prices" |
+| The new product could not be read back | "The product was created as a draft, not activated: it could not be read back (a request that only reads failed; or: the push was stopped: <its reason>), so its starting stock is not known to be in the shop. Read the shop's stock (…)" | "Check stock and prices" |
 | The shop could not process an image | "…, not activated: the shop could not process one of its images. Remove or replace the image in the shop, then read the shop (the button "Read the shop (dry run)")." (after the activation's dry run: "The draft was not activated: the shop could not process one of its images. …") | "Read the shop (dry run)" |
 | The shop is still processing images | "The product was created as a draft. The draft was not activated: the shop is still processing its images. Click "Activate" in a minute." | "Activate in <domain>" |
 | The draft is not what the plan says (`draft_differs`) | "The draft was not activated: it is not what the plan says, and the push below names what differs. Settle that in the shop or in the prepared product, then check the draft again (the button "Check the draft for activation (dry run)"): where that dry run finds nothing in the way, "Activate" is offered from it." | "See what differs" |
@@ -2884,6 +2904,12 @@ begins with what that push sent ("The product was created as a draft." or
 | A later request of the push has no known answer | "The product was created as a draft, and a later request of the push (<steps>) failed or has no known outcome. Look at the product in the shop, …" | "Read the shop (dry run)" |
 | The activating request has no known answer, or the status did not read back | "The request that activates the draft failed, or its outcome is not known. Look at the product in the shop, …"; "The status was sent, and the shop's product did not read back as active. Look at the product in the shop, …"; where the shop accepted the status and the reading afterwards failed: "The status was sent and the shop accepted it, and reading the product back failed. Read the shop (…): it says whether the product is active." | "Read the shop (dry run)" |
 | The job stopped and never finished | the page's line for a write that never finished ("What it sent is not known here…"), and under it the doubt's sentence | "Read the shop (dry run)" |
+
+Where the product's latest push is a dry run that broke on a request or did
+not begin (another run held the product's lock), the page says that, and
+not that the product changed: "The shop could not be read by the latest dry
+run (a request failed, named in the push below). Read the shop (…)", "The
+latest dry run read nothing: <its reason> Read the shop (…)".
 
 **A write in doubt.** A doubt is a request whose answer is not known: a
 write of the product one of whose requests went out and failed (a
