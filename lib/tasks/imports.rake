@@ -151,6 +151,15 @@ namespace :imports do
     end
   end
 
+  desc "How many prepared products have a variant with a lettered edition (A, Regular A), and for how many the supplier's words or a person say what every letter " \
+       "stands for (#117). Reads the database only: asks no model, writes nothing."
+  task version_lines: :environment do
+    counts = Imports::VersionLineEvidence.new.counts
+    puts "Prepared products with a lettered variant: #{counts.lettered} (in the shop: #{counts.in_shop})."
+    puts "  a line for every letter: #{counts.explained} (in the shop: #{counts.in_shop_explained})"
+    puts "  a letter without a line: #{counts.lettered - counts.explained} (in the shop: #{counts.in_shop - counts.in_shop_explained})"
+  end
+
   desc "Where the prepared products stand"
   task status: :environment do
     puts "Prepared products: #{PreparedProduct.count}"

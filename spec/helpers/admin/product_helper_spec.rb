@@ -123,6 +123,58 @@ RSpec.describe Admin::ProductHelper, type: :helper do
   end
 
   # The brief's third check: a star only where the stored origin is the model's.
+  describe "#version_line_source" do
+    def line(**attributes) = PreparedVersionLine.new(label: "A", **attributes)
+
+    it "says which words of the supplier a line is from" do
+      expect(helper.version_line_source(line(text: "Tokomaki", source: "option", details: { "option" => "Version", "value" => "A: Tokomaki" }))).to eq(
+        "From the supplier's option “Version”: “A: Tokomaki”."
+      )
+      expect(helper.version_line_source(line(text: "Girl", source: "description", details: { "option" => "Version", "value" => "A", "lines" => [ 3 ] }))).to eq(
+        "From line 3 of the supplier's description, for “A” of the option “Version”."
+      )
+      expect(helper.version_line_source(line(text: "A and B", source: "letters", details: { "option" => "Version", "value" => "Both", "members" => %w[A B] }))).to eq(
+        "From “Both” of the supplier's option “Version”: the letters of the set, joined by each language's own word."
+      )
+    end
+
+    it "says that a person wrote a line, or emptied it, whatever its source was" do
+      expect(helper.version_line_source(line(text: "Mine", source: "option", locked_fields: %w[text]))).to eq("Written by a person.")
+      expect(helper.version_line_source(line(text: nil, source: "option", locked_fields: %w[text]))).to eq("Left empty by a person: the description gets no line for it.")
+    end
+
+    it "says that a person's line is kept and not sent where its letter moved to other variants" do
+      mine = line(text: "Mine", source: "option", locked_fields: %w[text])
+
+      expect(helper.version_line_source(mine, outdated: true)).to eq(
+        "Written by a person when A was on other variants than now: it is kept and not sent. Tick “Still right”, change the line, or unlock it."
+      )
+      expect(helper.version_line_source(mine, outdated: false)).to eq("Written by a person.")
+    end
+
+    it "says that the lines are not written yet where the step never ran, and keeps what it knows of a line that is there" do
+      waiting = "Not written yet: the preparation writes the lines on its next run (“Prepare again”)."
+
+      expect(helper.version_line_source(nil, written: false)).to eq(waiting)
+      expect(helper.version_line_source(line(text: nil), written: false)).to eq(waiting)
+      expect(helper.version_line_source(line(text: "Mine", locked_fields: %w[text]), written: false)).to eq("Written by a person.")
+      expect(helper.version_line_source(nil, written: true)).to start_with("Nothing says it")
+    end
+
+    it "says that nothing names the letter where there is no line" do
+      nothing = "Nothing says it: neither the supplier's option values nor a labelled line of its description. Write the line."
+
+      expect(helper.version_line_source(nil)).to eq(nothing)
+      expect(helper.version_line_source(line(text: nil))).to eq(nothing)
+    end
+
+    it "escapes the supplier's words like every text of a view" do
+      words = helper.version_line_source(line(text: "x", source: "option", details: { "option" => "<b>", "value" => "<script>" }))
+
+      expect(html(helper.content_tag(:p, words)).css("b, script")).to be_empty
+    end
+  end
+
   describe "#origin_mark" do
     let(:record) { prepared }
 

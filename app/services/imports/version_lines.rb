@@ -1,0 +1,380 @@
+module Imports
+  # What the letters of a product's variants stand for, as the description
+  # says it (owner, 2026-12-23, #117: "Ja, bitte bei A/B/C immer in der
+  # Beschreibung dazu schreiben, um wen es sich handelt"; docs/IMPORT.md,
+  # "What the letters stand for"): one line per letter, "A: Kim Dokja",
+  # also where several variants share it ("Regular A" and "Exclusive A"),
+  # written by code from the supplier's words and never by a model.
+  #
+  #   rule = Imports::VersionLines.new(variants: [ Variant.new(variant_key: "a", edition: "A", options: { "Version" => "A: Tokomaki" }), … ], description: cut)
+  #   rule.letters  # => ["A", "B"]
+  #   rule.option   # => "Version"
+  #   rule.lines    # => [ Line(label: "A", text: "Tokomaki", source: "option", origin: "supplier", …), … ]
+  #   rule.missing  # => []
+  #
+  # Pure: it reads the rows it is given, writes nothing and asks nobody.
+  # Imports::Steps::ExplainVersions writes the lines, and .shown is the one
+  # reader of what the shop gets.
+  #
+  # A line's text, from the first source that gives one:
+  # 1. the option value's own words, without the supplier's letter and the
+  #    filler words, spelled as the supplier wrote them: "A: Tokomaki" is
+  #    "Tokomaki", "Version A - Red dress" is "Red dress", "B (with LED)"
+  #    is "with LED";
+  # 2. a line of the supplier's description labelled with the letter, as
+  #    code cuts and reads it (Imports::ListingDescription), where the
+  #    option value itself states that letter and exactly one text follows
+  #    the label: whole, never shortened;
+  # 3. none: no line. A name is never invented.
+  # A set gets a line of its own where code knows its members: "Combo: A
+  # and B".
+  #
+  # A wrong line is worse than none: wherever something is in doubt (a
+  # value that states another letter, a text that says nothing or is shop
+  # talk, two letters with the same words, labelled lines that are no
+  # versions, a set whose members are not named) there is no line, and the
+  # step notes it.
+  class VersionLines
+    # Part of the step's input: raise it with every change of the rule.
+    VERSION = "2026-12-24.1".freeze
+    LIMIT = PreparedVersionLine::LIMIT
+    # The label of a set's line.
+    COMBO = "Combo".freeze
+    # An edition that is a set of the others: the shop's "Combo" and what
+    # is named after it ("Combo (both)", "Combo (Exclusive)").
+    SET = /\Acombo\b/i
+    # A set's value that names its members, between them: "A+B", "A & B",
+    # "A and B", "A, B and C".
+    BETWEEN = /\s*(?:\+|&|,|\band\b)\s*/i
+    # The words of a set's value beside its members: "A+B set", "Combo
+    # (A+B)", "Bundle: A and B".
+    SET_WORDS = /\b(?:combo|set|bundle|both|pack)\b|[()\[\]:]/i
+    # A value that is nothing but a set word, which names no member: a
+    # closed list, each with an example in the spec.
+    BARE_SET = /\A(?:combo(?:\sset)?|(?:full\s)?set|both|bundle)\z/i
+    # The word that joins the members of a set, by language: code's, never
+    # a translation.
+    JOINS = { "en" => "and", "de" => "und", "fr" => "et" }.freeze
+
+    # The forms in which an option value states its letter beside its
+    # words, after the label forms of a line of the description
+    # (ListingDescription::LABEL_FORMS). Each has an example in the spec.
+    # "B version with LED": the letter before a filler word and more.
+    BEFORE_FILLER = /\A(?<letter>[A-Za-z])\s+#{VariantReading::FILLER}\s*(?<rest>\S.*)?\z/
+    # "B (with LED)": the letter, and in the brackets what it stands for.
+    BRACKETED = /\A(?<letter>[A-Za-z])\s*\((?<rest>[^()]+)\)\z/
+    # "Tokomaki (B)": the words, and in the brackets their letter.
+    IN_BRACKETS = /\A(?<rest>.*\S)\s*\((?<letter>[A-Za-z])\)\z/
+    # "(B) Tokomaki", "[B] Tokomaki", "【B】Tokomaki": the letter in brackets first.
+    WRAPPED = /\A[(\[【（「](?<letter>[A-Za-z])[)\]】）」]\s*[:：.\-–—]?\s*(?<rest>\S.*)?\z/
+    # "B：Tokomaki", "B_Tokomaki": a separator the label forms do not know.
+    WIDE = /\A(?<letter>[A-Za-z])\s*[：_]\s*(?<rest>\S.*)?\z/
+    # "B with LED", "B Tokomaki": a capital letter alone before the words.
+    LEADING = /\A(?<letter>[A-Z])\s+(?<rest>\S.*)\z/
+    # "Type B", "Tokomaki B": a capital letter alone behind the words.
+    TRAILING = /\A(?<rest>.*\S)\s+(?<letter>[A-Z])\z/
+    FORMS = [ *ListingDescription::LABEL_FORMS, BEFORE_FILLER, BRACKETED, IN_BRACKETS, WRAPPED, WIDE, LEADING, TRAILING ].freeze
+
+    # What is left at the edges once a letter and the filler words are
+    # gone. A colon at the end stays: a text that ends in one announces
+    # something and names nothing (OPEN).
+    EDGES = /\A[\s:：,;|\/\-–—_]+|[\s,;|\/\-–—_]+\z/
+    # A text says something only with a word of two letters: a letter or a
+    # number alone is no name.
+    WORD = /\p{L}{2}/
+    # Words that say nothing of a version by themselves: "No", "Yes",
+    # "Type", "With". A closed list, each with an example in the spec; a
+    # text with another word beside them stands ("with LED", "Dr. No").
+    EMPTY = %r{\b(?:yes|no|none|n/a|type|style|option|model|variant|choice|kind|with|without|and|or|the|only)\b}i
+    # A text that goes on from another letter ("and B share the same
+    # head"), or announces something and names nothing ("includes:").
+    OPEN = /\A(?:and|or|plus|&|\+|,|\/)(?![[:alnum:]])|[:：]\z/i
+    # What is said about the shop, the sale or the listing and never about
+    # a version: a closed list of phrases, matched whole, each with an
+    # example in the spec. Bonus, exclusive and order alone are not in it:
+    # "Bonus head", "Order of the Phoenix".
+    SHOP_TALK = /
+      \b(?:
+        pre-?orders? | buy\snow | order\snow | add\sto\scart | in\sstock | out\sof\sstock | on\ssale | for\ssale | sale | discount | coupon |
+        free\sgift | early\sbird | limited | (?:shop|store|web|online|event|convention)\sexclusive
+      )\b
+    /xi
+    # A web address.
+    ADDRESS = %r{\bwww\.|https?:|\b[\w-]+\.(?:com|net|org|shop|store|cn|jp)\b}i
+    # A number of pieces: "100pcs", "2 pieces", "x 300", "1 of 500".
+    QUANTITY = /\b\d+\s*(?:pcs?|pieces?|units?|sets?)\b|\bx\s?\d{2,}\b|\b\d+\s*of\s*\d+\b/i
+    # A scale: "1/6", "1:4", "1/6 scale". The word alone is none ("Dragon
+    # scale armour").
+    SCALE = %r{\b1\s*[/:]\s*\d{1,2}\b}
+    NO_VERSION = [ SHOP_TALK, ADDRESS, QUANTITY, SCALE ].freeze
+
+    # One active variant: the key of its listing's variant, the edition it
+    # holds and the supplier's option values of its listing's variant,
+    # { name => text }, each without a scale it states.
+    Variant = Data.define(:variant_key, :edition, :options)
+    # label: what the line explains. origin: of the prepared text
+    # (PreparedFields). details: the option, the value and the lines read.
+    Line = Data.define(:label, :text, :source, :origin, :details)
+
+    class << self
+      # The rule for a prepared product, from the rows as they are: its
+      # active variants with the option values of their listing's variant,
+      # each without a scale of the form 1:N it states (an option that is
+      # nothing but a scale tells no letters apart); the option values of
+      # every variant the listing has, also one the import leaves out; the
+      # listing's description as code cuts it; and the supplier's own names,
+      # which no line carries.
+      def for(prepared, product = prepared.supplier_product)
+        listed = product.variants.index_by(&:variant_key)
+        variants = prepared.active_variants.map do |variant|
+          Variant.new(variant_key: variant.variant_key, edition: variant.edition, options: listed[variant.variant_key] ? options_of(listed[variant.variant_key]) : {})
+        end
+        supplier = product.supplier
+        new(variants: variants, description: ListingDescription.for(product), offered: product.variants.map { |variant| options_of(variant) },
+            supplier: [ supplier&.name, supplier&.slug ])
+      end
+
+      # The letter an edition is or carries: "A" of "A", of "Regular A" and
+      # of "Exclusive A" (VariantProposal::LETTER, LETTERED).
+      def letter_of(edition)
+        text = edition.to_s
+        text.match?(VariantProposal::LETTER) ? text : text[VariantProposal::LETTERED, :letter]
+      end
+
+      def set?(edition) = edition.to_s.match?(SET)
+
+      # The labels a product's lines are shown for, in their order: the
+      # letters its editions hold, then the set where it has one. Without a
+      # letter there is nothing to explain, and no label.
+      def labels(editions)
+        letters = editions.filter_map { |edition| letter_of(edition) }.uniq.sort
+        return [] if letters.empty?
+
+        letters + (editions.any? { |edition| set?(edition) } ? [ COMBO ] : [])
+      end
+
+      # The variants a label is on, by the keys of their listing's variants:
+      # what the label stood for when a person wrote its line. variants:
+      # anything with an edition and a variant_key.
+      def holders(variants, label)
+        variants.select { |variant| label == COMBO ? set?(variant.edition) : letter_of(variant.edition) == label }.map(&:variant_key).sort
+      end
+
+      # Whether a person's line was written when its label was on other
+      # variants than now (the editions were swapped, a version came or
+      # went): nothing says the words still fit. It stays in its row and is
+      # not sent until a person saves it again or hands it back.
+      def outdated?(row, variants)
+        return false unless row.locked?("text")
+
+        was = row.details.to_h["held_by"]
+        was.present? && was != holders(variants, row.label)
+      end
+
+      # "A and B", "A, B and C", with the language's own word.
+      def sentence(members, language = "en")
+        join = " #{JOINS.fetch(language.to_s, JOINS.fetch('en'))} "
+        members.to_sentence(words_connector: ", ", two_words_connector: join, last_word_connector: join)
+      end
+
+      # The lines the shop gets in a language, [[label, text], …] in the
+      # order of the labels: the rows (PreparedVersionLine) of the labels
+      # the variants hold that have a text. A row of another label is kept
+      # and not shown, and so is a person's line whose label moved to other
+      # variants. The members of a set are joined by the language's word
+      # unless a person wrote the line; every other text is the same in
+      # every language, the supplier's words unchanged.
+      def shown(rows, variants, language: "en")
+        by_label = rows.index_by(&:label)
+        labels(variants.map(&:edition)).filter_map do |label|
+          row = by_label[label]
+          next if row.nil? || row.text.blank? || outdated?(row, variants)
+
+          members = Array(row.details.to_h["members"]) if row.source == "letters" && !row.locked?("text")
+          [ label, members.present? ? sentence(members, language) : row.text ]
+        end
+      end
+
+      private
+
+      def options_of(variant) = VariantProposal.options_of(variant).to_h { |name, text| [ name, VariantReading.scale(text).last.to_s.squish ] }.compact_blank
+    end
+
+    # variants: the product's active variants (Variant). description: the
+    # supplier's description as code cuts it (Imports::ListingDescription).
+    # offered: the option values of every variant of the listing,
+    # [{ name => text }, …]; the active variants' where none are given.
+    # supplier: the supplier's names, which a line never carries.
+    def initialize(variants:, description:, offered: nil, supplier: [])
+      @variants = variants
+      @description = description
+      @offered = offered || variants.map(&:options)
+      @supplier = supplier.filter_map { |name| name.to_s.squish.downcase.presence }
+    end
+
+    # The variants that hold a letter or are a set: what the rule reads of
+    # the variants, for the step's input.
+    def labelled = @variants.select { |variant| self.class.letter_of(variant.edition) || self.class.set?(variant.edition) }
+
+    # The letters the variants hold, sorted.
+    def letters = @letters ||= @variants.filter_map { |variant| self.class.letter_of(variant.edition) }.uniq.sort
+
+    def labels = self.class.labels(@variants.map(&:edition))
+
+    # The option that tells the letters apart: the one option where every
+    # letter has one value and no two letters share one. nil where no
+    # option does, or more than one.
+    def option
+      return @option if defined?(@option)
+
+      names = lettered.flat_map { |variant| variant.options.keys }.uniq.sort
+      telling = names.select do |name|
+        values = letters.map { |letter| values_of(name, letter) }
+        values.all?(&:one?) && values.flatten.uniq.size == letters.size
+      end
+      @option = telling.one? ? telling.first : nil
+    end
+
+    # The value of the telling option a letter's variants have, { letter => text }.
+    def values = @values ||= option ? letters.index_with { |letter| values_of(option, letter).first } : {}
+
+    # Every value the listing offers of the telling option, the versions
+    # the import leaves out included: what the rule reads of the listing
+    # beyond the lettered variants, for the step's input.
+    def offered = @offered_values ||= option ? @offered.filter_map { |options| options[option].to_s.squish.presence }.uniq.sort : []
+
+    # What the lines labelled with each letter say in the cut description,
+    # and every letter its lines are labelled with: what the rule reads of
+    # it, for the step's input.
+    def worded = letters.index_with { |letter| @description.worded(letter) }
+    def labelled_letters = letters.any? ? @description.labels : []
+
+    # A line per letter, and the set's. Two letters with the same words are
+    # not told apart by them: neither gets a line.
+    def lines
+      @lines ||= begin
+        found = letters.filter_map { |letter| line(letter) }
+        twice = found.group_by { |line| line.text.downcase }.select { |_text, same| same.size > 1 }.values.flatten
+        [ *(found - twice), set_line ].compact
+      end
+    end
+
+    # The letters nothing says the meaning of.
+    def missing = letters - lines.map(&:label)
+
+    # Whether a text may stand as a line: short; with a word that says
+    # something; not the rest of a sentence about another letter and no
+    # announcement; nothing about the shop, the sale or the supplier, no
+    # web address, no number of pieces and no scale; and no line the cut
+    # of the description would drop (a money amount by Ai::MoneyAmounts, a
+    # currency word beside a number, a price, payment, shipping, stock, a
+    # standing line of the supplier).
+    def passes?(text)
+      text.present? && text.size <= LIMIT && says_something?(text) && !text.match?(OPEN) && !no_version?(text) && !@description.cut?(text)
+    end
+
+    private
+
+    def lettered = @lettered ||= @variants.select { |variant| self.class.letter_of(variant.edition) }
+    def sets = @sets ||= @variants.select { |variant| self.class.set?(variant.edition) }
+
+    def values_of(name, letter)
+      lettered.select { |variant| self.class.letter_of(variant.edition) == letter }.map { |variant| variant.options[name].to_s.squish }.uniq.reject(&:empty?)
+    end
+
+    def says_something?(text) = text.gsub(EMPTY, " ").match?(WORD)
+
+    def no_version?(text)
+      plain = text.downcase
+      NO_VERSION.any? { |pattern| text.match?(pattern) } || @supplier.any? { |name| plain.match?(/(?<![[:alnum:]])#{Regexp.escape(name)}(?![[:alnum:]])/) }
+    end
+
+    def line(letter)
+      value = values[letter] or return nil
+      details = { "option" => option, "value" => value }
+      own = own_words(value, letter)
+      return Line.new(label: letter, text: own, source: "option", origin: "supplier", details: details) if passes?(own)
+
+      said = described(value, letter)
+      return nil unless passes?(said)
+
+      Line.new(label: letter, text: said, source: "description", origin: "supplier", details: details.merge("lines" => @description.labelled_lines(letter)))
+    end
+
+    # The value's own words. A value that states another letter than the
+    # variant holds, in any of its forms, is not taken apart: nothing says
+    # which of the two the words belong to. Nothing for a bare letter
+    # ("A", "Version B").
+    def own_words(value, letter)
+      held, rest = stated(value)
+      return nil if held && held != letter
+
+      (held ? rest : value)&.gsub(VariantReading::FILLER, " ")&.squish&.gsub(EDGES, "").presence
+    end
+
+    # The letter an option value states and the words it has beside it, or
+    # nil where it states none: in one of FORMS, or bare ("A", "Version B").
+    def stated(value)
+      match = FORMS.lazy.filter_map { |form| value.match(form) }.first
+      return [ match[:letter].upcase, match[:rest] ] if match
+
+      bare = ListingDescription.letter_of(value)
+      [ bare, nil ] if bare
+    end
+
+    # The letters the listing knows: those the variants hold and those a
+    # value it offers states, a version the import leaves out included.
+    def known = @known ||= (letters + @offered.flat_map(&:values).filter_map { |value| stated(value.to_s.squish)&.first }).uniq
+
+    # The letters the description's labelled lines run on to beyond those
+    # the listing knows: a letter it does not know, with every letter from
+    # A up to it labelled too. "A) Figure body / B) Base / C) Effect parts"
+    # beside the versions A and B is such a list: of parts, not of
+    # versions. A stray label is none ("P.S. Prototype shown", "H: 45cm").
+    def beyond
+      labelled = @description.labels
+      (labelled - known).select { |letter| ("A"..letter).all? { |each| labelled.include?(each) } }
+    end
+
+    # The one text the description's lines labelled with the letter give,
+    # where the option value itself states that letter. Nothing where the
+    # labelled lines run on past the letters the listing knows (#beyond).
+    def described(value, letter)
+      return nil unless stated(value)&.first == letter && beyond.empty?
+
+      texts = @description.worded(letter).reject(&:empty?).uniq
+      texts.first if texts.one?
+    end
+
+    # The set's line, where code knows its members: every set has the same
+    # value of the telling option, which no letter has.
+    def set_line
+      return nil if sets.empty? || option.nil?
+
+      texts = sets.map { |variant| variant.options[option].to_s.squish }.uniq
+      value = texts.first
+      return nil unless texts.one? && value.present? && !values.value?(value)
+
+      members = members_of(value) or return nil
+      Line.new(label: COMBO, text: self.class.sentence(members), source: "letters", origin: "derived", details: { "option" => option, "value" => value, "members" => members })
+    end
+
+    # The members of a set. Where its value names letters ("A+B"): those,
+    # in its order, at least two, none twice, each one a letter the
+    # variants hold; a set that names a letter that is not on offer has no
+    # line. Where the value is nothing but a set word ("Combo", "Full
+    # set"): the two letters, only where the option offers nothing but the
+    # two and the set. Any other value ("A+Bonus", "Set of 3") names
+    # something code does not know.
+    def members_of(value)
+      words = value.gsub(VariantReading::FILLER, " ").squish
+      parts = words.gsub(SET_WORDS, " ").squish.split(BETWEEN).map(&:strip).reject(&:empty?)
+      if parts.size >= 2 && parts.all? { |part| part.match?(/\A[A-Za-z]\z/) }
+        named = parts.map(&:upcase)
+        return (named if named.uniq.size == named.size && (named - letters).empty?)
+      end
+
+      letters if words.match?(BARE_SET) && letters.size == 2 && (offered - values.values - [ value ]).empty?
+    end
+  end
+end

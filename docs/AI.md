@@ -629,6 +629,13 @@ fetched anyway (`prepared_images.visual_hash`), and
 | `Ai::Tasks::ResolveFranchise`: which name the shop already uses | classification | the answer names an entry that really is in the list |
 | `Ai::Tasks::ReadVariantOptions`: which of the shop's editions and colours each option value means, and what each version of a compared option contains in the photos and what sets versions of the same contents apart | variant | every asked value answered once; every edition and colour an entry of the shop; a combination names other values; a letter is not taken; the model was sure; a colour is written; the photos' description names every version once, with photos and lines of the supplier's description that were shown, and leaves no scope fact unclear; a version is stated by the description only where a line it names names it; an entry or a colour the photos name for a version is used only where checks 18 to 21 of `IMPORT.md` pass. See [The variant options](#the-variant-options). |
 
+What a letter of the variants stands for is no text work of a model: the
+lines "A: …" at the end of a description are the supplier's own words, read
+and checked by code (`Imports::VersionLines`, step `version_lines`, #117
+part 1; [`IMPORT.md`](IMPORT.md), "What the letters stand for"). They live
+beside the description, are not in the product block of `WriteCopy` and are
+not sent to `Translate`.
+
 `ResolveFranchise` needs no model when the recognised name is literally in the
 list, or when the list is empty and the name is short. A title of four words
 or more is always asked about, because fans may have an established short form

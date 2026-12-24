@@ -362,7 +362,7 @@ module Shopify
 
     def product
       blocker("title_missing", "The prepared product has no title.") if @prepared.title.blank?
-      html = Imports::DescriptionHtml.render(@prepared.copy)
+      html = Imports::DescriptionHtml.render(@prepared.copy, versions: @prepared.version_lines_for("en"))
       blocker("description_missing", "The prepared product has no description.") if html.nil?
       {
         "title" => @prepared.title.presence, "descriptionHtml" => html, "vendor" => studio_entry&.name || @prepared.studio.presence,
@@ -561,7 +561,7 @@ module Shopify
 
     def translations
       @references.translation_locales.filter_map do |locale|
-        html = Imports::DescriptionHtml.render(@prepared.translations.to_h[locale], language: locale)
+        html = Imports::DescriptionHtml.render(@prepared.translations.to_h[locale], language: locale, versions: @prepared.version_lines_for(locale))
         next note("translation_missing", "The shop publishes \"#{locale}\", and the product has no text in it.") && nil if html.nil?
 
         {
