@@ -7,30 +7,51 @@ module Ai
     #
     # Per image, in this order:
     # 1. An image whose file was reviewed before (same SHA-256, model, prompt
-    #    and rules) keeps its verdict: no download, no call. Not where the
-    #    product has a verdict of the image (reviewed:) and the last
-    #    download delivered another file than that verdict is of, or the
-    #    verdict keeps no hash of the origin: then the file is fetched and
-    #    looked at, and the steps of the run that show it see that same
-    #    file.
-    # 2. The others are downloaded once. A file that is the one the
-    #    product's verdict is of (Images::ReviewedFile: the same bytes, or
-    #    the file the origin names by the hash it stated then, which the
-    #    supplier's CDN has compressed again; #120) keeps that verdict and
-    #    the hash it was reviewed under: the same picture is not paid for
-    #    twice, and nothing that is keyed by the hash moves. The same file
-    #    twice in a gallery, or in another product, is reviewed once.
+    #    and rules) keeps its verdict: no download, no call.
+    # 2. The others are downloaded once. The same file twice in a gallery, or
+    #    in another product, is reviewed once.
     # 3. What is left goes to the model on numbered contact sheets of up to
     #    nine images.
     # 4. An image the model is not sure about is shown to it again alone and
     #    at full size, then to the fallback model. If doubt remains, a person
     #    decides: "manual_review".
     #
+    # An image the product has a verdict of (reviewed:) is another matter
+    # (#120; docs/AI.md, "A verdict that stands"). The supplier's CDN
+    # delivers other bytes of the same picture, a model answers twice in two
+    # ways, and a download fails now and then: none of that may undo what a
+    # review or a person found. So a run replaces such a verdict only by one
+    # that is as strict or stricter, unless the picture is proven to be
+    # another (Images::ReviewedFile: both hashes of the origin known and
+    # different, or another address), which is reviewed as a new picture:
+    #
+    # * A verdict that holds the image back (excluded, undecided, or left
+    #   out by a person) stands. Its file is fetched only where the answer
+    #   could prove another picture, or where the reviewed file is to be
+    #   judged by a model, a prompt or rules that have not seen it; a file
+    #   that arrives and is neither the reviewed one nor proven another is
+    #   not looked at.
+    # * An approved image is looked at again whenever its file is not known
+    #   to be the reviewed one: whatever comes of it is no less strict.
+    # * A file that is the reviewed one (the same bytes, or the file the
+    #   origin names by the hash it stated then) keeps the hash it was
+    #   reviewed under: the same picture is not paid for twice, and nothing
+    #   keyed by the hash moves.
+    # * Whatever a run finds of a picture not proven to be another, the
+    #   verdict it leaves is the stricter of the two (#strictness): a
+    #   second answer of a model never lifts the first.
+    # * A file that cannot be fetched or read is no finding. The verdict
+    #   stands as it was (source :not_fetched), and the step says so.
+    #
     # The model names what it sees; which status follows is decided here.
     # Only "approved" images are ever handed on. Verdicts are stored per file
     # in image_reviews, never on the supplier's image rows.
     class ReviewGallery
       SINGLE_IMAGE_SIDE = 1_536
+      # Reasons the application writes where no file could be judged.
+      NOT_SEEN = %w[download_failed unreadable_image].freeze
+      # Sources of a verdict that stands as the product has it.
+      STANDING = %i[kept not_fetched].freeze
 
       # origin_hash: the hash the origin stated for the reviewed file, where
       # the verdict was stored with one (PreparedImage#verdict).
@@ -59,34 +80,41 @@ module Ai
         @fallback_model = fallback_model
       end
 
-      # reviewed: { image ID => what the product's verdict of that image is
-      # of } (PreparedImage: sha256, origin_hash), for the images reviewed
-      # before.
+      # reviewed: { image ID => the product's row of that image }
+      # (PreparedImage), for the images it has a verdict of.
       def call(product, images: product.images.to_a, reviewed: {})
         @product = product
         @names = {}
+        @others = []
         verdicts = {}
         pending = []
+        had = {}
         first_with = {}
         duplicates = []
 
         images.each do |image|
           entry = nil
-          before = reviewed[image.id]
-          verdict = known_verdict(image, image.sha256) unless look_again?(before, image)
-          verdict ||= begin
-            entry = fetch(image)
-            name(entry, before)
-            known_verdict(image, name_of(entry))
-          rescue Http::BlockedError, Http::RobotsDisallowedError
-            # A refusal is not a broken file. The host is not asked for the
-            # next image: the review ends here and the refusal is reported.
-            raise
-          rescue Http::Error, Images::NotAnImageError => e
-            unreviewed(image, "download_failed", e)
-          rescue Images::Error => e
-            unreviewed(image, "unreadable_image", e)
-          end
+          stored = standing(reviewed[image.id], image)
+          had[image.id] = stored if stored
+          verdict =
+            if stored
+              served(image, stored) unless fetch?(stored, image)
+            else
+              known_verdict(image, image.sha256)
+            end
+          verdict ||=
+            begin
+              entry = fetch(image)
+              settle(image, entry, stored)
+            rescue Http::BlockedError, Http::RobotsDisallowedError
+              # A refusal is not a broken file. The host is not asked for the
+              # next image: the review ends here and the refusal is reported.
+              raise
+            rescue Http::Error, Images::NotAnImageError => e
+              not_fetched(image, reviewed[image.id], "download_failed", e)
+            rescue Images::Error => e
+              not_fetched(image, reviewed[image.id], "unreadable_image", e)
+            end
 
           if verdict
             verdicts[image.id] = verdict
@@ -103,7 +131,7 @@ module Ai
           verdicts[image.id] = verdicts.fetch(first_with.fetch(sha256).id).with(image: image, source: :duplicate)
         end
 
-        Result.new(verdicts: images.map { |image| verdicts.fetch(image.id) })
+        Result.new(verdicts: images.map { |image| no_less_strict(verdicts.fetch(image.id), had[image.id]) })
       end
 
       private
@@ -127,27 +155,106 @@ module Ai
         entry
       end
 
-      # Whether the hash of the image's last download says nothing about
-      # the product's verdict of it: that download delivered another file
-      # than the verdict is of, or the verdict keeps no hash of the origin,
-      # so that other bytes of the same picture would count as another one
-      # (Images::ReviewedFile). The file is fetched then.
-      def look_again?(before, image)
-        before&.sha256.present? && (before.sha256 != image.sha256 || before.origin_hash.blank?)
+      # The product's verdict of the image, where it has one a run must
+      # respect: a verdict of a file, or a person's word that the image is
+      # left out, whatever the review saw of it. What the application wrote
+      # because no file could be had (NOT_SEEN) is no verdict of a picture.
+      def verdict_of(row)
+        return nil if row.nil?
+        return row if row.decision == "excluded"
+
+        row if row.sha256.present? && !row.reasons.intersect?(NOT_SEEN)
       end
 
-      # The hash a fetched file is reviewed and stored under: the one the
-      # product's verdict is of where the file is that file
-      # (Images::ReviewedFile), else the hash of its bytes.
-      def name(entry, before)
-        @names[entry.image.id] = before.sha256 if before && Images::ReviewedFile.same?(before, entry)
+      # That verdict, unless the image is at another address now: a picture
+      # proven to be another has none.
+      def standing(row, image)
+        stored = verdict_of(row)
+        stored unless stored && Images::ReviewedFile.other_address?(stored, image)
+      end
+
+      # Excluded or undecided by the review and not approved by a person, or
+      # left out by a person.
+      def held_back?(stored) = stored.status != "approved"
+
+      # Whether the file is asked for. An approved image: unless its file is
+      # the one the last download delivered, the verdict names the origin's
+      # hash (so that other bytes of it will be recognised by the steps
+      # that show it) and a review of the present model, prompt and rules
+      # has it. A verdict that holds the image back: where such a review
+      # has its file, only where an answer could prove another picture,
+      # which takes the hash the origin stated for the reviewed file and a
+      # last download that delivered other bytes; where none has, to have
+      # the reviewed file judged again, unless nothing could tell that the
+      # file is the reviewed one (no hash of the origin, and other bytes at
+      # the last download).
+      def fetch?(stored, image)
+        named = stored.sha256.present? && stored.origin_hash.present?
+        last = stored.sha256.present? && image.sha256 == stored.sha256
+        judged = stored.sha256.present? && reviews.exists?(sha256: stored.sha256)
+        return !(named && last && judged) unless held_back?(stored)
+
+        judged ? named && !last : named || last
+      end
+
+      # Without a download: what holds the image back stands as it is; an
+      # approved image has the verdict the present review of its file gives.
+      def served(image, stored)
+        held_back?(stored) ? kept(image, stored) : known_verdict(image, stored.sha256)
+      end
+
+      # With the file as it arrived; nil where the model has to look at it.
+      # The reviewed file is judged under the hash it was reviewed under. A
+      # verdict that holds the image back gives way to no other file but
+      # one proven to be another picture, which is judged as a new one, as
+      # is any other file of an approved image.
+      def settle(image, entry, stored)
+        if stored
+          same = Images::ReviewedFile.same?(stored, entry)
+          @names[image.id] = stored.sha256 if same
+          @others << image.id if Images::ReviewedFile.another?(stored, entry)
+          return kept(image, stored) if held_back?(stored) && !same && !@others.include?(image.id)
+        end
+        known_verdict(image, name_of(entry))
+      end
+
+      # The verdict a run leaves of an image the product has a verdict of:
+      # never a less strict one, unless the picture is proven to be another.
+      def no_less_strict(verdict, stored)
+        return verdict if stored.nil? || STANDING.include?(verdict.source) || @others.include?(verdict.image.id)
+
+        strictness(verdict.status, verdict.reasons) < strictness(stored.status, stored.reasons) ? kept(verdict.image, stored) : verdict
+      end
+
+      # How much a verdict holds back: approved; a person decides; a person
+      # can only leave it out; left out; the product is left out with it.
+      def strictness(status, reasons)
+        case status
+        when "approved" then 0
+        when "manual_review" then reasons.intersect?(PreparedImage::NEVER_APPROVED) ? 2 : 1
+        else reasons.intersect?(ContentRules::PRODUCT_EXCLUSIONS) ? 4 : 3
+        end
       end
 
       def name_of(entry) = @names.fetch(entry.image.id, entry.sha256)
 
-      # A file that cannot be fetched or read is a case for a person, not a
-      # reason to fail the whole gallery.
-      def unreviewed(image, reason, error)
+      # The verdict the product has, as it is: nothing is recorded for it.
+      def kept(image, stored, source: :kept)
+        Verdict.new(
+          image: image, sha256: stored.sha256, status: stored.reviewed_status, reasons: stored.reasons, note: stored.note,
+          basis: nil, decided_by: nil, source: source, origin_hash: stored.origin_hash
+        )
+      end
+
+      # A file that cannot be fetched or read. Where the product has a
+      # verdict of the image, at whatever address, it stands: a failed
+      # download says nothing about a picture, and least of all that it may
+      # be shown. Otherwise the image is a case for a person, not a reason
+      # to fail the whole gallery.
+      def not_fetched(image, row, reason, error)
+        stored = verdict_of(row)
+        return kept(image, stored, source: :not_fetched) if stored
+
         Verdict.new(
           image: image, sha256: image.sha256, status: "manual_review", reasons: [ reason ], note: error.message.truncate(200),
           basis: nil, decided_by: nil, source: :error

@@ -133,32 +133,54 @@ RSpec.describe Imports::Steps::ReviewImages do
       expect(asked).not_to include("content_review")
     end
 
-    it "is the listing's content_hash for a file the review knows by an earlier download and did not fetch" do
+    # The listing's content_hash is read at most every IMAGE_CHECK_TTL: it may name a file the supplier has replaced since.
+    it "is never the listing's content_hash: a file the review knows by an earlier download and did not fetch has none" do
       known = prepare(listing(images: 1)).prepared.images.sole
       second = listing(images: 1)
-      # The same file, hashed by an earlier download: the review knows its verdict and fetches nothing.
       second.images.sole.update_columns(sha256: known.sha256, sha256_at: Time.current, content_hash: "W/0f0f0f0f0f0f0f0f")
       factory = workspaces
 
       row = prepare(second.reload, workspaces: factory).prepared.images.sole
 
       expect(factory.opened.first.downloads).to be_empty
-      expect(row).to have_attributes(sha256: known.sha256, status: "approved", origin_hash: "0f0f0f0f0f0f0f0f")
+      expect(row).to have_attributes(sha256: known.sha256, status: "approved", origin_hash: nil)
     end
 
-    # No path of the review gives such a verdict today; the step does not rely on that.
-    it "is not taken from content_hash for a verdict of another file than the one the listing's row names" do
-      image = listing(images: 1).images.sole
-      image.update_columns(sha256: "a" * 64, sha256_at: Time.current, content_hash: "0f0f0f0f0f0f0f0f")
-      verdict = Ai::Tasks::ReviewGallery::Verdict.new(
-        image: image, sha256: "b" * 64, status: "manual_review", reasons: [ "unclear_image" ], note: nil, basis: nil, decided_by: nil, source: :cache
-      )
-      review = instance_double(Ai::Tasks::ReviewGallery, call: Ai::Tasks::ReviewGallery::Result.new(verdicts: [ verdict ]))
-      allow(Ai::Tasks::ReviewGallery).to receive(:new).and_return(review)
+    it "stays the response's on a later run, whatever the listing states: a file the listing's old hash names is not the reviewed one" do
+      product = listing(images: 2)
+      first = product.images.first
+      # The listing was read before the supplier replaced the pictures.
+      product.images.each { |image| image.update_columns(content_hash: "old-hash-#{image.id}") }
+      stated = product.images.to_h { |image| [ image.id, %("new-hash-#{image.id}") ] }
+      prepared = prepare(product, workspaces: workspaces(origins: stated)).prepared
+      added = create(:product_image, product: product, position: 9)
 
-      row = prepare(image.product.reload).prepared.images.sole
+      prepare(PreparedProduct.find(prepared.id), workspaces: workspaces(origins: stated.merge(added.id => '"added"')))
 
-      expect(row).to have_attributes(sha256: "b" * 64, origin_hash: nil)
+      row = prepared.images.reload.detect { |image| image.product_image_id == first.id }
+      expect(row.origin_hash).to eq("new-hash-#{first.id}")
+      old = FakeWorkspace.new(files: { first.id => "the old picture, never reviewed" }, origins: { first.id => %("old-hash-#{first.id}") })
+      expect(Images::ReviewedFile.same?(row, old.fetch(first.reload))).to be(false)
+    end
+
+    # #120, the review's nit 8: a host that states one ETag for all its pictures vouches for none.
+    it "is nothing for the files of a listing that share one hash, and stays with the others" do
+      product = listing(images: 3)
+      one, two, three = product.images.to_a
+      shared = { one.id => '"static"', two.id => 'W/"static"', three.id => '"origin-3"' }
+
+      prepared = prepare(product, workspaces: workspaces(origins: shared)).prepared
+
+      expect(prepared.images.reload.map(&:origin_hash)).to eq([ nil, nil, "origin-3" ])
+    end
+
+    it "stays where the same file is listed twice under one hash" do
+      product = listing(images: 2)
+      one, two = product.images.to_a
+
+      prepared = prepare(product, workspaces: workspaces(files: { one.id => "one picture", two.id => "one picture" }, origins: { one.id => '"same"', two.id => '"same"' })).prepared
+
+      expect(prepared.images.reload.map(&:origin_hash)).to eq(%w[same same])
     end
 
     it "is not taken from content_hash for an image whose file could not be fetched: nobody reviewed it" do
@@ -208,16 +230,34 @@ RSpec.describe Imports::Steps::ReviewImages do
     expect(row.visual_hash).to be_nil
   end
 
-  it "forgets the origin's hash with its file, keeps it with the same file, and takes the one a review states" do
-    row = create(:prepared_image, origin_hash: "957f4a68fd580ac7")
+  it "keeps the origin's hash a row has while its file is the same, takes a stated one where it has none, and forgets it with its file" do
+    row = create(:prepared_image, origin_hash: nil)
+
+    row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil, origin_hash: "957f4a68fd580ac7")
+    expect(row.origin_hash).to eq("957f4a68fd580ac7")
 
     row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil)
     expect(row.origin_hash).to eq("957f4a68fd580ac7")
 
+    # A later answer names nothing better than the response the verdict was taken from.
     row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil, origin_hash: "0f0f0f0f0f0f0f0f")
+    expect(row.origin_hash).to eq("957f4a68fd580ac7")
+
+    row.record_review(sha256: format("%064x", 98), status: "approved", reasons: [], note: nil, image_review: nil, origin_hash: "0f0f0f0f0f0f0f0f")
     expect(row.origin_hash).to eq("0f0f0f0f0f0f0f0f")
 
     row.record_review(sha256: format("%064x", 99), status: "approved", reasons: [], note: nil, image_review: nil)
     expect(row.origin_hash).to be_nil
+  end
+
+  it "keeps the address a verdict was taken at, and takes the one a review states" do
+    row = create(:prepared_image)
+
+    row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil, reviewed_url: "https://cdn.example.com/a.jpg")
+    row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil)
+    expect(row.reviewed_url).to eq("https://cdn.example.com/a.jpg")
+
+    row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil, reviewed_url: "https://cdn.example.com/b.jpg")
+    expect(row.reviewed_url).to eq("https://cdn.example.com/b.jpg")
   end
 end

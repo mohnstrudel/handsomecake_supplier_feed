@@ -13,10 +13,22 @@ module Images
   #    (prepared_images.origin_hash), and the response that delivered this
   #    file states the same.
   #
-  # Anything else is another picture: it is never shown to a model, and the
-  # content review is due again (Images::ChangedError, Imports::Pipeline).
-  # A response without an ETag vouches for nothing, and neither does a
-  # verdict without an origin hash: then the bytes decide alone.
+  # Anything else is not shown to a model, and the content review is due
+  # again (Images::ChangedError, Imports::Pipeline). A response without an
+  # ETag vouches for nothing, and neither does a verdict without an origin
+  # hash: then the bytes decide alone.
+  #
+  # That a file is not known to be the reviewed one does not make it another
+  # picture. It is proven to be another only where
+  #
+  # * both hashes of the origin are known and differ (#another?), or
+  # * the image's address is another than the one the verdict was taken at
+  #   (prepared_images.reviewed_url, #other_address?).
+  #
+  # Between the two lies what nothing proves: other bytes, and a hash of
+  # the origin missing on one side. The content review treats the three
+  # apart (Ai::Tasks::ReviewGallery): a verdict that holds an image back is
+  # given up only for a picture proven to be another.
   module ReviewedFile
     WEAK = %r{\AW/}
 
@@ -39,6 +51,30 @@ module Images
       return true if fetched.sha256 == reviewed.sha256
 
       reviewed.origin_hash.present? && fetched.origin_hash.present? && fetched.origin_hash == reviewed.origin_hash
+    end
+
+    # Whether the fetched file is proven to be another picture than the one
+    # the verdict is of: other bytes, and both sides name a hash of the
+    # origin, and the two differ.
+    def another?(reviewed, fetched)
+      return false if reviewed.sha256.present? && fetched.sha256 == reviewed.sha256
+
+      reviewed.origin_hash.present? && fetched.origin_hash.present? && fetched.origin_hash != reviewed.origin_hash
+    end
+
+    # Whether the image is at another address than the one its verdict was
+    # taken at: the supplier put another file there. Nothing is known, and
+    # so nothing proven, where the verdict keeps no address.
+    def other_address?(reviewed, image)
+      reviewed.reviewed_url.present? && image.original_url.to_s != reviewed.reviewed_url
+    end
+
+    # The hashes of the origin that tell nothing in one listing: those two
+    # different files of it are named by (different SHA-256, one hash). A
+    # host that states one ETag for all its pictures vouches for none.
+    # pairs: [[sha256, origin hash], ...]
+    def shared(pairs)
+      pairs.select { |sha256, hash| sha256.present? && hash.present? }.uniq.group_by(&:last).select { |_hash, files| files.size > 1 }.keys
     end
   end
 end

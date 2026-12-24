@@ -268,9 +268,20 @@ RSpec.describe Ai::Tasks::ReviewGallery do
 
   # #120: the supplier's CDN compresses a file again after it was first
   # asked for. The product's verdict of an image (reviewed:) is of the
-  # origin's file, which its response names.
+  # origin's file, which its response names. What a run may do to a verdict
+  # that holds an image back is in spec/services/imports/standing_verdict_spec.rb.
   describe "a file the CDN compressed again" do
-    let(:before) { Struct.new(:sha256, :origin_hash) }
+    # What the review reads of a PreparedImage: here an approved one.
+    let(:before) do
+      Struct.new(:sha256, :origin_hash) do
+        def status = "approved"
+        def reviewed_status = "approved"
+        def reasons = []
+        def decision = nil
+        def note = nil
+        def reviewed_url = nil
+      end
+    end
 
     def reviewed(images, workspace:, known:, **options)
       described_class.new(client: client, workspace: workspace, model: "gpt-6-luna", fallback_model: "gpt-6.1-terra", **options)

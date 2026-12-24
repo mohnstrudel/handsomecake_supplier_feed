@@ -7,9 +7,7 @@ module Imports
       step "image_review"
       requires "eligibility"
 
-      # What the shop does not sell at all, whatever the rest of the gallery
-      # shows. An image that merely shows too much is left out instead.
-      PRODUCT_EXCLUSIONS = %w[explicit_sexual_act tentacle_sexual_act sexualised_minor].freeze
+      PRODUCT_EXCLUSIONS = Ai::ContentRules::PRODUCT_EXCLUSIONS
 
       def input
         { "images" => product.images.map { |image| [ image.image_key, image.original_url, image.content_hash ] } }
@@ -40,16 +38,19 @@ module Imports
         known = known_fingerprints(verdicts.filter_map(&:sha256).uniq - prints.values.map(&:first))
 
         PreparedImage.transaction do
-          verdicts.each_with_index do |verdict, position|
+          rows = verdicts.each_with_index.map do |verdict, position|
             row = prepared.images.detect { |image| image.product_image_id == verdict.image.id } || prepared.images.build(product_image: verdict.image)
             row.position = position
-            row.record_review(
-              sha256: verdict.sha256, status: verdict.status, reasons: verdict.reasons, note: verdict.note, image_review: reviews[verdict.sha256],
-              origin_hash: origin_hash(verdict)
-            )
+            record(row, verdict, reviews[verdict.sha256])
             sha256, print = prints[verdict.image.id]
             row.visual_hash = print if print && sha256 == row.sha256
             row.visual_hash ||= known[row.sha256] if row.sha256
+            row
+          end
+          untold = Images::ReviewedFile.shared(rows.map { |row| [ row.sha256, row.origin_hash ] })
+          rows.each do |row|
+            # One hash for two files of the listing names neither.
+            row.origin_hash = nil if untold.include?(row.origin_hash)
             row.save!
           end
           prepared.images.where.not(product_image_id: verdicts.map { |verdict| verdict.image.id }).destroy_all
@@ -57,26 +58,30 @@ module Imports
         prepared.images.reset
       end
 
+      # A verdict the review let stand is the row as it is: nothing of it
+      # is written again, a person's decision least of all.
+      def record(row, verdict, image_review)
+        return if Ai::Tasks::ReviewGallery::STANDING.include?(verdict.source)
+
+        row.record_review(
+          sha256: verdict.sha256, status: verdict.status, reasons: verdict.reasons, note: verdict.note, image_review: image_review,
+          origin_hash: origin_hash(verdict), reviewed_url: verdict.image.original_url
+        )
+      end
+
       # The hash the origin states for the reviewed file (#120;
       # Images::ReviewedFile), kept with its verdict: that of the response
-      # which delivered the file this run looked at, where it fetched one
-      # (a file reviewed under the hash of other bytes is one the origin
-      # names by the hash the row has already, so nothing moves there).
-      # Where the run fetched nothing of the image (its file
-      # was reviewed before and is recognised by the hash of its last
-      # download), it is content_hash, the ETag the synchronisation read:
-      # the step's input names it, so the record holds only while it is the
-      # same. A row whose file stays the same keeps the hash it has
+      # which delivered the file this run looked at. The listing's
+      # content_hash is no substitute: it is read at most every
+      # IMAGE_CHECK_TTL and may be of a file the supplier has replaced
+      # since. A row whose file stays the same keeps the hash it has
       # (PreparedImage#record_review); nil where nothing is known, and then
       # the bytes decide alone. An image whose file could not be fetched or
-      # read was not reviewed: nothing is stated for it here.
+      # read was not reviewed: nothing is stated for it.
       def origin_hash(verdict)
         return nil if verdict.source == :error
 
-        entry = context.workspace.fetched(verdict.image)
-        return entry.origin_hash if entry
-
-        Images::ReviewedFile.origin_hash(verdict.image.content_hash) if verdict.sha256.present? && verdict.sha256 == verdict.image.sha256
+        context.workspace.fetched(verdict.image)&.origin_hash
       end
 
       # The visual fingerprint of every file this run fetched (owner,
@@ -112,6 +117,9 @@ module Imports
         # they stand now (Imports::State), not from this report: a decision
         # about an image needs no new review.
         notes = counts["excluded"].to_i.positive? ? [ reason("images_excluded", "The content review left out #{counts['excluded']} of #{total} images.") ] : []
+        # No finding: the verdicts of these images stand as they were.
+        missed = verdicts.count { |verdict| verdict.source == :not_fetched }
+        notes << reason("images_not_fetched", "#{missed} of #{total} images could not be fetched or read now: their verdicts stand as they were.") if missed.positive?
 
         outcome(
           details: { "images" => total }.merge(counts), notes: notes,

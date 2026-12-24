@@ -65,13 +65,20 @@ class PreparedImage < ApplicationRecord
   # still leaves room for it, and so does the visual fingerprint
   # (visual_hash, Images::Fingerprint): it is of the file, and goes with it.
   # origin_hash: the hash the origin stated for that file, where this
-  # review knows it (Images::ReviewedFile); where it does not, the one the
-  # row has stays while the file is the same.
-  def record_review(sha256:, status:, reasons:, note:, image_review:, origin_hash: nil)
+  # review knows it (Images::ReviewedFile). The hash the row has stays
+  # while the file is the same: a later answer names nothing better than
+  # the response the verdict was taken from. reviewed_url: the address the
+  # image has now.
+  #
+  # This is for a verdict of a review. A verdict that stands as it was is
+  # not recorded again (Imports::Steps::ReviewImages): the content review
+  # decides there what a run may replace (Ai::Tasks::ReviewGallery).
+  def record_review(sha256:, status:, reasons:, note:, image_review:, origin_hash: nil, reviewed_url: nil)
     same = self.sha256.present? && self.sha256 == sha256
     kept = decision if decision && same && self.class.decision_allowed?(decision, status, reasons)
     self.visual_hash = nil unless same
-    self.origin_hash = origin_hash.presence || (self.origin_hash if same)
+    self.origin_hash = (self.origin_hash if same).presence || origin_hash.presence
+    self.reviewed_url = reviewed_url if reviewed_url.present?
     assign_attributes(sha256: sha256, reviewed_status: status, reasons: reasons, note: note, image_review: image_review)
     assign_attributes(decision: nil, decided_by: nil, decided_at: nil) unless kept
     self.status = effective_status

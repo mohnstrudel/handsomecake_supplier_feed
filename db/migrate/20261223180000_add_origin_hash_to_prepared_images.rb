@@ -6,8 +6,13 @@
 # whose response states it is the reviewed picture (Images::ReviewedFile).
 # It is kept with the verdict, never on the supplier's image row. No row is
 # changed here: without it the bytes decide alone, as before.
+#
+# reviewed_url is the address the image had when its verdict was taken.
+# Another address is one of the two proofs that a picture is another
+# (Images::ReviewedFile.other_address?); without it nothing is proven.
 class AddOriginHashToPreparedImages < ActiveRecord::Migration[8.1]
   def change
     add_column :prepared_images, :origin_hash, :string
+    add_column :prepared_images, :reviewed_url, :text
   end
 end
