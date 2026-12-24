@@ -96,6 +96,7 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/products/:listing_id/preparation/run" ],
     [ :post, "/admin/products/:listing_id/preparation/references" ],
     [ :patch, "/admin/products/:listing_id/preparation/hold" ],
+    [ :patch, "/admin/products/:listing_id/preparation/standing" ],
     [ :patch, "/admin/products/:listing_id/preparation/review" ],
     [ :patch, "/admin/products/:listing_id/preparation/unlock" ],
     [ :patch, "/admin/products/:listing_id/preparation/version_lines" ],
@@ -121,6 +122,7 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/shop_inventory" ],
     [ :post, "/admin/automation_stop" ],
     [ :delete, "/admin/automation_stop" ],
+    [ :patch, "/admin/franchises/sorting" ],
     [ :patch, "/admin/franchises/:franchise_id" ],
     [ :put, "/admin/franchises/:franchise_id" ],
     [ :patch, "/admin/franchises/:franchise_id/confirm" ],
@@ -168,6 +170,8 @@ RSpec.describe "Admin authentication", type: :request do
     when %r{\A/admin/connected_apps} then { name: "Another app", redirect_uri: "https://chatgpt.com/connector/oauth/another" }
     when %r{/preparation/hold\z} then { state: "exclude", note: "No." }
     when %r{/preparation/unlock\z} then { field: "title" }
+    when %r{/preparation/standing\z} then { standing: "main" }
+    when "/admin/franchises/sorting" then { standing: { franchise.id => "main", other_franchise.id => "side" }, shown: { franchise.id => "", other_franchise.id => "" } }
     when %r{/preparation/version_lines\z} then { version_lines: { "A" => "Changed" } }
     when %r{/preparation/version_lines/unlock\z} then { label: "A" }
     when %r{/preparation/variants/} then { variant: { sku: "CHANGED", price_eur: "1" } }

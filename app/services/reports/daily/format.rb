@@ -41,6 +41,17 @@ module Reports
       # { "a_b" => 2 } as "a b 2, …", or the word for none.
       def report_counts(counts, none: "none") = counts.blank? ? none : counts.map { |name, count| "#{report_code(name)} #{count}" }.join(", ")
 
+      # Why products wait for the scheduled run's drafts, in the words Shop
+      # import filters by (DraftCheck::LABELS): "side product, its turn has
+      # not come: 3; …", in the order the run asks them (the stored row keeps
+      # none). A code without words here, of another version, stays a code
+      # and comes last.
+      def report_draft_reasons(counts)
+        check = Imports::Automation::DraftCheck
+        counts.sort_by { |code, _count| [ check::CODES.index(code) || check::CODES.size, code ] }
+              .map { |code, count| "#{check::LABELS.fetch(code) { report_code(code) }}: #{count}" }.join("; ")
+      end
+
       # "and 3 more" under a capped list, or nil.
       def report_more(list)
         more = list["total"].to_i - list["items"].to_a.size

@@ -201,6 +201,54 @@ RSpec.describe Imports::Decisions do
     end
   end
 
+  # Main or side for one product (#121): a person's word, like a hold.
+  describe "main or side for this product alone" do
+    let(:prepared) { prepare(listing).prepared }
+
+    it "sets the product apart from its franchise and back, logs each change, and touches nothing else of the product" do
+      before = prepared.reload.attributes.except("standing", "updated_at")
+
+      expect(decisions(prepared).set_standing("main")).to be(true)
+      expect(prepared.reload.standing).to eq("main")
+      expect(Imports::Standing.of(prepared)).to have_attributes(value: "main", basis: "product")
+      expect(decisions(prepared).set_standing(" side ")).to be(true)
+      expect(decisions(prepared).set_standing("")).to be(true)
+
+      expect(prepared.reload.standing).to be_nil
+      expect(prepared.attributes.except("standing", "updated_at")).to eq(before)
+      expect(prepared.field_origins.keys + prepared.locked_fields).not_to include("standing")
+      expect(logged(prepared)).to eq([
+        [ "set_standing", admin, { "standing" => "main", "was" => "as its franchise" } ],
+        [ "set_standing", admin, { "standing" => "side", "was" => "main" } ],
+        [ "set_standing", admin, { "standing" => "as its franchise", "was" => "side" } ]
+      ])
+    end
+
+    it "changes and logs nothing where the product stands so already, and refuses a value that is none of the three" do
+      expect(decisions(prepared).set_standing(nil)).to be(false)
+      decisions(prepared).set_standing("side")
+      expect(decisions(prepared).set_standing("side")).to be(false)
+      expect { decisions(prepared).set_standing("both") }.to raise_error(Imports::Error, "Choose \"as its franchise\", main or side.")
+
+      expect(prepared.reload.standing).to eq("side")
+      expect(logged(prepared).size).to eq(1)
+    end
+
+    it "runs no step and asks no model, and a later run leaves the person's word alone" do
+      steps = prepared.steps.order(:id).map { |step| [ step.name, step.status, step.input_fingerprint, step.updated_at ] }
+      WebMock.reset_executed_requests!
+
+      decisions(prepared).set_standing("main")
+
+      expect(prepared.steps.reload.order(:id).map { |step| [ step.name, step.status, step.input_fingerprint, step.updated_at ] }).to eq(steps)
+      expect(WebMock::RequestRegistry.instance.requested_signatures.hash).to be_empty
+      prepare(prepared)
+      expect(prepared.reload.standing).to eq("main")
+      # It is in no step's input: nothing ran again for it.
+      expect(prepared.steps.order(:id).map { |step| [ step.name, step.input_fingerprint ] }).to eq(steps.map { |name, _status, fingerprint, _at| [ name, fingerprint ] })
+    end
+  end
+
   describe "a hold" do
     it "pauses a product: no run works on it, whoever starts it" do
       prepared = Imports::Intake.call(listing)
@@ -536,8 +584,9 @@ RSpec.describe Imports::Decisions do
 
     expect { decisions(prepared).exclude("No.") }.to raise_error(Imports::Busy, /being prepared right now/)
     expect { decisions(prepared).correct(character: "Someone") }.to raise_error(Imports::Busy)
+    expect { decisions(prepared).set_standing("main") }.to raise_error(Imports::Busy)
 
-    expect(prepared.reload).to have_attributes(state: "ready", hold: nil, locked_fields: [])
+    expect(prepared.reload).to have_attributes(state: "ready", hold: nil, locked_fields: [], standing: nil)
     expect(prepared.decisions).to be_empty
   ensure
     other&.close

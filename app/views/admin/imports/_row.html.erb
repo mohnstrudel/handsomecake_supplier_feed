@@ -10,7 +10,8 @@
   active = prepared.variants.select(&:active?)
   prices = active.filter_map(&:price_eur)
   skus = active.filter_map(&:sku)
-  facts = [ prepared.studio.presence, prepared.franchise&.name ].compact
+  # Main or side (#121), where the rule holds: what the scheduled run counts the product as (Imports::Standing).
+  facts = [ prepared.studio.presence, prepared.franchise&.name, ("#{Imports::Standing.of(prepared).value} product" if @standing_named) ].compact
   reason = main_reason(prepared, @step_notes[prepared.id])
   more = more_reasons(prepared, reason)
   entry = @shop_links.fetch(prepared.id)

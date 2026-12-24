@@ -47,6 +47,8 @@ class ImportRun < ApplicationRecord
   #                    eligible when it came to them
   # drafts_waiting:    products it would create that it did not reach (the
   #                    limits, the time, a stop)
+  # drafts_spaced:     side products it passed over because their turn had
+  #                    not come (#121, Imports::Automation::Spacing)
   # stock_written, stock_incomplete, stock_failed, stock_blocked:
   #                    the stock writes it set out to make (IMPORT_AUTOMATION_STOCK,
   #                    #30), by what the write came to
@@ -72,7 +74,7 @@ class ImportRun < ApplicationRecord
   COUNTS = %w[
     listings_new listings_waiting products_again products_waiting products_left products_failed steps_run ai_requests
     dry_runs_create dry_runs_complete dry_runs_blocked dry_runs_nothing dry_runs_left dry_runs_waiting listings_read
-    drafts_created drafts_incomplete drafts_failed drafts_blocked drafts_left drafts_waiting
+    drafts_created drafts_incomplete drafts_failed drafts_blocked drafts_left drafts_waiting drafts_spaced
     stock_written stock_incomplete stock_failed stock_blocked stock_nothing stock_left stock_waiting
     activations_done activations_incomplete activations_failed activations_blocked activations_nothing activations_left activations_waiting
   ].freeze
