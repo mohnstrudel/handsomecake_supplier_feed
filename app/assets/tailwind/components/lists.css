@@ -1,5 +1,7 @@
 /*
- * The two product lists: a table, blocks or a grid of cards.
+ * The lists (Shop import, the supplier catalog, Shop inventory): the status
+ * line, the tools (tabs, search, filters, chips), and the product list as a
+ * table, blocks or a grid of cards.
  */
 
 /*
@@ -10,6 +12,274 @@
 @custom-variant cards (&:where([data-list="grid"] *));
 
 @layer components {
+  /* --------------------------------------------------------- status line */
+
+  /*
+   * Shop import's status (imports/_status_bar): words and pills on the page
+   * itself, one line where they fit, so that the list starts high. Its two
+   * folds stand at the line's end; an opened one takes a line of its own and
+   * shows its content in a tile.
+   */
+  .list-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1.125rem;
+    margin-top: 0.5rem;
+    font-size: 0.90625rem;
+    line-height: 1.5rem;
+  }
+
+  .list-status > ul {
+    display: contents;
+  }
+
+  .list-status > ul > li > .badge,
+  .list-status > ul > li > a:has(> .badge) {
+    white-space: nowrap;
+  }
+
+  /* The line on the model work, where it stops: a pill as long as its sentence. */
+  .list-status > p {
+    padding: 0 0.75rem;
+    border-radius: 0.875rem;
+  }
+
+  .list-fold[open] {
+    flex-basis: 100%;
+  }
+
+  /* --------------------------------------------------------------- tools */
+
+  /*
+   * A list's page: the tabs, the search with its filters, the chips and the
+   * list, in this order to the eye (#111). The form stands before the frame
+   * in the page, so that typing keeps its focus while the frame loads; the
+   * frame itself has no box here, so that its tabs and the form share a line
+   * where there is room for both. Where there is none, the form goes under
+   * the tabs.
+   */
+  .list-page {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    margin-top: 0.75rem;
+  }
+
+  .list-page > turbo-frame {
+    display: contents;
+  }
+
+  .list-page .tabs { order: 1; }
+  .list-page > .list-tools { order: 2; flex: 1 1 29.5rem; }
+
+  /* With an order to choose, the tools need a line of their own on every screen. */
+  .list-page > .list-tools:has(.list-sort) { flex-basis: 52rem; }
+
+  .list-page > turbo-frame > :not(.tabs) {
+    order: 3;
+    flex: 1 0 100%;
+    min-width: 0;
+    margin-top: 0;
+  }
+
+  /* Without a box the frame has no edge for the line of a loading list (components/base.css): it runs along the tile's. */
+  .list-page > turbo-frame[busy]::before {
+    content: none;
+  }
+
+  .list-page > turbo-frame[busy] > .card {
+    position: relative;
+  }
+
+  .list-page > turbo-frame[busy] > .card::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 10;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, var(--color-primary), transparent) no-repeat 0 0 / 40% 100%;
+    animation: busy-line 1s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .list-page > turbo-frame[busy] > .card::before {
+      content: "Loading…";
+      inset: 0.375rem 0.75rem auto auto;
+      height: auto;
+      padding: 0.125rem 0.625rem;
+      border-radius: 9999px;
+      background: var(--color-primary-deep);
+      color: var(--color-card);
+      font-size: 0.8125rem;
+      font-weight: 500;
+    }
+  }
+
+  .list-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+  }
+
+  /* The search: the magnifier says what the field is, its label is for a screen reader. */
+  .list-search {
+    position: relative;
+    flex: 1 1 12rem;
+    max-width: 28.75rem;
+  }
+
+  .list-search > svg {
+    position: absolute;
+    inset-block: 0;
+    left: 0.6875rem;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin-block: auto;
+    pointer-events: none;
+  }
+
+  .list-search > .field {
+    padding-inline-start: 2.25rem;
+  }
+
+  /* The order, its label beside it. */
+  .list-sort {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+
+  .list-sort > .field-label {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    white-space: nowrap;
+  }
+
+  /* The switch List · Grid ends the line. */
+  .list-tools > .segmented {
+    margin-inline-start: auto;
+  }
+
+  /* "More filters": a button with the rarer fields in a panel under it, over the list, so that nothing moves. */
+  .list-more {
+    position: relative;
+  }
+
+  .list-more > summary {
+    min-height: 2.375rem;
+    padding: 0.1875rem 0.75rem 0.125rem;
+    border: 2px solid var(--color-ink);
+    border-radius: var(--radius-control);
+    background-color: var(--color-card);
+    color: var(--color-ink);
+    font-family: var(--font-display);
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+
+  .list-more > summary:hover {
+    background-color: var(--color-canvas-deep);
+    text-decoration: none;
+  }
+
+  .list-more[open] > summary {
+    border-color: var(--color-primary-deep);
+    background-color: var(--color-primary-deep);
+    color: var(--color-card);
+  }
+
+  .list-more[open] > summary > svg {
+    transform: none;
+  }
+
+  .list-more-panel {
+    position: absolute;
+    top: calc(100% + 0.375rem);
+    right: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 0.75rem;
+    width: 30rem;
+    padding: 1rem;
+    border: 2px solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background-color: var(--color-card);
+    box-shadow: 0 5px 0 color-mix(in srgb, var(--color-ink) 18%, transparent);
+  }
+
+  /* On a phone the search has its own line, and the panel is as wide as the page. */
+  @media (width < 48rem) {
+    .list-tools {
+      position: relative;
+    }
+
+    .list-search {
+      flex-basis: 100%;
+      max-width: none;
+    }
+
+    .list-more {
+      position: static;
+    }
+
+    .list-more-panel {
+      left: 0;
+      width: auto;
+    }
+  }
+
+  @media (width < 48rem) or (pointer: coarse) {
+    .list-more > summary {
+      min-height: 2.75rem;
+    }
+  }
+
+  /* The filters that are set, each a chip that removes it. */
+  .list-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  /* What a finger presses, 44 px high: a product's whole cell opens it, not its name alone. */
+  @media (width < 48rem) or (pointer: coarse) {
+    .list-status {
+      row-gap: 0;
+    }
+
+    .list-status > p {
+      margin-block: 0.25rem;
+    }
+
+    .list-link,
+    .list-status > ul a {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      min-height: 2.75rem;
+    }
+
+    .product-list td[data-cell="product"] {
+      position: relative;
+    }
+
+    a.list-name::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+  }
+
   /* -------------------------------------------------------- product list */
 
   /*
@@ -18,7 +288,7 @@
    * out (role="table", "row", "cell", ...), so that it stays a table for a
    * screen reader whatever the layout; each cell names itself (data-cell).
    *
-   *   1. A table, where the list itself is 56 rem wide or more.
+   *   1. A table, where the list itself is 61 rem wide or more.
    *   2. Narrower, each row a block: the picture at the left, the product
    *      beside it, the other cells under it. Nothing scrolls sideways.
    *   3. A grid of cards, where <html> carries data-list="grid". What a card
@@ -36,12 +306,20 @@
     width: 100%;
     border-collapse: collapse;
     font-size: 0.90625rem;
-    line-height: 1.3125rem;
+    line-height: 1.25rem;
+  }
+
+  /* The head stays in sight while the page scrolls; the ink line is its own shadow, which a collapsed border would lose. */
+  .product-list thead {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background-color: var(--color-card);
+    box-shadow: 0 1.5px 0 var(--color-ink);
   }
 
   .product-list th {
-    padding: 0.625rem 0.75rem 0.3125rem;
-    border-bottom: 1.5px solid var(--color-ink);
+    padding: 0.5rem 0.75rem 0.25rem;
     color: var(--color-muted);
     font-family: var(--font-display);
     font-size: 0.9375rem;
@@ -54,8 +332,99 @@
   }
 
   .product-list td {
-    padding: 0.5rem 0.75rem;
+    padding: 0.375rem 0.75rem;
     vertical-align: middle;
+  }
+
+  /* The room at the sides is the table's own. */
+  .product-list tr > [data-cell="picture"] {
+    width: 4.75rem;
+    padding-inline-start: 1rem;
+  }
+
+  .product-list tr > [data-cell="time"] {
+    padding-inline-end: 1rem;
+  }
+
+  .product-list tr > [data-cell="price"] {
+    text-align: right;
+  }
+
+  /*
+   * What a row says, set close: a name of two lines, a line of facts and a
+   * line of keys stand beside the picture of 64 px, seven rows and more on a
+   * screen of 900 px (#111). What does not fit a line is in its title.
+   */
+  .list-name {
+    display: -webkit-box;
+    overflow: hidden;
+    border-radius: 0.25rem;
+    color: var(--color-ink);
+    font-weight: 600;
+    line-height: 1.1875rem;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  a.list-name:hover,
+  .list-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .list-meta {
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+    line-height: 1.0625rem;
+  }
+
+  .list-meta > .badge {
+    padding-block: 0 0;
+    line-height: 1rem;
+  }
+
+  /* The import key and a SKU: one line in the table, all of it where the rows are blocks. */
+  .list-keys {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--color-muted);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.0625rem;
+    word-break: break-all;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+  }
+
+  .list-link {
+    border-radius: 0.25rem;
+  }
+
+  .list-shop {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+
+  /* The room between a marked reason and "+N more": the marker lies wider than its words. */
+  .list-link:has(.mark-wait) {
+    margin-inline-end: 0.375rem;
+  }
+
+  /* A state begins with a capital, as the tab above says it: the word beside an icon, or the first letter of the pill. */
+  .list-state .badge:has(svg) {
+    text-transform: capitalize;
+  }
+
+  .list-state .badge:not(:has(svg)) {
+    display: inline-block;
+  }
+
+  .list-state .badge:not(:has(svg))::first-letter {
+    text-transform: uppercase;
   }
 
   .product-list tbody tr + tr {
@@ -67,11 +436,37 @@
     min-width: 14rem;
   }
 
+  /* Where there is room to give, the name gets it, and a reason stays on one line. */
+  @container product-list (width >= 72rem) {
+    .product-list tr > [data-cell="product"] {
+      width: 38%;
+    }
+
+    .product-list tr > [data-cell="reason"] {
+      min-width: 14.25rem;
+    }
+
+    .product-list tr > [data-cell="shop"] {
+      min-width: 10.5rem;
+    }
+  }
+
+  /* The narrowest tables, on a small notebook: eight columns, closer together. */
+  @container product-list (61rem <= width < 66rem) {
+    .product-list tr > :is(th, td) {
+      padding-inline: 0.5rem;
+    }
+
+    .product-list tr > [data-cell="picture"] {
+      padding-inline-start: 1rem;
+    }
+  }
+
   .product-list tbody tr:hover {
     background-color: var(--color-subtle);
   }
 
-  @container product-list (width < 56rem) {
+  @container product-list (width < 61rem) {
     .product-list,
     .product-list tbody {
       display: block;
@@ -91,14 +486,26 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.375rem 1rem;
+      gap: 0.125rem 1rem;
       min-height: 5.5rem;
-      padding: 0.75rem 1rem 0.75rem 5rem;
+      padding: 0.75rem 1rem 0.75rem 4.75rem;
     }
 
-    .product-list td {
+    .product-list tr > td[data-cell] {
       display: block;
+      width: auto;
       padding: 0;
+      text-align: left;
+    }
+
+    .product-list .list-name {
+      -webkit-line-clamp: 3;
+    }
+
+    .product-list .list-keys {
+      display: block;
+      overflow-wrap: anywhere;
+      word-break: normal;
     }
 
     .product-list td[data-cell="picture"] {
@@ -110,6 +517,23 @@
     .product-list td[data-cell="product"] {
       flex-basis: 100%;
       min-width: 0;
+      padding-bottom: 0.25rem;
+    }
+  }
+
+  @container product-list (width < 36rem) {
+    /* In Shop import the state and the day share the line above the reason, the price and the shop the one under it. */
+    .product-list tr:has(> [data-cell="reason"]) > [data-cell="time"] {
+      order: 1;
+      font-size: 0.8125rem;
+    }
+
+    .product-list tr:has(> [data-cell="reason"]) > :is([data-cell="reason"], [data-cell="price"], [data-cell="shop"]) {
+      order: 2;
+    }
+
+    .product-list tr > [data-cell="reason"] {
+      flex-basis: 100%;
     }
   }
 
@@ -173,7 +597,14 @@
     display: block;
     flex-basis: auto;
     min-width: 0;
+  }
+
+  [data-list="grid"] .product-list tr > td[data-cell] {
+    order: initial;
+    width: auto;
+    min-width: 0;
     padding: 0;
+    text-align: left;
   }
 
   [data-list="grid"] .product-list .thumb {

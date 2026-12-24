@@ -1,7 +1,8 @@
 <%# locals: (prepared:) -%>
 <%# A prepared product of Shop import, one markup for the table, the blocks of a narrow list and the cards of the grid
     (components/lists.css, .product-list). The picture is the first approved image or the placeholder, never another image.
-    The row shows one reason and "+N more" (owner, decision V). In a card the picture comes first, then the reason, then
+    The row shows one reason and "+N more" (owner, decision V), marked (`mark-wait`) where a person is asked for something and
+    the product is not held. The import key and the first SKU stand on one line, whose title has every SKU. In a card the picture comes first, then the reason, then
     the name; the key, the SKUs, the shop and the time are on the product's page. -%>
 <%
   into = @joined_into[prepared.id]&.prepared_product
@@ -14,6 +15,7 @@
   facts = [ prepared.studio.presence, prepared.franchise&.name, ("#{Imports::Standing.of(prepared).value} product" if @standing_named) ].compact
   reason = main_reason(prepared, @step_notes[prepared.id])
   more = more_reasons(prepared, reason)
+  marked = reason&.waits && !prepared.held?
   entry = @shop_links.fetch(prepared.id)
   shop_words = prepared_shop_words(entry, open: @open.include?(prepared.id), verdict: @verdicts[prepared.id])
   # An excluded product keeps its small picture in the list, and the grid shows the placeholder instead of enlarging it.
@@ -24,37 +26,35 @@
     <%= path ? link_to(thumbnail, path, tabindex: -1, data: { turbo_frame: "_top" }, class: "block") : thumbnail %>
   </td>
   <td role="cell" data-cell="product">
-    <%= path ? link_to(name, path, data: { turbo_frame: "_top", context_target: "link" }, title: name, class: "line-clamp-2 rounded font-semibold text-ink hover:underline") : tag.span(name, class: "font-semibold text-ink") %>
-    <% if into %><div class="mt-0.5 text-xs text-muted">Joined into <%= into.title.presence || into.import_key %></div><% end %>
+    <%= path ? link_to(name, path, data: { turbo_frame: "_top", context_target: "link" }, title: name, class: "list-name") : tag.span(name, class: "list-name") %>
+    <% if into %><div class="list-meta">Joined into <%= into.title.presence || into.import_key %></div><% end %>
     <% if facts.any? %>
-      <div class="mt-0.5 text-muted"><%= facts.join(" · ") %><% if prepared.franchise&.proposed? %> <%= badge "proposed" %><% end %></div>
+      <div class="list-meta"><%= facts.join(" · ") %><% if prepared.franchise&.proposed? %> <%= badge "proposed" %><% end %></div>
     <% end %>
-    <div class="mt-0.5 font-mono text-xs text-muted cards:hidden"><%= prepared.import_key %></div>
-    <% if skus.any? %>
-      <div class="mt-0.5 font-mono text-xs text-muted cards:hidden"><%= skus.first(3).join(" · ") %><%= " +#{skus.size - 3} more" if skus.size > 3 %></div>
-    <% end %>
+    <div class="list-keys cards:hidden" title="<%= [ prepared.import_key, *skus ].join(" · ") %>"><span class="font-mono"><%= prepared.import_key %></span><%= " · #{skus.first}" if skus.any? %><%= " +#{skus.size - 1} more" if skus.size > 1 %></div>
   </td>
   <td role="cell" data-cell="state">
-    <div class="flex flex-wrap gap-1"><%= badge prepared.state %><% if prepared.paused? || prepared.joined? %> <%= badge prepared.hold %><% end %></div>
+    <div class="list-state flex flex-wrap gap-1"><%= badge prepared.state, icon: Admin::ImportsHelper::STATE_ICONS[prepared.state] %><% if prepared.paused? || prepared.joined? %> <%= badge prepared.hold %><% end %></div>
   </td>
-  <td role="cell" data-cell="reason" class="cards:-order-1 <%= 'cards:hidden @max-[56rem]/product-list:hidden' unless reason %>">
+  <td role="cell" data-cell="reason" class="cards:-order-1 <%= 'cards:hidden @max-[61rem]/product-list:hidden' unless reason %>">
     <% if reason %>
-      <%= path ? link_to(reason.label, path + (reason.anchor ? "##{reason.anchor}" : ""), title: reason.title, data: { turbo_frame: "_top" }, class: "rounded font-semibold underline-offset-2 hover:underline #{reason.tone}") : tag.span(reason.label, title: reason.title, class: "font-semibold #{reason.tone}") %>
+      <% words = marked ? tag.span(reason.label, class: "mark-wait") : reason.label %>
+      <%= path ? link_to(words, path + (reason.anchor ? "##{reason.anchor}" : ""), title: reason.title, data: { turbo_frame: "_top" }, class: "list-link font-medium #{reason.tone}") : tag.span(words, title: reason.title, class: "font-medium #{reason.tone}") %>
       <% if more.positive? %>
         <% more_words = safe_join([ "+#{more} more", tag.span(" open for #{name}", class: "sr-only") ]) %>
-        <%= path ? link_to(more_words, "#{path}#open-points", data: { turbo_frame: "_top" }, class: "whitespace-nowrap rounded text-muted hover:underline") : tag.span(more_words, class: "whitespace-nowrap text-muted") %>
+        <%= path ? link_to(more_words, "#{path}#open-points", data: { turbo_frame: "_top" }, class: "list-link whitespace-nowrap text-muted") : tag.span(more_words, class: "whitespace-nowrap text-muted") %>
       <% end %>
     <% else %>
       <span class="text-muted">—</span>
     <% end %>
   </td>
-  <td role="cell" data-cell="price" class="whitespace-nowrap font-semibold tabular-nums text-ink @min-[56rem]/product-list:text-right">
+  <td role="cell" data-cell="price" class="whitespace-nowrap font-medium tabular-nums text-ink">
     <% if prices.any? %><%= [ prices.min, prices.max ].uniq.map { |price| number_with_precision(price, precision: 0, delimiter: ",") }.join(" – ") %> EUR<% else %><span class="font-normal text-muted">—</span><% end %>
   </td>
   <td role="cell" data-cell="shop" class="cards:hidden">
     <% content = safe_join([ render("admin/shared/shop_mark", in_shop: entry.in_shop?), tag.span(shop_words.first) ], " ") %>
-    <%= path ? link_to(content, path + "#shop", title: shop_link_text(entry), data: { turbo_frame: "_top" }, class: "inline-flex items-center gap-1.5 whitespace-nowrap rounded text-ink hover:underline") : tag.span(content, title: shop_link_text(entry), class: "inline-flex items-center gap-1.5 whitespace-nowrap") %>
-    <% shop_words.drop(1).each do |words| %><div class="mt-0.5 text-xs text-muted"><%= words %></div><% end %>
+    <%= path ? link_to(content, path + "#shop", title: shop_link_text(entry), data: { turbo_frame: "_top" }, class: "list-link list-shop text-ink") : tag.span(content, title: shop_link_text(entry), class: "list-shop") %>
+    <% shop_words.drop(1).each do |more_words| %><div class="list-meta"><%= more_words %></div><% end %>
   </td>
   <td role="cell" data-cell="time" class="text-muted cards:hidden"><%= timestamp(prepared.updated_at) %></td>
   <td role="cell" data-cell="action" class="hidden cards:block cards:mt-auto">

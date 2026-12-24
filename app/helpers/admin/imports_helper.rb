@@ -36,8 +36,10 @@ module Admin
 
     # The reason a row of Shop import shows (owner, decision V): its words, the
     # detail behind it, its tone, the section of the product's page that
-    # settles it, and the words of the card's action.
-    Reason = Data.define(:code, :label, :title, :tone, :anchor, :action)
+    # settles it, and the words of the card's action. waits: a person is
+    # asked for something (missing, to decide, failed), which the row marks
+    # (`mark-wait`); an exclusion and a wait for the next run ask nobody.
+    Reason = Data.define(:code, :label, :title, :tone, :anchor, :action, :waits)
 
     # Where on the product's page a reason is settled, for the sections the
     # page has (spec/helpers/admin/imports_helper_spec.rb reads each anchor
@@ -78,6 +80,9 @@ module Admin
 
     # A reason's colour, which only supports its words.
     REASON_TONES = { excluded: "text-error-ink", failed: "text-error-ink", gap: "text-review-ink", doubt: "text-muted", waiting: "text-info-ink" }.freeze
+
+    # The icon beside a product's state in its row, where one helps; the word says the state.
+    STATE_ICONS = { "review" => "circle-exclamation-point", "failed" => "triangle-exclamation-point", "ready" => "check", "excluded" => "x" }.freeze
 
     # How long the first of the model's concerns may be in a row: the rest is the link's title.
     CONCERN_LENGTH = 60
@@ -136,7 +141,7 @@ module Admin
       concern = detail if code == "model_concerns"
       label = concern ? concern.split(" | ").first.truncate(CONCERN_LENGTH) : reason_words(code)
       Reason.new(code: code, label: label, title: concern || PlainWords::Reasons.call([ entry ], prepared: prepared, look_up: false).first.says,
-                 tone: REASON_TONES.fetch(kind), anchor: REASON_SECTIONS[code], action: REASON_ACTIONS.fetch(code, "Open"))
+                 tone: REASON_TONES.fetch(kind), anchor: REASON_SECTIONS[code], action: REASON_ACTIONS.fetch(code, "Open"), waits: kind != :excluded)
     end
 
     def step_reason(prepared, note)
@@ -144,14 +149,14 @@ module Admin
 
       part = PlainWords.step(note.step)
       if note.failed?
-        Reason.new(code: "step_failed", label: "Failed at #{part}", title: nil, tone: REASON_TONES[:failed], anchor: nil, action: "Open")
+        Reason.new(code: "step_failed", label: "Failed at #{part}", title: nil, tone: REASON_TONES[:failed], anchor: nil, action: "Open", waits: true)
       else
         waiting = note.blocked_reason.to_s
         label = if waiting.start_with?("waiting_for_") then "Waits for #{PlainWords.step(waiting.delete_prefix('waiting_for_'))}"
         elsif waiting.present? then "Waits: #{blocked_reason_text(waiting)}"
         else "Waits at #{part}"
         end
-        Reason.new(code: "step_waiting", label: label, title: nil, tone: REASON_TONES[:waiting], anchor: nil, action: "Open")
+        Reason.new(code: "step_waiting", label: label, title: nil, tone: REASON_TONES[:waiting], anchor: nil, action: "Open", waits: false)
       end
     end
   end

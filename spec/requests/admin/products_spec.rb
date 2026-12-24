@@ -149,8 +149,8 @@ RSpec.describe "Admin products", type: :request do
       expect(page.css("table tbody td[data-cell='price'] span.text-error-ink").map(&:text)).to eq([ "unknown" ])
       # The dash of nothing to attend to stands in the table's column only: a block and a card leave the cell out.
       attention = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.at_css("td[data-cell='attention']")["class"].split ] }
-      expect(attention["Delta Pending Import"]).to include("cards:hidden", "@max-[56rem]/product-list:hidden")
-      expect(attention["Echo Failed Fetch"]).not_to include("cards:hidden", "@max-[56rem]/product-list:hidden")
+      expect(attention["Delta Pending Import"]).to include("cards:hidden", "@max-[61rem]/product-list:hidden")
+      expect(attention["Echo Failed Fetch"]).not_to include("cards:hidden", "@max-[61rem]/product-list:hidden")
     end
 
     it "is one table in one markup, with its roles written out for the layouts the stylesheet gives it" do

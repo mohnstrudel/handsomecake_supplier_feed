@@ -107,7 +107,7 @@ RSpec.describe "The stylesheet", type: :request do
     # The variant `cards:` of a view, and the grid it switches the list to.
     expect(css).to include('[data-list="grid"] .product-list tbody')
     expect(declarations(".product-list-frame").join).to include("container: product-list / inline-size;")
-    expect(css).to match(/@container product-list \(width < 56rem\)/).and match(/@container product-list \(width >= 36rem\)/)
+    expect(css).to match(/@container product-list \(width < 61rem\)/).and match(/@container product-list \(width >= 36rem\)/)
     expect(declarations('[data-list="grid"] .product-list .thumb').join).to include("width: 100%;", "aspect-ratio: 3 / 4;")
     expect(declarations(".thumb").join).to include("width: 3rem;", "height: 4rem;", "flex: none;")
     expect(declarations(".thumb-empty").join).to include("background-color: var(--color-subtle);")
@@ -126,7 +126,7 @@ RSpec.describe "The stylesheet", type: :request do
     expect(declarations('[data-list="grid"] .product-list tbody tr').join).to include("align-items: stretch;", "flex-wrap: nowrap;")
     expect(css.index('[data-list="grid"] .product-list td {')).to be > css.index(/\.product-list td\[data-cell="product"\]\s*\{\s*min-width: 14rem;/)
     # An empty reason or attention cell is left out of a block (below 56 rem) as of a card: no stray dash.
-    expect(css).to match(%r{@container product-list (?:\(width < 56rem\)|not \(min-width: ?56rem\))\s*\{\s*\.\\@max-\\\[56rem\\\]\\/product-list\\:hidden\s*\{\s*display: ?none;?\s*\}})
+    expect(css).to match(%r{@container product-list (?:\(width < 61rem\)|not \(min-width: ?61rem\))\s*\{\s*\.\\@max-\\\[61rem\\\]\\/product-list\\:hidden\s*\{\s*display: ?none;?\s*\}})
     rows = Rails.root.glob("app/views/admin/{imports,products}/_row.html.erb")
     expect(rows.size).to eq(2)
     expect(rows.select { |file| file.read.match?(/\bmin-w-/) }).to eq([])

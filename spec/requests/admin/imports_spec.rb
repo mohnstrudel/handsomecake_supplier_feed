@@ -460,7 +460,7 @@ RSpec.describe "Admin shop import", type: :request do
 
       it "warns of each number of the stock above 0, and of none at 0, each leading into Stock in the shop" do
         get admin_imports_path
-        expect(page.css(".status-line a[href='#stock'], .status-line a[href='#stock-levels']")).to be_empty
+        expect(page.css(".list-status a[href='#stock'], .list-status a[href='#stock-levels']")).to be_empty
 
         kept = stocked_product(skus: %w[messmer-regular messmer-deluxe], origin: "created", managed: true)
         kept.shop_variants.each { |variant| started_with(variant) }
@@ -470,7 +470,7 @@ RSpec.describe "Admin shop import", type: :request do
 
         get admin_imports_path
 
-        warnings = page.css(".status-line a[href^='#']")
+        warnings = page.css(".list-status a[href^='#']")
         expect(warnings.map { |link| link.text.squish }).to eq([ "1 variant not at the rule's number", "1 product with a closed or gone listing still on offer", "stock unknown for 2 variants" ])
         # To the folded part itself, whose summary every browser shows: an anchor inside closed details is opened on
         # the way by Chromium only.
@@ -489,7 +489,7 @@ RSpec.describe "Admin shop import", type: :request do
         get admin_imports_path
 
         expect(page.at_css("#not-prepared").text.squish).to eq("3 supplier listings not prepared")
-        link = page.css(".status-line a").find { |anchor| anchor.text == "2 with a successor proposed" }
+        link = page.css(".list-status a").find { |anchor| anchor.text == "2 with a successor proposed" }
         expect(link["href"]).to eq(admin_imports_path(successor: "proposed"))
       end
     end
@@ -578,6 +578,26 @@ RSpec.describe "Admin shop import", type: :request do
         expect([ frame["data-controller"], frame["data-action"] ]).to eq([ "context", "click->context#follow" ])
       end
 
+      # Step 3 of #111: the marker says that a person is asked for something, so it lies on nothing else.
+      it "marks a reason a person is asked for, and no exclusion, no wait for the next run and no product that is held" do
+        gap = [ { "code" => "variant_values_missing", "detail" => "Edition of A" } ]
+        prepared("Gap Statue", reviews: gap)
+        prepared("Paused Statue", reviews: gap).update!(hold: "paused")
+        prepared("Gone Statue", state: "excluded", exclusions: [ { "code" => "not_a_statue", "detail" => "A poster" } ])
+        waits = prepared("Waiting Statue", state: "waiting")
+        waits.steps.create!(name: "analysis", status: "blocked", blocked_reason: "waiting_for_content_review")
+        failed = prepared("Failed Statue", state: "failed")
+        failed.steps.create!(name: "analysis", status: "failed")
+
+        get admin_imports_path
+
+        marks = [ "Gap Statue", "Paused Statue", "Gone Statue", "Waiting Statue", "Failed Statue" ].index_with { |name| cells(name).fetch("reason").css(".mark-wait").size }
+        expect(marks).to eq("Gap Statue" => 1, "Paused Statue" => 0, "Gone Statue" => 0, "Waiting Statue" => 0, "Failed Statue" => 1)
+        expect([ "Gap Statue", "Paused Statue", "Gone Statue", "Waiting Statue", "Failed Statue" ].map { |name| cells(name).fetch("reason").text.squish }).not_to include("—")
+        # A failure says it by a sign and its word, not by its colour.
+        expect(cells("Failed Statue").fetch("state").at_css(".badge svg[aria-hidden='true']")).to be_present
+      end
+
       # The screenshots of PR 3 at 1024 and 768 px: a row of blocks said "ready — 390 EUR", the dash of an empty reason
       # between the state and the price. The table keeps the dash in its column; a block and a card leave the cell out.
       it "leaves an empty reason out of a block and a card, and keeps its dash in the table" do
@@ -588,18 +608,19 @@ RSpec.describe "Admin shop import", type: :request do
 
         empty = cells("Quiet Statue").fetch("reason")
         expect(empty.text.squish).to eq("—")
-        expect(css_classes(empty)).to include("cards:hidden", "@max-[56rem]/product-list:hidden")
-        expect(css_classes(cells("Gap Statue").fetch("reason"))).not_to include("cards:hidden", "@max-[56rem]/product-list:hidden")
+        expect(css_classes(empty)).to include("cards:hidden", "@max-[61rem]/product-list:hidden")
+        expect(css_classes(cells("Gap Statue").fetch("reason"))).not_to include("cards:hidden", "@max-[61rem]/product-list:hidden")
       end
 
-      it "shows the product's facts: name, studio and franchise, key, three SKUs and how many more, the price in EUR" do
+      it "shows the product's facts: name, studio and franchise, key, the first SKU and how many more, all of them in the title, the price in EUR" do
         product = prepared("Facts Statue", studio: "Dragon Studio", franchise: Franchise.find_by!(name: "Elden Ring"))
         5.times { |index| create(:prepared_variant, prepared_product: product, sku: "SKU-#{index}", price_eur: BigDecimal(229 + (index * 5))) }
 
         get admin_imports_path
         product_cell = cells("Facts Statue").fetch("product")
 
-        expect(product_cell.text.squish).to eq("Facts Statue Dragon Studio · Elden Ring #{product.import_key} SKU-0 · SKU-1 · SKU-2 +2 more")
+        expect(product_cell.text.squish).to eq("Facts Statue Dragon Studio · Elden Ring #{product.import_key} · SKU-0 +4 more")
+        expect(product_cell.at_css(".list-keys")["title"]).to eq([ product.import_key, *(0..4).map { |index| "SKU-#{index}" } ].join(" · "))
         expect(cells("Facts Statue").fetch("price").text.squish).to eq("229 – 249 EUR")
         expect(cells("Facts Statue").fetch("state").text.squish).to eq("review")
       end

@@ -10,14 +10,14 @@
   }
 %>
 <%# context_controller.js keeps this list and its rows' product links in the browser's tab, for back, previous and next on a product's page (owner, decision AB). -%>
-<%= turbo_frame_tag "products", class: "mt-4 block", data: { turbo_action: "advance", controller: "context", action: "click->context#follow" } do %>
+<%= turbo_frame_tag "products", data: { turbo_action: "advance", controller: "context", action: "click->context#follow" } do %>
   <%= filter_tabs(@list.status_counts, @list.total, param: "status", labels: Admin::CatalogList::STATUS_WORDS, current: @list.status, label: "Extraction") %>
   <% if @list.active.any? %>
-    <div class="mt-3 flex flex-wrap items-center gap-2"><%= filter_chips(@list.active, chips) %> <%= clear_all %></div>
+    <div class="list-chips"><%= filter_chips(@list.active, chips) %> <%= clear_all %></div>
   <% end %>
 
   <% if @products.any? %>
-    <div class="card product-list-frame mt-3">
+    <div class="card product-list-frame">
       <table class="product-list" role="table" aria-label="Supplier catalog">
         <thead role="rowgroup">
           <tr role="row">
@@ -36,7 +36,7 @@
       </table>
     </div>
   <% else %>
-    <div class="card mt-3 px-6 py-10 text-center text-muted">
+    <div class="card px-6 py-10 text-center text-muted">
       <p>No products match these filters.</p>
       <% if @list.filtered? %><p class="mt-2"><%= clear_all %></p><% end %>
     </div>

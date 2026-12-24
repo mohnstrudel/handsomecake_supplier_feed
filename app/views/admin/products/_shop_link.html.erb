@@ -6,7 +6,7 @@
 <% mark = safe_join([ render("admin/shared/shop_mark", in_shop: entry.in_shop?), tag.span(shop_word(entry), aria: { hidden: true }), tag.span(text, class: "sr-only") ], " ") %>
 <% if entry.prepared? %>
   <%= link_to mark, admin_product_preparation_path(product, anchor: "shop"), title: text, data: { turbo_frame: "_top" },
-        class: "inline-flex items-center gap-1.5 whitespace-nowrap rounded text-ink hover:underline" %>
+        class: "list-link list-shop text-ink" %>
 <% else %>
-  <%= tag.span mark, title: text, class: "inline-flex items-center gap-1.5 whitespace-nowrap text-muted" %>
+  <%= tag.span mark, title: text, class: "list-shop text-muted" %>
 <% end %>

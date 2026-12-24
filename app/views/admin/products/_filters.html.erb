@@ -2,54 +2,55 @@
     a select applies at once, a text after 300 ms (autosubmit_controller.js), "Apply" without JavaScript. The status
     is the tabs', kept here as a hidden field so that a search stays on its tab. -%>
 <% more = %w[supplier availability studio franchise days flag shop].count { |name| @list.public_send(name) } %>
-<%= form_with url: admin_products_path, method: :get, class: "mt-6 flex flex-col gap-3",
+<%= form_with url: admin_products_path, method: :get, class: "list-tools",
       data: { controller: "autosubmit", turbo_frame: "products", turbo_action: "advance" } do |form| %>
   <%= hidden_field_tag :status, @list.status if @list.status %>
-  <div class="flex flex-wrap items-end gap-3">
-    <label class="field-label min-w-64 grow">Search
-      <%= form.search_field :q, value: @list.q, placeholder: "Title, studio, character, franchise or supplier ID", class: "field mt-1 block w-full",
-            data: { action: "input->autosubmit#later" } %>
-    </label>
+  <label class="list-search"><span class="sr-only">Search</span><%= icon("search") %>
+    <%= form.search_field :q, value: @list.q, placeholder: "Title, studio, character, franchise or supplier ID", class: "field block w-full",
+          data: { action: "input->autosubmit#later" } %>
+  </label>
+  <div class="list-sort">
     <label class="field-label">Sort by
-      <%= form.select :sort, options_for_select(Admin::CatalogList::SORT_WORDS.invert, @list.sort), {}, class: "field mt-1 block",
+      <%= form.select :sort, options_for_select(Admin::CatalogList::SORT_WORDS.invert, @list.sort), {}, class: "field",
             data: { action: "change->autosubmit#now" } %>
     </label>
     <label class="field-label"><span class="sr-only">Direction</span>
-      <%= form.select :direction, options_for_select([ [ "Descending", "desc" ], [ "Ascending", "asc" ] ], @list.direction), {}, class: "field mt-1 block",
+      <%= form.select :direction, options_for_select([ [ "Descending", "desc" ], [ "Ascending", "asc" ] ], @list.direction), {}, class: "field",
             data: { action: "change->autosubmit#now" } %>
     </label>
-    <%= render "admin/shared/list_toggle" %>
   </div>
-  <details class="disclosure">
-    <summary class="rounded"><%= icon("chevron-right") %><%= icon("sliders-horizontal") %>More filters<span data-autosubmit-target="count"><%= " (#{more} set)" if more.positive? %></span></summary>
-    <div class="mt-3 flex flex-wrap items-end gap-3">
+  <%# A panel under its button: Escape and a click outside close it (menu_controller.js); without script the button does. %>
+  <details class="disclosure list-more" data-controller="menu" data-action="keydown.esc->menu#close click@document->menu#outside">
+    <summary data-menu-target="button"><%= icon("sliders-horizontal") %>More filters<span data-autosubmit-target="count"><%= " (#{more} set)" if more.positive? %></span></summary>
+    <div class="list-more-panel">
       <label class="field-label">Supplier
         <%= form.select :supplier, options_for_select(@suppliers.map { |supplier| [ supplier.name, supplier.slug ] }, @list.supplier), { include_blank: "All" },
-              class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
+              class: "field mt-1 block w-full", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>
       <label class="field-label">Availability
         <%= form.select :availability, options_for_select(Product::AVAILABILITIES.map { |value| [ value.tr("_", " "), value ] }, @list.availability), { include_blank: "All" },
-              class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
+              class: "field mt-1 block w-full", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>
       <label class="field-label">Studio
-        <%= form.text_field :studio, value: @list.studio, class: "field mt-1 block w-40", data: { action: "input->autosubmit#later", autosubmit_target: "field" } %>
+        <%= form.text_field :studio, value: @list.studio, class: "field mt-1 block w-full", data: { action: "input->autosubmit#later", autosubmit_target: "field" } %>
       </label>
       <label class="field-label">Franchise
-        <%= form.text_field :franchise, value: @list.franchise, class: "field mt-1 block w-40", data: { action: "input->autosubmit#later", autosubmit_target: "field" } %>
+        <%= form.text_field :franchise, value: @list.franchise, class: "field mt-1 block w-full", data: { action: "input->autosubmit#later", autosubmit_target: "field" } %>
       </label>
       <label class="field-label">New at the supplier
         <%= form.select :days, options_for_select(Admin::CatalogList::DAYS_WORDS.merge(@list.days.to_s => @list.days_words).compact.invert, @list.days), { include_blank: "Any time" },
-              class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
+              class: "field mt-1 block w-full", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>
       <label class="field-label">Attention
         <%= form.select :flag, options_for_select(Admin::CatalogList::FLAG_WORDS.invert, @list.flag), { include_blank: "—" },
-              class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
+              class: "field mt-1 block w-full", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>
       <label class="field-label">In the shop
         <%= form.select :shop, options_for_select([ [ "Yes", "yes" ], [ "No", "no" ] ], @list.shop), { include_blank: "All" },
-              class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
+              class: "field mt-1 block w-full", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>
       <%= form.submit "Apply", name: nil, class: "btn btn-secondary" %>
     </div>
   </details>
+  <%= render "admin/shared/list_toggle" %>
 <% end %>
