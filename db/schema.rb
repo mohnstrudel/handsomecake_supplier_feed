@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_200100) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_300000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -489,6 +489,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_200100) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["uid"], name: "index_oauth_applications_on_uid", unique: true
+  end
+
+  create_table "older_product_decisions", force: :cascade do |t|
+    t.string "shopify_product_id", null: false
+    t.string "kind", null: false
+    t.string "product_title", null: false
+    t.string "vendor", null: false
+    t.bigint "supplier_id"
+    t.string "card_external_id"
+    t.string "card_title"
+    t.jsonb "candidates", default: [], null: false
+    t.string "decided_by", null: false
+    t.datetime "created_at", null: false
+    t.index ["shopify_product_id", "id"], name: "index_older_product_decisions_on_shopify_product_id_and_id"
+    t.check_constraint "(kind::text = 'card'::text) = (card_external_id IS NOT NULL AND supplier_id IS NOT NULL)", name: "older_product_decisions_card_names_its_card"
+    t.check_constraint "jsonb_typeof(candidates) = 'array'::text", name: "older_product_decisions_candidates_are_a_list"
+    t.check_constraint "kind::text = ANY (ARRAY['card'::character varying, 'none'::character varying, 'left_out'::character varying, 'taken_back'::character varying]::text[])", name: "older_product_decisions_kind_known"
+    t.check_constraint "shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "older_product_decisions_product_is_a_product"
   end
 
   create_table "other_statues", force: :cascade do |t|
@@ -1000,6 +1018,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_200100) do
     t.check_constraint "state::text = ANY (ARRAY['reading'::character varying, 'complete'::character varying, 'replaced'::character varying, 'failed'::character varying]::text[])", name: "shop_inventory_readings_state_known"
   end
 
+  create_table "shop_product_sightings", force: :cascade do |t|
+    t.string "shopify_product_id", null: false
+    t.datetime "first_read_at", null: false
+    t.index ["shopify_product_id"], name: "index_shop_product_sightings_on_shopify_product_id", unique: true
+    t.check_constraint "shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "shop_product_sightings_product_is_a_product"
+  end
+
   create_table "shop_products", force: :cascade do |t|
     t.bigint "prepared_product_id", null: false
     t.string "shopify_product_id", null: false
@@ -1430,6 +1455,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_200100) do
     t.index ["supplier_id", "started_at"], name: "index_sync_runs_on_supplier_id_and_started_at"
   end
 
+  create_table "vendor_decisions", force: :cascade do |t|
+    t.string "vendor", null: false
+    t.boolean "not_suppliers", null: false
+    t.string "decided_by", null: false
+    t.datetime "created_at", null: false
+    t.index ["vendor", "id"], name: "index_vendor_decisions_on_vendor_and_id"
+  end
+
   add_foreign_key "admin_sessions", "admin_users", on_delete: :cascade
   add_foreign_key "ai_requests", "ai_model_prices", on_delete: :nullify
   add_foreign_key "ai_requests", "products", on_delete: :nullify
@@ -1453,6 +1486,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_200100) do
   add_foreign_key "oauth_access_grants", "oauth_applications", column: "application_id", on_delete: :cascade
   add_foreign_key "oauth_access_tokens", "admin_users", column: "resource_owner_id", on_delete: :cascade
   add_foreign_key "oauth_access_tokens", "oauth_applications", column: "application_id", on_delete: :cascade
+  add_foreign_key "older_product_decisions", "suppliers"
   add_foreign_key "other_statues", "prepared_products", on_delete: :cascade
   add_foreign_key "prepared_images", "image_reviews", on_delete: :nullify
   add_foreign_key "prepared_images", "prepared_products", on_delete: :cascade
