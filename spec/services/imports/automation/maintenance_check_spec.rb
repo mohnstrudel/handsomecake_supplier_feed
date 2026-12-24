@@ -119,6 +119,67 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
     end
   end
 
+  # What the dashboard shows as "On offer, though the supplier no longer delivers" (#111).
+  describe "what is still on offer though the supplier no longer delivers" do
+    it "is a product whose listing sold out, closed or is gone, with units on offer, the most units first" do
+      sold_out = kept("a-1", available: 1, availability: "out_of_stock")
+      closed = kept("a-2", available: 3, availability: "discontinued")
+      gone = kept("a-3", available: 2, delisted_at: 2.days.ago)
+      kept("a-4", available: 0, availability: "out_of_stock")
+      kept("a-5", available: 2)
+
+      expect(check.to_zero.map { |entry| [ entry.prepared_id, entry.offered, entry.kinds ] }).to eq([ [ closed.id, 3, [ :closed ] ], [ gone.id, 2, [ :closed ] ], [ sold_out.id, 1, [ :sold_out ] ] ])
+      expect(check.to_zero.flat_map(&:details)).to all(be_present)
+      expect(described_class.filters).to include("to_zero")
+      expect(described_class::LABELS).to include("to_zero")
+      expect(check.ids_with("to_zero")).to eq([ closed.id, gone.id, sold_out.id ])
+    end
+
+    it "counts the variants that go to 0 alone, one entry a product" do
+      prepared = stocked_product(skus: %w[c-1 c-2 c-3], origin: "created", managed: true, listing: { availability: "out_of_stock" })
+      own, *others = prepared.shop_variants.order(:id).to_a
+      [ own, *others ].each { |variant| started_with(variant) }
+      shop_stated(own, 1)
+      others.each { |variant| shop_stated(variant, 2) }
+      Imports::Decisions.new(prepared, by: "owner@example.com").record_purchase(own, quantity: 3, purchased_on: Date.current)
+
+      expect(check.to_zero.sole).to have_attributes(prepared_id: prepared.id, offered: 4, kinds: [ :sold_out ])
+      expect(check.to_zero.sole.rows.map(&:sku)).to eq(%w[c-2 c-3])
+    end
+
+    it "is not a unit of the owner's own, a product the import does not keep, a supplier nothing is known of or a cut above 0" do
+      bought(kept("d-1", available: 2, availability: "out_of_stock"), 2)
+      shop_stated(stocked_product(skus: %w[d-2], origin: "existing", managed: false, listing: { availability: "out_of_stock" }).shop_variants.sole, 5)
+      kept("d-3", available: 2, availability: "unknown")
+      kept("d-4", available: 5)
+
+      expect(check.to_zero).to eq([])
+      expect(check.ids_with("to_zero")).to eq([])
+    end
+
+    it "says why the scheduled run does not take it, in the words of the refusal, and nil where it does" do
+      prepared = kept(availability: "out_of_stock")
+      entry = check.to_zero.sole
+
+      expect(check.to_zero_refusal(prepared.reload, entry)).to be_nil
+
+      prepared.update_columns(run_requested_at: Time.current)
+      expect(check.to_zero_refusal(prepared.reload, entry)).to eq(check.refusal(prepared)).and have_attributes(code: "person_at")
+      # It is listed all the same: the shop still offers it.
+      expect(check.ids_with("to_zero")).to eq([ prepared.id ])
+      expect(check.ids_with("lowers")).to eq([])
+    end
+
+    it "is read with the same number of queries for two products and for twelve" do
+      fill = ->(name, count) { count.times { |index| kept("#{name}-#{index}", availability: "out_of_stock") } }
+      fill.call("e", 2)
+      few = count_queries { described_class.new.to_zero }
+      fill.call("f", 10)
+
+      expect(count_queries { expect(described_class.new.to_zero.size).to eq(12) }).to eq(few)
+    end
+  end
+
   describe "a product that waits" do
     def refusal(prepared) = check.refusal(prepared.reload)&.code
 

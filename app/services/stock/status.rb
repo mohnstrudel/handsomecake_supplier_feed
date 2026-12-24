@@ -17,13 +17,15 @@ module Stock
       def sku = variant.sku || variant.shopify_variant_id
     end
 
-    # The rows, one per variant of the shop the import knows, in the order of the variants.
+    # The rows, one per variant of the shop the import knows, in the order of
+    # the variants, with a fixed number of queries whatever their number.
     def self.rows(scope = ShopVariant.all, now: Time.current)
       variants = scope.includes(:prepared_variant).order(:id).to_a
       supply = Supply.new(now: now).for(variants.map(&:prepared_variant))
+      ledger = ShopVariant.ledger(variants.select(&:managed?).map(&:id))
       variants.map do |variant|
         supplier = supply.fetch(variant.prepared_variant_id)
-        Row.new(variant: variant, supplier: supplier, decision: (variant.decision(supplier) if variant.managed?))
+        Row.new(variant: variant, supplier: supplier, decision: (variant.decision(supplier, **ledger.fetch(variant.id)) if variant.managed?))
       end
     end
 

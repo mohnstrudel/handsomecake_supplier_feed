@@ -23,6 +23,14 @@ class Purchase < ApplicationRecord
   validate :only_voided, on: :update
 
   scope :standing, -> { where(voided_at: nil) }
+  # What counts, as said above: the one rule, for a variant
+  # (ShopVariant#purchased) and for many at once (ShopVariant.ledger).
+  scope :counting, lambda {
+    standing.joins(:shop_variant).where.not(shop_variants: { managed_since: nil }).where(
+      "shop_variants.basis = 'created' OR purchases.source = 'take_over' " \
+      "OR shop_variants.purchases_count_from IS NULL OR purchases.purchased_on >= shop_variants.purchases_count_from"
+    )
+  }
 
   def voided? = voided_at.present?
   def readonly? = persisted? && voided_at_in_database.present?

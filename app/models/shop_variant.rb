@@ -50,21 +50,23 @@ class ShopVariant < ApplicationRecord
   # purchase from purchases_count_from on; an older one is in the stated
   # number already. Nothing counts while the import does not manage the
   # variant.
-  def purchased
-    return 0 unless managed?
+  def purchased = managed? ? purchases.counting.sum(:quantity) : 0
 
-    standing = purchases.standing
-    return standing.sum(:quantity) if created?
-
-    standing.where(source: "take_over").or(standing.where(purchased_on: purchases_count_from..)).sum(:quantity)
+  # { variant ID => { purchased:, offered: } } of many variants, by the
+  # rules of the two methods above, in two queries whatever their number.
+  def self.ledger(ids)
+    purchased = Purchase.counting.where(shop_variant_id: ids).group(:shop_variant_id).sum(:quantity)
+    offered = StockEntry.where(shop_variant_id: ids).group(:shop_variant_id).sum(:change)
+    ids.index_with { |id| { purchased: purchased.fetch(id, 0), offered: offered.fetch(id, 0) } }
   end
 
   # Whether a purchase of that day would count.
   def counts_from?(date) = managed? && (created? || date >= purchases_count_from)
 
   # What the stock rule says this variant's stock should be, from what the
-  # shop last stated (Stock::Policy).
-  def decision(supplier, may_refill: true)
+  # shop last stated (Stock::Policy). A list hands in the numbers of the
+  # ledger it read for all its variants at once (.ledger).
+  def decision(supplier, may_refill: true, purchased: self.purchased, offered: self.offered)
     Stock::Policy.call(purchased: purchased, offered: offered, available: shop_available, supplier: supplier, may_refill: may_refill)
   end
 

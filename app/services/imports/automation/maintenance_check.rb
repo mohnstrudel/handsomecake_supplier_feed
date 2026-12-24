@@ -11,6 +11,7 @@ module Imports
     #   check.due                                 # [ Due ], in the order the run takes them
     #   check.refusal(prepared)                   # => Refusal or nil
     #   check.write_refusal(prepared, preview, since: run.started_at)
+    #   check.to_zero                             # [ ToZero ], on offer though the supplier no longer delivers
     #   check.summary                             # => { "lowers" => n, "raises" => n, "waiting" => { code => n }, "first" => [ids] }
     #
     # What calls for a run is a state, not an event: a product is due where
@@ -36,6 +37,17 @@ module Imports
         def refills_only? = reasons.all?("refill")
       end
       Refusal = Data.define(:code, :detail)
+      # A product still on offer though the supplier no longer delivers
+      # (#to_zero): rows, the Stock::Status rows of the variants the rule
+      # takes to 0; due, all of the product's that are due.
+      ToZero = Data.define(:prepared_id, :rows, :due) do
+        # The units the shop still offers of these variants.
+        def offered = rows.sum(&:available)
+        # :sold_out, :closed: what the supplier says of them, each once.
+        def kinds = rows.map { |row| row.supplier.kind }.uniq
+        # The sentences behind it, each once.
+        def details = rows.map { |row| row.supplier.detail }.uniq
+      end
 
       # How old the run's own dry run may be for a write.
       FRESH = 10.minutes
@@ -49,11 +61,15 @@ module Imports
       CODES = %w[person_at stock_in_doubt restless stock_error looked_at supplier_refused].freeze
       # What each count says, in a few words, on the pages that show it.
       LABELS = {
-        "lowers" => "would be lowered", "raises" => "would be raised", "person_at" => "somebody is working on it", "stock_in_doubt" => "the stock may be wrong",
+        "lowers" => "would be lowered", "raises" => "would be raised", "to_zero" => "on offer, though the supplier no longer delivers", "person_at" => "somebody is working on it", "stock_in_doubt" => "the stock may be wrong",
         "restless" => "tried #{PER_PRODUCT} times today", "stock_error" => "an error today", "looked_at" => "waits for you", "supplier_refused" => "the supplier's page refused the app"
       }.freeze
       LOWERS = "lowers".freeze
       RAISES = "raises".freeze
+      # A filter of its own beside the two, whether the run takes the
+      # product now or it waits: what the dashboard shows (#to_zero).
+      TO_ZERO = "to_zero".freeze
+      NO_LONGER_DELIVERS = %i[sold_out closed].freeze
       # Only for the writer: the dry run is not the run's own and fresh, or
       # not one a stock write may rest on.
       NOT_OWN = "not_own_dry_run".freeze
@@ -96,15 +112,30 @@ module Imports
           refills = own.select { |row| row.decision.reason == "refill" }
           # A refill the run would refuse is no reason to look: the plan, from the database.
           own -= refills if refills.any? && Shopify::ProductPlan.call(product, now: now).blocked?
-          next if own.empty?
-
-          Due.new(prepared_id: id, lowers: own.any? { |row| row.decision.lowers?(row.available) },
-                  cuts_to_zero: own.all? { |row| row.decision.target.zero? && row.decision.lowers?(row.available) }, reasons: own.map { |row| row.decision.reason }.uniq,
-                  skus: own.map(&:sku), listings: own.select { |row| row.decision.reason == "refill" }.flat_map { |row| row.supplier.listings }.uniq)
+          item(id, own) if own.any?
         end
         looked = ShopPush.where(prepared_product_id: found.map(&:prepared_id), started_by: BY, action: "maintain").group(:prepared_product_id).maximum(:created_at)
         found.sort_by { |item| [ (if item.cuts_to_zero then 0 elsif item.lowers then 1 else 2 end), looked[item.prepared_id] || Time.at(0), item.prepared_id ] }
       end
+
+      # The products still on offer though the supplier sold out or closed
+      # the listing, and the stock rule therefore wants 0 (#111): a variant
+      # the import keeps, with units on offer. The most units first. A unit
+      # of the owner's own, a proposed successor and a supplier nothing is
+      # known of are the rule's to say, and are not among them. A fixed
+      # number of queries, whatever the number of products.
+      def to_zero
+        rows = Stock::Status.rows(ShopVariant.managed, now: now).select(&:due?)
+        found = rows.group_by { |row| row.variant.prepared_variant.prepared_product_id }.filter_map do |id, own|
+          gone = own.select { |row| row.decision.target.zero? && NO_LONGER_DELIVERS.include?(row.supplier.kind) }
+          ToZero.new(prepared_id: id, rows: gone, due: own) if gone.any?
+        end
+        found.sort_by { |entry| [ -entry.offered, entry.prepared_id ] }
+      end
+
+      # Why the scheduled run does not take such a product to 0 now, or nil:
+      # the reason #refusal gives for what is due of it.
+      def to_zero_refusal(prepared, entry) = refusal(prepared, item(entry.prepared_id, entry.due))
 
       # Why the scheduled run does not keep the product's stock now, though
       # something is due, or nil. item: what is due of it (#due).
@@ -142,12 +173,16 @@ module Imports
       end
 
       # The filters a list of prepared products takes: what the run would
-      # lower or raise, and each reason a product waits.
-      def self.filters = [ LOWERS, RAISES, *CODES ]
+      # lower or raise, what is on offer though the supplier no longer
+      # delivers, and each reason a product waits.
+      def self.filters = [ LOWERS, RAISES, TO_ZERO, *CODES ]
 
       # The IDs of the products the run would lower (LOWERS) or raise
-      # (RAISES), or that wait for the refusal with the code.
+      # (RAISES), that are on offer though the supplier no longer delivers
+      # (TO_ZERO), or that wait for the refusal with the code.
       def ids_with(code)
+        return to_zero.map(&:prepared_id) if code == TO_ZERO
+
         verdicts.filter_map do |item, found|
           item.prepared_id if (found.nil? && code == (item.lowers ? LOWERS : RAISES)) || found&.code == code
         end
@@ -183,6 +218,13 @@ module Imports
       end
 
       private
+
+      # What is due of a product, from its rows that are due.
+      def item(id, own)
+        Due.new(prepared_id: id, lowers: own.any? { |row| row.decision.lowers?(row.available) },
+                cuts_to_zero: own.all? { |row| row.decision.target.zero? && row.decision.lowers?(row.available) }, reasons: own.map { |row| row.decision.reason }.uniq,
+                skus: own.map(&:sku), listings: own.select { |row| row.decision.reason == "refill" }.flat_map { |row| row.supplier.listings }.uniq)
+      end
 
       def refuse(code, detail) = Refusal.new(code: code, detail: detail)
 
