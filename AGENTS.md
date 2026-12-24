@@ -116,6 +116,7 @@ it works.
 | `app/services/shopify/inventory.rb`, `app/jobs/shop_inventory_job.rb`, `app/models/shop_inventory_reading.rb`, `shop_inventory_item.rb`, `app/services/admin/inventory_list.rb`, `app/controllers/admin/shop_inventory_controller.rb`, `app/helpers/admin/inventory_helper.rb`, `app/views/admin/shop_inventory/` | The page "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's inventory"): `Shopify::Inventory` (every variant of the shop with its product, whether it sells without stock, and its numbers at the stock location: queries only, complete or an error), `ShopInventoryJob` (the reading a person's button queues, with a client built to read; it keeps a complete reading and nothing of another), tables `shop_inventory_readings` (one row a reading, kept) and `shop_inventory_items` (the variants of the complete one, replaced by the next), `Admin::InventoryList` (the one reader of the variants and of the reading the page shows: the rows, the tabs' numbers, the figures), and the page, whose controller asks the readings' table itself only for the reading under way and the last that was not kept. Nothing here writes to the shop, and nothing else reads what a reading stores; the list hands it to the comparison and to the stock file, the next two rows. |
 | `app/services/older_products/`, `app/models/older_product_decision.rb`, `vendor_decision.rb`, `shop_product_sighting.rb`, `app/controllers/admin/inventory_decisions_controller.rb`, `inventory_vendors_controller.rb`, `app/helpers/admin/older_products_helper.rb`, `app/views/admin/shop_inventory/_comparison.html.erb`, `_verdict.html.erb`, `app/views/admin/inventory_vendors/` | The shop's older products compared with the supplier's catalogue (#51, the second pull request of its revised plan; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): `Fit` (what a shop title and a card's title say, and whether a card is of the studio, near the name or fits the whole title; pure), `Catalogue` (the basis of two complete walks, the cards the catalogue shows, the studios it has ever shown), `Classes` (the class of each product with its reason, worked out anew each time and stored nowhere: still listed, no longer listed, not clear, left out, not this supplier's), `Decisions` (the one writer of a person's words), tables `older_product_decisions` and `vendor_decisions` (rows only added; the latest of a product or a vendor holds) and `shop_product_sightings` (when a reading first found a product), the panel and the verdict of the page "Shop inventory" with their words (`Admin::OlderProductsHelper`), the save of a page's decisions, and the vendors' page. `Admin::InventoryList` hands the comparison the reading's products and takes the classes back for its tabs. Nothing here writes to the shop, asks a model or sends a request. |
 | `app/services/older_products/take_ins.rb`, `take_in_requests.rb`, `take_in.rb`, `pairing.rb`, `app/services/synchronization/stock_listings.rb`, `app/models/stock_take_in.rb`, `app/jobs/stock_take_in_job.rb`, `app/controllers/admin/stock_take_ins_controller.rb`, `app/helpers/admin/stock_take_ins_helper.rb`, `app/views/admin/stock_take_ins/`, `app/javascript/controllers/ticks_controller.js` | A product the shop had, taken in for its stock alone (#51, the fourth pull request of its revised plan; docs/SHOPIFY.md, "Taken in for the stock"): `TakeIns` (how far each product classed "still listed" is; worked out anew each time), `TakeInRequests` (the one writer of what a person asks for, table `stock_take_ins`), `StockListings` (the hourly portion that reads the listings asked for), `Pairing` (which variant is which; pure), `TakeIn` with its job (reads the product in the shop by queries, then `Imports::Decisions#take_in_for_stock`: the hold `stock_only`, the link, the pairs), and the page with its words. Nothing here writes to the shop, takes a stock over or asks a model. |
+| `app/services/older_products/take_overs.rb`, `take_over_requests.rb`, `app/controllers/admin/stock_take_overs_controller.rb`, `app/helpers/admin/stock_take_overs_helper.rb`, `app/views/admin/stock_take_overs/` | The stock of many products taken in, taken over on one page (#51, the fifth pull request of its revised plan; docs/SHOPIFY.md, "Taking over many"): `TakeOvers` (per variant the shop's number, the proposal of own units and its reason, what the rule makes of it; from the database, worked out anew each time), `TakeOverRequests` (the ticked products, each by `Imports::Decisions#take_over_stock`; one that is not what the page showed is left alone and named). The undo is `Imports::Decisions#give_stock_back`, `Stock::Policy.put_back` and `shop_variants.giving_back_since`. |
 | `app/services/inventory_files/`, `app/services/stock/storemate/shop_units.rb`, `app/models/inventory_file.rb`, `inventory_file_row.rb`, `inventory_header.rb`, `inventory_confirmation.rb`, `app/controllers/admin/inventory_files_controller.rb`, `app/helpers/admin/inventory_files_helper.rb`, `app/views/admin/inventory_files/` | The stock file (#51, the third pull request of its revised plan; docs/SHOPIFY.md, "The stock file"): the CSV a person downloads and imports in Shopify, which sets the products classed "no longer listed" to the owner's own free units, otherwise to 0. `Plan` (which variants, which numbers, what is left out and why, what holds a file back; from `Admin::InventoryList`, `Stock::Storemate::Holdings` and the database), `Maker` (the one writer of a file and of a person's "I have looked": every condition again, under locks), `Csv` (the columns and the cells; pure), `Header` (the first line of the shop's own export, as a person pastes it; pure), `Reversal` (the undo of a file), `Check` (what a later reading says about the latest file; the job of the reading calls it), `Refused` (why there is no file), `Stock::Storemate::ShopUnits` (the owner's units of every variant of the shop, and where they are in doubt), tables `inventory_files`, `inventory_file_rows`, `inventory_headers` and `inventory_confirmations`, and the pages with their words. Nothing here writes to the shop, sends a request or queues a job. |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
@@ -2105,7 +2106,11 @@ Read `docs/SHOPIFY.md` first.
   asked, it is never `ready`, and nothing of it is created, completed or
   activated; its price changes only by a discount a person enters, and that
   only once the stock of the variant is taken over (then the rule of a product
-  the shop had holds). Until its stock is taken over it stays in the
+  the shop had holds). Once its stock is taken over, that stock follows the
+  same rule as a product's the import created, a refill included (owner,
+  2026-12-24): the hold keeps back everything else, but not the refill
+  (`Shopify::ProductPlan::Plan#refills?`), while every other blocker of the
+  plan holds a refill back as before. Until its stock is taken over it stays in the
   comparison and in the stock file (`ShopProduct.awaiting_take_over`): nothing
   else lowers it when the supplier no longer lists it. Which listing it is
   comes from the class "still listed", which variant is which from code
@@ -2129,7 +2134,9 @@ Read `docs/SHOPIFY.md` first.
     would have no pairs, and its stock could never be taken over;
   * a discount for a variant of it whose stock is still the shop's;
   * a second place that says whether such a product is refilled
-    (`Shopify::ProductPlan::Plan#refills?`);
+    (`Shopify::ProductPlan::Plan#refills?`), another blocker a refill passes,
+    or a price, a cost, a discount's start or a completion that asks
+    `refills?` in place of `blocked?`;
   * a link without a person's confirmation of what the page showed, or one
     that does not read the product in the shop again first;
   * a pair for a variant a person left to the shop, by a maintenance run or
@@ -2148,6 +2155,29 @@ Read `docs/SHOPIFY.md` first.
     for (`PreparedProduct.prepared_for_shop`);
   * a take-over, a stock entry, a purchase or a write to the shop from the
     page, its job or `take_in_for_stock`.
+* **The stock of many products is taken over on one page, by a person, and
+  given back per product** (built as the revised plan of #51 gives it, not
+  the owner's words; docs/SHOPIFY.md, "Taking over many" and "Giving the
+  stock back"). The page takes over up to 50 ticked products taken in for
+  their stock, each by `Imports::Decisions#take_over_stock`, on the shop's
+  numbers of the last 30 minutes; it writes nothing to the shop. The units
+  StoreMate's export has free are a proposal a person can change; where the
+  export cannot tell, or is older than a day, there is none. A row that is
+  not what the page showed is left alone and named. `give_stock_back` undoes
+  what the import changed and nothing else: what the shop had at the
+  take-over less what was sold since, never more than it had, written by a
+  maintenance run as `put_back`. The ledger counts from a variant's latest
+  take-over on (`StockEntry.counting`). Do not add
+  * a take-over without a person's tick, a tick set beforehand, or one on a
+    number older than 30 minutes;
+  * a 0 as the proposal where the export does not say so;
+  * a write to the shop, a dry run or a queued write from the page or its
+    save, or limits of its own beside the scheduled run's;
+  * an undo by code, by a schedule or for a product the import created; one
+    that writes a price, or puts back more than the shop had;
+  * a second reader of what counts as offered;
+  * an order of `Stock::SupplierCheck` in which a product taken over goes
+    before one the import created, or one at 0 before one on offer.
 * **StoreMate's export is counted unit by unit, and a person confirms it**
   (#107; docs/SHOPIFY.md, "StoreMate's export"). A unit is free where no
   sale is linked to it and its warehouse counts; the warehouse for goods
