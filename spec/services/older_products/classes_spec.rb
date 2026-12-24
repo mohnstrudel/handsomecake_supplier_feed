@@ -57,6 +57,8 @@ RSpec.describe OlderProducts::Classes do
       [ "a theme on the card only", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio Beach Mira" ], "not_clear", "near_cards" ],
       [ "the name inside a longer word", "Made-up Saga - Orrin | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio KalOrrin" ], "not_clear", "near_cards" ],
       [ "a studio that only begins alike", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Works Studio Mira" ], "not_clear", "near_cards" ],
+      [ "a name of three words as one word, under a studio spelled alike", "Made-up Saga - Tavi Orn Vale | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbvs Studio TaviOrnVale" ], "not_clear", "studio_alike" ],
+      [ "a theme of the shop's title under a studio written almost the same", "Made-up Saga - Mira | Tidal Form | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbvs Studio Tidal" ], "not_clear", "studio_alike" ],
       [ "one studio of the collaboration", "Made-up Saga - Mira | by Nimbus × Vale Studio", "Nimbus × Vale Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "not_clear", "near_cards" ],
       [ "the pre-order and the in-stock listing of one figure", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira" ], "not_clear", "several_cards" ],
       [ "no card of the studio shares a word of the name", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi", "【PRE-ORDER】Nimbus Studio Orrin" ], "no_longer_listed", "no_card" ],
@@ -124,6 +126,7 @@ RSpec.describe OlderProducts::Classes do
       card, other = cards("【PRE-ORDER】Nimbus Studio 1:6 Mira", "【PRE-ORDER】Nimbus Studio 1:6 Tavi")
       stocked_product(listing: { supplier: supplier, external_id: card.external_id })
       create(:prepared_product, supplier_product: create(:product, supplier: supplier, external_id: other.external_id))
+      stocked_product(skus: [ "another-figure" ], listing: { supplier: create(:supplier), external_id: other.external_id })
 
       expect(answer(older_product(1, MIRA))).to eq(%w[not_clear card_taken])
       expect(answer(older_product(2, "Made-up Saga - Tavi | by Nimbus Studio"))).to eq(%w[still_listed one_card])
@@ -405,6 +408,15 @@ RSpec.describe OlderProducts::Classes do
       expect(answer(product)).to eq(%w[not_clear card_renamed])
     end
 
+    it "counts where the supplier only writes the card's two scales in another order" do
+      two = older_product(9, "Made-up Saga - Orrin | by Nimbus Studio")
+      card, = cards("【PRE-ORDER】Nimbus Studio 1:4/1:6 Orrin Deluxe")
+      choose(two, card, candidates: [ card ])
+      card.update!(title: "【PRE-ORDER】Nimbus Studio 1:6/1:4 Orrin Deluxe")
+
+      expect(answer(two)).to eq(%w[still_listed decided])
+    end
+
     it "counts where a card appears that only leaves a doubt" do
       cards("【PRE-ORDER】Nimbvs Studio 1:6 Mira")
 
@@ -434,6 +446,13 @@ RSpec.describe OlderProducts::Classes do
       OlderProductDecision.where(id: word.id).update_all(supplier_id: create(:supplier).id)
 
       expect(answer(product)).to eq(%w[not_clear card_gone])
+    end
+
+    it "takes no card of this supplier that another supplier's card of the same number was chosen for" do
+      other = older_product(2, "Made-up Saga - Mira Deluxe | by Nimbus Studio")
+      choose(other, shown.first, candidates: shown).then { |row| OlderProductDecision.where(id: row.id).update_all(supplier_id: create(:supplier).id) }
+
+      expect(answer(product, other)).to eq(%w[still_listed decided])
     end
 
     it "is replaced by the next word, and gone once it is taken back" do

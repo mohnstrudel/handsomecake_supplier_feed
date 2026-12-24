@@ -90,6 +90,14 @@ RSpec.describe OlderProducts::Decisions do
       expect(save("gid://shopify/Product/5" => "card:103").refused).to eq([ "gid://shopify/Product/5" ])
     end
 
+    it "gives a card to neither of two products that chose it in one save" do
+      products[1] = older_product(2, "Made-up Saga - Mira | Night | by Nimbus Studio")
+      result = save(products[0].id => "card:101", products[1].id => "card:101")
+
+      expect([ result.saved.size, result.refused ]).to eq([ 2, [] ])
+      expect(products.first(2).map { |product| klass(product) }).to eq([ %w[not_clear card_taken], %w[not_clear card_taken] ])
+    end
+
     it "takes “none” only for a product that is not clear, and only on a basis" do
       expect(save(tavi.id => "none", orrin.id => "none").refused).to eq([ tavi.id, orrin.id ])
 
@@ -106,6 +114,13 @@ RSpec.describe OlderProducts::Decisions do
 
       VendorDecision.create!(vendor: "Nimbus Studio", not_suppliers: true, decided_by: "anna@example.com")
       expect(save(tavi.id => "left_out", orrin.id => "take_back").refused).to eq([ tavi.id, orrin.id ])
+    end
+
+    it "takes “left out” for a product that is still listed" do
+      expect(klass(tavi)).to eq(%w[still_listed one_card])
+      save(tavi.id => "left_out")
+
+      expect(klass(tavi)).to eq(%w[left_out left_out])
     end
 
     it "takes a word back only where there is one, and the code compares again" do

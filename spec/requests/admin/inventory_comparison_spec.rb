@@ -535,7 +535,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     end
 
     it "takes a word only for a vendor it lists, and nothing that is not a form's entry" do
-      patch admin_shop_inventory_vendors_path, params: { vendors: { "0" => { name: "Unheard Of", not_suppliers: "1" }, "1" => "Other Works", "2" => { name: [ "Other Works" ], not_suppliers: "1" } } }
+      patch admin_shop_inventory_vendors_path, params: { vendors: { "0" => { name: "Unheard Of", not_suppliers: "1" }, "1" => "Other Works", "2" => { name: [ "Other Works" ], not_suppliers: "1" }, "3" => { name: "Nimbus Studio", was: "", not_suppliers: "0" } } }
       patch admin_shop_inventory_vendors_path, params: { vendors: "Other Works" }
 
       expect(VendorDecision.count).to eq(0)

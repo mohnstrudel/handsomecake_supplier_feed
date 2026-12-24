@@ -108,6 +108,7 @@ RSpec.describe OlderProducts::Fit do
       expect(subject_of(title, "Nimbus Studios")).to have_attributes(problem: nil, key: "nimbus")
       expect(subject_of(title, "NIMBUS-STUDIO")).to have_attributes(problem: nil, key: "nimbus")
       expect(subject_of(title, "Nimbvs Studio")).to have_attributes(problem: :studio_differs)
+      expect(subject_of("Made-up Saga - Mira | by 工作室", "工作室")).to have_attributes(problem: :studio_differs, key: nil)
     end
 
     it "gives a collaboration the key of each of its studios as well, for the cards a person is shown" do
