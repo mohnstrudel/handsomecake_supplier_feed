@@ -9,9 +9,9 @@ RSpec.describe Admin::OptionWords do
 
   # A prepared product whose listing offers these values of one option, or
   # these variants ({ option => value }). editions: what its variants hold.
-  def listing(*values, taken_in: Time.current, editions: [], **changes)
+  def listing(*values, taken_in: Time.current, editions: [], title: "Made-up Studio Hero", **changes)
     options = values.map { |value| value.is_a?(Hash) ? value : { "Version" => value } }
-    product = supplier_listing(supplier: supplier, original_title: "Made-up Studio Hero", images: 0,
+    product = supplier_listing(supplier: supplier, original_title: title, images: 0,
                                variants: options.each_with_index.map { |row, index| { variant_key: "v#{index}", name: row.values.join(" | "), options: row } })
     PreparedProduct.create!({ import_key: SecureRandom.hex(4), created_at: taken_in }.merge(changes)).tap do |prepared|
       prepared.sources.create!(product: product, role: "primary", source_url: product.source_url)
@@ -46,6 +46,17 @@ RSpec.describe Admin::OptionWords do
 
     listing({ "Pose" => "Standing", "Outfit" => "Maid" })
     expect(counts).to eq("Maid" => 1, "Standing" => 1)
+  end
+
+  # A name with a number is a figure's only where the title has it (Imports::VariantPair).
+  it "reads two options with the title of each listing, also where two listings offer the same" do
+    values = [ "No DLC", "With DLC" ].product([ "Unit 7", "Unit 8" ]).map { |dlc, figure| { "DLC" => dlc, "Figure" => figure } }
+    listing(*values, title: "Made-up Studio Unit 7 & Unit 8")
+    expect(words).to be_empty
+    listing(*values, title: "Made-up Studio Hero")
+    listing(*values, title: "Made-up Studio Unit 7 & Unit 8")
+
+    expect(words.map(&:count).uniq).to eq([ 1 ])
   end
 
   it "reads the listing afresh, whatever its variants hold, and says which editions they have" do

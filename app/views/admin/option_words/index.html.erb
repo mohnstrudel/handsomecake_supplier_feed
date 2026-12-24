@@ -46,7 +46,7 @@
           <% @words.each do |word| %>
             <% spellings = word.spellings - [ word.name ] %>
             <tr role="row" data-word="<%= word.key %>">
-              <th role="rowheader" scope="row" class="text-left font-medium wrap-anywhere"><%= word.name %>
+              <th role="rowheader" scope="row" class="text-left align-top font-medium wrap-anywhere"><%= word.name %>
                 <% if spellings.any? %><span class="block text-xs font-normal text-muted">written <%= spellings.first(3).map { |text| "“#{text}”" }.join(", ") %><%= " and #{spellings.size - 3} more" if spellings.size > 3 %></span><% end %>
               </th>
               <td role="cell" class="number font-semibold" data-cell="listings" data-label="Listings"><%= number_with_delimiter(word.count) %></td>
