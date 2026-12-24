@@ -29,6 +29,11 @@ module Imports
   # A set gets a line of its own where code knows its members: "Combo: A
   # and B".
   #
+  # Where two options of the listing are a tier and a which-one (#116;
+  # Imports::VariantPair) and the which-one option tells the letters apart,
+  # the set that rule reads is the set of every letter, however the
+  # supplier words it ("Kim Dokja & Yoo Joonghyuk", "Set of two").
+  #
   # A wrong line is worse than none: wherever something is in doubt (a
   # value that states another letter, a text that says nothing or is shop
   # talk, two letters with the same words, labelled lines that are no
@@ -36,13 +41,15 @@ module Imports
   # step notes it.
   class VersionLines
     # Part of the step's input: raise it with every change of the rule.
-    VERSION = "2026-12-24.1".freeze
+    VERSION = "2026-12-24.2".freeze
     LIMIT = PreparedVersionLine::LIMIT
     # The label of a set's line.
     COMBO = "Combo".freeze
     # An edition that is a set of the others: the shop's "Combo" and what
-    # is named after it ("Combo (both)", "Combo (Exclusive)").
-    SET = /\Acombo\b/i
+    # is named after it ("Combo (both)", "Combo (Exclusive)"), and the set
+    # of a richer tier as the shop has it ("Exclusive Combo", "Deluxe
+    # Combo"; #116, VariantPair.names).
+    SET = /\A(?:(?:#{[ ShopValues::DELUXE_EDITION, ShopValues::EXCLUSIVE_EDITION ].map { |tier| Regexp.escape(tier) }.join('|')})\s+)?combo\b/i
     # A set's value that names its members, between them: "A+B", "A & B",
     # "A and B", "A, B and C".
     BETWEEN = /\s*(?:\+|&|,|\band\b)\s*/i
@@ -122,16 +129,19 @@ module Imports
       # each without a scale of the form 1:N it states (an option that is
       # nothing but a scale tells no letters apart); the option values of
       # every variant the listing has, also one the import leaves out; the
-      # listing's description as code cuts it; and the supplier's own names,
-      # which no line carries.
-      def for(prepared, product = prepared.supplier_product)
+      # listing's description as code cuts it; the supplier's own names,
+      # which no line carries; and, for a product with a lettered variant,
+      # the listing's two options where they are a tier and a which-one
+      # (#116). values: the shop's entries that reading needs
+      # (Imports::ShopValues), for a caller that reads many products.
+      def for(prepared, product = prepared.supplier_product, values: nil)
         listed = product.variants.index_by(&:variant_key)
         variants = prepared.active_variants.map do |variant|
           Variant.new(variant_key: variant.variant_key, edition: variant.edition, options: listed[variant.variant_key] ? options_of(listed[variant.variant_key]) : {})
         end
         supplier = product.supplier
         new(variants: variants, description: ListingDescription.for(product), offered: product.variants.map { |variant| options_of(variant) },
-            supplier: [ supplier&.name, supplier&.slug ])
+            supplier: [ supplier&.name, supplier&.slug ], pair: (pair_of(product, values || ShopValues.new) if variants.any? { |variant| letter_of(variant.edition) }))
       end
 
       # The letter an edition is or carries: "A" of "A", of "Regular A" and
@@ -198,18 +208,42 @@ module Imports
       private
 
       def options_of(variant) = VariantProposal.options_of(variant).to_h { |name, text| [ name, VariantReading.scale(text).last.to_s.squish ] }.compact_blank
+
+      # The listing's two options as the words read them (VariantPair), or
+      # nil: from the supplier's variants, the listing's title and the
+      # shop's entries, whatever the prepared variants hold.
+      def pair_of(product, values)
+        VariantProposal.new(values: values, listed: product.variants.to_a, prepared: [], title: product.original_title).word_pair
+      end
     end
 
     # variants: the product's active variants (Variant). description: the
     # supplier's description as code cuts it (Imports::ListingDescription).
     # offered: the option values of every variant of the listing,
     # [{ name => text }, …]; the active variants' where none are given.
-    # supplier: the supplier's names, which a line never carries.
-    def initialize(variants:, description:, offered: nil, supplier: [])
+    # supplier: the supplier's names, which a line never carries. pair: the
+    # listing's two options as a tier and a which-one (Imports::VariantPair,
+    # read), or nil.
+    def initialize(variants:, description:, offered: nil, supplier: [], pair: nil)
       @variants = variants
       @description = description
       @offered = offered || variants.map(&:options)
       @supplier = supplier.filter_map { |name| name.to_s.squish.downcase.presence }
+      @pair = pair
+    end
+
+    # Whether the option that tells the letters apart is the which-one
+    # option of two that are put together (#116): that rule then says which
+    # of its values is the set of the others.
+    def paired? = !@pair.nil? && !option.nil? && @pair.which == option
+
+    # What the rule reads of the pair, for the step's input: the values of
+    # the sets that are the pair's set of the other values. nil where the
+    # letters are not told apart by a pair's option, or no set is the pair's.
+    def pair_sets
+      return nil unless paired?
+
+      sets.map { |variant| variant.options[option].to_s.squish }.uniq.select { |value| @pair.set?(value) }.sort.presence
     end
 
     # The variants that hold a letter or are a set: what the rule reads of
@@ -364,9 +398,13 @@ module Imports
     # variants hold; a set that names a letter that is not on offer has no
     # line. Where the value is nothing but a set word ("Combo", "Full
     # set"): the two letters, only where the option offers nothing but the
-    # two and the set. Any other value ("A+Bonus", "Set of 3") names
-    # something code does not know.
+    # two and the set. The set of a pair (#116) is the set of all the other
+    # values by that rule, however it is worded: every letter, where each
+    # other value the option offers has one. Any other value ("A+Bonus",
+    # "Set of 3") names something code does not know.
     def members_of(value)
+      return (letters if letters.size >= 2 && (offered - values.values - [ value ]).empty?) if paired? && @pair.set?(value)
+
       words = value.gsub(VariantReading::FILLER, " ").squish
       parts = words.gsub(SET_WORDS, " ").squish.split(BETWEEN).map(&:strip).reject(&:empty?)
       if parts.size >= 2 && parts.all? { |part| part.match?(/\A[A-Za-z]\z/) }

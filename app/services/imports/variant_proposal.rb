@@ -213,6 +213,11 @@ module Imports
 
     def by_pair? = paired? || pair_stands?
 
+    # The two options as the words alone read them, a tier and a which-one,
+    # whatever the variants hold; nil where they are not read so. For the
+    # lines that say what the letters stand for (Imports::VersionLines).
+    def word_pair = (pair_of_words if @pairs && values.read? && options.size > 1 && pair_of_words.read?)
+
     # The names of the two options, the tier first.
     def pair_names = paired? ? [ pairing.pair.tier, pairing.pair.which ] : []
 
@@ -414,8 +419,12 @@ module Imports
 
     def doubt_open? = @doubted == true || @doubted.any?
 
+    def pair_of_words
+      @pair_of_words ||= VariantPair.new(options: options.map { |option| [ option.name, option.values.map(&:text) ] }, title: @title, values: values)
+    end
+
     def pair_reading
-      pair = VariantPair.new(options: options.map { |option| [ option.name, option.values.map(&:text) ] }, title: @title, values: values)
+      pair = pair_of_words
       # Whether the reason is worth a person's reading where the listing
       # waits: the two were read as a tier and a which-one, or nearly.
       @pair_near = pair.read? || pair.near?
@@ -429,6 +438,8 @@ module Imports
       held = held_apart and return refuse_pair(held)
 
       letters, lettered, fault = pair_letters(pair)
+      crossed = pair_crossing(pair, letters) and return refuse_pair(crossed)
+
       wanted = @listed.to_h do |variant|
         row = @rows.fetch(variant.variant_key)
         text = row.fetch(pair.which)
@@ -508,6 +519,24 @@ module Imports
       taken = @all_prepared.filter_map { |variant| variant.edition.to_s[LETTER] || VariantPair.letter_of(variant.edition) }
       free = ShopValues::LETTERS - taken - kept.values
       [ texts.to_h { |text| [ text, kept[text] || free.shift ] }, "in the supplier's order" ]
+    end
+
+    # A letter code gives a value in the supplier's order must not differ
+    # from one the value may state itself, in the wider reading of check 10
+    # ("Type B", "B-Yoo", "Mr. X", "C.C."): whether that is the supplier's
+    # lettering or part of a name is not sure, and the listing a person's
+    # (#101: no letter by code that differs from one the value states). Not
+    # for a value a variant's edition fixes the letter of: a name the rule
+    # gave before, or a person's word.
+    def pair_crossing(pair, letters)
+      which = @by_name.fetch(pair.which)
+      text = letters.keys.detect do |value|
+        ![ nil, letters[value] ].include?(stated_letter(value)) && holders(which).none? { |held, prepared| held == value && letter_held(prepared) }
+      end
+      return nil unless text
+
+      "\"#{text}\" (#{pair.which}) would get the letter #{letters[text]} here, and may state the letter #{stated_letter(text)} itself: " \
+        "whether that is the supplier's lettering or part of a name cannot be told"
     end
 
     # The letter a variant's edition fixes for its value: of a name the

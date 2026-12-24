@@ -729,6 +729,11 @@ has a value in both. The lists are closed; every word has an example in
   "Light") may be a name, and is a person's to read.
 * **Letters**: the supplier's own where the values state them, else A, B,
   C in the supplier's order, a value added later taking the next free one.
+  A letter the order would give a value that may state another itself, in
+  the wider reading of check 10 ("Type B" first, "B-Yoo", "Mr. X",
+  "C.C."), is not given: whether that is the supplier's lettering or part
+  of a name is not sure, and the listing is a person's, with that reason
+  (a letter a person set for the value is their word, and stands).
   The letter belongs to the value: what a variant with the value holds
   fixes it, a name the rule gave and a person's edition alike, where that
   is a tier with a letter or a bare letter ("Regular A" set by hand on one
@@ -1208,7 +1213,16 @@ set", "Both", "Bundle"), the members are the two letters, only where
 there are exactly two and the listing offers no other value of that
 option, a version the import leaves out included. Any other value
 ("A+Bonus", "B+Deluxe", "Set of 3", "A+B+C" with C left out) names
-something code does not know: no line. The word between the letters is
+something code does not know: no line. One set more is known (#116):
+where two options of the listing are a tier and a which-one
+(`Imports::VariantPair`, read from the supplier's variants, the listing's
+title and the shop's entries) and the which-one option tells the letters
+apart, the value that rule reads as the set of all the other values is
+the set of every letter, however the supplier words it ("Kim Dokja & Yoo
+Joonghyuk", "Set of two"), only where every other value the option offers
+has a letter. The set of a richer tier ("Exclusive Combo", "Deluxe
+Combo") is a set like "Combo", under the same label: one line for both.
+The word between the letters is
 each language's own ("and", "und", "et"); every other line is the
 supplier's words, the same in every language, until part 3 translates
 them.

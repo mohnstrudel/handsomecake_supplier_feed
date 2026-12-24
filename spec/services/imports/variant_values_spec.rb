@@ -4360,15 +4360,54 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(prepared.reload.state).to eq("review")
       end
 
-      it "letters names such as C.C. and D.Va in the supplier's order: a letter and a full stop are no label" do
+      # Check 10 for the pair (#101: no letter by code that differs from one
+      # a value may state itself, in its wider reading): "C.C." may be a
+      # name or the supplier's C, and code is not sure.
+      it "gives no letter that differs from one a value may state itself: C.C., D.Va, Type B, Mr. X are a person's, with the reason" do
         store_shop_values(editions: [ "Regular C", "Exclusive C" ], colours: [], scales: [])
-        stub_model("Trio")
-        prepared = run(two({ "DLC" => extra }, { "Character" => [ "C.C.", "D.Va", "Lelouch" ] }, studio: "Some Studio", character: "Trio"))
+        {
+          [ "C.C.", "D.Va", "Lelouch" ] => "\"C.C.\" (Character) would get the letter A here, and may state the letter C itself",
+          [ "Type B", "Type A" ] => "\"Type B\" (Character) would get the letter A here, and may state the letter B itself",
+          [ "B-Sufolaki", "A-Tokomaki" ] => "\"B-Sufolaki\" (Character) would get the letter A here, and may state the letter B itself",
+          [ "Mr. X", "Mr. Y", "Both" ] => "\"Mr. X\" (Character) would get the letter A here, and may state the letter X itself",
+          [ "Tokomaki", "Killer B", "Third" ] => nil,
+          [ "Tokomaki", "Sufolaki", "Vitamin B" ] => "\"Vitamin B\" (Character) would get the letter C here, and may state the letter B itself"
+        }.each_with_index do |(figures, why), index|
+          stub_model("Trio #{index}")
+          prepared = run(two({ "DLC" => extra }, { "Character" => figures }, studio: "Some Studio", character: "Trio #{index}"))
 
+          if why
+            expect(gap(prepared)).to include(
+              "The options \"Character\" and \"DLC\" were not combined into editions such as \"Regular A\": #{why}: " \
+              "whether that is the supplier's lettering or part of a name cannot be told. Set the edition of each variant yourself."
+            ), figures.inspect
+            expect(editions(prepared).grep(/\A(?:Regular|Exclusive) [A-Z]\z/)).to be_empty, figures.inspect
+            expect(step(prepared).details).not_to have_key("paired")
+            expect(prepared.reload.state).to eq("review")
+          else
+            # "Killer B" comes second: B is the letter the order gives it.
+            expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Regular C", "Exclusive A", "Exclusive B", "Exclusive C" ]), figures.inspect
+            expect(prepared.reload.state).to eq("ready")
+          end
+        end
+      end
+
+      it "takes a person's letter for such a value as their word, and the wait ends once every such value has one" do
+        store_shop_values(editions: [ "Regular C", "Exclusive C" ], colours: [], scales: [])
+        stub_model("Trio") { openai_http(openai_refusal) }
+        prepared = run(two({ "DLC" => extra }, { "Character" => [ "C.C.", "D.Va", "Lelouch" ] }, studio: "Some Studio", character: "Trio"))
+        expect(editions(prepared).compact).to be_empty
+
+        set(prepared, "v0", "Regular A")
+        prepare(prepared.reload)
+        expect(gap(prepared)).to include("\"D.Va\" (Character) would get the letter B here, and may state the letter D itself")
+        expect(editions(prepared).compact).to eq([ "Regular A" ])
+
+        set(prepared, "v4", "Exclusive B")
+        prepare(prepared.reload)
         expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Regular C", "Exclusive A", "Exclusive B", "Exclusive C" ])
-        expect(reason(prepared, "variant_values_proposed")["detail"]).to include("\"C.C.\" → A, \"D.Va\" → B, \"Lelouch\" → C, lettered in the supplier's order")
+        expect(edition_origins(prepared)).to eq(%w[manual derived derived derived manual derived])
         expect(prepared.reload.state).to eq("ready")
-        expect(variant_requests).to be_empty
       end
 
       it "leaves With DLC and No DLC, alone in a listing, the shop's entries they are" do
