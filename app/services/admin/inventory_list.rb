@@ -30,10 +30,13 @@ module Admin
     TAB_WORDS = { "older" => "Older products", **CLASS_WORDS, "kept" => "Stock kept by the import", "without_stock" => "Sells without stock" }.freeze
     # Why a product is not clear, in a few words: the filter's choices and its chip.
     WHY_WORDS = {
-      "near_cards" => "A listing shares part of the name", "several_cards" => "Several listings fit", "card_for_several" => "The listing fits several products",
-      "card_taken" => "The listing belongs to another product", "studio_unknown" => "Studio not on the catalogue", "new_in_shop" => "Newer than the catalogue's readings",
+      "near_cards" => "A listing shares part of the title", "several_cards" => "Several listings fit", "card_for_several" => "The listing fits several products",
+      "card_taken" => "The listing belongs to another product", "card_missed" => "The listing may be gone",
+      "name_alike" => "Name written almost the same", "studio_alike" => "Studio written almost the same",
+      "title_order" => "Title may be the wrong way round", "unnamed_card" => "A listing does not name its figure",
+      "studio_unknown" => "Studio not on the catalogue", "new_in_shop" => "Newer than the catalogue's readings",
       "title_form" => "Title without its studio", "studio_differs" => "Vendor and studio differ", "title_changed" => "Decided, then the title changed",
-      "card_gone" => "Decided, then the listing went", "new_card" => "Decided, then a listing appeared", "no_basis" => "Catalogue not read twice"
+      "card_gone" => "Decided, then the listing went", "card_renamed" => "Decided, then the listing was renamed", "new_card" => "Decided, then a listing appeared", "no_basis" => "Catalogue not read twice"
     }.freeze
     OFFER_WORDS = { "yes" => "Yes", "no" => "No" }.freeze
     # The sort orders, each by its parameter; the product's ID settles a tie.

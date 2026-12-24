@@ -1,9 +1,10 @@
 module OlderProducts
   # The supplier's catalogue as the comparison with the shop's older
   # products reads it (#51; docs/SHOPIFY.md, "The older products and the
-  # supplier's catalogue"): the cards the walks kept (catalog_cards), and
-  # whether there is a basis to say anything from them. It reads the
-  # database alone and writes nothing.
+  # supplier's catalogue"): the cards the walks kept (catalog_cards), the
+  # listings the hourly synchronisation met there (products), and whether
+  # there is a basis to say anything from them. It reads the database alone
+  # and writes nothing.
   #
   # The basis is CatalogWalk.absence_walks: two complete walks of the last
   # 30 days that began at the same address, were told how many listings
@@ -14,10 +15,19 @@ module OlderProducts
   # anything since the older of them began, saw it. A card seen before that
   # only is gone: it is no candidate, and it still tells how the supplier
   # spells a studio (#known?).
+  #
+  # The synchronisation reads the catalogue's first pages every hour, so it
+  # knows a listing published, or put back, since the last walk: such a
+  # listing stands beside the cards, and one that has a card counts as last
+  # seen when either saw it. The walks alone would call a product gone whose
+  # listing came back yesterday.
   class Catalogue
-    Card = Data.define(:external_id, :title, :url, :thumbnail_url, :kind, :button, :last_seen_at, :reading)
+    # delisted_at: when the supplier's page of the listing was found gone,
+    # where the application reads that page.
+    Card = Data.define(:external_id, :title, :url, :thumbnail_url, :kind, :button, :last_seen_at, :reading, :delisted_at)
 
     COLUMNS = %i[external_id title url thumbnail_url kind button last_seen_at].freeze
+    LISTING = %i[external_id original_title source_url thumbnail_url last_seen_at delisted_at].freeze
 
     attr_reader :supplier, :walks
 
@@ -47,7 +57,18 @@ module OlderProducts
     def unfinished = @supplier && CatalogWalk.unfinished_for(@supplier)
 
     # The cards the catalogue shows that begin with one of these studios' keys.
-    def cards(keys) = basis? ? keys.flat_map { |key| shown.fetch(key, []) }.uniq : []
+    def cards(keys) = basis? ? keys.flat_map { |key| shown.fetch(key, []) }.uniq(&:external_id) : []
+
+    # The cards the catalogue shows that have one of these words, or two
+    # neighbours that make one (Fit.spellings), whatever their studio.
+    def spelled(words) = basis? ? words.flat_map { |word| by_word.fetch(word, []) }.uniq(&:external_id) : []
+
+    # The cards the catalogue shows whose title has no Latin letter or digit.
+    def wordless = basis? ? (@wordless ||= current.select { |card| card.reading.words.empty? }) : []
+
+    # Whether it is in doubt that the catalogue still shows a card: the later
+    # walk did not see it, nor anything since, or its page was found gone.
+    def doubtful?(card) = card.last_seen_at < newer.started_at || (card.delisted_at.present? && card.delisted_at > card.last_seen_at)
 
     # The card of this ID, where the catalogue shows it.
     def card(external_id) = basis? ? by_id[external_id.to_s] : nil
@@ -57,19 +78,37 @@ module OlderProducts
 
     private
 
-    def shown
-      @shown ||= all.each_with_object({}) do |card, index|
-        next unless card.last_seen_at >= since
+    # The cards the catalogue shows. A listing without a card whose page is gone is not one of them.
+    def current = @current ||= all.select { |card| card.last_seen_at >= since }
 
-        card.reading.prefixes.each { |prefix| (index[prefix] ||= []) << card }
+    def shown = @shown ||= index { |card| card.reading.prefixes }
+    def by_word = @by_word ||= index { |card| Fit.spellings(card.reading.words) }
+
+    def index
+      current.each_with_object({}) { |card, index| yield(card).each { |key| (index[key] ||= []) << card } }
+    end
+
+    def by_id = @by_id ||= current.index_by(&:external_id)
+    def ever = @ever ||= (all + gone).flat_map { |card| card.reading.prefixes }.to_set
+
+    def all = read.first
+    # The listings without a card whose page was found gone.
+    def gone = read.last
+
+    # [ the cards and the listings that have none, the listings without a card that are gone ]
+    def read
+      @read ||= begin
+        listings = rows(Product, LISTING).index_by(&:first)
+        cards = rows(CatalogCard, COLUMNS).map do |row|
+          *, seen, delisted = listings[row.first]
+          Card.new(*row[..-2], [ row.last, seen ].compact.max, Fit.read(row[1]), delisted)
+        end
+        others = listings.except(*cards.map(&:external_id)).values.map { |id, title, url, picture, seen, delisted| Card.new(id, title, url, picture, nil, nil, seen, Fit.read(title), delisted) }
+        lost, there = others.partition(&:delisted_at)
+        [ cards + there, lost ]
       end
     end
 
-    def by_id = @by_id ||= all.select { |card| card.last_seen_at >= since }.index_by(&:external_id)
-    def ever = @ever ||= all.flat_map { |card| card.reading.prefixes }.to_set
-
-    def all
-      @all ||= @supplier ? CatalogCard.where(supplier_id: @supplier.id).order(:id).pluck(*COLUMNS).map { |row| Card.new(*row, Fit.read(row[1])) } : []
-    end
+    def rows(model, columns) = @supplier ? model.where(supplier_id: @supplier.id).where.not(external_id: nil).order(:id).pluck(*columns) : []
   end
 end

@@ -29,7 +29,7 @@ RSpec.describe OlderProducts::Classes do
   def verdict(product, *others, **options) = classes(product, *others, **options)[product.id]
   def answer(...) = verdict(...).then { |found| [ found.klass, found.reason ] }
   def decide(product, kind, by: "anna@example.com", candidates: [], **attributes)
-    OlderProductDecision.create!(shopify_product_id: product.id, kind: kind, product_title: product.title, vendor: product.vendor, candidates: candidates.map(&:external_id),
+    OlderProductDecision.create!(shopify_product_id: product.id, kind: kind, product_title: product.title, vendor: product.vendor, candidates: candidates.map { |card| { "id" => card.external_id, "title" => card.title } },
                                  decided_by: by, **attributes)
   end
   def choose(product, card, **options) = decide(product, "card", supplier: supplier, card_external_id: card.external_id, card_title: card.title, **options)
@@ -47,7 +47,7 @@ RSpec.describe OlderProducts::Classes do
       [ "the name written as one word", "Made-up Saga - Tavi Orn | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio TaviOrn" ], "still_listed", "one_card" ],
       [ "a theme both titles carry", "Made-up Saga - Mira (Beach) | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio Beach Mira" ], "still_listed", "one_card" ],
       [ "a collaboration written the same", "Made-up Saga - Mira | by Nimbus × Vale Studio", "Nimbus × Vale Studio", [ "【PRE-ORDER】Nimbus × Vale Studio 1:6 Mira" ], "still_listed", "one_card" ],
-      [ "the card the older walk saw and the newer missed", MIRA, "Nimbus Studio", [ { "【PRE-ORDER】Nimbus Studio 1:6 Mira" => :older } ], "still_listed", "one_card" ],
+      [ "the card the older walk saw and the newer missed", MIRA, "Nimbus Studio", [ { "【PRE-ORDER】Nimbus Studio 1:6 Mira" => :older } ], "not_clear", "card_missed" ],
       [ "the card states another scale", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:4 Mira" ], "not_clear", "near_cards" ],
       [ "a first version, and the catalogue shows it and its 2.0", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【PRE-ORDER】Nimbus Studio 1:6 Mira 2.0" ], "not_clear", "near_cards" ],
       [ "a first version, and the catalogue shows only the 2.0", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira 2.0" ], "not_clear", "near_cards" ],
@@ -63,7 +63,21 @@ RSpec.describe OlderProducts::Classes do
       [ "the fitting card is gone: neither walk saw it", MIRA, "Nimbus Studio", [ { "【PRE-ORDER】Nimbus Studio 1:6 Mira" => :before }, "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "no_longer_listed", "no_card" ],
       [ "every card of the studio is gone", MIRA, "Nimbus Studio", [ { "【PRE-ORDER】Nimbus Studio 1:6 Tavi" => :before } ], "no_longer_listed", "no_card" ],
       [ "the catalogue never showed the studio", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Other Works 1:6 Mira" ], "not_clear", "studio_unknown" ],
-      [ "the catalogue spells the studio differently", "Made-up Saga - Mira | by Cloudislet Studio", "Cloudislet Studio", [ "【PRE-ORDER】Cloudlslet Studio 1:6 Mira" ], "not_clear", "studio_unknown" ],
+      [ "the catalogue spells the studio differently", "Made-up Saga - Mira | by Cloudislet Studio", "Cloudislet Studio", [ "【PRE-ORDER】Cloudlslet Studio 1:6 Mira" ], "not_clear", "studio_alike" ],
+      [ "one card spells the studio differently, the others do not", "Made-up Saga - Mira | by Cloudislet Studio", "Cloudislet Studio", [ "【PRE-ORDER】Cloudlslet Studio 1:6 Mira", "【PRE-ORDER】Cloudislet Studio 1:6 Tavi" ], "not_clear", "studio_alike" ],
+      [ "the studio does not come first on the card", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Licensed Nimbus Studio 1:6 Mira", "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "studio_alike" ],
+      [ "the partner of a collaboration comes first on the card", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Vale × Nimbus Studio 1:6 Mira", "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "studio_alike" ],
+      [ "a name of two words as one word, under a studio spelled alike", "Made-up Saga - Tavi Orn | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbvs Studio TaviOrn", "【PRE-ORDER】Nimbus Studio 1:6 Vale" ], "not_clear", "studio_alike" ],
+      [ "a name of one word as two words, under a studio spelled alike", "Made-up Saga - TaviOrn | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbvs Studio Tavi Orn", "【PRE-ORDER】Nimbus Studio 1:6 Vale" ], "not_clear", "studio_alike" ],
+      [ "only another studio has the figure", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Other Works 1:6 Mira", "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "no_longer_listed", "no_card" ],
+      [ "a name that differs in one letter", "Made-up Saga - Orrin | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Orren" ], "not_clear", "name_alike" ],
+      [ "the title has the figure where the franchise belongs", "Mira - Made-up Saga | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "not_clear", "title_order" ],
+      [ "a card of the studio is named in other letters", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 米拉", "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "unnamed_card" ],
+      [ "a card has no title", MIRA, "Nimbus Studio", [ nil, "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "unnamed_card" ],
+      [ "the shop's title says more than the card", "Made-up Saga - Mira | Beach | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "not_clear", "near_cards" ],
+      [ "a short name written apart on the card", "Made-up Saga - 2B | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 2 B" ], "still_listed", "one_card" ],
+      [ "a character with a number, and only the other number is listed", "Made-up Saga - Unit 18 | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Unit 17" ], "not_clear", "near_cards" ],
+      [ "a fitting card beside one that only leaves a doubt", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【PRE-ORDER】Nimbus Studio 1:6 米拉", "【PRE-ORDER】Nimbvs Studio 1:6 Mira" ], "still_listed", "one_card" ],
       [ "the title names no studio", "Made-up Saga - Mira | 1:6 Resin Statue", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "not_clear", "title_form" ],
       [ "the title names no studio, and no card is near", "Made-up Saga - Mira", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "title_form" ],
       [ "a name without a Latin letter", "胡桃 | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "title_form" ],
@@ -123,6 +137,80 @@ RSpec.describe OlderProducts::Classes do
 
       expect(answer(older_product(1, MIRA), other)).to eq(%w[not_clear card_taken])
     end
+  end
+
+  describe "the listings the hourly synchronisation met" do
+    let(:product) { older_product(1, MIRA) }
+    let(:title) { "【IN-STOCK】Nimbus Studio 1:6 Mira" }
+    def listing(title, id: "900", seen: 1.hour.ago, **options) = create(:product, supplier: supplier, external_id: id, original_title: title, first_seen_at: 5.days.ago, last_seen_at: seen, **options)
+
+    before { cards("【PRE-ORDER】Nimbus Studio 1:6 Tavi") }
+
+    it "count beside the cards: a listing that came back since the last walk is not gone" do
+      expect(answer(product)).to eq(%w[no_longer_listed no_card])
+
+      found = listing(title, source_url: "https://supplier.example/mira/", thumbnail_url: "https://cdn.example.com/made-up/mira.jpg")
+      expect(answer(product)).to eq(%w[still_listed one_card])
+      expect(verdict(product).card).to have_attributes(external_id: "900", title: title, url: found.source_url, thumbnail_url: found.thumbnail_url, last_seen_at: found.last_seen_at, kind: nil, button: nil)
+    end
+
+    it "do not count where they were last seen before the older walk, or where their page is gone" do
+      met = listing(title, seen: older.started_at - 1.second)
+      expect(answer(product)).to eq(%w[no_longer_listed no_card])
+
+      met.update!(last_seen_at: 1.hour.ago, delisted_at: 30.minutes.ago)
+      expect(answer(product)).to eq(%w[no_longer_listed no_card])
+    end
+
+    it "say of a card when it was last seen, whichever saw it later" do
+      card = catalogue_card(title, id: 900, walk: older)
+      expect(answer(product)).to eq(%w[not_clear card_missed])
+
+      met = listing("Another title", seen: 1.hour.ago)
+      expect(answer(product)).to eq(%w[still_listed one_card])
+      expect(verdict(product).card).to have_attributes(title: title, last_seen_at: met.last_seen_at)
+
+      met.update!(last_seen_at: 10.days.ago)
+      expect(verdict(product)).to have_attributes(reason: "card_missed")
+      card.update!(last_seen_at: newer.started_at)
+      expect(answer(product)).to eq(%w[still_listed one_card])
+    end
+
+    it "say that a card may be gone where the supplier's page of it was found gone after it was seen" do
+      card = catalogue_card(title, id: 900, walk: newer)
+      met = listing(title, seen: 2.days.ago, delisted_at: card.last_seen_at + 1.hour)
+      expect(answer(product)).to eq(%w[not_clear card_missed])
+
+      met.update!(delisted_at: card.last_seen_at)
+      expect(answer(product)).to eq(%w[still_listed one_card])
+    end
+
+    it "still tell how the supplier spells a studio once their page is gone, and are another supplier's where they are" do
+      product = older_product(2, "Made-up Saga - Mira | by Sunken Works", vendor: "Sunken Works")
+      create(:product, supplier: create(:supplier), external_id: "901", original_title: "Sunken Works 1:6 Vale", last_seen_at: 1.hour.ago)
+      expect(answer(product)).to eq(%w[not_clear studio_unknown])
+
+      listing("Sunken Works 1:6 Vale", id: "902", delisted_at: 1.hour.ago)
+      expect(answer(product)).to eq(%w[no_longer_listed no_card])
+    end
+  end
+
+  it "takes what stands before the name for a franchise the directory knows, under any spelling" do
+    cards("【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga")
+    expect(answer(older_product(1, MIRA))).to eq(%w[not_clear title_order])
+
+    Franchises::Directory.new.register(name: "Made Up Saga", origin: "manual")
+    expect(answer(older_product(1, MIRA))).to eq(%w[no_longer_listed no_card])
+  end
+
+  it "names the reason that says most where several cards leave a doubt, shows them after the near ones, and says what the title has before its name" do
+    cards("【PRE-ORDER】Nimbus Studio 1:6 米拉", "【PRE-ORDER】Nimbvs Studio Orrin", "【PRE-ORDER】Nimbus Studio 1:6 Orren", "【PRE-ORDER】Nimbus Studio Made-up Saga")
+    product = older_product(1, "Made-up Saga - Orrin | by Nimbus Studio")
+
+    expect(verdict(product)).to have_attributes(reason: "name_alike", franchise: "Made-up Saga", fitting: [])
+    expect(verdict(product).candidates.map(&:title)).to eq([ "【PRE-ORDER】Nimbus Studio 1:6 Orren", "【PRE-ORDER】Nimbus Studio 1:6 米拉", "【PRE-ORDER】Nimbus Studio Made-up Saga", "【PRE-ORDER】Nimbvs Studio Orrin" ])
+    cards("【PRE-ORDER】Nimbus Studio 1:6 Orrin 2.0")
+    expect(verdict(product).then { |found| [ found.reason, found.candidates.size, found.candidates.first.title ] }).to eq([ "near_cards", 5, "【PRE-ORDER】Nimbus Studio 1:6 Orrin 2.0" ])
   end
 
   describe "no longer listed" do
@@ -307,6 +395,22 @@ RSpec.describe OlderProducts::Classes do
       expect(verdict(product).candidates.size).to eq(3)
     end
 
+    it "no longer counts once the supplier gave the card another title; the listing's state and the order of its scales are no change" do
+      shown.first.update!(title: "【IN-STOCK】Nimbus Studio 1:6 Mira Deluxe")
+      expect(answer(product)).to eq(%w[still_listed decided])
+
+      shown.first.update!(title: "【IN-STOCK】Nimbus Studio 1:6 Tavi")
+      expect(verdict(product)).to have_attributes(klass: "not_clear", reason: "card_renamed", lapsed?: true, decision: word)
+      shown.first.update!(title: "【IN-STOCK】Nimbus Studio 1:4 Mira Deluxe")
+      expect(answer(product)).to eq(%w[not_clear card_renamed])
+    end
+
+    it "counts where a card appears that only leaves a doubt" do
+      cards("【PRE-ORDER】Nimbvs Studio 1:6 Mira")
+
+      expect(answer(product)).to eq(%w[still_listed decided])
+    end
+
     it "no longer counts once the same card is chosen for another product, for either of the two" do
       other = older_product(2, "Made-up Saga - Mira Deluxe | by Nimbus Studio")
       choose(other, shown.first, candidates: shown)
@@ -364,6 +468,18 @@ RSpec.describe OlderProducts::Classes do
       expect(verdict(product)).to have_attributes(klass: "not_clear", reason: "new_card", lapsed?: true, unseen: [ late.external_id ], decision: word)
     end
 
+    it "no longer counts once a card that was shown got another title, or one appears that leaves a doubt" do
+      shown.first.update!(title: "【IN-STOCK】Nimbus Studio 1:6 Mira Deluxe")
+      expect(answer(product)).to eq(%w[no_longer_listed decided])
+
+      shown.first.update!(title: "【IN-STOCK】Nimbus Studio 1:6 Mira")
+      expect(verdict(product)).to have_attributes(klass: "not_clear", reason: "new_card", unseen: [ shown.first.external_id ])
+
+      shown.first.update!(title: "【IN-STOCK】Nimbus Studio 1:6 Mira Deluxe")
+      late, = cards("【PRE-ORDER】Nimbvs Studio 1:6 Mira")
+      expect(verdict(product)).to have_attributes(klass: "not_clear", reason: "new_card", unseen: [ late.external_id ])
+    end
+
     it "no longer counts once the title was changed in the shop" do
       expect(answer(older_product(1, "Made-up Saga - Mira Vale | 1:6 Resin Statue | by Nimbus Studio", first_read_at: 1.hour.ago))).to eq(%w[not_clear title_changed])
     end
@@ -381,6 +497,9 @@ RSpec.describe OlderProducts::Classes do
     it "is the same for the same product, class, cards and word, and another once any of them changes" do
       card, = cards("【PRE-ORDER】Nimbus Studio 1:6 Mira Deluxe")
       first = verdict(product).signature
+      card.update!(title: "【PRE-ORDER】Nimbus Studio 1:6 Mira EX")
+      renamed = verdict(product).signature
+      card.update!(title: "【PRE-ORDER】Nimbus Studio 1:6 Mira Deluxe")
 
       expect(verdict(product).signature).to eq(first)
       expect(first).to match(/\A\h{24}\z/)
@@ -393,7 +512,7 @@ RSpec.describe OlderProducts::Classes do
         decide(product, "taken_back").then { card.update!(last_seen_at: before.completed_at) && verdict(product).signature }
       ]
 
-      expect(([ first ] + changed).uniq.size).to eq(7)
+      expect(([ first, renamed ] + changed).uniq.size).to eq(8)
     end
   end
 

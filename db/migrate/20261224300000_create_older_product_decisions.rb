@@ -41,7 +41,7 @@ class CreateOlderProductDecisions < ActiveRecord::Migration[8.1]
       t.references :supplier, foreign_key: true, index: false
       t.string :card_external_id
       t.string :card_title
-      # The supplier's IDs of the cards the page showed beside the product.
+      # The cards the page showed beside the product: [{ "id", "title" }], the supplier's both.
       t.jsonb :candidates, null: false, default: []
       t.string :decided_by, null: false
       t.datetime :created_at, null: false

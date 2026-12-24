@@ -14,6 +14,8 @@ RSpec.describe OlderProducts::Decisions do
   let!(:beach) { catalogue_card("【PRE-ORDER】Nimbus Studio Beach Mira", id: 102, walk: walks.last) }
   let!(:tavi_card) { catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Tavi", id: 103, walk: walks.last) }
   let(:products) { [ mira, tavi, orrin ] }
+  # The cards beside Mira, as a decision keeps them.
+  let(:beside) { [ { "id" => "101", "title" => "【PRE-ORDER】Nimbus Studio 1:6 Mira Deluxe" }, { "id" => "102", "title" => "【PRE-ORDER】Nimbus Studio Beach Mira" } ] }
 
   around { |example| travel_to(now) { example.run } }
 
@@ -31,7 +33,7 @@ RSpec.describe OlderProducts::Decisions do
       expect(OlderProductDecision.order(:id).map { |row| row.attributes.except("id") }).to eq(
         [
           { "shopify_product_id" => mira.id, "kind" => "card", "product_title" => mira.title, "vendor" => "Nimbus Studio", "supplier_id" => supplier.id, "card_external_id" => "101",
-            "card_title" => "【PRE-ORDER】Nimbus Studio 1:6 Mira Deluxe", "candidates" => %w[101 102], "decided_by" => "anna@example.com", "created_at" => now },
+            "card_title" => "【PRE-ORDER】Nimbus Studio 1:6 Mira Deluxe", "candidates" => beside, "decided_by" => "anna@example.com", "created_at" => now },
           { "shopify_product_id" => orrin.id, "kind" => "left_out", "product_title" => orrin.title, "vendor" => "Nimbus Studio", "supplier_id" => nil, "card_external_id" => nil,
             "card_title" => nil, "candidates" => [], "decided_by" => "anna@example.com", "created_at" => now }
         ]
@@ -42,7 +44,7 @@ RSpec.describe OlderProducts::Decisions do
     it "takes “none” for a product that is not clear, with the cards the person saw" do
       save(mira.id => "none")
 
-      expect(OlderProductDecision.sole).to have_attributes(kind: "none", candidates: %w[101 102], card_external_id: nil, supplier_id: nil)
+      expect(OlderProductDecision.sole).to have_attributes(kind: "none", candidates: beside, card_external_id: nil, supplier_id: nil)
       expect(klass(mira)).to eq(%w[no_longer_listed decided])
     end
 

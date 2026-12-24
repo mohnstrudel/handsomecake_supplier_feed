@@ -77,7 +77,7 @@ module OlderProducts
     def row_for(verdict, choice, classes)
       shown = {
         shopify_product_id: verdict.product.id, product_title: verdict.product.title, vendor: verdict.product.vendor,
-        candidates: verdict.candidates.map(&:external_id), decided_by: @by
+        candidates: verdict.shown, decided_by: @by
       }
       if (id = choice[CARD, 1])
         card = verdict.candidates.find { |candidate| candidate.external_id == id }

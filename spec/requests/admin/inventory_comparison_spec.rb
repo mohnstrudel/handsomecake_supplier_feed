@@ -58,6 +58,9 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     post admin_shop_inventory_decisions_path, params: { tab: tab, choice: choice.transform_keys(&:to_s), seen: seen || self.seen(*choice.keys) }
   end
 
+  # The cards beside product 2, as a decision keeps them.
+  def beside = [ { "id" => "102", "title" => "【IN-STOCK】Nimbus Studio 1:6 Tavi 2.0" }, { "id" => "103", "title" => "【PRE-ORDER】Nimbus Studio Tavi Deluxe" } ]
+
   # Every table but a person's words, row by row.
   def everything_else
     ApplicationRecord.connection.tables.sort.without("vendor_decisions", "older_product_decisions", "schema_migrations", "ar_internal_metadata", "admin_sessions").to_h do |table|
@@ -170,11 +173,46 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     it "says in a sentence why it has its class, and what to do" do
       open_page
 
-      expect(why(1)).to eq("The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no other listing of the studio that is near it. Nothing is to do.")
-      expect(why(2)).to eq("The catalogue has a listing of this studio that shares part of this product's name, but not the whole title: it may be this figure, or another version, edition or scale of it. Choose.")
-      expect(why(3)).to eq("The supplier's catalogue shows listings of this studio, but in two complete readings none of them shares a word of this product's name. If you know the supplier still lists it, leave it out.")
+      expect(why(1)).to eq("The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. Nothing is to do.")
+      expect(why(2)).to eq("The catalogue has a listing of this studio that shares part of this product's title, but the two titles do not say the same: it may be this figure, or another version, edition or scale of it. " \
+                           "Open the listing, compare, and choose.")
+      expect(why(3)).to eq("The supplier's catalogue shows listings of this studio, but in two complete readings none of them shares a word of this product's title. If you know the supplier still lists it, leave it out.")
       expect(why(4)).to eq("The catalogue has never shown a listing under the studio name “Other Works”. Either the supplier removed everything of this studio, or it writes the name differently. " \
                            "If you know that the supplier no longer lists this figure, say so. If you are not sure, leave it undecided.")
+    end
+
+    # [ the reason, the card (nil: Mira's, last seen by the older walk), the shop's title, what the sentence begins with, what it says to do ]
+    [
+      [ "card_missed", nil, "Made-up Saga - Mira | by Nimbus Studio", "One listing fits this title, but it may have been taken down", "If it is there, choose it; if it is gone, say that the supplier no longer lists it; or wait" ],
+      [ "name_alike", "Nimbus Studio 1:6 Mirra", "Made-up Saga - Mira | by Nimbus Studio", "The catalogue has a listing of this studio whose name is written almost like this product's", "compare, and choose." ],
+      [ "studio_alike", "Nimbvs Studio 1:6 Mira", "Made-up Saga - Mira | by Nimbus Studio", "The catalogue has a listing that shares part of this product's title, and its studio is written almost like “Nimbus Studio”", "compare, and choose." ],
+      [ "title_order", "Nimbus Studio 1:6 Mira", "Mira - Hollow Kingdoms | by Nimbus Studio", "A listing of this studio names “Mira”, which this title has at the beginning, where the franchise belongs.", "compare, and choose." ],
+      [ "unnamed_card", "Nimbus Studio 1:6 米拉", "Made-up Saga - Mira | by Nimbus Studio", "The catalogue has a listing whose title does not say in Latin letters which figure it shows", "look at its picture, and choose." ]
+    ].each do |reason, card, title, says, asks|
+      it "explains #{reason.tr('_', ' ')}, offers the listing, and saves the choice" do
+        one = CatalogCard.find_by(external_id: "101")
+        card ? one.update!(title: card) : one.update!(last_seen_at: walks.first.completed_at)
+        ShopInventoryReading.current.update_columns(state: "replaced")
+        store_inventory([ inventory_row(1, title: title, vendor: "Nimbus Studio", handle: "made-up-mira") ], at: now)
+
+        open_page(tab: "not_clear")
+        expect(answer(1)).to eq([ "not_clear", reason ])
+        expect(why(1)).to start_with(says).and include(asks)
+        expect(choices(1).keys).to eq([ "card:101", "none", "left_out", "" ])
+        expect(html.css("#filters select[name='why'] option").map(&:text)).to eq([ "All", "#{Admin::InventoryList::WHY_WORDS.fetch(reason)} (1)" ])
+
+        decide(1 => "card:101")
+        open_page
+        expect(answer(1)).to eq(%w[still_listed decided])
+      end
+    end
+
+    it "has a short name and a sentence for every reason the classes give" do
+      source = Rails.root.join("app/services/older_products/classes.rb").read
+      given = source.scan(/build\(product, "not_clear", :(\w+)/).flatten + source.scan(/return :(\w+) (?:if|unless)/).flatten + source.scan(/^\s+:(\w+) if/).flatten +
+              OlderProducts::Classes::DOUBTS.map(&:to_s) + %w[title_form studio_differs]
+
+      expect(given.uniq.sort).to eq(Admin::InventoryList::WHY_WORDS.keys.sort)
     end
 
     it "shows the listings beside a product that is not clear: the supplier's title, address and picture, what the card says, and when it was last seen" do
@@ -187,7 +225,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(shown.last.text.squish).to include("last seen on the catalogue 2026-12-21 15:00 UTC")
       expect(verdict(2).text).not_to include("fits the whole title")
       expect(verdict(4).css("[data-card]")).to be_empty
-      expect(verdict(4).text.squish).to include("The catalogue shows no listing of this studio that shares a word of the name.")
+      expect(verdict(4).text.squish).to include("The catalogue shows no listing of this studio that shares a word of the title.")
       expect(choices(4)).to eq("none" => "The supplier no longer lists it", "left_out" => "Leave it out: nothing follows for it until I take that back", "" => "Not decided yet")
     end
 
@@ -220,7 +258,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     it "offers the filter by the reason, with the number of each, and keeps it in the form's address" do
       open_page(tab: "not_clear")
       expect(html.css("#filters select[name='why'] option").map { |option| [ option["value"], option.text ] }).to eq(
-        [ [ "", "All" ], [ "near_cards", "A listing shares part of the name (1)" ], [ "studio_unknown", "Studio not on the catalogue (1)" ] ]
+        [ [ "", "All" ], [ "near_cards", "A listing shares part of the title (1)" ], [ "studio_unknown", "Studio not on the catalogue (1)" ] ]
       )
 
       open_page(tab: "not_clear", why: "studio_unknown")
@@ -244,7 +282,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(response).to redirect_to("/admin/shop_inventory?page=1&tab=not_clear&why=near_cards#list")
       expect(OlderProductDecision.sole).to have_attributes(
         shopify_product_id: "gid://shopify/Product/2", kind: "card", card_external_id: "103", card_title: "【PRE-ORDER】Nimbus Studio Tavi Deluxe", supplier_id: supplier.id,
-        product_title: "Made-up Saga - Tavi | by Nimbus Studio", vendor: "Nimbus Studio", candidates: %w[102 103], decided_by: "anna@example.com", created_at: now
+        product_title: "Made-up Saga - Tavi | by Nimbus Studio", vendor: "Nimbus Studio", candidates: beside, decided_by: "anna@example.com", created_at: now
       )
       expect(everything_else).to eq(before)
       expect(WebMock::RequestRegistry.instance.requested_signatures.hash).to be_empty
@@ -264,7 +302,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       follow_redirect!
 
       expect(flash_text).to eq("2 decisions saved.")
-      expect(OlderProductDecision.order(:id).pluck(:shopify_product_id, :kind, :candidates)).to eq([ [ "gid://shopify/Product/2", "none", %w[102 103] ], [ "gid://shopify/Product/4", "left_out", [] ] ])
+      expect(OlderProductDecision.order(:id).pluck(:shopify_product_id, :kind, :candidates)).to eq([ [ "gid://shopify/Product/2", "none", beside ], [ "gid://shopify/Product/4", "left_out", [] ] ])
       expect(tabs).to include("Not clear" => 0, "No longer listed" => 2, "Left out" => 1)
 
       open_page(tab: "no_longer_listed")
@@ -373,10 +411,20 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       open_page(tab: "not_clear")
       expect(answer(2)).to eq(%w[not_clear new_card])
-      expect(why(2)).to end_with("Since then the catalogue shows a listing that was not there when it was made (marked “new”), so the decision no longer counts. Choose again.")
+      expect(why(2)).to end_with("Since then the catalogue shows a similar listing that was not there when it was made, or that had another title (marked “new”), so the decision no longer counts. Choose again.")
       expect(verdict(2).css("[data-card]").to_h { |card| [ card["data-card"], card.css(".badge").map { |badge| badge.text.squish } ] }).to eq(
         "106" => [ "fits the whole title", "new" ], "102" => [], "103" => []
       )
+    end
+
+    it "says that the supplier gave the chosen listing another title" do
+      decide(2 => "card:103")
+      CatalogCard.find_by(external_id: "103").update!(title: "【PRE-ORDER】Nimbus Studio Tavi & Vale")
+
+      open_page(tab: "not_clear")
+      expect(answer(2)).to eq(%w[not_clear card_renamed])
+      expect(why(2)).to end_with("it is the listing “【PRE-ORDER】Nimbus Studio Tavi Deluxe”. The supplier has given that listing another title since, so it may show another figure now " \
+                                 "and the decision no longer counts. Open the listing, then choose again.")
     end
 
     it "keeps a decision while the catalogue is not read twice, and says that it counts again afterwards" do
