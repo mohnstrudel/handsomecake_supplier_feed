@@ -23,6 +23,13 @@ module Admin
       # products the shop has of it. The proposal is a hint and is stored
       # nowhere: until a person saves, the franchise is "not sorted".
       def sorted? = franchise.sorted?
+      # The row shows "Confirm": a proposed franchise nothing else settles.
+      # Its form asks for the category and for main or side, so the row has
+      # no radio buttons of the table's form.
+      def confirms? = franchise.proposed? && !in_shop? && !pending? && spelled.empty?
+      # Nobody sorted the franchise, and the table's form can: what "Save
+      # the sorting" writes a proposal for.
+      def to_sort? = !sorted? && !confirms?
       def proposed_standing = Imports::Standing.proposal(shop_products)
       def standing = franchise.standing.presence || proposed_standing
       # What a product of the franchise gets, and whose word it is.
@@ -68,9 +75,11 @@ module Admin
 
     def creates? = not_creating.nil?
 
-    # Main or side (#121): how many franchises nobody sorted yet, and
-    # whether a franchise is main.
-    def unsorted = rows.count { |row| !row.sorted? }
+    # Main or side (#121): how many franchises nobody sorted yet that the
+    # table's form can save, how many get their sorting with "Confirm",
+    # and whether a franchise is main.
+    def unsorted = rows.count(&:to_sort?)
+    def sorted_with_confirm = rows.count { |row| row.confirms? && !row.sorted? }
     def any_main? = rows.any? { |row| row.franchise.standing == Imports::Standing::MAIN }
     def pending? = rows.any?(&:pending?)
 

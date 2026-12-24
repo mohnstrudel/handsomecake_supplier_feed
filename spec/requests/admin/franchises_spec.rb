@@ -134,6 +134,11 @@ RSpec.describe "Admin franchises", type: :request do
     def standing_cell(franchise) = cell(franchise, "standing")
     def radios(franchise) = standing_cell(franchise).css("input[type='radio']")
     def checked(franchise) = radios(franchise).select { |radio| radio["checked"] }.map { |radio| radio["value"] }
+    # The table's form as a browser sends it: the choices, and what the page showed for each row (its standing then, "" where nobody had sorted it).
+    def save_sorting(standing, shown: standing.keys.to_h { |id| [ id, Franchise.find_by(id: id)&.standing.to_s ] })
+      patch sorting_admin_franchises_path, params: { standing: standing, shown: shown }
+    end
+
     def counted(franchise, number) = ShopReference.find_by!(shop_id: franchise.shopify_metaobject_id).then { |entry| entry.update!(data: entry.data.merge("categories" => { "Anime and Manga" => number })) }
 
     it "offers two radio buttons per row that name the table's one form, whose one button saves them all" do
@@ -153,6 +158,18 @@ RSpec.describe "Admin franchises", type: :request do
       expect(shop_requests).to be_empty
     end
 
+    it "sends with each row what the page shows for it: nothing where nobody sorted it, never the proposal" do
+      counted(elden, 5)
+      Franchises::Directory.new.set_standing(death, "side", by: admin.email)
+
+      get admin_franchises_path
+
+      sent = [ elden, death, rezero ].map { |franchise| standing_cell(franchise).css("input[type='hidden']").map { |field| [ field["name"], field["value"].to_s, field["form"] ] } }
+      expect(sent).to eq([ [ [ "shown[#{elden.id}]", "", "sorting-form" ] ], [ [ "shown[#{death.id}]", "side", "sorting-form" ] ], [ [ "shown[#{rezero.id}]", "", "sorting-form" ] ] ])
+      expect(checked(elden)).to eq(%w[main])
+      expect(page.at_css("#sorting-form").parent.text.squish).to include("Saves the rows you changed, and the proposal of each row that is not sorted yet. Nothing is sent to the shop.")
+    end
+
     # What the sorting is used for (Imports::Automation::Spacing): true in each of the three situations.
     it "says whether the scheduled run keeps the distance now, and what to do" do
       def use = page.at_css("#sorting [data-sorting-use]").text.squish
@@ -163,15 +180,33 @@ RSpec.describe "Admin franchises", type: :request do
 
       Franchises::Directory.new.set_standing(elden, "main", by: admin.email)
       get admin_franchises_path
-      expect(use).to eq("The scheduled run creates no products by itself at the moment, so the sorting changes nothing yet. Once it does, it creates #{rule}.")
+      waited = " A side product that waited 14 days is no longer created by itself, also if you sort its franchise as main afterwards: " \
+               "open these products in Shop import and push each, exclude it, or mark that product itself as main."
+      resting = ->(why) { "The scheduled run creates no products by itself at the moment (#{why}), so the sorting changes nothing yet. Once it does, it creates #{rule}.#{waited}" }
+      expect(use).to eq(resting.call("its stage creates none"))
       with_env("IMPORT_AUTOMATION" => "dry_run") { get admin_franchises_path }
-      expect(use).to start_with("The scheduled run creates no products by itself at the moment")
+      expect(use).to eq(resting.call("its stage creates none"))
 
       FeedSettings::IMPORT_AUTOMATION_DRAFT_STAGES.each do |stage|
+        # A stage that creates drafts, and still nothing is created: no shop named, or another shop than the configured one.
         with_env("IMPORT_AUTOMATION" => stage) { get admin_franchises_path }
-        expect(use).to eq("The scheduled run uses the sorting: it creates #{rule}. A side product that waited 14 days is no longer created by itself: " \
-                          "open these products in Shop import and push, exclude or mark each as main.")
-        expect(page.at_css("#sorting [data-sorting-use] a")["href"]).to eq(admin_imports_path(draft: "side_waited_out"))
+        expect(use).to eq(resting.call("no shop is named for its writes"))
+        with_environment("IMPORT_AUTOMATION" => stage, "IMPORT_AUTOMATION_SHOP" => "another-shop.myshopify.com", "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP) { get admin_franchises_path }
+        expect(use).to eq(resting.call("no shop is named for its writes"))
+
+        with_environment("IMPORT_AUTOMATION" => stage, "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP) do
+          get admin_franchises_path
+          expect(use).to eq("The scheduled run uses the sorting: it creates #{rule}.#{waited}")
+          expect(page.at_css("#sorting [data-sorting-use] a")["href"]).to eq(admin_imports_path(draft: "side_waited_out"))
+
+          # An administrator stopped the run's writes.
+          stop = AutomationStop.stop!(by: admin.email)
+          get admin_franchises_path
+          expect(use).to eq(resting.call("an administrator stopped its writes"))
+          stop.release!(by: admin.email)
+          get admin_franchises_path
+          expect(use).to start_with("The scheduled run uses the sorting:")
+        end
       end
     end
 
@@ -191,15 +226,39 @@ RSpec.describe "Admin franchises", type: :request do
         "4 franchises are not sorted yet. The table preselects a proposal for each: main where the shop has 5 or more products of the franchise, otherwise side. " \
         "The number is a hint only: correct each row, then save."
       )
+      expect(page.at_css("[data-sorting] [data-sorted-with-confirm]")).to be_nil
       # A proposal is shown, never stored.
       expect(Franchise.where.not(standing: nil)).to be_empty
+    end
+
+    # A proposed franchise has no radio buttons of the table's form: its "Confirm" sorts it. The sentence counts what the form can save.
+    it "counts as not sorted only what the table's form can save, so that the sentence goes once it was saved" do
+      proposed = create(:franchise, name: "Sakamoto Days", status: "proposed", origin: "model")
+
+      get admin_franchises_path
+      expect(radios(proposed)).to be_empty
+      expect(page.at_css("[data-sorting] [data-unsorted]").text.squish).to start_with("3 franchises are not sorted yet.")
+      expect(page.at_css("[data-sorting] [data-sorted-with-confirm]").text.squish).to eq("1 proposed franchise gets main or side with its “Confirm” button, not with this form.")
+
+      # The page as it is, saved as it is.
+      sent = page.css("input[type='radio'][form='sorting-form']").select { |radio| radio["checked"] }.to_h { |radio| [ radio["name"][/\d+/], radio["value"] ] }
+      shown = page.css("input[type='hidden'][form='sorting-form']").to_h { |field| [ field["name"][/\d+/], field["value"].to_s ] }
+      patch sorting_admin_franchises_path, params: { standing: sent, shown: shown }
+      expect(flash[:notice]).to eq("Saved the sorting of 3 franchises. Now: 0 franchises main, 3 side. 1 franchise not sorted yet: it counts as side until you sort it.")
+
+      get admin_franchises_path
+      expect(page.at_css("[data-sorting] [data-unsorted]")).to be_nil
+      expect(page.at_css("[data-sorting] [data-sorted-with-confirm]").text.squish).to start_with("1 proposed franchise gets")
+      create(:franchise, name: "Kaiju No. 8", status: "proposed", origin: "model")
+      get admin_franchises_path
+      expect(page.at_css("[data-sorting] [data-sorted-with-confirm]").text.squish).to eq("2 proposed franchises get main or side with their “Confirm” button, not with this form.")
     end
 
     it "saves every franchise the form named in one go, with who and when, and says how the list stands" do
       prepared = create(:prepared_product, franchise: elden, state: "ready")
       before = prepared.attributes
 
-      patch sorting_admin_franchises_path, params: { standing: { elden.id => "main", death.id => "side", rezero.id => "side" } }
+      save_sorting({ elden.id => "main", death.id => "side", rezero.id => "side" })
 
       expect(response).to redirect_to(admin_franchises_path)
       expect(flash[:notice]).to eq("Saved the sorting of 3 franchises. Now: 1 franchise main, 2 side.")
@@ -209,7 +268,7 @@ RSpec.describe "Admin franchises", type: :request do
       expect(prepared.reload.attributes).to eq(before)
       expect([ ImportDecision.count, FranchisePush.count, enqueued_jobs.size ]).to eq([ 0, 0, 0 ])
       expect(shop_requests).to be_empty
-      expect(logged.select { |_level, event, _context| event == "franchise.sorted" }.map(&:last)).to eq([ { admin: admin.id, franchises: 3, changed: 3 } ])
+      expect(logged.select { |_level, event, _context| event == "franchise.sorted" }.map(&:last)).to eq([ { admin: admin.id, franchises: 3, changed: 3, kept: 0 } ])
 
       get admin_franchises_path
       expect([ elden, death, rezero ].map { |franchise| checked(franchise) }).to eq([ %w[main], %w[side], %w[side] ])
@@ -219,16 +278,74 @@ RSpec.describe "Admin franchises", type: :request do
     end
 
     it "keeps who sorted a franchise where a later save names the same, and names what is left to sort" do
-      patch sorting_admin_franchises_path, params: { standing: { elden.id => "main" } }
+      save_sorting({ elden.id => "main" })
       expect(flash[:notice]).to eq("Saved the sorting of 1 franchise. Now: 1 franchise main, 0 side. 2 franchises not sorted yet: they count as side until you sort them.")
       at = elden.reload.standing_set_at
 
-      patch sorting_admin_franchises_path, params: { standing: { elden.id => "main" } }
+      save_sorting({ elden.id => "main" })
       expect(flash[:notice]).to eq("Nothing was changed: the sorting is as it was (1 franchise main, 0 side). 2 franchises not sorted yet: they count as side until you sort them.")
       expect(elden.reload.standing_set_at).to eq(at)
 
-      patch sorting_admin_franchises_path, params: { standing: { death.id => "side" } }
+      save_sorting({ death.id => "side" })
       expect(flash[:notice]).to end_with("1 franchise not sorted yet: it counts as side until you sort it.")
+    end
+
+    # Two administrators at the page: a save writes what its person changed, and never puts back what the other saved meanwhile.
+    describe "from a page that was loaded before somebody else saved" do
+      let(:other) { "ben@example.com" }
+
+      it "leaves the rows alone the person did not change, and says of an unsorted row somebody sorted meanwhile that it was left" do
+        Franchises::Directory.new.set_standing(elden, "main", by: other)
+        page_showed = { elden.id => "main", death.id => "", rezero.id => "" }
+        # Meanwhile: Elden Ring becomes side, Deathnote is sorted as main.
+        Franchises::Directory.new.set_standing(elden, "side", by: other)
+        Franchises::Directory.new.set_standing(death, "main", by: other)
+
+        # The old page: Elden Ring main as shown, the two unsorted rows with their proposal "side".
+        save_sorting({ elden.id => "main", death.id => "side", rezero.id => "side" }, shown: page_showed)
+
+        expect([ elden, death, rezero ].map { |franchise| franchise.reload.then { |found| [ found.standing, found.standing_set_by ] } })
+          .to eq([ [ "side", other ], [ "main", other ], [ "side", admin.email ] ])
+        expect(flash[:notice]).to eq(
+          "Saved the sorting of 1 franchise. Now: 1 franchise main, 2 side. Somebody else sorted \"Deathnote\" (main) while this page was open: it was left as it is. " \
+          "Change it now if you mean to."
+        )
+        expect(logged.select { |_level, event, _context| event == "franchise.sorted" }.map(&:last)).to eq([ { admin: admin.id, franchises: 3, changed: 1, kept: 1 } ])
+      end
+
+      it "names several rows that were left, and says so where nothing else was changed" do
+        page_showed = { elden.id => "", death.id => "" }
+        Franchises::Directory.new.set_standing(elden, "main", by: other)
+        Franchises::Directory.new.set_standing(death, "main", by: other)
+
+        save_sorting({ elden.id => "side", death.id => "side" }, shown: page_showed)
+
+        expect(flash[:notice]).to eq(
+          "Nothing was changed: the sorting is as it was (2 franchises main, 0 side). 1 franchise not sorted yet: it counts as side until you sort it. " \
+          "Somebody else sorted \"Deathnote\" (main) and \"Elden Ring\" (main) while this page was open: they were left as they are. Change them now if you mean to."
+        )
+      end
+
+      it "writes a row the person changed themselves, whatever happened to it meanwhile" do
+        Franchises::Directory.new.set_standing(elden, "main", by: other)
+        page_showed = { elden.id => "main" }
+        Franchises::Directory.new.set_standing(elden, "side", by: other)
+        Franchises::Directory.new.set_standing(elden, "main", by: other)
+
+        save_sorting({ elden.id => "side" }, shown: page_showed)
+
+        expect(elden.reload).to have_attributes(standing: "side", standing_set_by: admin.email)
+      end
+
+      it "saves nothing for a form that does not say what its page showed, or says something a page never shows, and asks to load the page again" do
+        stale = "Nothing was saved: this page was loaded before the form could tell what you changed. Load the page again, choose main or side, then save."
+        [ {}, { shown: { elden.id => "" } }, { shown: "main" }, { shown: { elden.id => "", death.id => "both" } } ].each do |more|
+          patch sorting_admin_franchises_path, params: { standing: { elden.id => "main", death.id => "side" } }.merge(more)
+          expect(flash[:alert]).to eq(stale)
+        end
+        expect(Franchise.where.not(standing: nil)).to be_empty
+        expect(logged.map { |_level, event, _context| event }).not_to include("franchise.sorted")
+      end
     end
 
     it "saves nothing where a value is neither main nor side, or the form named no franchise, and says what to do" do
@@ -244,10 +361,56 @@ RSpec.describe "Admin franchises", type: :request do
     end
 
     it "lists what nobody sorted before what is sorted" do
-      patch sorting_admin_franchises_path, params: { standing: { death.id => "main", elden.id => "side" } }
+      save_sorting({ death.id => "main", elden.id => "side" })
       get admin_franchises_path
 
       expect(page.css("tbody tr").map { |found| found["id"] }).to eq([ rezero, death, elden ].map { |franchise| "franchise-#{franchise.id}" })
+    end
+
+    # A merge (#121): the remaining franchise keeps its own word; where it has none, it takes the merged one's; and the message says which holds.
+    describe "when a franchise becomes a spelling of another" do
+      let(:directory) { Franchises::Directory.new }
+      let!(:proposed) { create(:franchise, name: "Elden Rings", status: "proposed", origin: "model") }
+
+      def merge_into(target)
+        post merge_admin_franchise_path(proposed), params: { target_id: target.id }
+        flash[:notice]
+      end
+
+      it "says that the remaining franchise stays what it is where the two were sorted differently, and where to change it" do
+        directory.set_standing(proposed, "main", by: admin.email)
+        directory.set_standing(elden, "side", by: "ben@example.com")
+
+        expect(merge_into(elden)).to eq(
+          "\"Elden Rings\" is now a spelling of \"Elden Ring\". \"Elden Ring\" stays a side franchise: \"Elden Rings\" was sorted as main, " \
+          "and its products count as side now. Change that in the column \"Main or side\" if you mean otherwise."
+        )
+        expect(elden.reload).to have_attributes(standing: "side", standing_set_by: "ben@example.com")
+      end
+
+      it "says so the other way round too" do
+        directory.set_standing(proposed, "side", by: admin.email)
+        directory.set_standing(elden, "main", by: "ben@example.com")
+
+        expect(merge_into(elden)).to include("\"Elden Ring\" stays a main franchise: \"Elden Rings\" was sorted as side, and its products count as main now.")
+      end
+
+      it "gives a remaining franchise nobody sorted the merged one's word, and says so" do
+        directory.set_standing(proposed, "main", by: "ben@example.com")
+
+        expect(merge_into(elden)).to eq("\"Elden Rings\" is now a spelling of \"Elden Ring\". \"Elden Ring\" was not sorted and is a main franchise now, as \"Elden Rings\" was.")
+        expect(elden.reload).to have_attributes(standing: "main", standing_set_by: "ben@example.com")
+        expect(Imports::Standing.any_main?).to be(true)
+      end
+
+      it "says nothing of main or side where the two agree, or the merged franchise was not sorted" do
+        directory.set_standing(elden, "main", by: admin.email)
+        expect(merge_into(elden)).to eq("\"Elden Rings\" is now a spelling of \"Elden Ring\".")
+
+        again = create(:franchise, name: "Elden Ringz", status: "proposed", origin: "model", standing: "main", standing_set_by: admin.email, standing_set_at: Time.current)
+        post merge_admin_franchise_path(again), params: { target_id: elden.id }
+        expect(flash[:notice]).to eq("\"Elden Ringz\" is now a spelling of \"Elden Ring\".")
+      end
     end
 
     it "repeats the button below a long table, for the same form" do

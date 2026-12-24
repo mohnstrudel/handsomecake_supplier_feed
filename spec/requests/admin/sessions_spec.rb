@@ -171,7 +171,7 @@ RSpec.describe "Admin authentication", type: :request do
     when %r{/preparation/hold\z} then { state: "exclude", note: "No." }
     when %r{/preparation/unlock\z} then { field: "title" }
     when %r{/preparation/standing\z} then { standing: "main" }
-    when "/admin/franchises/sorting" then { standing: { franchise.id => "main", other_franchise.id => "side" } }
+    when "/admin/franchises/sorting" then { standing: { franchise.id => "main", other_franchise.id => "side" }, shown: { franchise.id => "", other_franchise.id => "" } }
     when %r{/preparation/version_lines\z} then { version_lines: { "A" => "Changed" } }
     when %r{/preparation/version_lines/unlock\z} then { label: "A" }
     when %r{/preparation/variants/} then { variant: { sku: "CHANGED", price_eur: "1" } }

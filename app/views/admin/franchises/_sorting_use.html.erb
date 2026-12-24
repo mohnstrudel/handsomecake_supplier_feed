@@ -1,13 +1,24 @@
 <%# locals: (list:) -%>
-<%# What the sorting is used for (#121; Imports::Automation::Spacing): whether the scheduled run keeps the distance now, and what a person does about it. %>
-<% rule = "a side product after #{Imports::Automation::Spacing::MAINS_BETWEEN} main products, or a day after the last side one" %>
+<%# What the sorting is used for (#121; Imports::Automation::Spacing): whether the scheduled run keeps the distance now, and what a person does about it.
+    "Uses the sorting" only where the run creates products now: in a stage that creates drafts, for the configured shop, and not stopped by an administrator. %>
+<%
+  rule = "a side product after #{Imports::Automation::Spacing::MAINS_BETWEEN} main products, or a day after the last side one"
+  days = Imports::Automation::Spacing::WAIT_LIMIT.in_days.to_i
+  resting = if !FeedSettings.import_automation_creates_drafts? then "its stage creates none"
+  elsif !FeedSettings.import_automation_shop_named? then "no shop is named for its writes"
+  elsif AutomationStop.active then "an administrator stopped its writes"
+  end
+%>
 <span data-sorting-use>
   <% if !list.any_main? %>
     No franchise is main yet, so the scheduled run keeps no distance between products. Mark at least one franchise as main and save: from then on it creates <%= rule %>.
-  <% elsif FeedSettings.import_automation_creates_drafts? %>
-    The scheduled run uses the sorting: it creates <%= rule %>. A side product that waited <%= Imports::Automation::Spacing::WAIT_LIMIT.in_days.to_i %> days is no longer created by itself:
-    <%= link_to "open these products in Shop import", admin_imports_path(draft: Imports::Automation::DraftCheck::WAITED_OUT), class: "underline" %> and push, exclude or mark each as main.
+  <% elsif resting %>
+    The scheduled run creates no products by itself at the moment (<%= resting %>), so the sorting changes nothing yet. Once it does, it creates <%= rule %>.
   <% else %>
-    The scheduled run creates no products by itself at the moment, so the sorting changes nothing yet. Once it does, it creates <%= rule %>.
+    The scheduled run uses the sorting: it creates <%= rule %>.
+  <% end %>
+  <% if list.any_main? %>
+    A side product that waited <%= days %> days is no longer created by itself, also if you sort its franchise as main afterwards:
+    <%= link_to "open these products in Shop import", admin_imports_path(draft: Imports::Automation::DraftCheck::WAITED_OUT), class: "underline" %> and push each, exclude it, or mark that product itself as main.
   <% end %>
 </span>

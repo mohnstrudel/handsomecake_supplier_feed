@@ -184,37 +184,89 @@ RSpec.describe Franchises::Directory do
     let!(:two) { create(:franchise, name: "Two") }
     let!(:three) { create(:franchise, name: "Three") }
 
-    it "writes main or side for every franchise named, with who and when, and returns those that changed" do
-      changed = directory.sort({ one.id.to_s => "main", two.id => "side" }, by: "anna@example.com", now: at)
+    # What the page showed for each franchise: its standing in the database then, "" where nobody had sorted it.
+    def shown(*franchises) = franchises.to_h { |franchise| [ franchise.id, franchise.reload.standing.to_s ] }
 
-      expect(changed).to contain_exactly(one, two)
+    it "writes main or side for every franchise named, with who and when, and returns those that changed" do
+      sorting = directory.sort({ one.id.to_s => "main", two.id => "side" }, shown: { one.id.to_s => "", two.id => "" }, by: "anna@example.com", now: at)
+
+      expect(sorting.changed).to contain_exactly(one, two)
+      expect(sorting.kept).to eq([])
       expect(one.reload).to have_attributes(standing: "main", standing_set_by: "anna@example.com", standing_set_at: at, sorted?: true)
       expect(two.reload).to have_attributes(standing: "side", standing_set_by: "anna@example.com", standing_set_at: at)
       expect(three.reload).to have_attributes(standing: nil, standing_set_by: nil, standing_set_at: nil, sorted?: false)
     end
 
     it "leaves a franchise that has the standing already with who said it first, and changes nothing else of a franchise" do
-      directory.sort({ one.id => "main", two.id => "side" }, by: "anna@example.com", now: at)
+      directory.sort({ one.id => "main", two.id => "side" }, shown: shown(one, two), by: "anna@example.com", now: at)
       before = one.reload.attributes
 
-      changed = directory.sort({ one.id => "main", two.id => "main" }, by: "ben@example.com", now: at + 1.day)
+      sorting = directory.sort({ one.id => "main", two.id => "main" }, shown: shown(one, two), by: "ben@example.com", now: at + 1.day)
 
-      expect(changed).to eq([ two ])
+      expect(sorting.changed).to eq([ two ])
       expect(one.reload.attributes).to eq(before)
       expect(two.reload).to have_attributes(standing: "main", standing_set_by: "ben@example.com", standing_set_at: at + 1.day, status: "confirmed", category: nil)
     end
 
+    # Two people sort at the same time: only a person's change is written, never a page's age.
+    describe "from a page that was loaded before somebody else saved" do
+      it "does not put back a row the person left as the page showed it" do
+        page = shown(one, two, three)
+        directory.sort({ one.id => "main", two.id => "side" }, shown: page, by: "anna@example.com", now: at)
+
+        # Ben's page still shows all three as not sorted, with "side" preselected; he changes only Three.
+        sorting = directory.sort({ one.id => "side", two.id => "side", three.id => "main" }, shown: page, by: "ben@example.com", now: at + 1.hour)
+
+        expect(sorting.changed).to eq([ three ])
+        expect(sorting.kept).to eq([ one ])
+        expect(one.reload).to have_attributes(standing: "main", standing_set_by: "anna@example.com", standing_set_at: at)
+        expect(two.reload).to have_attributes(standing: "side", standing_set_by: "anna@example.com")
+        expect(three.reload).to have_attributes(standing: "main", standing_set_by: "ben@example.com")
+      end
+
+      it "leaves a sorted row alone that the person did not touch, whatever it is by now" do
+        directory.sort({ one.id => "main" }, shown: shown(one), by: "anna@example.com", now: at)
+        page = shown(one)
+        directory.sort({ one.id => "side" }, shown: page, by: "ben@example.com", now: at + 1.hour)
+
+        sorting = directory.sort({ one.id => "main" }, shown: page, by: "anna@example.com", now: at + 2.hours)
+
+        expect([ sorting.changed, sorting.kept ]).to eq([ [], [] ])
+        expect(one.reload).to have_attributes(standing: "side", standing_set_by: "ben@example.com")
+      end
+
+      it "writes a row the person changed, also where somebody else changed it meanwhile: it is their word, and the later one" do
+        directory.sort({ one.id => "main" }, shown: shown(one), by: "anna@example.com", now: at)
+        page = shown(one)
+        directory.sort({ one.id => "side" }, shown: page, by: "ben@example.com", now: at + 1.hour)
+        directory.sort({ one.id => "main" }, shown: shown(one), by: "ben@example.com", now: at + 2.hours)
+
+        sorting = directory.sort({ one.id => "side" }, shown: page, by: "anna@example.com", now: at + 3.hours)
+
+        expect(sorting.changed).to eq([ one ])
+        expect(one.reload).to have_attributes(standing: "side", standing_set_by: "anna@example.com", standing_set_at: at + 3.hours)
+      end
+    end
+
+    it "writes the preselected proposal of a row nobody sorted, as the page says" do
+      sorting = directory.sort({ one.id => "side", two.id => "main" }, shown: { one.id => "", two.id => "" }, by: "anna@example.com", now: at)
+
+      expect(sorting.changed).to contain_exactly(one, two)
+      expect(one.reload).to have_attributes(standing: "side", standing_set_by: "anna@example.com", standing_set_at: at)
+    end
+
     it "is all or nothing: a value that is neither main nor side refuses the whole save" do
       [ "", "both", nil ].each do |value|
-        expect { directory.sort({ one.id => "main", two.id => value }, by: "anna@example.com") }.to raise_error(ActiveRecord::RecordInvalid, /Choose main or side for "Two"/)
+        expect { directory.sort({ one.id => "main", two.id => value }, shown: shown(one, two), by: "anna@example.com") }
+          .to raise_error(ActiveRecord::RecordInvalid, /Choose main or side for "Two"/)
       end
       expect(Franchise.where.not(standing: nil)).to be_empty
     end
 
     it "needs to know who sorts, and passes over a franchise that is gone" do
-      expect { directory.sort({ one.id => "main" }, by: " ") }.to raise_error(ArgumentError)
+      expect { directory.sort({ one.id => "main" }, shown: shown(one), by: " ") }.to raise_error(ArgumentError)
       expect(one.reload.standing).to be_nil
-      expect(directory.sort({ 0 => "main", one.id => "side" }, by: "anna@example.com")).to eq([ one ])
+      expect(directory.sort({ 0 => "main", one.id => "side" }, shown: { 0 => "", one.id => "" }, by: "anna@example.com").changed).to eq([ one ])
     end
 
     it "sets one franchise, as \"Confirm\" does, and says whether it changed" do
@@ -224,14 +276,38 @@ RSpec.describe Franchises::Directory do
     end
   end
 
+  # A merge must not lose a person's word (#121): merging the only main franchise away would end the distance of side products.
   describe "#merge and main or side" do
-    it "keeps the remaining franchise's standing, also where nobody sorted it" do
-      main = create(:franchise, name: "Sakamoto", standing: "main", standing_set_by: "anna@example.com", standing_set_at: Time.current)
-      directory.merge(create(:franchise, name: "Sakamoto Days", standing: "side", standing_set_by: "ben@example.com", standing_set_at: Time.current), into: main)
-      expect(main.reload).to have_attributes(standing: "main", standing_set_by: "anna@example.com")
+    let(:at) { Time.zone.local(2026, 12, 20, 9) }
 
+    def sorted(name, standing, by) = create(:franchise, name: name, standing: standing, standing_set_by: by, standing_set_at: at)
+
+    it "keeps the remaining franchise's own standing, with who said it" do
+      main = sorted("Sakamoto", "main", "anna@example.com")
+      directory.merge(sorted("Sakamoto Days", "side", "ben@example.com"), into: main)
+      expect(main.reload).to have_attributes(standing: "main", standing_set_by: "anna@example.com", standing_set_at: at)
+
+      side = sorted("Kaiju", "side", "anna@example.com")
+      directory.merge(sorted("Kaiju No. 8", "main", "ben@example.com"), into: side)
+      expect(side.reload).to have_attributes(standing: "side", standing_set_by: "anna@example.com", standing_set_at: at)
+    end
+
+    it "gives a remaining franchise nobody sorted the merged one's standing, with who said it and when" do
       unsorted = create(:franchise, name: "Kaiju No. 8")
-      directory.merge(create(:franchise, name: "Kaiju", standing: "main", standing_set_by: "ben@example.com", standing_set_at: Time.current), into: unsorted)
+      prepared = create(:prepared_product, franchise: unsorted)
+
+      directory.merge(sorted("Kaiju", "main", "ben@example.com"), into: unsorted)
+
+      expect(unsorted.reload).to have_attributes(standing: "main", standing_set_by: "ben@example.com", standing_set_at: at, sorted?: true)
+      # The only main franchise was merged away, and the rule still holds.
+      expect(Imports::Standing.any_main?).to be(true)
+      expect(Imports::Standing.of(prepared.reload).value).to eq("main")
+    end
+
+    it "leaves a remaining franchise unsorted where the merged one was not sorted either" do
+      unsorted = create(:franchise, name: "Kaiju No. 8")
+      directory.merge(create(:franchise, name: "Kaiju"), into: unsorted)
+
       expect(unsorted.reload).to have_attributes(standing: nil, standing_set_by: nil, standing_set_at: nil)
     end
   end

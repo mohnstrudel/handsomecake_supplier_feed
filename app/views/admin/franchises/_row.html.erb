@@ -10,7 +10,7 @@
   cell = "block py-1.5 @5xl:table-cell @5xl:px-2 @5xl:py-3"
   label = "mb-1 text-xs font-medium uppercase tracking-wide text-muted @5xl:hidden"
   # The row shows "Confirm": a proposed franchise nothing else settles. Its form asks for the category and for main or side.
-  confirms = franchise.proposed? && !row.in_shop? && !row.pending? && row.spelled.empty?
+  confirms = row.confirms?
 %>
 <tr class="block px-4 py-2 align-top @5xl:table-row @5xl:p-0" id="franchise-<%= franchise.id %>" role="row">
   <td class="<%= cell %> @5xl:pl-4" role="cell" data-status>
@@ -60,6 +60,8 @@
       <span class="text-xs text-muted">chosen with “Confirm”</span>
     <% else %>
       <%# The radio buttons name the one form of the table (form=): "Save the sorting" writes every row. %>
+      <%# What the page shows for the row, sent with the choice: the save writes a row only where the two differ, or nobody had sorted it. %>
+      <%= hidden_field_tag "shown[#{franchise.id}]", franchise.standing.to_s, form: "sorting-form", id: nil %>
       <fieldset class="flex flex-wrap gap-x-4 gap-y-1 @5xl:flex-col">
         <legend class="sr-only">Main or side: <%= franchise.name %></legend>
         <% Imports::Standing::VALUES.each do |value| %>
