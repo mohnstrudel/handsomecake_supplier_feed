@@ -267,6 +267,7 @@ module Ops
       whole("IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS", FeedSettings.import_automation_dry_run_after_hours, "1 to 336", "h")
       join_successors
       drafts
+      side_products
       activations
       exchange_rate
       last_import_run
@@ -294,6 +295,28 @@ module Ops
       end
       drafts_recorded
       scopes_noted
+    end
+
+    # The distance of side products (#121; docs/IMPORT.md, "The distance of
+    # side products"): whether the rule holds, and its numbers as the
+    # dashboard and the daily report read them (Admin::ShopNumbers,
+    # DraftCheck). While no franchise is sorted as main the run keeps no
+    # distance, and the line says that: a number of it would mean nothing.
+    # What waited out is a person's either way.
+    def side_products
+      spacing = Imports::Automation::Spacing
+      numbers = Admin::ShopNumbers.new
+      waited = numbers.side_waited_out
+      days = spacing::WAIT_LIMIT.in_days.to_i
+      decide = "#{waited} waited #{days} days and #{waited == 1 ? 'is' : 'are'} a person's to decide (Shop import, filter \"#{Imports::Automation::DraftCheck::LABELS.fetch(Imports::Automation::DraftCheck::WAITED_OUT)}\")"
+      unless numbers.main_franchise?
+        return optional("Side products", "no distance is kept: no franchise is sorted as main (page \"Franchises\")#{"; #{decide}" if waited.positive?}")
+      end
+
+      waiting = Imports::Automation::DraftCheck.new(now: @now).summary["waiting"].fetch(Imports::Automation::DraftCheck::DISTANCE, 0)
+      open = numbers.franchises_not_sorted
+      ok("Side products", "one after #{spacing::MAINS_BETWEEN} main products, or a day after the last side one; #{waiting} waiting for #{waiting == 1 ? 'its' : 'their'} turn; " \
+                          "#{decide}; #{open} #{open == 1 ? 'franchise' : 'franchises'} not sorted (page \"Franchises\")")
     end
 
     def drafts_recorded

@@ -157,6 +157,61 @@ RSpec.describe "rake ops:check" do
         expect(output.lines.grep(/IMPORT_AUTOMATION_SHOP/).join).not_to include(ShopifyHelpers::SHOP)
       end
 
+      # #121: the distance of side products, through the readers of the dashboard and the report.
+      describe "the side products" do
+        let(:directory) { Franchises::Directory.new }
+        let(:side) { create(:franchise, name: "Side Story") }
+
+        def waited(ago)
+          prepared = create(:prepared_product, franchise: side, state: "ready", eligibility: "eligible")
+          run = ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: 30.days.ago, finished_at: 30.days.ago, batch_limit: 1)
+          DraftWait.create!(prepared_product: prepared, import_run: run, waiting_since: ago.ago)
+          prepared
+        end
+
+        it "says that no distance is kept while no franchise is main, with no number of the sorting" do
+          create_list(:franchise, 2)
+
+          expect(line(check(stage_one), "Side products")).to match(/\A--  Side products\s+no distance is kept: no franchise is sorted as main \(page "Franchises"\)\z/)
+        end
+
+        it "names what waited out all the same: it is a person's whatever the rule does now" do
+          waited(15.days)
+
+          expect(line(check(stage_one), "Side products")).to end_with(
+            "no distance is kept: no franchise is sorted as main (page \"Franchises\"); " \
+            "1 waited 14 days and is a person's to decide (Shop import, filter \"side product that waited 14 days, yours to decide\")"
+          )
+        end
+
+        it "says the rule and its numbers once a franchise is main: who waits, what waited out, what is not sorted" do
+          directory.set_standing(create(:franchise, name: "Main Saga"), "main", by: "owner@example.com")
+          directory.set_standing(side, "side", by: "owner@example.com")
+          create_list(:franchise, 2)
+          waited(15.days)
+          waited(20.days)
+          waited(13.days)
+          # A side product went out an hour ago, and one candidate waits for its turn.
+          gone = create(:prepared_product, franchise: side)
+          ShopProduct.create!(prepared_product: gone, shopify_product_id: "gid://shopify/Product/51", origin: "created", linked_by: "owner@example.com", created_at: 1.hour.ago)
+          candidate = create(:prepared_product, supplier_product: create(:product, :published, first_seen_at: 1.day.ago), franchise: side, state: "ready", eligibility: "eligible")
+          create(:prepared_variant, prepared_product: candidate)
+          candidate.shop_pushes.create!(dry_run: true, status: "planned", action: "create", started_by: Imports::Automation::BY, finished_at: 1.minute.ago,
+                                        steps: [ { "name" => "create_product", "status" => "planned", "operation" => "CreateProduct" } ])
+
+          expect(line(check(stage_one.merge("IMPORT_AUTOMATION_SINCE" => "2000-01-01")), "Side products")).to match(
+            /\Aok  Side products\s+one after 3 main products, or a day after the last side one; 1 waiting for its turn; 2 waited 14 days and are a person's to decide \(Shop import, filter "side product that waited 14 days, yours to decide"\); 2 franchises not sorted \(page "Franchises"\)\z/
+          )
+        end
+
+        it "counts nothing where nothing waits and every franchise is sorted" do
+          directory.set_standing(side, "main", by: "owner@example.com")
+
+          expect(line(check(stage_one), "Side products")).to end_with("0 waiting for their turn; 0 waited 14 days and are a person's to decide " \
+                                                                      "(Shop import, filter \"side product that waited 14 days, yours to decide\"); 0 franchises not sorted (page \"Franchises\")")
+        end
+      end
+
       it "is on in the stage drafts, and a stop, a missing scope or an unknown attempt is a !!" do
         seed_ai_prices
         scheduled_runs(supplier)
