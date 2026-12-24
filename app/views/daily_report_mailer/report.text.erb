@@ -259,6 +259,29 @@ Would be created now: <%= waiting_drafts["would_create"] %><%= ". Waiting: #{rep
 <% end %>
 <% end %>
 <% end %>
+<% if (side = @content["side_products"]) && report_side_products?(side) %>
+
+SIDE PRODUCTS
+<% if (turn = report_side_waiting(side)) %>
+<%= turn %><%= " #{report_sorting_url}" unless side["in_force"] %>
+<% end %>
+<% if (waited = report_side_waited(side)) %>
+<%= waited %> <%= report_waited_out_url %>
+<% since = side.dig("waited_out", "since_last_report") %>
+<% if since && since["total"].to_i.positive? %>
+New since the last report (<%= since["total"] %>):
+<% since["items"].each do |item| %>
+* <%= report_line(item, "waiting since #{report_time(item['waiting_since'], zone)}") %>
+<% end %>
+<% if (more = report_more(since)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% end %>
+<% if (unsorted = report_side_franchises(side)) %>
+<%= unsorted %> <%= report_sorting_url %>
+<% end %>
+<% end %>
 <% if (stock = @content["scheduled_stock"]) && report_scheduled_stock?(stock) %>
 
 STOCK BY THE SCHEDULED RUN

@@ -363,6 +363,110 @@ RSpec.describe DailyReportMailer do
     [ mail.text_part, mail.html_part ].each { |part| expect(part.body.to_s).not_to include("older at the supplier") }
   end
 
+  # #121: the distance of side products, in sentences that say what is so and what to do.
+  describe "the side products" do
+    let(:directory) { Franchises::Directory.new }
+    let(:rule) { { "mains_between" => 3, "side_every_hours" => 24, "wait_days" => 14 } }
+
+    def parts(report)
+      mail = mail_of(report).message
+      [ mail.text_part.body.to_s.squish, CGI.unescapeHTML(Nokogiri::HTML5(mail.html_part.body.to_s).text).squish ]
+    end
+
+    # A stored report whose section is the one given.
+    def with_section(side, day: Date.new(2026, 12, 14))
+      report = DailyReport.find_by(day: Date.new(2026, 12, 13)) || stored_report
+      stored = DailyReport.create!(day: day, period_start: now, period_end: now + 1.day, content: report.content.merge("side_products" => side))
+      DailyReport.find(stored.id)
+    end
+
+    it "says that side products are not spaced out while no franchise is main, where to change that, and no number" do
+      create_list(:franchise, 3)
+      report = with_env("IMPORT_AUTOMATION" => "drafts") { stored_report }
+      text, html = parts(report)
+
+      sentence = "No franchise is marked as a main franchise, so the scheduled run does not space side products out. " \
+                 "To change that, mark your main franchises on the page \"Franchises\"."
+      expect(text).to include("SIDE PRODUCTS #{sentence} http://www.example.com/admin/franchises#sorting")
+      expect(html).to include("Side products #{sentence} Open “Franchises”")
+      [ text, html ].each { |body| expect(body).not_to match(/not sorted|waiting for (its|their) turn|yours to decide/) }
+      expect(Nokogiri::HTML5(mail_of(report).message.html_part.body.to_s).css("a").map { |link| link["href"] }).to include("http://www.example.com/admin/franchises#sorting")
+    end
+
+    it "says how many wait for their turn and what the rule is, which waited out and are a person's, and how many franchises are not sorted" do
+      item = { "id" => 1, "title" => "Example Statue", "state" => "ready", "hold" => nil, "listing_id" => 5, "waiting_since" => (now - 14.days - 1.hour).iso8601 }
+      side = { "in_force" => true, "creates" => true, "rule" => rule, "waiting" => 3, "franchises_not_sorted" => 4,
+               "waited_out" => { "total" => 5, "since_last_report" => { "items" => [ item ], "total" => 2 } } }
+      text, html = parts(with_section(side))
+
+      waiting = "3 side products wait for their turn: the scheduled run creates a side product after 3 main products, or a day after the last side one. " \
+                "Nothing to do: to send one earlier, push it yourself."
+      waited = "5 side products waited 14 days and are yours to decide: the scheduled run no longer creates them. " \
+               "Push each yourself, exclude it, or mark that product itself as a main product."
+      unsorted = "4 franchises are not sorted and count as side. Sort them on the page \"Franchises\"."
+      expect(text).to include(
+        "SIDE PRODUCTS #{waiting} #{waited} http://www.example.com/admin/imports?draft=side_waited_out New since the last report (2): " \
+        "* Example Statue (ready): waiting since 29.11.2026 05:30 <http://www.example.com/admin/products/5/preparation> and 1 more. " \
+        "#{unsorted} http://www.example.com/admin/franchises#sorting"
+      )
+      expect(html).to include(
+        "Side products #{waiting} #{waited} Open these products in Shop import New since the last report (2): Example Statue (ready): waiting since 29.11.2026 05:30 and 1 more. " \
+        "#{unsorted} Open “Franchises”"
+      )
+    end
+
+    it "writes one of each as one" do
+      side = { "in_force" => true, "creates" => true, "rule" => rule, "waiting" => 1, "franchises_not_sorted" => 1, "waited_out" => { "total" => 1, "since_last_report" => { "items" => [], "total" => 0 } } }
+      parts(with_section(side)).each do |body|
+        expect(body).to include(
+          "1 side product waits for its turn: the scheduled run creates a side product after 3 main products, or a day after the last side one.",
+          "1 side product waited 14 days and is yours to decide: the scheduled run no longer creates it. Push each yourself",
+          "1 franchise is not sorted and counts as side. Sort it on the page \"Franchises\"."
+        )
+        expect(body).not_to include("Since the last report")
+      end
+    end
+
+    it "says that nothing waits, and nothing of what there is none of" do
+      side = { "in_force" => true, "creates" => true, "rule" => rule.merge("side_every_hours" => 12), "waiting" => 0, "franchises_not_sorted" => 0,
+               "waited_out" => { "total" => 0, "since_last_report" => { "items" => [], "total" => 0 } } }
+      parts(with_section(side)).each do |body|
+        expect(body).to include("No side product is waiting for its turn. The scheduled run creates a side product after 3 main products, or 12 hours after the last side one.")
+        expect(body).not_to match(/yours to decide|not sorted|Since the last report/)
+      end
+    end
+
+    it "names what waited out also while no franchise is main, and still no number of the franchises" do
+      side = { "in_force" => false, "creates" => true, "rule" => rule, "waiting" => 0, "franchises_not_sorted" => nil, "waited_out" => { "total" => 2, "since_last_report" => { "items" => [], "total" => 0 } } }
+      parts(with_section(side)).each do |body|
+        expect(body).to include("No franchise is marked as a main franchise", "2 side products waited 14 days and are yours to decide")
+        expect(body).not_to include("not sorted")
+      end
+    end
+
+    # Nothing waits for a turn where the run creates nothing by itself.
+    it "has no section in a stage that creates no drafts, but for what waited out" do
+      quiet = { "in_force" => true, "creates" => false, "rule" => rule, "waiting" => 2, "franchises_not_sorted" => 0, "waited_out" => { "total" => 0, "since_last_report" => { "items" => [], "total" => 0 } } }
+      # As the content is built in a stage that creates none, and with a section that says so.
+      parts(stored_report).each { |body| expect(body).not_to match(/side products/i) }
+      parts(with_section(quiet)).each { |body| expect(body).not_to match(/side products/i) }
+
+      waited = quiet.merge("waited_out" => { "total" => 1, "since_last_report" => { "items" => [], "total" => 0 } })
+      text, html = parts(with_section(waited, day: Date.new(2026, 12, 15)))
+      expect(text).to include("SIDE PRODUCTS 1 side product waited 14 days and is yours to decide")
+      expect(html).to include("Side products 1 side product waited 14 days and is yours to decide")
+      [ text, html ].each { |body| expect(body).not_to match(/for (its|their) turn|main franchise/) }
+    end
+
+    it "renders a stored report of version 10, which has no such section" do
+      report = with_env("IMPORT_AUTOMATION" => "drafts") { stored_report }
+      expect(parts(report)).to all(match(/side products/i))
+      older = DailyReport.create!(day: Date.new(2026, 12, 14), period_start: now, period_end: now + 1.day, content: report.content.except("side_products").merge("version" => 10))
+
+      parts(DailyReport.find(older.id)).each { |body| expect(body).not_to match(/side products/i) }
+    end
+  end
+
   # #76.
   it "tells the changes of owner switches in both parts, a personal one without values, and renders stored reports of versions 4 and 5" do
     owner = create_owner(email: "owner@example.com")
@@ -370,7 +474,7 @@ RSpec.describe DailyReportMailer do
     confirmed_save("SCRAPER_CONTACT", "contact@example.com", owner: owner)
     SettingChange.update_all(created_at: now - 1.hour)
     report = stored_report
-    expect(report.content["version"]).to eq(10)
+    expect(report.content["version"]).to eq(11)
     mail = mail_of(report).message
 
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|

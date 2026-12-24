@@ -646,6 +646,138 @@ RSpec.describe Reports::Daily::Content do
     end
   end
 
+  # #121: the distance of side products, through DraftCheck and Admin::ShopNumbers.
+  describe "the side products" do
+    let(:directory) { Franchises::Directory.new }
+    let(:main) { create(:franchise, name: "Main Saga") }
+    let(:side) { create(:franchise, name: "Side Story") }
+    let(:old_run) { ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: now - 30.days, finished_at: now - 30.days, batch_limit: 1) }
+    let(:drafts) { { "IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_SINCE" => "2000-01-01" } }
+
+    def candidate(title, franchise, **attributes)
+      prepared = prepare(listing(first_seen_at: now - 1.day), title: title, franchise: franchise, state: "ready", eligibility: "eligible", **attributes)
+      create(:prepared_variant, prepared_product: prepared)
+      prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "create", started_by: Imports::Automation::BY, finished_at: now - 1.minute, created_at: now - 1.minute,
+                                   steps: [ { "name" => "create_product", "status" => "planned", "operation" => "CreateProduct" } ])
+      prepared
+    end
+
+    # The 14 days of the product's wait ended so long ago.
+    def waited_out(prepared, ended_ago) = DraftWait.create!(prepared_product: prepared, import_run: old_run, waiting_since: now - 14.days - ended_ago)
+
+    def side_products = with_env(drafts) { content["side_products"] }
+
+    before do
+      directory.set_standing(main, "main", by: "owner@example.com")
+      directory.set_standing(side, "side", by: "owner@example.com")
+    end
+
+    it "say that the rule holds, with its numbers, and how many side products wait for their turn as the section of the drafts counts them" do
+      link(prepare(title: "Went out", franchise: side), 7301).shop_product.update_columns(created_at: now - 1.hour)
+      3.times { |index| candidate("Side #{index}", side) }
+      candidate("Main", main)
+
+      report = with_env(drafts) { content }
+
+      expect(report["side_products"]).to eq(
+        "in_force" => true, "creates" => true, "rule" => { "mains_between" => 3, "side_every_hours" => 24, "wait_days" => 14 }, "waiting" => 3,
+        "waited_out" => { "total" => 0, "since_last_report" => { "items" => [], "total" => 0 } }, "franchises_not_sorted" => 0
+      )
+      expect(report["scheduled_drafts"]["waiting"]).to include("would_create" => 1, "by_reason" => { "side_distance" => 3 })
+    end
+
+    it "count the products that waited out as the dashboard and Shop import do, and name those whose 14 days ended in the period" do
+      before_period = candidate("Before the period", side)
+      waited_out(before_period, 3.days)
+      at_start = candidate("At its start", side)
+      waited_out(at_start, 24.hours)
+      in_period = candidate("In the period", side)
+      waited_out(in_period, 1.hour)
+      # Its days end at the period's end: the next report names it.
+      at_end = candidate("At its end", side)
+      waited_out(at_end, 0.hours)
+      # No longer a person's: paused, marked as main, in the shop; and one whose days are not over.
+      waited_out(candidate("Paused", side, hold: "paused"), 1.hour)
+      waited_out(candidate("Marked", side, standing: "main"), 1.hour)
+      waited_out(link(candidate("In the shop", side), 7302), 1.hour)
+      DraftWait.create!(prepared_product: candidate("Still waiting", side), import_run: old_run, waiting_since: now - 13.days)
+
+      found = side_products["waited_out"]
+
+      expect(found["total"]).to eq(4)
+      expect(found["total"]).to eq(Admin::ShopNumbers.new.side_waited_out).and eq(Imports::Automation::DraftCheck.new.ids_with("side_waited_out").size)
+      expect(found["since_last_report"]["total"]).to eq(2)
+      expect(found["since_last_report"]["items"].map { |item| item.values_at("title", "state", "waiting_since") }).to eq([
+        [ "At its start", "ready", (now - 14.days - 24.hours).iso8601 ], [ "In the period", "ready", (now - 14.days - 1.hour).iso8601 ]
+      ])
+      expect(found["since_last_report"]["items"].first.keys).to match_array(%w[id title state hold listing_id waiting_since])
+    end
+
+    it "name each product in one report only when one report follows the other" do
+      waited_out(candidate("At the border", side), 24.hours)
+
+      earlier = with_env(drafts) { content(from: now - 48.hours, to: now - 24.hours) }["side_products"]["waited_out"]["since_last_report"]
+      later = side_products["waited_out"]["since_last_report"]
+
+      expect([ earlier["total"], later["total"] ]).to eq([ 0, 1 ])
+    end
+
+    it "say whether the run's stage creates drafts at all" do
+      expect(side_products["creates"]).to be(true)
+      expect(with_env("IMPORT_AUTOMATION" => "dry_run") { content["side_products"] }["creates"]).to be(false)
+      expect(content["side_products"]["creates"]).to be(false)
+    end
+
+    it "cap the names and say how many there are" do
+      stub_const("#{described_class}::LIST", 2)
+      3.times { |index| waited_out(candidate("Waited #{index}", side), (index + 1).hours) }
+
+      found = side_products["waited_out"]
+
+      expect(found["total"]).to eq(3)
+      expect(found["since_last_report"]["total"]).to eq(3)
+      # The longest wait first.
+      expect(found["since_last_report"]["items"].map { |item| item["title"] }).to eq([ "Waited 2", "Waited 1" ])
+    end
+
+    it "count the franchises nobody sorted as the page \"Franchises\" does" do
+      create_list(:franchise, 2)
+      create(:franchise, name: "Proposed", status: "proposed", origin: "model")
+
+      expect(side_products["franchises_not_sorted"]).to eq(2)
+      expect(Admin::FranchiseList.new.unsorted).to eq(2)
+    end
+
+    # While no franchise is main the rule does not hold: no number of the sorting is read or stored.
+    it "say that the rule does not hold while no franchise is main, and give no number of the franchises" do
+      directory.set_standing(main, "side", by: "owner@example.com")
+      create_list(:franchise, 2)
+      waited_out(candidate("Waited earlier", side), 1.hour)
+      candidate("Side", side)
+      expect(Admin::FranchiseList).not_to receive(:new)
+
+      found = side_products
+
+      expect(found).to include("in_force" => false, "waiting" => 0, "franchises_not_sorted" => nil)
+      # What waited out stays a person's, whatever the rule does now.
+      expect(found["waited_out"]).to include("total" => 1)
+      expect(found["waited_out"]["since_last_report"]["items"].map { |item| item["title"] }).to eq([ "Waited earlier" ])
+    end
+
+    it "walk the line of candidates once for both sections" do
+      candidate("Side", side)
+      walks = 0
+      allow_any_instance_of(Imports::Automation::DraftCheck).to receive(:verdicts).and_wrap_original do |original|
+        walks += 1
+        original.call
+      end
+
+      with_env(drafts) { content }
+
+      expect(walks).to eq(1)
+    end
+  end
+
   # #29.
   describe "the scheduled activations" do
     # A draft the scheduled run created at the time given, which a push last read as a draft.
@@ -698,7 +830,7 @@ RSpec.describe Reports::Daily::Content do
     report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
 
     expect(report.slice("version", "day", "period", "time_zone")).to eq(
-      "version" => 10, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+      "version" => 11, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
     )
     expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
   end
