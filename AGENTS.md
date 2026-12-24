@@ -125,11 +125,12 @@ it works.
 | `app/controllers/oauth/`, `app/services/oauth/`, `config/initializers/doorkeeper.rb` | OAuth authorization server (Doorkeeper): consent, tokens, discovery documents, redirect policy. |
 | `app/controllers/admin/connected_apps_controller.rb` | Registering OAuth clients, last use, revoking access. |
 | `app/controllers/admin/`, `app/views/admin/` | Admin interface (Turbo, Stimulus, Tailwind). `app/views/admin/preparations/_shop_value.html.erb` and `app/javascript/controllers/combobox_controller.js`: the searchable list of the shop's entries for a variant's scale, edition and colour, over a plain `<select>`. |
-| `app/assets/tailwind/`, `app/assets/fonts/`, `app/assets/images/logo.svg` | The look of the admin interface: `tokens.css` (colours, radii, the shadow, the font, as variables of `@theme`; and the bridge that re-points `zinc` for pages not yet rebuilt), `base.css` (the font face, the focus ring, reduced motion), `components.css` (`btn`, `badge`, `card`, `field`, `flash`, `nav-item`, `tabs`, `chip`, `thumb`, `product-list`, and the variants `rail:`, `drawer:` and `cards:`), all three imported by `application.css`; the font Inter as one file; the logo, the app's own drawing. |
+| `app/assets/tailwind/`, `app/assets/fonts/`, `app/assets/images/logo.svg` | The look of the admin interface, "Docket" (#111): `tokens.css` (colours, radii, the shadow, the fonts, as variables of `@theme`; the six colours of each ground), `base.css` (the font faces, the focus ring, reduced motion, more contrast), `components/` (one file per area: `base`, `frame`, `dashboard`, `lists`, `product`, `rest`), all imported by `application.css`; the fonts Barlow and Barlow Condensed as five files; the logo, the app's own drawing; and, until the last page is rebuilt, the bridge that re-points `zinc`. |
 | `app/helpers/admin/filters_helper.rb`, `app/views/admin/imports/`, `app/views/admin/products/`, `app/views/admin/shared/_thumbnail`, `_list_toggle`, `app/javascript/controllers/listview_controller.js` | The two product lists (docs/design/README.md, "The lists"): the tabs, the chips, "Clear all" and the switch between the lists (`Admin::FiltersHelper`); the reason a row of Shop import shows (`Admin::ImportsHelper#main_reason`); the form outside the frame, the frame with the list, one markup in three layouts; the choice "List · Grid", kept in the browser. |
 | `app/services/admin/product_head.rb`, `app/helpers/admin/product_helper.rb`, `app/views/admin/products/_header`, `_context`, `_ai_row`, `app/views/admin/preparations/show` and its partials (among them `_shop`, `_push`, `_stock`, `_successors`), `app/views/admin/shop/confirm`, `_sends`, `app/views/admin/products/show`, `history`, `_history_entry`, `app/helpers/admin/history_helper.rb`, `stock_helper.rb`, `app/javascript/controllers/context_controller.js`, `tabs_controller.js`, `viewer_controller.js`, `changes_controller.js`, `autogrow_controller.js`, `copy_controller.js`, `menu_controller.js`, `refresh_controller.js` | The product page (docs/design/README.md, "The product page"; #77, PR 4): `Admin::ProductHead` (what the head of every tab reads: the name and its kind, the facts, the key, the steps, the image counts, the product's model usage, which History reads too), `Admin::ProductHelper` (the three cards and their lines, the origin marks, the main action, the open points in their groups, which tab a product link opens), the head with back, previous and next and the cards, the tab "Prepared data" as a frame of its partials (gallery, open points, details, variants, descriptions, save bar, steps, menu; and, rebuilt in PR 4b, the section "Shop" with one push as `_push`, the stock, the purchases and the discounts in `_stock` with their words in `Admin::StockHelper`, and the successor panels), the page that confirms a write with the list of what a dry run would send (`_sends`, which the section "Shop" shows too), the tab "Supplier data", and the tab "History" with `Admin::HistoryHelper` (the one list by time: the order, and steps that finished one after another as one entry) and one entry as `_history_entry`; the controllers of the context (kept in the browser's tab), the tabs, the large view, the unsaved changes, the growing fields, the copied key, the menu and the reload. |
-| `app/views/layouts/admin.html.erb`, `admin_login.html.erb`, `app/views/admin/shared/`, `app/helpers/admin/navigation_helper.rb`, `icon_helper.rb`, `app/javascript/controllers/sidebar_controller.js`, `flash_controller.js`, `submit_controller.js` | The frame of every admin page: the sidebar (`_sidebar`, `_profile`, `_logo`), the top bar and drawer of a narrow screen (`_topbar`), the flash, the page header and the pagination; `Admin::NavigationHelper` (the entries and which page marks which), `Admin::IconHelper` (the icons, inline SVG from a constant); the three controllers of the frame. |
-| `docs/design/` | The owner's two mockups, the tokens and components (`README.md`), and the licences of the font and the icons (`LICENSES.md`). |
+| `app/views/layouts/admin.html.erb`, `admin_login.html.erb`, `app/views/admin/shared/`, `app/helpers/admin/navigation_helper.rb`, `icon_helper.rb`, `app/javascript/controllers/sidebar_controller.js`, `flash_controller.js`, `submit_controller.js` | The frame of every admin page: the rail (`_sidebar`, `_profile` with the choice of the ground, `_logo`), the bar at the foot of a narrow screen and its drawer (`_phonebar`), the flash, the page header and the pagination; `Admin::NavigationHelper` (the entries and which page marks which), `Admin::IconHelper` (the icons, inline SVG from a constant); the three controllers of the frame. |
+| `app/controllers/admin/grounds_controller.rb`, `AdminUser::GROUNDS` | The ground of the admin interface (Cream, Sage or Mist), a person's own choice in the profile panel, on their row of `admin_users`. |
+| `docs/design/` | The preview of the look (`docket.html`, made-up data, opened from the disk), the owner's two earlier mockups, the tokens and components (`README.md`), and the licences of the font and the icons (`LICENSES.md`). |
 | `app/services/admin/` | What the lists and the dashboard of the admin interface read, from the database alone: `ImportList` and `CatalogList` (a list's filters in one object, which gives its rows, the numbers of its tabs within the other filters, its chips and the values its addresses carry), `ShopLinks` (whether a listing or a prepared product is in the shop, as a lookup for a page and as a filter, and whether the import excluded it, for the size of its picture), `ShopNumbers` (the dashboard's numbers of the shop and the import: in the shop, the states, what waits for a person, the time of the stock's last reading), `CatalogNumbers` (its numbers of the supplier's listings), `StatusLine` (the last synchronisation, scheduled run and reading of the shop's stock, and whether each is out of date by the rule of `Ops::Check.too_old_after`; the daily report names its out-of-date feeds through it). They take the status by the rules of the section "Shop" (`ShopPush.latest_states`, `#status_of`); `Product` gets no association to the import layer, and nothing here reaches the API, the feeds or the MCP endpoint. |
 | `app/controllers/feeds_controller.rb`, `app/services/feeds/` | RSS and JSON Feed. |
 | `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
@@ -2329,15 +2330,18 @@ Read `docs/design/README.md` first.
 
 * **A colour, a radius, a shadow or the font comes from `tokens.css`.** A
   button, a badge, a card or a field is its component class
-  (`components.css`); a view lays it out with utilities beside the class and
-  does not repeat a string of utilities for it. `base.css` and
-  `components.css` name no colour literal, and a text colour reaches 4.5:1
-  on its surface (`spec/assets/design_tokens_spec.rb`). A page that is
-  rebuilt names no `zinc` class: the count in that spec only goes down.
+  (`components/`, one file per area); a view lays it out with utilities
+  beside the class and does not repeat a string of utilities for it.
+  `base.css` and `components/` name no colour literal, and a text colour reaches 4.5:1
+  on its surface (`spec/assets/design_tokens_spec.rb`), on each of the three
+  grounds, and a mark reaches 3:1. A page that is rebuilt names no `zinc`
+  class: the count in that spec only goes down.
 * **Everything is served by the app.** The content security policy stays as
   it is. Do not add a host to it, a font or an icon from a CDN, a `style`
   attribute, an inline script or an inline style. A size that depends on
-  data is an SVG attribute, a `<progress>` value or a class.
+  data is an SVG attribute, a `<progress>` value or a class. The fonts are
+  whole, unmodified files of their release, each with its SHA-256 in
+  `docs/design/LICENSES.md`; a sixth file needs a reason in the pull request.
 * **No Node build and no dependency.** Tailwind through the gem, importmap,
   and Stimulus controllers that import Stimulus and nothing else, build no
   markup from strings and set no style. Class names stay literal strings,
@@ -2351,18 +2355,36 @@ Read `docs/design/README.md` first.
   supports it. A control has an accessible name, an icon is hidden from
   screen readers, the focus is visible, and `prefers-reduced-motion` is
   respected. A page has exactly one `<h1>`.
-* **The frame belongs to the layout.** An entry of the sidebar is a row of
-  `Admin::NavigationHelper::ENTRIES`, and every page marks exactly one. The
+* **Yellow means "your turn", petrol means "where you are"** (owner's choice
+  of the look, #111). Tape stands on three titles only, while something is in
+  them that waits for a person: "Waits for a person" ("Needs attention" until
+  step 2 of #111), "On offer, though the supplier no longer delivers" and
+  "Open points" ("What was found" until step 4); the server decides it. Do
+  not add tape to a list, a fourth title, a notice or a decoration, and do
+  not use yellow for a state.
+* **The ground is a person's taste, not a setting** (owner, #111). It is
+  `admin_users.ground`, one of `AdminUser::GROUNDS`, written by `PATCH
+  /admin/ground` for the signed-in person alone, and by the layout as
+  `data-ground` on `<body>` (Turbo keeps `<html>`). The six colours of a
+  ground differ and nothing else does. The sign-in page and the OAuth pages
+  are Cream. Do not add a row of `settings`, a log line, a script, an inline
+  style or a value from a parameter to it; a further ground is a list entry,
+  six colours and the contrast spec.
+* **The frame belongs to the layout.** An entry of the rail is a row of
+  `Admin::NavigationHelper::ENTRIES`, and every page marks exactly one; the
+  bar of a narrow screen (`BAR`) leads to four of their pages. The
   frame shows the signed-in administrator's e-mail address and nothing else
   about a person; the sign-in page and the OAuth consent show nothing of
   the frame.
-* **A change of the look changes no behaviour**: no route, no form, no
-  parameter, no new request to a model, the shop, Seal or the supplier, and
+* **A change of the look changes no behaviour**: no route (the one of
+  the ground, #111, is the exception), no form, no parameter, no new request to a model, the shop, Seal or the supplier, and
   a button writes where it wrote before.
 * **A number on the dashboard has one reader and leads to its list.** The
   dashboard reads the database only, through `Admin::ShopNumbers`,
   `Admin::CatalogNumbers`, `Admin::StatusLine`, `Ai::Budget`,
-  `Imports::Automation::Mode` and `Admin::ShopLinks` (which tab of a
+  `Imports::Automation::Mode`, with step 2 of #111
+  `Admin::AutomationNumbers`, `Admin::AttentionNames` and
+  `Imports::Automation::MaintenanceCheck`, and `Admin::ShopLinks` (which tab of a
   product's page its latest products open; owner, decision AC of #77); its
   controller holds no count. A number they
   lack is added to them, never counted a second way on the page, and it
@@ -2393,9 +2415,11 @@ Read `docs/design/README.md` first.
 * **The product page arranges, its forms are today's** (#77, PR 4). The
   head of a product reads the database only (`Admin::ProductHead`), and its
   three cards have their words from `Admin::ProductHelper`: "Analysis
-  complete" never stands beside an open reason. A star stands only at a
-  value whose stored origin is `model`, a lock only at a locked field;
-  neither follows from a field's name. The gallery, its strip and its large
+  complete" never stands beside an open reason. The origin stands
+  beside a value as a word: Supplier, Rule (`derived`), Model or Person, from
+  the stored origin, and "Person" with a lock only at a locked field; none
+  follows from a field's name. With step 4 of #111 the steps are folded away
+  at the end of the page, open while one failed or waits. The gallery, its strip and its large
   view show approved images only, at the supplier's stored addresses; any
   other image is a quiet tile with its status. The main action is one of
   the page's own buttons shown a second time, chosen by `main_action`, and

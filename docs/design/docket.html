@@ -1,0 +1,2163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docket: the preview of the admin interface's look</title>
+<!--
+  The preview of "Docket" (#111), the look of the admin interface. Open the file from the disk: nothing serves
+  it, it is no part of the app and it loads nothing but the five fonts of app/assets/fonts beside it.
+
+  All data is made up: every statue, character, series, studio, price and number, and the pictures are drawings.
+  It shows the direction, not the last word: where it differs from the app, docs/design/README.md says why.
+
+  The parts, in this order:
+    1. styles: the bar of the preview and the reset, then the look
+    2. drawings: the statues, the icons and the logo, as inline SVG
+    3. the made-up data
+    4. the core: state, routes, what the buttons do, the shared pieces
+    5. the templates of the three pages: dashboard, product list, product page
+    6. the start
+-->
+<style>
+/* The fonts of the app, from its own folder: unmodified files of Barlow 1.422 (docs/design/LICENSES.md). */
+@font-face { font-family: "Barlow"; font-weight: 400; font-display: swap; src: url("../../app/assets/fonts/Barlow-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 500; font-display: swap; src: url("../../app/assets/fonts/Barlow-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 600; font-display: swap; src: url("../../app/assets/fonts/Barlow-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url("../../app/assets/fonts/BarlowCondensed-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url("../../app/assets/fonts/BarlowCondensed-Bold.woff2") format("woff2"); }
+/* ==========================================================================================
+   The reset, the bar of the preview and its notes. The bar is deliberately plain (system font,
+   grey) so that nobody takes it for a part of the look.
+   ========================================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--pv-h, 44px) + 16px); }
+body { margin: 0; min-height: 100vh; overflow-x: hidden; }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+table { border-collapse: collapse; width: 100%; }
+a { color: inherit; }
+svg.art { display: block; width: 100%; height: 100%; }
+svg.ic, svg.logo { flex: none; display: block; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#app:focus { outline: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+/* ---------- the bar of the preview ---------- */
+.pv {
+  position: sticky; top: 0; z-index: 1000;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+  padding: 6px 12px;
+  font: 500 13px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #1c1c1c; background: #ececec; border-bottom: 1px solid #b9b9b9;
+}
+.pv-title { font-weight: 700; }
+.pv-group { display: flex; align-items: center; gap: 6px; }
+.pv-label { color: #4a4a4a; }
+.pv-seg { display: flex; border: 1px solid #8d8d8d; border-radius: 6px; overflow: hidden; background: #fff; }
+.pv-seg a {
+  display: flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px;
+  color: #1c1c1c; text-decoration: none; border-left: 1px solid #b9b9b9; white-space: nowrap;
+}
+.pv-seg a:first-child { border-left: 0; }
+.pv-seg a[aria-current="true"] { background: #1c1c1c; color: #fff; }
+.pv-seg a:hover:not([aria-current="true"]) { background: #f0f0f0; }
+.pv-seg button {
+  display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px;
+  color: #1c1c1c; background: #fff; border: 0; border-left: 1px solid #b9b9b9; white-space: nowrap;
+}
+.pv-seg button:first-child { border-left: 0; }
+.pv-seg button[aria-pressed="true"] { background: #1c1c1c; color: #fff; }
+.pv-seg button:hover:not([aria-pressed="true"]) { background: #f0f0f0; }
+.pv-dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px #6b6b6b; }
+.pv-seg button[aria-pressed="true"] .pv-dot { box-shadow: 0 0 0 1.5px #fff; }
+.pv-dot-cream { background: #F3EAD6; } .pv-dot-sage { background: #E1EADC; } .pv-dot-mist { background: #E0E7F1; }
+.pv a:focus-visible, .pv button:focus-visible { outline: 3px solid #0b57d0; outline-offset: -3px; }
+.pv-note { color: #4a4a4a; margin-left: auto; }
+.pv-reset { min-height: 30px; padding: 0 10px; border: 1px solid #8d8d8d; border-radius: 6px; background: #fff; }
+.pv-reset:hover { background: #f0f0f0; }
+@media (max-width: 1100px) {
+  .pv-title, .pv-label, .pv-note { display: none; }
+  .pv { gap: 6px; justify-content: space-between; }
+}
+@media (max-width: 560px) {
+  .pv-group, .pv-seg { flex: 1 1 100%; }
+  .pv-seg a { flex: 1; justify-content: center; min-height: 40px; padding: 0 4px; font-size: 12.5px; }
+  /* The ground's three dots stand beside the views; their names stay for a screen reader. */
+  .pv-view { flex: 1 1 0; min-width: 0; }
+  .pv-ground, .pv-ground .pv-seg { flex: 0 0 auto; }
+  .pv-seg button { min-height: 40px; padding: 0 9px; }
+  .pv-seg button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pv-dot { width: 16px; height: 16px; }
+  .pv-reset { display: none; }
+}
+
+/* A note of the preview itself: what a button would do in the app. */
+.pv-toast {
+  position: fixed; left: 50%; bottom: 20px; z-index: 1001; transform: translateX(-50%);
+  width: max-content; max-width: min(560px, calc(100vw - 24px));
+  padding: 10px 14px; border-radius: 8px;
+  font: 500 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #fff; background: #1c1c1c; box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
+}
+.pv-toast b { font-weight: 700; color: #cfe0ff; }
+
+.pv-foot {
+  padding: 14px 16px 18px; text-align: center;
+  font: 400 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #1c1c1c; background: #ececec; border-top: 1px solid #b9b9b9;
+}
+/* ==========================================================================================
+   Docket: a packing list on rounded tiles. Soft shadows, buttons that press, and masking tape.
+   The tape is kept for two things: the title of a tile that holds what waits for a person, and
+   the one main action's colour. Everything that waits is yellow; where you are is petrol; a
+   state has its own colours. The ground is cream, sage or mist: only its tokens change.
+   ========================================================================================== */
+body {
+  --ground: #F3EAD6;      /* cream: the table the papers lie on */
+  --ground-deep: #E7DBBF; /* a track, a pressed tab, the stripes of a quiet tile */
+  --tile: #FFFCF5;        /* a tile */
+  --line: #E6DCC6;        /* the line between two rows of a tile */
+  --edge: #7D725C;        /* the border of a field inside a tile, 4.6:1 on the tile */
+
+  --ink: #1E1A14;         /* text, the borders of buttons, 14:1 on every ground */
+  --muted: #5A5347;       /* secondary text, at least 6.1:1 on a ground and 7.4:1 on a tile */
+  --accent: #0D5B66;      /* petrol: links, the focus ring, what is selected, meters */
+  --accent-deep: #0C4A53; /* the rail */
+  --accent-soft: #D7E8E7; /* a chip, a person's mark */
+  --tape: #F2CE4A;        /* masking tape: what waits for a person, and the main action */
+  --tape-soft: #F9E08A;   /* the marker's stroke over a reason */
+  --green: #2A6418;       /* state: ready, in the shop */
+  --amber: #874800;       /* state: needs review */
+  --red: #A5261B;         /* state: failed, a stock warning */
+  --indigo: #3344A8;      /* state: draft in the shop */
+  --display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --text: "Barlow", system-ui, sans-serif;
+  --shadow: 0 0 0 1px rgb(40 30 10 / 0.05), 0 1px 0 rgb(40 30 10 / 0.10), 0 12px 22px -14px rgb(40 30 10 / 0.45);
+  --round: 14px;
+
+  background: var(--ground);
+}
+body[data-ground="sage"] { --ground: #E1EADC; --ground-deep: #CEDAC7; --tile: #FCFDF9; --line: #DCE4D6; --edge: #6B7765; }
+body[data-ground="mist"] { --ground: #E0E7F1; --ground-deep: #CAD5E4; --tile: #FCFDFE; --line: #DAE1EB; --edge: #667187; }
+
+body #app {
+  color: var(--ink);
+  font: 400 14.5px/1.45 var(--text);
+
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* ---------- the frame ---------- */
+  .m-shell { display: grid; grid-template-columns: 100px minmax(0, 1fr); min-height: calc(100vh - var(--pv-h, 44px)); }
+  .m-rail {
+    position: sticky; top: calc(var(--pv-h, 44px) + 10px); align-self: start; height: calc(100vh - var(--pv-h, 44px) - 20px);
+    display: flex; flex-direction: column; gap: 2px; margin-left: 10px; padding: 12px 6px 10px;
+    color: #fff; background: var(--accent-deep); border-radius: 18px; box-shadow: var(--shadow);
+    :focus-visible { outline-color: var(--tape); outline-offset: -3px; }
+  }
+  .m-brand { display: grid; place-items: center; height: 52px; margin-bottom: 8px; }
+  .m-nav {
+    display: grid; justify-items: center; gap: 3px; width: 100%; padding: 10px 2px 9px;
+    font: 600 14px/1.1 var(--display); letter-spacing: 0.03em;
+    color: #CFE3E2; text-decoration: none; background: none; border: 0; border-radius: 12px;
+  }
+  .m-nav:hover { color: #fff; background: rgb(255 255 255 / 0.10); }
+  .m-nav[aria-current="page"] { color: var(--ink); background: var(--tile); box-shadow: 0 2px 0 rgb(0 0 0 / 0.28); }
+  .m-user { margin-top: auto; display: grid; place-items: center; height: 44px; color: #CFE3E2; }
+  .m-main { padding: 26px 36px 72px 26px; max-width: 1520px; width: 100%; }
+
+  /* ---------- type ---------- */
+  h1 { font: 700 clamp(40px, 4.6vw, 60px)/0.95 var(--display); letter-spacing: -0.005em; }
+  h2 { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 0 0 8px; font: 700 23px/1.1 var(--display); letter-spacing: 0.005em; }
+  h3 { font: 600 15px/1.35 var(--text); }
+  .m-h2n { font: 500 15px/1 var(--text); color: var(--muted); }
+  .m-sub { margin-top: 6px; color: var(--muted); }
+  .m-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
+  .m-foot { margin-top: 10px; color: var(--muted); font-size: 13.5px; }
+  .m-lead { margin: 2px 0 12px; font-size: 16px; }
+  .m-quiet, .m-meta, .m-more { color: var(--muted); }
+  .m-meta, span.m-sku { display: block; font-size: 13px; }
+  .m-sku { color: var(--muted); letter-spacing: 0.01em; overflow-wrap: anywhere; }
+  td.m-sku { font-size: 13.5px; }
+  .m-none, .m-ok, .m-warn { display: inline-flex; align-items: center; gap: 5px; }
+  .m-none, .m-ok { color: var(--green); font-weight: 500; }
+  .m-warn { color: var(--red); font-weight: 600; }
+  .m-big { font: 700 24px/1 var(--display); }
+  /* The marker: a stroke of the tape's yellow under a reason. Flat, so that a table stays a table. */
+  .mark { background: linear-gradient(transparent 38%, var(--tape-soft) 38%); padding: 0 4px; margin: 0 -4px; border-radius: 3px; font-weight: 500; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .missing { color: var(--red); font-weight: 500; }
+
+  /* ---------- a tile, and the tape over it ---------- */
+  .m-col > section, .m-pbody > section { padding: 16px 20px 18px; background: var(--tile); border-radius: var(--round); box-shadow: var(--shadow); }
+  /* Tape only where a person is needed: the two tiles of the dashboard that list it, and the
+     open points of a product while one is open. Its words are the tile's own title. */
+  #m-waits, #m-stock, #open-points:has(.m-point:not(.m-point-done)) > h2 {
+    position: relative; z-index: 0; width: fit-content; max-width: calc(100% + 8px);
+    margin: -30px 0 12px -10px; padding: 6px 20px 7px;
+    transform: rotate(-1.1deg); filter: drop-shadow(0 1px 1px rgb(60 40 0 / 0.38));
+  }
+  #m-waits::before, #m-stock::before, #open-points:has(.m-point:not(.m-point-done)) > h2::before {
+    content: ""; position: absolute; inset: 0; z-index: -1;
+    background: linear-gradient(rgb(255 255 255 / 0.30), rgb(255 255 255 / 0) 45%) var(--tape);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 17%, 100% 34%, calc(100% - 5px) 50%, 100% 67%, calc(100% - 5px) 84%, 100% 100%, 0 100%, 5px 84%, 0 67%, 5px 50%, 0 34%, 5px 17%);
+  }
+  #m-stock { transform: rotate(0.7deg); }
+  #open-points > h2 .m-h2n { color: var(--ink); }
+
+  /* ---------- components ---------- */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    min-height: 38px; padding: 0 14px;
+    font: 600 16px/1 var(--display); letter-spacing: 0.02em; white-space: nowrap; text-decoration: none;
+    color: var(--ink); background: var(--tile); border: 2px solid var(--ink); border-radius: 10px;
+    transition: transform 80ms, box-shadow 80ms, background-color 120ms;
+  }
+  .btn:hover { background: var(--ground-deep); }
+  .btn-primary { color: #fff; background: var(--accent-deep); box-shadow: 0 3px 0 var(--ink); }
+  .btn-primary:hover { background: var(--accent); }
+  .btn-primary:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
+  .btn-do { color: #fff; background: var(--ink); }
+  .btn-do:hover { background: #3A342A; }
+  .btn-main { min-height: 46px; padding: 0 20px; font-size: 19px; color: var(--ink); background: var(--tape); }
+  .btn-main:hover { background: #F7DB70; }
+  .btn-sm { min-height: 32px; padding: 0 10px; font-size: 15px; border-radius: 8px; }
+  .btn-quiet { border-color: transparent; background: none; color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  .btn[aria-disabled="true"] { color: #857C6C; border-color: var(--line); background: none; cursor: default; }
+  .link { padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+  .field { min-height: 38px; padding: 0 10px; max-width: 100%; color: var(--ink); background: var(--tile); border: 2px solid var(--ink); border-radius: 10px; }
+  .field-sm { min-height: 32px; border-radius: 8px; }
+  select.field { padding-right: 6px; }
+
+  /* A state: a pill. Its icon and its words say it; the colour supports. */
+  .state { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px 3px 8px; font: 600 14.5px/1 var(--display); letter-spacing: 0.035em; white-space: nowrap; border-radius: 999px; }
+  .state-good { color: var(--green); background: #E0EFD6; }
+  .state-warn { color: var(--amber); background: #FCE6C4; }
+  .state-bad { color: var(--red); background: #FADBD4; }
+  .state-info { color: var(--indigo); background: #E0E4F8; }
+  .state-neutral { color: #4F493F; background: #EBE4D4; }
+
+  .thumb { display: block; width: 36px; aspect-ratio: 3 / 4; overflow: hidden; background: var(--line); border-radius: 5px; }
+  .origin { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 2px 6px; font: 600 13px/1.2 var(--display); letter-spacing: 0.03em; white-space: nowrap; vertical-align: baseline; border-radius: 999px; }
+  .origin-supplier { color: var(--muted); background: #EBE4D4; }
+  .origin-model { color: #7A4E00; background: #FBEBC4; }
+  .origin-person { color: var(--accent); background: var(--accent-soft); }
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 8px; color: var(--muted); font-size: 13.5px; }
+
+  .menu { position: relative; }
+  .btn-more { min-height: 46px; }
+  .menu-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 230px; display: grid; padding: 6px; background: var(--tile); border: 2px solid var(--ink); border-radius: 12px; box-shadow: 0 5px 0 rgb(0 0 0 / 0.18); }
+  .menu-panel button { padding: 9px 12px; text-align: left; border: 0; border-radius: 7px; background: none; }
+  .menu-panel button:last-child { color: var(--red); }
+  .menu-panel button:hover { background: var(--tape-soft); color: var(--ink); }
+
+  /* ---------- tables ---------- */
+  .m-table th {
+    padding: 6px 12px 5px 0; text-align: left; vertical-align: bottom;
+    font: 600 14px/1.2 var(--display); letter-spacing: 0.035em; color: var(--muted);
+    border-bottom: 1.5px solid var(--ink);
+  }
+  .m-table th.num { text-align: right; }
+  .m-table th.num:not(:last-child), .m-table td.num:not(:last-child) { padding-right: 20px; }
+  .m-table td { padding: 8px 12px 8px 0; vertical-align: middle; border-bottom: 1px solid var(--line); }
+  .m-table td:last-child, .m-table th:last-child { padding-right: 0; }
+  .m-table td.num { padding-left: 8px; }
+  section > .m-table:last-child tr:last-child td, section > .m-table:last-child tr:last-child th { border-bottom: 0; }
+  .m-name { font-weight: 600; color: var(--ink); text-decoration: none; }
+  .m-name:hover { text-decoration: underline; }
+  .m-pic { width: 48px; }
+  .m-names a { color: var(--ink); }
+  .m-why { color: var(--ink); text-decoration: none; }
+  .m-why:hover .mark { background: var(--tape-soft); }
+
+  /* ---------- dashboard ---------- */
+  .m-strip { display: grid; grid-template-columns: 1.35fr repeat(4, 1fr); gap: 12px; margin-bottom: 30px; }
+  .m-cell {
+    display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: end; align-content: start;
+    padding: 12px 16px 12px; color: var(--ink); text-decoration: none;
+    background: var(--tile); border-radius: var(--round); box-shadow: var(--shadow);
+    transition: transform 100ms;
+  }
+  .m-cell:hover { transform: translateY(-2px); }
+  .m-cell-n { font: 700 60px/0.86 var(--display); font-variant-numeric: tabular-nums; }
+  .m-cell-l { font: 600 19px/1.05 var(--display); padding-bottom: 3px; }
+  .m-cell-s { grid-column: 1 / -1; margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .m-cell:hover .m-cell-l { text-decoration: underline; text-decoration-thickness: 2px; }
+  .m-cell-hot { background: linear-gradient(rgb(255 255 255 / 0.28), rgb(255 255 255 / 0) 40%) var(--tape); }
+  .m-cell-hot .m-cell-s { color: var(--ink); }
+  .m-cols { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 0 24px; align-items: start; }
+  .m-col { display: grid; gap: 30px; }
+  .m-ladder { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 0 0 14px; }
+  .m-ladder li { display: flex; align-items: center; gap: 7px; padding: 6px 8px; border: 2px solid var(--line); border-radius: 999px; font: 600 15px/1.1 var(--display); letter-spacing: 0.02em; color: var(--muted); }
+  .m-ladder-n { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid currentColor; border-radius: 50%; font-size: 13px; }
+  .m-ladder .is-below { color: var(--ink); border-color: var(--edge); }
+  .m-ladder .is-now { color: #fff; background: var(--accent-deep); border-color: var(--accent-deep); }
+  .m-limits { margin-top: 14px; }
+  .m-meter { width: 34%; }
+  .meter { display: block; width: 100%; height: 8px; border-radius: 4px; }
+  .meter-track { fill: var(--ground-deep); }
+  .meter-fill { fill: var(--accent); }
+  .m-budget { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 6px; }
+  .m-budget dt { font: 600 14px/1.2 var(--display); letter-spacing: 0.035em; color: var(--muted); }
+  .m-budget dd { margin-bottom: 6px; font: 700 30px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+  .m-budget dd span { font: 400 13.5px/1 var(--text); color: var(--muted); }
+  .chart { display: block; width: 100%; max-width: 420px; height: auto; margin-top: 6px; }
+  .bar { fill: #4F8D95; }
+  .bar-today { fill: var(--accent-deep); }
+  .bar-value { font: 500 9.5px var(--text); fill: var(--ink); }
+  .bar-day { font: 500 9.5px var(--text); fill: var(--muted); }
+  .bar-day-today { font-weight: 700; fill: var(--ink); }
+  .chart-floor { stroke: var(--ink); stroke-width: 1; }
+
+  /* ---------- list ---------- */
+  .tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+  .tab {
+    display: inline-flex; align-items: baseline; gap: 7px; min-height: 40px; padding: 9px 15px 7px;
+    font: 600 17px/1 var(--display); letter-spacing: 0.02em;
+    color: var(--ink); background: var(--tile); border: 2px solid var(--ink); border-radius: 999px;
+  }
+  .tab:hover { background: var(--ground-deep); }
+  .tab[aria-pressed="true"] { color: #fff; background: var(--accent-deep); border-color: var(--accent-deep); box-shadow: 0 3px 0 var(--ink); }
+  .tab-count { font: 500 14px/1 var(--text); font-variant-numeric: tabular-nums; opacity: 0.85; }
+  .m-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; padding: 16px 0 12px; }
+  .search { position: relative; flex: 1 1 280px; max-width: 460px; }
+  .search .ic { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); }
+  .search .field { width: 100%; padding-left: 36px; }
+  .select { display: flex; align-items: center; gap: 7px; }
+  .lbl { font: 600 14px/1.2 var(--display); letter-spacing: 0.035em; color: var(--muted); white-space: nowrap; }
+  .check { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; }
+  .check input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px; font-size: 13.5px; font-weight: 500; background: var(--accent-soft); border: 0; border-radius: 15px; }
+  .chip-clear { background: none; color: var(--accent); text-decoration: underline; }
+  /* The list is one tile: the table itself, with the room at its sides in its first and last cells. */
+  .m-list { border-collapse: separate; border-spacing: 0; background: var(--tile); border-radius: var(--round); box-shadow: var(--shadow); }
+  .m-list th { padding-top: 10px; }
+  .m-list td { padding-top: 6px; padding-bottom: 6px; }
+  .m-list th:first-child, .m-list td:first-child { padding-left: 16px; }
+  .m-list th:last-child, .m-list td:last-child { padding-right: 16px; }
+  .m-list .m-pic { width: 64px; }
+  .m-list tbody tr:last-child td { border-bottom: 0; }
+  .m-list tbody tr:hover td { background: color-mix(in srgb, var(--ground) 45%, var(--tile)); }
+  .m-list tbody tr:last-child td:first-child { border-bottom-left-radius: var(--round); }
+  .m-list tbody tr:last-child td:last-child { border-bottom-right-radius: var(--round); }
+  .m-list [data-cell="changed"] { white-space: nowrap; }
+  .m-count { margin-top: 12px; color: var(--muted); }
+  .m-empty { padding: 28px 0; font-size: 16px; }
+
+  /* ---------- product page ---------- */
+  .m-context { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+  .m-pos { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .m-phead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 24px; align-items: end; margin-bottom: 34px; }
+  .m-ptitle { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+  .m-pactions { display: flex; gap: 8px; }
+  .m-label { grid-column: 1 / -1; display: grid; grid-template-columns: 1.5fr 1.5fr 0.6fr 0.9fr 1fr 0.9fr; background: var(--tile); border-radius: var(--round); box-shadow: var(--shadow); }
+  .m-label > div { padding: 8px 14px 9px; border-left: 1.5px solid var(--line); min-width: 0; }
+  .m-label > div:first-child { border-left: 0; }
+  .m-label dt { font: 600 13.5px/1.2 var(--display); letter-spacing: 0.035em; color: var(--muted); }
+  .m-label dd { font: 600 19px/1.15 var(--display); overflow-wrap: anywhere; }
+  .m-pgrid { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 0 28px; align-items: start; }
+  .m-gal { position: sticky; top: calc(var(--pv-h, 44px) + 16px); }
+  .m-pbody { display: grid; gap: 30px; min-width: 0; }
+
+  .stage { position: relative; aspect-ratio: 3 / 4; background: var(--tile); border-radius: var(--round); box-shadow: var(--shadow); overflow: hidden; }
+  .stage-cap { position: absolute; left: 8px; bottom: 8px; padding: 3px 9px; font-size: 13px; color: var(--ink); background: var(--tile); border-radius: 6px; }
+  .stage-step { position: absolute; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 38px; height: 38px; color: var(--ink); background: var(--tile); border: 2px solid var(--ink); border-radius: 50%; }
+  .stage-prev { left: 8px; } .stage-next { right: 8px; }
+  .stage-step:hover { background: var(--tape); }
+  .quiet { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 28px 54px; text-align: center; color: var(--muted);
+    background: repeating-linear-gradient(135deg, transparent 0 14px, var(--line) 14px 15px); }
+  .quiet strong { color: var(--ink); font: 700 22px/1.1 var(--display); }
+  .quiet-actions { display: flex; gap: 8px; margin-top: 6px; }
+  .strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 10px; }
+  .strip-item { position: relative; aspect-ratio: 3 / 4; padding: 0; overflow: hidden; color: var(--muted); background: var(--tile); border: 0; border-radius: 7px; box-shadow: 0 0 0 1.5px var(--line); }
+  .strip-item[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--ink); }
+  .strip-quiet { display: grid; place-content: center; justify-items: center; gap: 2px; }
+  .strip-word { font: 600 12px/1 var(--display); letter-spacing: 0.02em; }
+
+  .m-points { display: grid; }
+  .m-point { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; padding: 12px 0 13px; border-bottom: 1px solid var(--line); scroll-margin-top: 120px; }
+  .m-point:last-child { border-bottom: 0; padding-bottom: 2px; }
+  .m-point p { margin-top: 3px; max-width: 76ch; color: var(--muted); }
+  .m-point:focus { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+  .m-box { width: 20px; height: 20px; margin-top: 1px; border: 2px solid var(--ink); border-radius: 6px; background: var(--tile); display: grid; place-items: center; }
+  .m-box-done { color: #fff; background: var(--green); border-color: var(--green); }
+  .m-point-done h3 { color: var(--muted); font-weight: 500; }
+  .m-soft { font-weight: 400; font-size: 13.5px; color: var(--muted); }
+  .pt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+  .pt-what { font-weight: 500; }
+
+  .m-data th { width: 190px; padding: 5px 12px 5px 0; font: 500 14.5px/1.3 var(--text); letter-spacing: 0; color: var(--ink); border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .m-data td { padding-top: 5px; padding-bottom: 5px; }
+  .m-input { width: 100%; min-height: 34px; border: 1.5px solid var(--edge); border-radius: 8px; background: #fff; }
+  .m-input:hover { border-color: var(--ink); }
+  .m-from { width: 96px; }
+  .m-variants td { vertical-align: top; }
+  .langs { display: flex; gap: 5px; }
+  .lang { min-height: 34px; padding: 6px 13px 5px; font: 600 16px/1 var(--display); letter-spacing: 0.02em; background: var(--tile); border: 2px solid var(--ink); border-radius: 999px; }
+  .lang:hover { background: var(--ground-deep); }
+  .lang[aria-selected="true"] { color: #fff; background: var(--accent-deep); border-color: var(--accent-deep); }
+  .m-descr { padding-top: 12px; max-width: 74ch; font-size: 15.5px; line-height: 1.55; }
+  .m-descr p { margin-bottom: 9px; }
+  .m-shopline { display: flex; align-items: flex-start; gap: 14px; margin: 2px 0 12px; }
+  .steps { display: flex; flex-wrap: wrap; gap: 6px 4px; margin-top: 4px; }
+  .steps li { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; font-size: 13.5px; border-radius: 14px; background: #E0EFD6; }
+  .step-n { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font: 600 12.5px/1 var(--display); color: #fff; background: var(--green); }
+  .steps .step-now { font-weight: 600; background: var(--tape); }
+  .step-now .step-n { color: #fff; background: var(--ink); }
+  .steps .step-wait { color: var(--muted); background: var(--ground); }
+  .step-wait .step-n { color: var(--ink); background: var(--ground-deep); }
+}
+
+/* ---------- narrower windows ---------- */
+@media (max-width: 1180px) {
+  body #app {
+    .m-main { padding: 22px 24px 72px 18px; }
+    .m-strip { grid-template-columns: repeat(4, 1fr); }
+    .m-cell-hot { grid-column: 1 / -1; }
+    .m-cell-n { font-size: 48px; }
+    .m-cols { grid-template-columns: minmax(0, 1fr); gap: 30px; }
+    .m-label { grid-template-columns: repeat(3, 1fr); }
+    .m-label > div:nth-child(4) { border-left: 0; }
+    .m-label > div:nth-child(n + 4) { border-top: 1.5px solid var(--line); }
+    .m-pgrid { grid-template-columns: minmax(0, 280px) minmax(0, 1fr); gap: 0 24px; }
+    .m-list [data-cell="changed"], .m-list th:last-child { display: none; }
+    .m-list td[data-cell="stock"], .m-list th:nth-last-child(2) { padding-right: 16px; }
+    .m-list tbody tr:last-child td[data-cell="stock"] { border-bottom-right-radius: var(--round); }
+  }
+}
+
+@media (max-width: 760px) {
+  body #app {
+    font-size: 15.5px;
+    .m-shell { display: block; }
+    .m-rail {
+      position: fixed; inset: auto 8px 8px 8px; top: auto; z-index: 50; height: 62px; flex-direction: row; gap: 2px; margin: 0; padding: 5px;
+      box-shadow: 0 8px 22px -6px rgb(20 15 5 / 0.55);
+    }
+    .m-brand, .m-user { display: none; }
+    .m-nav { flex: 1; padding: 6px 2px 5px; font-size: 13px; align-content: center; }
+    .m-main { padding: 18px 14px 104px; }
+    .btn, .field { min-height: 44px; }
+    .btn-sm, .field-sm { min-height: 40px; }
+    .m-strip { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .m-cell-n { font-size: 44px; }
+    .m-cell-l { font-size: 17px; }
+    .m-col > section, .m-pbody > section { padding: 16px 14px 16px; }
+
+    /* A table becomes a list of blocks: nothing scrolls sideways. */
+    .m-list thead, .m-variants thead, .m-latest thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .m-list { display: block; }
+    .m-list tbody { display: block; }
+    .m-list tr { display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+    .m-list tr:last-child { border-bottom: 0; }
+    .m-list td, .m-list td:first-child, .m-list td:last-child { display: block; padding: 0; border: 0; border-radius: 0; }
+    .m-list tbody tr:hover td { background: none; }
+    .m-list .m-pic { grid-row: 1 / span 4; width: 54px; }
+    .m-list .thumb { width: 54px; border-radius: 7px; }
+    .m-list [data-cell="product"] { grid-column: 2 / -1; }
+    .m-list [data-cell="state"] { grid-column: 2 / -1; }
+    .m-list [data-cell="price"] { grid-column: 2 / -1; text-align: left; font-weight: 600; }
+    .m-list [data-cell="why"] { grid-column: 2 / -1; }
+    .m-list [data-cell="stock"] { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
+    .m-list td[data-cell="changed"] { display: none; }
+    .m-list td.num { padding: 0; }
+    .m-latest tr { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 2px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .m-latest tr:last-child { border-bottom: 0; padding-bottom: 0; }
+    .m-latest td { display: block; padding: 0; border: 0; }
+    .m-latest .m-pic { grid-row: 1 / span 2; }
+    .m-latest td:nth-child(3) { display: none; }
+    .m-latest td:nth-child(4) { grid-column: 2; }
+    .m-latest td:nth-child(5) { grid-column: 3; grid-row: 1; }
+    .m-variants tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .m-variants tr:last-child { border-bottom: 0; padding-bottom: 0; }
+    .m-variants td { display: block; padding: 0; border: 0; text-align: left; }
+    .m-variants td::before { content: attr(data-cell); display: block; font: 600 13px/1.2 var(--display); letter-spacing: 0.035em; color: var(--muted); }
+    .m-variants [data-cell="SKU"] { grid-column: 1 / -1; }
+    .m-table:not(.m-list):not(.m-variants):not(.m-latest):not(.m-data) { font-size: 14.5px; }
+    .m-names { display: none; }
+    .m-table th:nth-child(2):has(+ th.num) { display: none; }
+    .m-meter { display: none; }
+    .m-ladder { grid-template-columns: 1fr 1fr; }
+    /* The stock warnings: four columns do not fit a phone, so each product is a block.
+       Its column titles stay for a screen reader. */
+    section:has(> #m-stock) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    section:has(> #m-stock) tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    section:has(> #m-stock) td { display: block; padding: 0; border: 0; }
+    section:has(> #m-stock) td:nth-child(3) { grid-column: 2; grid-row: 1 / span 2; align-self: center; padding: 0; }
+    section:has(> #m-stock) td:nth-child(4) { grid-column: 1 / -1; color: var(--muted); }
+
+    .m-phead { grid-template-columns: minmax(0, 1fr); margin-bottom: 30px; }
+    .m-pactions { flex-wrap: wrap; }
+    .m-pactions .btn-main { flex: 1; }
+    .m-label { grid-template-columns: 1fr 1fr; }
+    .m-label > div { border-left: 0; border-top: 1.5px solid var(--line); }
+    .m-label > div:nth-child(-n + 2) { border-top: 0; }
+    .m-label > div:nth-child(2n) { border-left: 1.5px solid var(--line); }
+    .m-pgrid { grid-template-columns: minmax(0, 1fr); gap: 34px; }
+    .m-gal { position: static; }
+    .m-data th { width: 110px; }
+    .m-data .m-from .origin span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .m-data .m-from .origin { padding: 4px 6px; }
+    .m-from { width: 32px; }
+    .search { flex-basis: 100%; max-width: none; }
+    .select { flex: 1 1 100%; min-width: 0; }
+    .select .field { flex: 1; min-width: 0; }
+    .lbl { width: 92px; }
+
+    /* A finger needs 44 px: the small controls grow on a phone. */
+    .btn-sm, .field-sm, .tab, .lang, .m-input { min-height: 44px; }
+    .stage-step { width: 44px; height: 44px; }
+  }
+  body .pv-toast { bottom: 82px; }
+  body .pv-foot { padding-bottom: 88px; }
+}
+</style>
+</head>
+<body data-ground="cream">
+
+<!-- The bar of the preview. It is not part of the look. -->
+<header class="pv" id="pv">
+  <span class="pv-title">Docket, a preview</span>
+  <div class="pv-group pv-view">
+    <span class="pv-label" id="pv-view-label">View</span>
+    <nav class="pv-seg" aria-labelledby="pv-view-label">
+      <a data-pv-view="dashboard" href="#dashboard">Dashboard</a>
+      <a data-pv-view="list" href="#list">Product list</a>
+      <a data-pv-view="product" href="#product-ysolde">Product page</a>
+    </nav>
+  </div>
+  <div class="pv-group pv-ground">
+    <span class="pv-label" id="pv-ground-label">Ground</span>
+    <div class="pv-seg" role="group" aria-labelledby="pv-ground-label">
+      <button type="button" data-act="ground" data-arg="cream" data-pv-ground="cream" aria-pressed="true"><i class="pv-dot pv-dot-cream"></i><span>Cream</span></button>
+      <button type="button" data-act="ground" data-arg="sage" data-pv-ground="sage" aria-pressed="false"><i class="pv-dot pv-dot-sage"></i><span>Sage</span></button>
+      <button type="button" data-act="ground" data-arg="mist" data-pv-ground="mist" aria-pressed="false"><i class="pv-dot pv-dot-mist"></i><span>Mist</span></button>
+    </div>
+  </div>
+  <span class="pv-note">All data is made up</span>
+  <button type="button" class="pv-reset" data-act="reset">Reset</button>
+</header>
+
+<div id="app" tabindex="-1"></div>
+
+<p class="pv-foot">A preview with made-up data: every statue, character, series, studio, price and number on this page is invented, and the pictures are drawings. Nothing here writes anywhere.</p>
+<div class="pv-toast" id="pv-toast" role="status" aria-live="polite" hidden></div>
+<script>
+"use strict";
+/* ------------------------------------------------------------------------------------------
+   Drawings. Every picture on this page is drawn here as inline SVG: the statues, the icons and
+   the logo. Nothing is loaded from anywhere.
+   ------------------------------------------------------------------------------------------ */
+
+/* A statue is drawn on a canvas of 300 x 400 (3:4, the format of the shop's product pictures).
+   Each drawing takes a palette:
+     bg, spot   the photo's backdrop and its lit middle
+     skin, hair
+     a, b       the two main colours of the figure
+     d          its dark parts
+     m          metal and light parts
+     f          what glows
+     base, base2  the plinth, lit and in shade                                                   */
+
+const shade = (d, o = 0.14) => `<path d="${d}" fill="#000" opacity="${o}"/>`;
+const light = (d, o = 0.14) => `<path d="${d}" fill="#fff" opacity="${o}"/>`;
+
+const BASES = {
+  round: p => `
+    <ellipse cx="150" cy="374" rx="106" ry="12" fill="#000" opacity=".2"/>
+    <path d="M66 330v24a84 15 0 0 0 168 0v-24z" fill="${p.base2}"/>
+    <ellipse cx="150" cy="330" rx="84" ry="15" fill="${p.base}"/>`,
+  rock: p => `
+    <ellipse cx="150" cy="374" rx="110" ry="11" fill="#000" opacity=".2"/>
+    <path d="M50 370 74 332 112 314 172 310 216 324 248 370z" fill="${p.base}"/>
+    <path d="M172 310 216 324 248 370H184z" fill="${p.base2}"/>
+    ${light("M74 332 112 314 130 342 98 352z")}`,
+  none: () => `<ellipse cx="150" cy="374" rx="106" ry="12" fill="#000" opacity=".2"/>`
+};
+
+const FIGURES = {
+  /* A swordswoman on a rock, the cape and the hair blown to the left, a wave at her feet. */
+  warden: p => `
+    ${BASES.rock(p)}
+    <path d="M36 362C54 300 108 292 120 326 104 314 84 324 80 362z" fill="${p.m}"/>
+    <path d="M134 144C96 172 70 234 56 308 86 288 112 302 138 278L150 182z" fill="${p.b}"/>
+    ${shade("M134 144C112 192 104 242 100 294 114 292 128 288 138 278L150 182z")}
+    <path d="M150 234 186 302 204 316 212 306 198 292 172 226z" fill="${p.d}"/>
+    <path d="M132 234 122 310 106 316v10h34l14-88z" fill="${p.d}"/>
+    <path d="M126 198h50l10 56-36 10-32-12z" fill="${p.a}"/>
+    <path d="M130 150h40l6 52h-50z" fill="${p.a}"/>
+    ${shade("M152 150h18l6 52 10 52-36 10z")}
+    <rect x="125" y="195" width="52" height="9" fill="${p.m}"/>
+    <path d="M132 152 110 192 120 218 130 214 124 194 142 166z" fill="${p.skin}"/>
+    <path d="M166 152 204 114 214 124 178 168z" fill="${p.skin}"/>
+    <path d="M204 122 248 34 255 37 214 128z" fill="${p.m}"/>
+    <path d="M196 113 223 127 220 134 193 120z" fill="${p.d}"/>
+    <rect x="144" y="136" width="12" height="16" fill="${p.skin}"/>
+    <circle cx="150" cy="124" r="19" fill="${p.skin}"/>
+    <path d="M131 126A19 19 0 0 1 169 122C160 112 146 110 138 120z" fill="${p.hair}"/>
+    <path d="M134 114C104 116 92 140 72 136 92 154 118 148 135 130z" fill="${p.hair}"/>
+    <circle cx="156" cy="126" r="2" fill="${p.d}"/>`,
+
+  /* A knight in heavy armour with a shield, the sword raised and burning. */
+  knight: p => `
+    ${BASES.round(p)}
+    <path d="M112 152h76l16 168H96z" fill="${p.b}"/>
+    ${shade("M150 152h38l16 168h-54z", 0.2)}
+    <rect x="118" y="240" width="26" height="82" fill="${p.a}"/>
+    <rect x="156" y="240" width="26" height="82" fill="${p.a}"/>
+    <path d="M112 306h34v22h-40z" fill="${p.d}"/>
+    <path d="M154 306h34l6 22h-40z" fill="${p.d}"/>
+    <path d="M108 152h84l-10 94h-64z" fill="${p.a}"/>
+    ${shade("M150 152h42l-10 94h-32z")}
+    <path d="M138 172h24l-4 40h-16z" fill="${p.m}" opacity=".5"/>
+    <rect x="116" y="238" width="68" height="12" fill="${p.d}"/>
+    <path d="M196 166 226 196 214 208 186 182z" fill="${p.a}"/>
+    <rect x="216" y="196" width="9" height="30" fill="${p.d}"/>
+    <rect x="202" y="190" width="37" height="8" fill="${p.d}"/>
+    <path d="M214 190h13l-3-110-3.500-10-3.500 10z" fill="${p.m}"/>
+    <path d="M220 150C196 128 212 104 220 62 230 100 250 124 222 150z" fill="${p.f}" opacity=".85"/>
+    <path d="M220 136C210 124 216 110 220 92 226 110 234 122 221 136z" fill="#fff" opacity=".55"/>
+    <circle cx="108" cy="158" r="22" fill="${p.m}"/>
+    <circle cx="192" cy="158" r="22" fill="${p.m}"/>
+    ${shade("M192 136a22 22 0 0 1 0 44z")}
+    <path d="M128 134a22 26 0 0 1 44 0v18h-44z" fill="${p.m}"/>
+    <rect x="134" y="126" width="32" height="6" fill="${p.d}"/>
+    <rect x="147" y="132" width="6" height="16" fill="${p.d}"/>
+    <path d="M150 100C150 78 178 70 188 86 172 84 160 94 158 110z" fill="${p.b}"/>
+    <path d="M60 178h58v44c0 26-17 45-29 53-12-8-29-27-29-53z" fill="${p.b}"/>
+    ${shade("M89 178h29v44c0 26-17 45-29 53z", 0.18)}
+    <circle cx="89" cy="216" r="10" fill="${p.m}"/>`,
+
+  /* A sitting fox spirit with a great tail and a lantern beside it. */
+  fox: p => `
+    ${BASES.round(p)}
+    <path d="M176 304C254 304 266 210 226 148 234 208 204 234 170 252z" fill="${p.a}"/>
+    <path d="M226 148C246 176 252 208 240 236 232 208 234 180 226 148z" fill="${p.m}"/>
+    <path d="M112 324C104 264 122 216 150 208 178 216 196 264 188 324z" fill="${p.a}"/>
+    ${shade("M150 208C178 216 196 264 188 324h-38z")}
+    <path d="M132 324C130 278 138 242 150 232 162 242 170 278 168 324z" fill="${p.m}"/>
+    <rect x="127" y="300" width="17" height="26" rx="7" fill="${p.d}"/>
+    <rect x="156" y="300" width="17" height="26" rx="7" fill="${p.d}"/>
+    <path d="M118 152 110 100 146 142z" fill="${p.a}"/>
+    <path d="M182 152 190 100 154 142z" fill="${p.a}"/>
+    <path d="M121 140 117 116 134 138z" fill="${p.d}"/>
+    <path d="M179 140 183 116 166 138z" fill="${p.d}"/>
+    <path d="M110 168 150 216 190 168 178 142H122z" fill="${p.a}"/>
+    <path d="M132 192 150 216 168 192 150 184z" fill="${p.m}"/>
+    <circle cx="150" cy="209" r="4.500" fill="${p.d}"/>
+    <path d="M126 166l16 7-16 2z" fill="${p.d}"/>
+    <path d="M174 166l-16 7 16 2z" fill="${p.d}"/>
+    <path d="M140 146l10 12 10-12z" fill="${p.f}"/>
+    <circle cx="82" cy="288" r="34" fill="${p.f}" opacity=".28"/>
+    <path d="M82 250v16" stroke="${p.d}" stroke-width="4"/>
+    <rect x="68" y="264" width="28" height="8" fill="${p.d}"/>
+    <rect x="70" y="272" width="24" height="34" rx="3" fill="${p.f}"/>
+    <rect x="68" y="306" width="28" height="8" fill="${p.d}"/>
+    <path d="M82 272v34" stroke="${p.d}" stroke-width="2" opacity=".5"/>`,
+
+  /* A courier in a space suit on a little planet, a letter in the raised hand. */
+  courier: p => `
+    <ellipse cx="150" cy="374" rx="106" ry="12" fill="#000" opacity=".2"/>
+    <path d="M70 356a80 48 0 0 1 160 0z" fill="${p.base}"/>
+    ${shade("M150 308a80 48 0 0 1 80 48h-80z")}
+    <ellipse cx="150" cy="356" rx="104" ry="10" fill="${p.base2}"/>
+    <circle cx="104" cy="338" r="7" fill="${p.base2}"/>
+    <rect x="126" y="252" width="20" height="62" rx="8" fill="${p.a}"/>
+    <rect x="154" y="252" width="20" height="62" rx="8" fill="${p.a}"/>
+    <rect x="121" y="300" width="29" height="15" rx="6" fill="${p.d}"/>
+    <rect x="150" y="300" width="29" height="15" rx="6" fill="${p.d}"/>
+    <rect x="116" y="168" width="68" height="96" rx="22" fill="${p.a}"/>
+    ${shade("M150 168h12a22 22 0 0 1 22 22v52a22 22 0 0 1-22 22h-12z")}
+    <rect x="134" y="198" width="32" height="20" rx="4" fill="${p.d}"/>
+    <circle cx="142" cy="208" r="3" fill="${p.f}"/>
+    <circle cx="152" cy="208" r="3" fill="${p.m}"/>
+    <path d="M118 182 84 144 96 132 132 170z" fill="${p.a}"/>
+    <circle cx="88" cy="136" r="11" fill="${p.m}"/>
+    <g transform="rotate(-14 78 108)">
+      <rect x="58" y="94" width="40" height="27" rx="2" fill="#fff"/>
+      <path d="M58 94l20 15 20-15" fill="none" stroke="${p.d}" stroke-width="2.500"/>
+      <circle cx="78" cy="113" r="4" fill="${p.b}"/>
+    </g>
+    <path d="M182 182 206 216 194 226 172 196z" fill="${p.a}"/>
+    <path d="M124 174 192 250" stroke="${p.d}" stroke-width="7"/>
+    <rect x="176" y="238" width="46" height="35" rx="5" fill="${p.b}"/>
+    <path d="M176 243a5 5 0 0 1 5-5h36a5 5 0 0 1 5 5v8h-46z" fill="${p.d}"/>
+    <rect x="195" y="248" width="8" height="8" rx="2" fill="${p.m}"/>
+    <path d="M176 98l13-24" stroke="${p.d}" stroke-width="4"/>
+    <circle cx="190" cy="71" r="6" fill="${p.f}"/>
+    <circle cx="150" cy="130" r="40" fill="${p.m}"/>
+    <path d="M122 126a28 24 0 0 1 56 0v6a28 22 0 0 1-56 0z" fill="${p.d}"/>
+    <path d="M131 121q8-12 22-13" stroke="#fff" opacity=".55" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <path d="M236 150l4 10 10 4-10 4-4 10-4-10-10-4 10-4z" fill="${p.f}"/>
+    <path d="M52 206l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="${p.f}"/>`,
+
+  /* A clockwork dragon coiled around a column, the wings spread. */
+  wyrm: p => `
+    <ellipse cx="150" cy="374" rx="96" ry="11" fill="#000" opacity=".2"/>
+    <path d="M150 164 54 72 74 134 40 140 82 182 66 204 132 196z" fill="${p.b}"/>
+    <path d="M150 164 246 72 226 134 260 140 218 182 234 204 168 196z" fill="${p.b}"/>
+    ${shade("M150 164 246 72 226 134 260 140 218 182 234 204 168 196z")}
+    <path d="M150 164 54 72M150 164 40 140M150 164 66 204M150 164 246 72M150 164 260 140M150 164 234 204" stroke="${p.d}" stroke-width="3" opacity=".6"/>
+    <rect x="128" y="154" width="44" height="182" fill="${p.base}"/>
+    ${shade("M150 154h22v182h-22z")}
+    <rect x="116" y="144" width="68" height="14" fill="${p.base2}"/>
+    <rect x="108" y="332" width="84" height="16" fill="${p.base2}"/>
+    <rect x="100" y="346" width="100" height="14" fill="${p.base}"/>
+    <path d="M106 296C140 316 170 312 198 290V262C170 284 140 288 106 268z" fill="${p.a}"/>
+    <path d="M102 238C136 258 168 254 200 230V202C168 226 136 230 102 210z" fill="${p.a}"/>
+    <path d="M110 186C140 200 166 196 192 178V156C166 172 140 176 110 162z" fill="${p.a}"/>
+    ${shade("M150 308C168 306 184 300 198 290V262C184 272 168 280 150 282zM150 250C168 248 184 242 200 230V202C184 212 168 220 150 222zM150 196C166 194 180 188 192 178V156C180 164 166 170 150 172z")}
+    <path d="M106 268C82 262 66 282 80 304 82 290 94 286 106 296z" fill="${p.a}"/>
+    <circle cx="140" cy="294" r="9" fill="none" stroke="${p.m}" stroke-width="5" stroke-dasharray="3.500 3.500"/>
+    <circle cx="160" cy="236" r="11" fill="none" stroke="${p.m}" stroke-width="5" stroke-dasharray="4 4"/>
+    <circle cx="160" cy="236" r="3" fill="${p.m}"/>
+    <circle cx="138" cy="180" r="8" fill="none" stroke="${p.m}" stroke-width="4" stroke-dasharray="3 3"/>
+    <path d="M134 158C128 124 142 98 166 94L178 114C164 118 158 132 164 158z" fill="${p.a}"/>
+    <path d="M160 82 138 50 170 74z" fill="${p.m}"/>
+    <path d="M172 78 166 44 186 74z" fill="${p.m}"/>
+    <path d="M150 86 208 76 226 92 202 108 158 114z" fill="${p.a}"/>
+    <path d="M176 110 216 100 202 118 172 120z" fill="${p.d}"/>
+    <circle cx="186" cy="90" r="5" fill="${p.f}"/>
+    <path d="M226 92l14-4-10 10z" fill="${p.f}"/>`,
+
+  /* A queen in a long robe with a crown, a staff with a glowing orb. */
+  mage: p => `
+    ${BASES.round(p)}
+    <path d="M168 158C216 192 238 252 246 324H204z" fill="${p.d}"/>
+    <path d="M130 158h40l40 166H90z" fill="${p.a}"/>
+    ${shade("M150 158h20l40 166h-60z")}
+    <path d="M144 172h12l8 152h-28z" fill="${p.b}"/>
+    <path d="M90 324h120l4 6H86z" fill="${p.m}"/>
+    <rect x="94" y="82" width="7" height="246" fill="${p.d}"/>
+    <circle cx="97" cy="66" r="26" fill="${p.f}" opacity=".3"/>
+    <circle cx="97" cy="66" r="14" fill="${p.f}"/>
+    <path d="M75 62a22 22 0 0 0 44 0" fill="none" stroke="${p.m}" stroke-width="5"/>
+    <path d="M132 162 96 208 106 218 140 182z" fill="${p.a}"/>
+    <circle cx="99" cy="214" r="8" fill="${p.skin}"/>
+    <path d="M168 162 204 138 210 150 176 180z" fill="${p.a}"/>
+    <circle cx="209" cy="141" r="8" fill="${p.skin}"/>
+    <path d="M131 126A19 19 0 0 1 169 126L178 184 164 154 136 154 122 184z" fill="${p.hair}"/>
+    <path d="M124 162 150 144 176 162 150 178z" fill="${p.m}"/>
+    <circle cx="150" cy="126" r="19" fill="${p.skin}"/>
+    <path d="M131 126A19 19 0 0 1 169 126C160 114 140 114 131 126z" fill="${p.hair}"/>
+    <path d="M132 110 136 86 144 101 150 82 156 101 164 86 168 110z" fill="${p.m}"/>
+    <circle cx="150" cy="90" r="3" fill="${p.f}"/>`,
+
+  /* A golem of stone with moss on the shoulder and an apple tree growing out of it. */
+  golem: p => `
+    ${BASES.rock(p)}
+    <rect x="96" y="262" width="44" height="62" rx="6" fill="${p.d}"/>
+    <rect x="160" y="262" width="44" height="62" rx="6" fill="${p.d}"/>
+    <path d="M78 164Q50 170 48 204L44 282Q44 302 62 302 82 302 82 282L88 204z" fill="${p.a}"/>
+    <path d="M222 164Q250 170 252 204L256 282Q256 302 238 302 218 302 218 282L212 204z" fill="${p.a}"/>
+    ${shade("M222 164Q250 170 252 204L256 282Q256 302 238 302 218 302 218 282L212 204z", 0.2)}
+    <rect x="41" y="272" width="43" height="36" rx="12" fill="${p.d}"/>
+    <rect x="216" y="272" width="43" height="36" rx="12" fill="${p.d}"/>
+    <path d="M78 172Q78 132 118 128H182Q222 132 222 172L214 258Q212 276 190 276H110Q88 276 86 258z" fill="${p.a}"/>
+    ${shade("M150 128H182Q222 132 222 172L214 258Q212 276 190 276H150z")}
+    <path d="M150 174l15 21-15 21-15-21z" fill="none" stroke="${p.f}" stroke-width="5"/>
+    <path d="M96 236h30M178 150h26M104 262h18" stroke="${p.d}" stroke-width="3" opacity=".5"/>
+    <rect x="126" y="98" width="48" height="40" rx="8" fill="${p.d}"/>
+    <rect x="134" y="112" width="11" height="7" fill="${p.f}"/>
+    <rect x="155" y="112" width="11" height="7" fill="${p.f}"/>
+    <path d="M80 156Q98 122 132 128 112 140 104 160z" fill="${p.b}"/>
+    <path d="M200 96v40" stroke="${p.d}" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="200" cy="74" r="28" fill="${p.b}"/>
+    <circle cx="220" cy="92" r="15" fill="${p.b}"/>
+    ${shade("M200 46a28 28 0 0 1 20 48 15 15 0 0 1-8 12 28 28 0 0 0-12-60z", 0.12)}
+    <circle cx="190" cy="68" r="5" fill="${p.f}"/>
+    <circle cx="210" cy="84" r="5" fill="${p.f}"/>
+    <circle cx="206" cy="60" r="5" fill="${p.f}"/>`,
+
+  /* Two small friends: a child under an umbrella and a hedgehog. */
+  duo: p => `
+    ${BASES.round(p)}
+    <rect x="68" y="84" width="5" height="124" fill="${p.d}"/>
+    <path d="M12 108a58 46 0 0 1 116 0q-14-12-29 0-14-12-29 0-14-12-29 0-15-12-29 0z" fill="${p.b}"/>
+    ${shade("M70 62a58 46 0 0 1 58 46q-14-12-29 0-14-12-29 0z")}
+    <rect x="96" y="272" width="13" height="52" fill="${p.d}"/>
+    <rect x="115" y="272" width="13" height="52" fill="${p.d}"/>
+    <path d="M90 318h20v10H86zM114 318h20l4 10h-24z" fill="${p.d}"/>
+    <path d="M88 204h46l8 76H80z" fill="${p.a}"/>
+    ${shade("M112 204h22l8 76h-30z")}
+    <path d="M92 212 66 198 70 188 100 202z" fill="${p.a}"/>
+    <circle cx="70" cy="194" r="7" fill="${p.skin}"/>
+    <circle cx="112" cy="174" r="27" fill="${p.skin}"/>
+    <path d="M85 174a27 27 0 0 1 54 0q-27-18-54 0z" fill="${p.hair}"/>
+    <circle cx="104" cy="180" r="2.500" fill="${p.d}"/>
+    <circle cx="122" cy="180" r="2.500" fill="${p.d}"/>
+    <rect x="90" y="196" width="44" height="11" rx="5.500" fill="${p.f}"/>
+    <path d="M128 200 150 220 142 228 122 210z" fill="${p.f}"/>
+    <path d="M160 290 150 258 172 272 172 240 190 264 202 234 212 264 232 244 228 274 250 268 236 296z" fill="${p.d}"/>
+    <ellipse cx="198" cy="296" rx="40" ry="32" fill="${p.m}"/>
+    ${shade("M198 264a40 32 0 0 1 0 64z", 0.1)}
+    <circle cx="184" cy="292" r="3.500" fill="${p.d}"/>
+    <circle cx="206" cy="292" r="3.500" fill="${p.d}"/>
+    <ellipse cx="195" cy="303" rx="6" ry="4.500" fill="${p.d}"/>
+    <ellipse cx="180" cy="326" rx="10" ry="5" fill="${p.d}"/>
+    <ellipse cx="214" cy="326" rx="10" ry="5" fill="${p.d}"/>
+    <path d="M40 330q4-22 0-34M52 330q6-16 2-28" stroke="${p.b}" stroke-width="4" fill="none" stroke-linecap="round"/>`,
+
+  /* A masked courier with cat ears crouching on a chimney under the moon. */
+  rogue: p => `
+    <circle cx="220" cy="92" r="40" fill="${p.f}" opacity=".45"/>
+    <ellipse cx="150" cy="374" rx="96" ry="11" fill="#000" opacity=".2"/>
+    <rect x="100" y="254" width="100" height="112" fill="${p.base}"/>
+    ${shade("M150 254h50v112h-50z")}
+    <path d="M100 282h100M100 310h100M100 338h100M130 254v28M170 254v28M150 282v28M120 310v28M176 310v28M146 338v28" stroke="${p.base2}" stroke-width="3"/>
+    <rect x="90" y="242" width="120" height="16" fill="${p.base2}"/>
+    <path d="M192 236C236 236 246 196 224 174" fill="none" stroke="${p.hair}" stroke-width="11" stroke-linecap="round"/>
+    <path d="M118 244C108 202 130 172 158 170 188 172 202 202 194 244z" fill="${p.a}"/>
+    ${shade("M158 170C188 172 202 202 194 244h-36z")}
+    <path d="M110 244 122 200 148 210 142 244z" fill="${p.d}"/>
+    <path d="M200 244 190 200 166 210 172 244z" fill="${p.d}"/>
+    <rect x="149" y="198" width="13" height="46" rx="6" fill="${p.a}"/>
+    <rect x="146" y="234" width="19" height="12" rx="5" fill="${p.skin}"/>
+    <path d="M140 168C106 162 84 178 54 166 80 194 112 190 142 180z" fill="${p.b}"/>
+    <path d="M136 134 128 98 156 126z" fill="${p.hair}"/>
+    <path d="M178 134 188 98 160 126z" fill="${p.hair}"/>
+    <circle cx="157" cy="148" r="25" fill="${p.skin}"/>
+    <path d="M132 148a25 25 0 0 1 50 0q-25-16-50 0z" fill="${p.hair}"/>
+    <rect x="133" y="144" width="48" height="11" fill="${p.d}"/>
+    <rect x="143" y="147" width="9" height="4" fill="${p.f}"/>
+    <rect x="162" y="147" width="9" height="4" fill="${p.f}"/>
+    <rect x="132" y="166" width="50" height="10" rx="5" fill="${p.b}"/>`,
+
+  /* A captain in a long coat and a three-cornered hat, looking through a spyglass. */
+  captain: p => `
+    ${BASES.round(p)}
+    <ellipse cx="86" cy="286" rx="26" ry="9" fill="${p.base2}"/>
+    <path d="M60 286v36a26 9 0 0 0 52 0v-36z" fill="${p.base}"/>
+    <path d="M60 298a26 9 0 0 0 52 0M60 312a26 9 0 0 0 52 0" fill="none" stroke="${p.d}" stroke-width="3"/>
+    <rect x="120" y="292" width="24" height="34" fill="${p.d}"/>
+    <rect x="158" y="292" width="24" height="34" fill="${p.d}"/>
+    <path d="M124 158h52l24 144H100z" fill="${p.a}"/>
+    ${shade("M150 158h26l24 144h-50z")}
+    <path d="M143 158h14l5 144h-24z" fill="${p.d}"/>
+    <circle cx="150" cy="196" r="3.500" fill="${p.m}"/>
+    <circle cx="150" cy="218" r="3.500" fill="${p.m}"/>
+    <circle cx="150" cy="240" r="3.500" fill="${p.m}"/>
+    <path d="M118 232 184 212 186 224 120 246z" fill="${p.b}"/>
+    <path d="M126 162 94 206 116 230 128 218 114 204 138 178z" fill="${p.a}"/>
+    <path d="M172 162 220 148 224 162 178 182z" fill="${p.a}"/>
+    <circle cx="226" cy="154" r="8" fill="${p.skin}"/>
+    <rect x="228" y="147" width="40" height="11" fill="${p.m}"/>
+    <rect x="262" y="143" width="10" height="19" fill="${p.d}"/>
+    <path d="M168 132C184 150 186 176 178 196 172 178 166 162 160 146z" fill="${p.hair}"/>
+    <circle cx="150" cy="132" r="19" fill="${p.skin}"/>
+    <circle cx="158" cy="134" r="2" fill="${p.d}"/>
+    <path d="M110 122Q150 92 190 122L176 106Q150 68 124 106z" fill="${p.d}"/>
+    <path d="M108 124Q150 104 192 124" fill="none" stroke="${p.m}" stroke-width="4"/>
+    <path d="M168 98C176 70 200 62 212 76 196 76 184 88 180 106z" fill="${p.b}"/>`,
+
+  /* A hooded archer in the reeds, the bow drawn. */
+  archer: p => `
+    ${BASES.rock(p)}
+    <path d="M226 330q6-40-2-70M240 336q10-30 6-58M214 326q2-26-6-44" stroke="${p.b}" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <ellipse cx="224" cy="256" rx="5" ry="12" fill="${p.d}"/>
+    <ellipse cx="247" cy="274" rx="5" ry="12" fill="${p.d}"/>
+    <g transform="rotate(24 180 166)">
+      <rect x="172" y="138" width="16" height="56" rx="4" fill="${p.d}"/>
+      <path d="M176 138v-16M184 138v-20" stroke="${p.m}" stroke-width="3"/>
+    </g>
+    <path d="M140 238 110 316 126 322 154 246z" fill="${p.d}"/>
+    <path d="M156 238 190 314 176 322 146 248z" fill="${p.d}"/>
+    <path d="M104 312h26v12H98zM172 314h26l6 10h-28z" fill="${p.d}"/>
+    <path d="M130 158h40l6 90h-50z" fill="${p.a}"/>
+    ${shade("M150 158h20l6 90h-26z")}
+    <rect x="126" y="222" width="50" height="9" fill="${p.d}"/>
+    <path d="M70 78Q38 166 70 254" fill="none" stroke="${p.d}" stroke-width="8" stroke-linecap="round"/>
+    <path d="M70 78 180 170 70 254" stroke="${p.m}" stroke-width="2.500" fill="none"/>
+    <path d="M58 168 180 170" stroke="${p.m}" stroke-width="4"/>
+    <path d="M42 168l18-8v16z" fill="${p.m}"/>
+    <path d="M132 164 74 160v13l58 9z" fill="${p.a}"/>
+    <circle cx="72" cy="166" r="8" fill="${p.skin}"/>
+    <path d="M166 160 212 172 208 184 176 178z" fill="${p.a}"/>
+    <path d="M210 172 180 163 178 176 206 184z" fill="${p.skin}"/>
+    <path d="M124 152h52l12 50H112z" fill="${p.b}"/>
+    ${shade("M150 152h26l12 50h-38z")}
+    <circle cx="148" cy="132" r="18" fill="${p.skin}"/>
+    <path d="M172 150V128a24 26 0 0 0-46-8q14-8 28 0l8 32z" fill="${p.b}"/>
+    <circle cx="140" cy="134" r="2" fill="${p.d}"/>`,
+
+  /* A keeper of moths: wide patterned wings, a lantern held in both hands. */
+  moth: p => `
+    ${BASES.round(p)}
+    <path d="M146 176C100 112 46 112 38 164 34 204 90 224 146 204z" fill="${p.b}"/>
+    <path d="M154 176C200 112 254 112 262 164 266 204 210 224 154 204z" fill="${p.b}"/>
+    <path d="M146 204C104 218 68 246 84 280 106 296 138 254 148 220z" fill="${p.a}"/>
+    <path d="M154 204C196 218 232 246 216 280 194 296 162 254 152 220z" fill="${p.a}"/>
+    ${shade("M154 176C200 112 254 112 262 164 266 204 210 224 154 204zM154 204C196 218 232 246 216 280 194 296 162 254 152 220z", 0.12)}
+    <circle cx="82" cy="166" r="17" fill="${p.m}"/>
+    <circle cx="82" cy="166" r="8" fill="${p.d}"/>
+    <circle cx="218" cy="166" r="17" fill="${p.m}"/>
+    <circle cx="218" cy="166" r="8" fill="${p.d}"/>
+    <circle cx="104" cy="258" r="8" fill="${p.m}"/>
+    <circle cx="196" cy="258" r="8" fill="${p.m}"/>
+    <rect x="147" y="296" width="6" height="34" fill="${p.m}"/>
+    <path d="M134 174h32l26 124Q150 316 108 298z" fill="${p.d}"/>
+    <path d="M144 174h12l10 136Q150 314 134 310z" fill="${p.a}"/>
+    <circle cx="150" cy="232" r="30" fill="${p.f}" opacity=".3"/>
+    <path d="M134 180 126 222 140 228 148 194z" fill="${p.skin}"/>
+    <path d="M166 180 174 222 160 228 152 194z" fill="${p.skin}"/>
+    <rect x="138" y="212" width="24" height="7" fill="${p.m}"/>
+    <rect x="140" y="219" width="20" height="28" rx="3" fill="${p.f}"/>
+    <rect x="138" y="247" width="24" height="7" fill="${p.m}"/>
+    <path d="M142 132C134 108 122 100 112 104M158 132C166 108 178 100 188 104" fill="none" stroke="${p.d}" stroke-width="3.500" stroke-linecap="round"/>
+    <circle cx="150" cy="150" r="19" fill="${p.skin}"/>
+    <path d="M131 150a19 19 0 0 1 38 0q-19-13-38 0z" fill="${p.hair}"/>
+    <circle cx="150" cy="128" r="9" fill="${p.hair}"/>
+    <circle cx="143" cy="154" r="2" fill="${p.d}"/>
+    <circle cx="157" cy="154" r="2" fill="${p.d}"/>`
+};
+
+/* The views of one statue, as a supplier's gallery has them. A view is a part of the same
+   drawing, so that the pictures of one product belong together. */
+const VIEWS = {
+  front:  { label: "Front view",        box: "0 0 300 400" },
+  left:   { label: "Seen from the left", box: "0 0 300 400", mirror: true, tint: 0.1 },
+  detail: { label: "Detail of the figure", box: "66 56 168 224" },
+  base:   { label: "Detail of the base", box: "45 196 150 200" },
+  box:    { label: "The art box",        box: "0 0 300 400", packaging: true }
+};
+
+function statue(product, view = "front", extra = "") {
+  const p = product.palette;
+  const v = VIEWS[view] || VIEWS.front;
+  const figure = FIGURES[product.art](p);
+  const backdrop = `
+    <rect width="300" height="400" fill="${p.bg}"/>
+    <ellipse cx="150" cy="190" rx="190" ry="200" fill="${p.spot}" opacity=".7"/>
+    <rect y="352" width="300" height="48" fill="#000" opacity=".1"/>
+    ${v.tint ? `<rect width="300" height="400" fill="#000" opacity="${v.tint}"/>` : ""}`;
+  let inner;
+  if (v.packaging) {
+    inner = `
+      <rect width="300" height="400" fill="${p.bg}"/>
+      <ellipse cx="150" cy="200" rx="190" ry="200" fill="${p.spot}" opacity=".7"/>
+      <ellipse cx="150" cy="352" rx="120" ry="12" fill="#000" opacity=".2"/>
+      <path d="M62 96h150v254H62z" fill="${p.d}"/>
+      <path d="M212 96l34-22v246l-34 30z" fill="${p.d}"/>
+      <path d="M212 96l34-22v246l-34 30z" fill="#000" opacity=".25"/>
+      <path d="M62 96l34-22h150l-34 22z" fill="${p.d}"/>
+      <path d="M62 96l34-22h150l-34 22z" fill="#fff" opacity=".12"/>
+      <rect x="74" y="108" width="126" height="168" fill="${p.bg}"/>
+      <svg x="74" y="108" width="126" height="168" viewBox="20 40 260 347">${figure}</svg>
+      <rect x="74" y="288" width="126" height="8" fill="${p.m}"/>
+      <rect x="74" y="304" width="84" height="6" fill="${p.m}" opacity=".6"/>
+      <rect x="74" y="318" width="56" height="6" fill="${p.m}" opacity=".6"/>
+      <circle cx="186" cy="320" r="11" fill="${p.f}"/>`;
+  } else {
+    inner = backdrop + (v.mirror ? `<g transform="translate(300 0) scale(-1 1)">${figure}</g>` : figure);
+  }
+  return `<svg class="art" viewBox="${v.box}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${esc(product.name)}: ${esc(v.label.toLowerCase())} (a drawing)" ${extra}>${inner}</svg>`;
+}
+
+/* ------------------------------------------------------------------------------------------
+   Icons: plain strokes on a grid of 24, drawn for this page.
+   ------------------------------------------------------------------------------------------ */
+const ICONS = {
+  check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
+  alert: '<path d="M12 4 3 19.500h18z"/><path d="M12 10v4.500M12 17v.500"/>',
+  image: '<rect x="3.500" y="4.500" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.700"/><path d="M4 17l5-4.500 3.500 3 3-2.500 4.500 4"/>',
+  tag: '<path d="M4 4h7.500l8.500 8.500-7.500 7.500L4 11.500z"/><circle cx="8.500" cy="8.500" r="1.300"/>',
+  box: '<path d="M12 3.500 4 7.500v9l8 4 8-4v-9z"/><path d="M4 7.500l8 4 8-4M12 11.500v9"/>',
+  clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>',
+  search: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>',
+  right: '<path d="M9 5.500l6.500 6.500L9 18.500"/>',
+  left: '<path d="M15 5.500 8.500 12l6.500 6.500"/>',
+  down: '<path d="M5.500 9l6.500 6.500L18.500 9"/>',
+  more: '<circle cx="5.500" cy="12" r="1.200"/><circle cx="12" cy="12" r="1.200"/><circle cx="18.500" cy="12" r="1.200"/>',
+  lock: '<rect x="5.500" y="10.500" width="13" height="9.500" rx="1.500"/><path d="M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500"/>',
+  spark: '<path d="M11 4l1.800 5.200L18 11l-5.200 1.800L11 18l-1.800-5.200L4 11l5.200-1.800z"/><path d="M18.500 3.500v3M17 5h3M19 16.500v3M17.500 18h3"/>',
+  person: '<circle cx="12" cy="8" r="3.500"/><path d="M5 20c.500-4 3.500-6 7-6s6.500 2 7 6"/>',
+  truck: '<path d="M3 6.500h10.500v10H3zM13.500 10h4l3.500 3.500v3h-7.500z"/><circle cx="7" cy="17.500" r="1.800"/><circle cx="17" cy="17.500" r="1.800"/>',
+  play: '<path d="M8 5.500v13l10.500-6.500z"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  home: '<path d="M4 11 12 4.500 20 11v8.500h-5.500V14h-5v5.500H4z"/>',
+  list: '<path d="M8.500 7H20M8.500 12H20M8.500 17H20"/><circle cx="4.500" cy="7" r=".800"/><circle cx="4.500" cy="12" r=".800"/><circle cx="4.500" cy="17" r=".800"/>',
+  sync: '<path d="M19.500 12a7.500 7.500 0 0 1-13 5M4.500 12a7.500 7.500 0 0 1 13-5"/><path d="M17.500 3.500V7H14M6.500 20.500V17H10"/>',
+  cog: '<circle cx="12" cy="12" r="3"/><path d="M12 3.500v3M12 17.500v3M3.500 12h3M17.500 12h3M6 6l2.100 2.100M15.900 15.900 18 18M18 6l-2.100 2.100M8.100 15.900 6 18"/>',
+  shop: '<path d="M4.500 9.500 6 4.500h12l1.500 5M4.500 9.500a2.500 2.500 0 0 0 5 0 2.500 2.500 0 0 0 5 0 2.500 2.500 0 0 0 5 0M5.500 12v7.500h13V12"/>',
+  pause: '<path d="M8.500 5.500v13M15.500 5.500v13"/>',
+  eye: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>',
+  out: '<path d="M10 5H5v14h14v-5M13.500 4.500h6v6M19 5l-8 8"/>',
+  coin: '<circle cx="12" cy="12" r="8.500"/><path d="M14.500 9.500c-.500-1-1.400-1.500-2.500-1.500-1.500 0-2.500.800-2.500 2s1 1.700 2.500 2 2.500.800 2.500 2-1 2-2.500 2c-1.100 0-2-.500-2.500-1.500M12 6.500V8M12 16v1.500"/>',
+  layers: '<path d="M12 4 3.500 8.500 12 13l8.500-4.500z"/><path d="M3.500 12.500 12 17l8.500-4.500M3.500 16.500 12 21l8.500-4.500"/>',
+  key: '<path d="M4 9h2M4 15h2M9.500 9H11M9.500 15H11M14 9h6M14 15h6"/>'
+};
+
+function icon(name, size = 18) {
+  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+}
+
+/* ------------------------------------------------------------------------------------------
+   The logo: the app's own pixel cake (app/assets/images/logo.svg), written from the same grid
+   of letters, in the colours that show on the rail.
+   ------------------------------------------------------------------------------------------ */
+const CAKE = [
+  "............KK......", "...........K........", ".....V.....K........", "....VVV...RRR....V..",
+  ".....V...RHRRR..VVV.", ".........RHRRR...V..", ".......OORRRRROO....", ".....OOCCCRRRCCCOO..",
+  "...OOCCCCCCCCCCCCCO.", "..OCCCCCCCCCCCCCVVO.", ".OCCCCCCCCCCVVVVVVO.", ".OCCCCCCVVVVVVVVPPO.",
+  ".OVVVVVVVVVVVPPPPPO.", ".OVVVVVVVPPPPPPPDDO.", ".OVVVPPPPPPPDDDDDDO.", ".OPPPPPPDDDDDDDDOO..",
+  ".OPPDDDDDDDDOOOO....", ".ODDDDDDOOOO........", ".OOOOOOO............", "...................."
+];
+const CAKE_COLOURS = { K: "#0A2A30", V: "#F2CE4A", R: "#E0503A", H: "#FFD9D0", O: "#0A2A30", C: "#FFFCF5", P: "#F2CE4A", D: "#6FB3B8" };
+
+function logo(size = 32) {
+  const colours = CAKE_COLOURS;
+  let rects = "";
+  CAKE.forEach((row, y) => {
+    let x = 0;
+    while (x < row.length) {
+      const letter = row[x];
+      let run = 1;
+      while (row[x + run] === letter) run++;
+      if (letter !== ".") rects += `<rect x="${x}" y="${y}" width="${run}" height="1" fill="${colours[letter]}"/>`;
+      x += run;
+    }
+  });
+  return `<svg class="logo" width="${size}" height="${size}" viewBox="0 0 20 20" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+}
+/* ------------------------------------------------------------------------------------------
+   The made-up data. Every statue, character, series, studio, price and number here is invented
+   for this preview.
+   ------------------------------------------------------------------------------------------ */
+
+const TODAY = "23 Dec 2026";
+const SHOP_ENTRIES = {
+  edition: ["Regular", "Deluxe", "Exclusive", "With LED", "No LED", "A", "B"],
+  colour: ["Crimson", "Ash grey", "Midnight blue", "Ivory", "Moss green"]
+};
+
+const PRODUCTS = [
+  {
+    id: "ysolde", name: "Ysolde, Tide Warden", series: "Tidebound Chronicles", studio: "Ninth Tide Atelier",
+    art: "warden", scale: "1:4", edition: 300, theme: "Sea", dims: "52 × 34 × 30 cm", release: "30 Sep 2027",
+    changed: "23 Dec, 11:31", seen: "23 Dec, 09:02", origin: "review", availability: "Pre-order",
+    palette: { bg: "#2C5E74", spot: "#6FA3B5", skin: "#F3CBAA", hair: "#F5F1E4", a: "#213F66", b: "#D95B43", d: "#16243D", m: "#E4EEF2", f: "#FFD36B", base: "#73858D", base2: "#4D5D65" },
+    gallery: ["front", "detail", "left", "base", { view: "box", status: "undecided" }, { view: "front", status: "excluded" }],
+    points: [
+      { id: "images", group: "images", label: "1 image waits for your decision", action: "Review images",
+        hint: "The content review could not decide about image 5. Approve it, or leave it out of the shop." },
+      { id: "variant", group: "variants", label: "Edition of variant B is a proposal", action: "Check variant values",
+        hint: "The supplier calls it “B (with LED base)”. From the photos the model proposes Deluxe. Accept it, or choose another entry of the shop.",
+        choose: { field: "edition", variant: 1, proposed: "Deluxe" } },
+      { id: "series", group: "series", label: "The series is new to the shop", action: "Confirm series",
+        hint: "“Tidebound Chronicles” is not among the shop's series yet. Confirm it, or choose another one in the details." },
+      { id: "finding", group: "findings", label: "The model noted one doubt", action: "Read findings", soft: true,
+        hint: "The supplier's text mentions a second head sculpt; no approved photo shows one." }
+    ],
+    variants: [
+      { option: "A: Regular", edition: "Regular", editionFrom: "supplier", colour: "", usd: "899.00", eur: 849, supplier: "pre-order open" },
+      { option: "B (with LED base)", edition: "Deluxe", editionFrom: "model", colour: "", usd: "1,099.00", eur: 1049, supplier: "pre-order open" }
+    ],
+    blurb: {
+      en: "Ysolde stands on a wave-worn rock, sword raised against the tide, her cloak caught by the wind. Ninth Tide Atelier casts the Tide Warden in resin at a scale of 1:4; the Deluxe version adds a lit base.",
+      de: "Ysolde steht auf einem von Wellen geschliffenen Felsen, das Schwert gegen die Flut erhoben, der Umhang vom Wind erfasst. Ninth Tide Atelier fertigt die Gezeitenwächterin aus Resin im Maßstab 1:4; die Deluxe-Version hat zusätzlich einen beleuchteten Sockel.",
+      fr: "Ysolde se dresse sur un rocher poli par les vagues, l'épée levée contre la marée, la cape prise par le vent. Ninth Tide Atelier réalise la Gardienne des marées en résine à l'échelle 1:4 ; la version Deluxe ajoute un socle lumineux."
+    }
+  },
+  {
+    id: "brannoc", name: "Brannoc the Ember Knight", series: "Iron Orchard", studio: "Kiln & Ember Studio",
+    art: "knight", scale: "1:6", edition: 500, theme: "Fire", dims: "41 × 26 × 24 cm", release: "31 Mar 2027",
+    changed: "23 Dec, 10:58", seen: "22 Dec, 18:40", origin: "review", availability: "Pre-order",
+    palette: { bg: "#4A2A2A", spot: "#8C4B3C", skin: "#E8B48E", hair: "#2B1B16", a: "#5B6470", b: "#A3272B", d: "#22262C", m: "#C9D0D6", f: "#FF8A2B", base: "#5A4B45", base2: "#3A2F2B" },
+    gallery: ["front", "detail", "left", "base"],
+    points: [
+      { id: "variant", group: "variants", label: "Colour of variant B is missing", action: "Set variant values",
+        hint: "The supplier's options are “Crimson” and “Ashen”. The shop has no colour “Ashen”: choose an entry of the shop, or create it in Shopify and read the shop's entries again.",
+        choose: { field: "colour", variant: 1, proposed: "" } }
+    ],
+    variants: [
+      { option: "Crimson", edition: "", editionFrom: "", colour: "Crimson", colourFrom: "supplier", usd: "559.00", eur: 529, supplier: "pre-order open" },
+      { option: "Ashen", edition: "", editionFrom: "", colour: "", colourFrom: "", usd: "559.00", eur: 529, supplier: "pre-order open" }
+    ],
+    blurb: { en: "A knight of the Iron Orchard in heavy plate, shield lowered, the blade alight above his head. The flame is cast in translucent resin." }
+  },
+  {
+    id: "okiri", name: "Okiri, Lantern Fox", series: "Lanterns of Vey", studio: "Moth Lantern Studio",
+    art: "fox", scale: "1:6", edition: 450, theme: "Spirits", dims: "30 × 28 × 24 cm", release: "30 Jun 2027",
+    changed: "23 Dec, 10:12", seen: "22 Dec, 14:05", origin: "ready", availability: "Pre-order",
+    palette: { bg: "#3A3550", spot: "#6C6590", skin: "#F1C7A5", hair: "#2A2233", a: "#E2773A", b: "#F4E9D8", d: "#3A2418", m: "#FBF3E4", f: "#FFD25E", base: "#7A6F8F", base2: "#544B68" },
+    gallery: ["front", "detail", "left", "base", "box"],
+    points: [],
+    variants: [{ option: "Standard", edition: "Regular", editionFrom: "supplier", colour: "", usd: "409.00", eur: 389, supplier: "pre-order open" }],
+    blurb: { en: "The fox spirit Okiri keeps watch beside a paper lantern, tail curled high. A quiet piece with a warm light in the lantern." }
+  },
+  {
+    id: "vessa", name: "Vessa Quill, Star Courier", series: "Starwake Courier", studio: "Gravelfox Works",
+    art: "courier", scale: "1:6", edition: 600, theme: "Space", dims: "36 × 26 × 26 cm", release: "31 May 2027",
+    changed: "22 Dec, 11:30", seen: "21 Dec, 08:16", origin: "ready", availability: "Pre-order",
+    shop: { status: "draft", since: "22 Dec, 11:30", by: "the scheduled run" },
+    palette: { bg: "#1E2A4A", spot: "#44568C", skin: "#F0C4A2", hair: "#222", a: "#EEF1F4", b: "#E9A23B", d: "#28324F", m: "#DCE3EA", f: "#FFCF4A", base: "#8E6FB0", base2: "#C9B4E0" },
+    gallery: ["front", "detail", "left", "base", "box"],
+    points: [],
+    variants: [
+      { option: "Regular", edition: "Regular", editionFrom: "supplier", colour: "", usd: "479.00", eur: 459, supplier: "pre-order open", offered: 2, shopHas: 2 },
+      { option: "Deluxe", edition: "Deluxe", editionFrom: "supplier", colour: "", usd: "589.00", eur: 559, supplier: "pre-order open", offered: 2, shopHas: 2 }
+    ],
+    blurb: { en: "Vessa Quill delivers the post between the stars, one letter held up like a flag. The little planet under her boots is part of the base." }
+  },
+  {
+    id: "wyrm", name: "The Clockmaker's Wyrm", series: "Iron Orchard", studio: "Quiet Anvil Studio",
+    art: "wyrm", scale: "1:4", edition: 199, theme: "Machines", dims: "68 × 60 × 38 cm", release: "In stock",
+    changed: "23 Dec, 06:30", seen: "02 Sep, 12:44", origin: "ready", availability: "Listing closed",
+    shop: { status: "active", since: "14 Sep" },
+    stock: { warn: "closed", words: "The supplier closed the listing on 21 Dec. The shop still offers 2.", next: "The next scheduled run sets the stock to 0." },
+    palette: { bg: "#3D3A2E", spot: "#7A7250", skin: "#000", hair: "#000", a: "#B8762E", b: "#5E6B4A", d: "#3A2A14", m: "#F0D58A", f: "#7FE0D0", base: "#A7A08C", base2: "#7B7564" },
+    gallery: ["front", "detail", "left", "base"],
+    points: [],
+    variants: [
+      { option: "Regular", edition: "Regular", editionFrom: "supplier", colour: "", usd: "1,390.00", eur: 1290, supplier: "listing closed", offered: 2, shopHas: 2, target: 0 },
+      { option: "Exclusive", edition: "Exclusive", editionFrom: "supplier", colour: "", usd: "1,690.00", eur: 1590, supplier: "listing closed", offered: 0, shopHas: 0, target: 0 }
+    ],
+    blurb: { en: "A dragon of brass plates and gears winds itself around a stone column, wings spread. The largest piece of the Iron Orchard series so far." }
+  },
+  {
+    id: "maren", name: "Maren of the Hollow Crown", series: "Hollow Crown Saga", studio: "Ninth Tide Atelier",
+    art: "mage", scale: "1:4", edition: 350, theme: "Royalty", dims: "58 × 32 × 30 cm", release: "In stock",
+    changed: "23 Dec, 09:47", seen: "23 Dec, 09:02", origin: "review", availability: "In stock",
+    palette: { bg: "#5B3A52", spot: "#9A6A8C", skin: "#F0CDB4", hair: "#E9E2D0", a: "#2E4A45", b: "#C9A24B", d: "#1F2B2A", m: "#E7C873", f: "#9FE3F2", base: "#6E6470", base2: "#4A4250" },
+    gallery: ["front", "detail", "left", "base"],
+    points: [
+      { id: "successor", group: "successor", label: "A successor listing is proposed", action: "Decide successor",
+        hint: "The pre-order of this statue closed in October and the shop has it. This new listing in stock has the same title and two matching photos. The same statue joins the shop's product; another statue becomes a product of its own.",
+        options: ["The same statue: join", "Another statue"] }
+    ],
+    variants: [{ option: "Regular", edition: "Regular", editionFrom: "supplier", colour: "", usd: "789.00", eur: 749, supplier: "delivers" }],
+    blurb: { en: "Maren wears the crown nobody else would take. The staff carries a light of its own; robe and cape are sculpted in long, calm folds." }
+  },
+  {
+    id: "tobiah", name: "Tobiah Reed, Marsh Archer", series: "Tidebound Chronicles", studio: "Gravelfox Works",
+    art: "archer", scale: "1:6", edition: 400, theme: "Hunters", dims: "38 × 30 × 22 cm", release: "31 Jul 2027",
+    changed: "23 Dec, 11:30", seen: "23 Dec, 09:02", origin: "failed", availability: "Pre-order",
+    palette: { bg: "#4C5A3C", spot: "#8FA06A", skin: "#E6BC98", hair: "#3A2A1C", a: "#7A5A36", b: "#2F4A3A", d: "#2A2118", m: "#E9E2C8", f: "#FFD36B", base: "#6A6A52", base2: "#484838" },
+    gallery: ["front", "detail", "left", "base"],
+    points: [
+      { id: "failed", group: "failed", label: "The step “description” failed", action: "Retry failed steps",
+        hint: "The model's answer did not fit the schema in three attempts. Retry the step, or write the description yourself." }
+    ],
+    variants: [{ option: "Standard", edition: "Regular", editionFrom: "supplier", colour: "", usd: "439.00", eur: 419, supplier: "pre-order open" }],
+    blurb: { en: "" }
+  },
+  {
+    id: "calla", name: "Calla, Keeper of Moths", series: "Lanterns of Vey", studio: "Moth Lantern Studio",
+    art: "moth", scale: "1:7", edition: 800, theme: "Spirits", dims: "29 × 31 × 18 cm", release: "In stock",
+    changed: "23 Dec, 06:30", seen: "11 Oct, 07:20", origin: "ready", availability: "In stock",
+    shop: { status: "active", since: "12 Oct" },
+    palette: { bg: "#27433F", spot: "#4F7F74", skin: "#F1CDB2", hair: "#3B2A3A", a: "#E7D9B8", b: "#C0704F", d: "#3A2F4A", m: "#F6EBD0", f: "#FFE08A", base: "#5B6E63", base2: "#3D4C44" },
+    gallery: ["front", "detail", "left", "base", "box"],
+    points: [],
+    variants: [{ option: "Standard", edition: "Regular", editionFrom: "supplier", colour: "", usd: "389.00", eur: 369, supplier: "delivers", offered: 2, shopHas: 1, target: 2 }],
+    blurb: { en: "Calla carries the lantern the moths follow. The wings are thin enough to let light through, with painted eye spots." }
+  },
+  {
+    id: "grum", name: "Grum, the Orchard Golem", series: "Iron Orchard", studio: "Kiln & Ember Studio",
+    art: "golem", scale: "1:4", edition: 250, theme: "Giants", dims: "61 × 48 × 40 cm", release: "30 Nov 2027",
+    changed: "23 Dec, 09:20", seen: "23 Dec, 09:02", origin: "review", availability: "Pre-order",
+    palette: { bg: "#6B5B3E", spot: "#B49A62", skin: "#000", hair: "#000", a: "#8C8F86", b: "#5F8A3E", d: "#4A4C48", m: "#D9DBD2", f: "#E84A3A", base: "#7A6A4E", base2: "#584B36" },
+    gallery: ["front", "detail", { view: "left", status: "undecided" }, { view: "base", status: "undecided" }],
+    points: [
+      { id: "images", group: "images", label: "2 images wait for your decision", action: "Review images",
+        hint: "The content review could not decide about images 3 and 4. Approve them, or leave them out of the shop." }
+    ],
+    variants: [{ option: "Standard", edition: "Regular", editionFrom: "supplier", colour: "", usd: "1,049.00", eur: 990, supplier: "pre-order open" }],
+    blurb: { en: "Grum has stood in the orchard so long that an apple tree grows from his shoulder. A heavy piece with moss, stone and three red apples." }
+  },
+  {
+    id: "pip", name: "Pip & Thistle", series: "Mossback Tales", studio: "Moth Lantern Studio",
+    art: "duo", scale: "1:8", edition: 1000, theme: "Friends", dims: "22 × 20 × 16 cm", release: "28 Feb 2027",
+    changed: "23 Dec, 10:42", seen: "20 Dec, 16:30", origin: "ready", availability: "Pre-order", dry: "23 Dec, 10:42",
+    palette: { bg: "#C98B6B", spot: "#F0C29E", skin: "#F6D3B5", hair: "#5A3A2A", a: "#2F5D62", b: "#D9463D", d: "#4A3428", m: "#F3E3C6", f: "#F2C84B", base: "#7A9A6A", base2: "#567548" },
+    gallery: ["front", "detail", "left", "base", "box"],
+    points: [],
+    variants: [{ option: "Standard", edition: "Regular", editionFrom: "supplier", colour: "", usd: "289.00", eur: 279, supplier: "pre-order open" }],
+    blurb: { en: "Pip shares the umbrella, Thistle pretends not to need it. The smallest set in the catalogue, and the one that sells out first." }
+  },
+  {
+    id: "ilse", name: "Captain Ilse Varn", series: "Tidebound Chronicles", studio: "Quiet Anvil Studio",
+    art: "captain", scale: "1:6", edition: 500, theme: "Sea", dims: "40 × 28 × 24 cm", release: "In stock",
+    changed: "23 Dec, 06:30", seen: "18 Aug, 10:02", origin: "ready", availability: "Sold out",
+    shop: { status: "active", since: "20 Aug" },
+    stock: { warn: "soldout", words: "Sold out at the supplier since 22 Dec. The shop still offers 1.", next: "The next scheduled run sets the stock to 0." },
+    palette: { bg: "#B7C4C2", spot: "#E7EEEA", skin: "#E9BE9C", hair: "#8A3B22", a: "#22405A", b: "#C8472F", d: "#1A2632", m: "#E4C26A", f: "#FFD36B", base: "#8A6A48", base2: "#5E4630" },
+    gallery: ["front", "detail", "left", "base"],
+    points: [],
+    variants: [{ option: "Standard", edition: "Regular", editionFrom: "supplier", colour: "", usd: "669.00", eur: 639, supplier: "sold out", offered: 1, shopHas: 1, target: 0 }],
+    blurb: { en: "Captain Ilse Varn has seen the sail before anyone else on deck. Coat, sash and hat are painted by hand; the barrel belongs to the base." }
+  },
+  {
+    id: "nix", name: "Nix, Rooftop Courier", series: "Starwake Courier", studio: "Gravelfox Works",
+    art: "rogue", scale: "1:7", edition: 700, theme: "City", dims: "27 × 18 × 18 cm", release: "30 Apr 2027",
+    changed: "19 Dec, 15:10", seen: "17 Dec, 13:30", origin: "paused", availability: "Pre-order",
+    palette: { bg: "#232B45", spot: "#3F4C78", skin: "#EBC3A3", hair: "#1C1A26", a: "#3A3F5C", b: "#D9573F", d: "#15172A", m: "#C9CFE0", f: "#FFE9A6", base: "#8A5A48", base2: "#5E3A30" },
+    gallery: ["front", "detail", "left", "base"],
+    points: [],
+    variants: [{ option: "Standard", edition: "Regular", editionFrom: "supplier", colour: "", usd: "349.00", eur: 329, supplier: "pre-order open" }],
+    blurb: { en: "Nix waits on a chimney for the moon to reach the right roof. Mask, scarf and tail are separate parts." }
+  }
+];
+
+/* What the dashboard shows about the automation. */
+const AUTOMATION = {
+  stage: "activate",
+  stages: [
+    { id: "off", name: "Off", does: "The scheduled run does nothing." },
+    { id: "dry_run", name: "Dry runs", does: "Prepares new listings and reads what a push would do." },
+    { id: "drafts", name: "Drafts", does: "Creates new products in the shop as drafts." },
+    { id: "activate", name: "Activate", does: "Activates its own drafts after 24 hours." }
+  ],
+  mode: "Creates and activates drafts · Keeps the stock",
+  keepsStock: true,
+  feeds: [
+    { id: "sync", name: "Supplier listings", when: "today, 11:00", state: "good", words: "read, 3 new" },
+    { id: "run", name: "Scheduled run", when: "today, 11:30", state: "good", words: "3 prepared, 1 draft created" },
+    { id: "stock", name: "Shop's stock", when: "today, 06:30", state: "good", words: "6 variants read" }
+  ],
+  limits: [
+    { name: "Drafts today", used: 1, of: 3 },
+    { name: "Activations today", used: 0, of: 2 },
+    { name: "Stock writes today", used: 2, of: 10 }
+  ],
+  model: "Model work is on."
+};
+
+const COST = {
+  today: { used: "0.1412", of: "3.00", share: 4.7 },
+  month: { used: "2.3840", of: "30.00", share: 7.9 },
+  days: [
+    { day: "17 Dec", usd: 0.052 }, { day: "18 Dec", usd: 0.118 }, { day: "19 Dec", usd: 0.203 }, { day: "20 Dec", usd: 0.071 },
+    { day: "21 Dec", usd: 0.164 }, { day: "22 Dec", usd: 0.287 }, { day: "Today", usd: 0.141 }
+  ]
+};
+
+
+/* The steps of the preparation, in their order: a real sequence. */
+const STEPS = ["Content review", "Analysis", "Variant values", "Image order", "Identity and SKUs", "Prices", "Description", "Translations"];
+/* ------------------------------------------------------------------------------------------
+   The core: the state of the preview, its routes, what a product's state follows from, what the
+   buttons do, and the small pieces the pages share.
+   ------------------------------------------------------------------------------------------ */
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const eur = n => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " EUR";
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const NUMBER_WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+
+const GROUNDS = ["cream", "sage", "mist"];
+const VIEW_NAMES = { dashboard: "Dashboard", list: "Product list", product: "Product page" };
+const STORE_KEY = "hc-docket-preview";
+
+/* Everything the preview remembers. Plain JSON, so that it can be kept and put back. */
+const fresh = () => ({
+  view: "dashboard", pid: "ysolde", ground: "cream",
+  tab: "all", q: "", studio: "", group: "", stockOnly: false,   // the list's filters
+  img: 0, lang: "en", open: "",                                 // the product page; open: "menu"
+  settled: {}, images: {}, values: {}, pending: {}, edits: {}, finished: {}, dry: {}, released: {}, checked: {}
+});
+let state = fresh();
+
+const byId = id => PRODUCTS.find(p => p.id === id);
+const current = () => byId(state.pid) || PRODUCTS[0];
+const href = (view, pid) => `#${view}${view === "product" ? "-" + (pid || state.pid) : ""}`;
+
+/* ---------- what a product's state follows from ---------- */
+
+/* The gallery in the shop's order. Only an approved image is a picture; any other is a quiet
+   tile with its status, as in the app. */
+function gallery(p) {
+  return p.gallery.map((entry, i) => {
+    const item = typeof entry === "string" ? { view: entry, status: "approved" } : { ...entry };
+    const decided = state.images[p.id + ":" + i];
+    if (item.status === "undecided" && decided) item.status = decided;
+    return { ...item, i, label: VIEWS[item.view].label, shown: item.status === "approved" };
+  });
+}
+
+function pointOpen(p, pt) {
+  if (pt.id === "images") return gallery(p).some(g => g.status === "undecided");
+  if (pt.soft && state.finished[p.id]) return false;
+  return !state.settled[p.id + ":" + pt.id];
+}
+function pointLabel(p, pt) {
+  if (pt.id !== "images") return pt.label;
+  const n = gallery(p).filter(g => g.status === "undecided").length;
+  return n === 0 ? "Every image is decided" : `${n} ${n === 1 ? "image waits" : "images wait"} for your decision`;
+}
+function settledWord(p, pt) {
+  if (pt.id === "images") {
+    const decided = p.gallery.map((_, i) => state.images[p.id + ":" + i]).filter(Boolean);
+    const approved = decided.filter(d => d === "approved").length;
+    return [approved ? `${approved} approved` : "", decided.length - approved ? `${decided.length - approved} left out` : ""].filter(Boolean).join(", ");
+  }
+  if (pt.soft && state.finished[p.id] && !state.settled[p.id + ":" + pt.id]) return "accepted with the review";
+  return state.settled[p.id + ":" + pt.id] || "";
+}
+const openPoints = p => p.points.filter(pt => pointOpen(p, pt));
+
+const PHASE = {
+  paused: { word: "Paused", tone: "neutral", icon: "pause" },
+  failed: { word: "Failed", tone: "bad", icon: "alert" },
+  review: { word: "Needs review", tone: "warn", icon: "eye" },
+  finish: { word: "Needs review", tone: "warn", icon: "eye" },
+  ready: { word: "Ready", tone: "good", icon: "check" },
+  draft: { word: "Draft in the shop", tone: "info", icon: "shop" },
+  active: { word: "Active in the shop", tone: "good", icon: "shop" }
+};
+function phase(p) {
+  if (p.origin === "paused" && !state.released[p.id]) return "paused";
+  if (openPoints(p).some(pt => !pt.soft)) return p.origin === "failed" ? "failed" : "review";
+  if (p.origin === "review" && !state.finished[p.id]) return "finish";
+  if (p.shop) return p.shop.status;
+  return "ready";
+}
+const dryOf = p => state.dry[p.id] || p.dry || "";
+
+/* Why a product shows, and the words of its one action. waits: a person has something to do. */
+const GROUPS = [
+  ["images", "Images to review"], ["variants", "Variant values to set or check"], ["series", "Series to confirm"],
+  ["successor", "Successor to decide"], ["failed", "Preparation failed"], ["finish", "Review to finish"],
+  ["push", "Ready for the shop"], ["stock", "On offer, though the supplier no longer delivers"]
+];
+const groupWords = id => id === "*" ? "Everything that waits for a person" : (GROUPS.find(g => g[0] === id) || [])[1] || "";
+const POINT_TITLE = { images: "Images", variant: "Variant values", series: "Series", finding: "Doubt of the model", successor: "Successor listing", failed: "Failed step" };
+function reason(p) {
+  const ph = phase(p);
+  if (ph === "paused") return { waits: false, group: "", label: "Paused by a person on 19 Dec", action: "Release" };
+  if (ph === "failed" || ph === "review") {
+    const open = openPoints(p), first = open.find(pt => !pt.soft);
+    return { waits: true, group: first.group, label: pointLabel(p, first), action: first.action, more: open.length - 1, point: first.id };
+  }
+  if (ph === "finish") return { waits: true, group: "finish", label: "Nothing is open any more", action: "Finish review" };
+  if (ph === "ready") {
+    return dryOf(p)
+      ? { waits: true, group: "push", label: `Dry run of ${dryOf(p)}: nothing stands in the way`, action: "Push into the shop…" }
+      : { waits: true, group: "push", label: "No dry run yet", action: "Run dry run" };
+  }
+  if (ph === "draft") return { waits: false, group: "", label: "The scheduled run activates it after 24 hours", action: "Check draft for activation" };
+  if (p.stock) {
+    return state.checked[p.id]
+      ? { waits: true, group: "stock", label: "Dry run: would set the stock of 1 variant to 0", action: "Write the stock and prices…" }
+      : { waits: true, group: "stock", label: p.stock.words, action: "Check stock and prices" };
+  }
+  return { waits: false, group: "", label: "", action: "Check stock and prices" };
+}
+
+/* The queue: every product a person has something to do about, in the order of the groups. */
+function queue() {
+  const order = GROUPS.map(g => g[0]);
+  return PRODUCTS.filter(p => reason(p).waits).sort((a, b) => order.indexOf(reason(a).group) - order.indexOf(reason(b).group));
+}
+function attention() {
+  const q = queue();
+  return GROUPS.map(([id, words]) => ({ id, words, products: q.filter(p => reason(p).group === id) })).filter(g => g.products.length);
+}
+
+/* ---------- the list ---------- */
+const TABS = [["all", "All"], ["review", "Needs review"], ["failed", "Failed"], ["ready", "Ready"], ["shop", "In the shop"], ["paused", "Paused"]];
+const tabOf = p => ({ review: "review", finish: "review", failed: "failed", ready: "ready", draft: "shop", active: "shop", paused: "paused" }[phase(p)]);
+const STUDIOS = [...new Set(PRODUCTS.map(p => p.studio))].sort();
+
+function matches(p, withTab = true) {
+  const q = state.q.trim().toLowerCase();
+  if (q && ![p.name, p.series, p.studio, ...p.variants.map((_, i) => sku(p, i))].join(" ").toLowerCase().includes(q)) return false;
+  if (state.studio && p.studio !== state.studio) return false;
+  if (state.group === "*" ? !reason(p).waits : state.group && reason(p).group !== state.group) return false;
+  if (state.stockOnly && !p.stock) return false;
+  if (withTab && state.tab !== "all" && tabOf(p) !== state.tab) return false;
+  return true;
+}
+const rows = () => PRODUCTS.filter(p => matches(p));
+/* A tab's number is what a click on it lists within the other filters, as in the app. */
+const tabCount = id => PRODUCTS.filter(p => matches(p, false) && (id === "all" || tabOf(p) === id)).length;
+function chips() {
+  const list = [];
+  if (state.studio) list.push({ key: "studio", label: "Studio: " + state.studio });
+  if (state.group) list.push({ key: "group", label: "Why: " + groupWords(state.group) });
+  if (state.stockOnly) list.push({ key: "stockOnly", label: "Stock warnings only" });
+  return list;
+}
+
+/* ---------- variants, prices, stock ---------- */
+function variantValue(p, i, field) {
+  const key = `${p.id}:${i}:${field}`;
+  return key in state.values ? state.values[key] : p.variants[i][field];
+}
+function variantFrom(p, i, field) {
+  const point = p.points.find(pt => pt.choose && pt.choose.variant === i && pt.choose.field === field);
+  if (point && state.settled[p.id + ":" + point.id]) {
+    return variantValue(p, i, field) === point.choose.proposed ? "model" : "person";
+  }
+  return p.variants[i][field + "From"] || "";
+}
+function variantName(p, i) { return variantValue(p, i, "edition") || variantValue(p, i, "colour") || p.variants[i].option; }
+function sku(p, i) {
+  const parts = [slug(p.name)];
+  if (p.variants.length > 1) parts.push(slug(variantValue(p, i, "edition") || variantValue(p, i, "colour") || String.fromCharCode(97 + i)));
+  return parts.join("-");
+}
+function priceRange(p) {
+  const all = p.variants.map(v => v.eur), low = Math.min(...all), high = Math.max(...all);
+  return low === high ? eur(low) : `${eur(low).replace(" EUR", "")} to ${eur(high)}`;
+}
+/* The stock in a few words: what the shop offers and what the supplier says. */
+function stockWords(p) {
+  if (!p.shop) return { main: "Not in the shop", sub: "starting stock 2", warn: false };
+  const offered = p.variants.reduce((sum, v) => sum + (v.offered || 0), 0);
+  return { main: `${offered} on offer`, sub: "supplier: " + p.variants[0].supplier, warn: Boolean(p.stock) };
+}
+
+/* ---------- the prepared data and where each value comes from ---------- */
+const ORIGIN = {
+  supplier: { word: "Supplier", icon: "truck", title: "Read from the supplier's listing" },
+  model: { word: "Model", icon: "spark", title: "Written or recognised by a model" },
+  person: { word: "Person", icon: "lock", title: "Set by a person and locked: no later run overwrites it" }
+};
+function origin(from) {
+  const o = ORIGIN[from];
+  return o ? `<span class="origin origin-${from}" title="${o.title}">${icon(o.icon, 14)}<span>${o.word}</span></span>` : "";
+}
+function originLegend() {
+  return `<p class="legend">Where a value comes from: ${["supplier", "model", "person"].map(origin).join(" ")}</p>`;
+}
+function fields(p) {
+  const hasSeriesPoint = p.points.some(pt => pt.id === "series");
+  /* A value a person changes is the person's from then on, and locked. */
+  const edited = f => {
+    const key = p.id + ":" + f.id;
+    return key in state.edits && state.edits[key] !== f.value ? { ...f, value: state.edits[key], from: "person" } : f;
+  };
+  return [
+    { id: "title", label: "Title", value: `${p.series} – ${p.name} | Resin Statue`, from: "model", wide: true },
+    { id: "character", label: "Character", value: p.name, from: "model" },
+    { id: "series", label: "Series", value: p.series, from: hasSeriesPoint && state.settled[p.id + ":series"] ? "person" : "model" },
+    { id: "studio", label: "Studio", value: p.studio, from: "supplier" },
+    { id: "theme", label: "Theme", value: p.theme, from: "model" },
+    { id: "scale", label: "Scale", value: p.scale, from: "supplier" },
+    { id: "edition", label: "Edition size", value: `${p.edition} pieces`, from: "supplier" },
+    { id: "material", label: "Material", value: "Resin", from: "supplier" },
+    { id: "dims", label: "Dimensions", value: p.dims, from: "supplier" },
+    { id: "release", label: "Release", value: p.release, from: "supplier" },
+    { id: "warehouse", label: "Warehouse location", value: p.shop ? "Shelf N" : "In production", from: "person" }
+  ].map(edited);
+}
+function description(p, lang) {
+  if (p.origin === "failed" && pointOpen(p, p.points[0])) return [];
+  const facts = {
+    en: `Resin statue at a scale of ${p.scale}, limited to ${p.edition} pieces. Size: ${p.dims}. ${p.release === "In stock" ? "In stock at the supplier." : "Expected release: " + p.release + "."}`,
+    de: `Statue aus Resin im Maßstab ${p.scale}, limitiert auf ${p.edition} Stück. Größe: ${p.dims}. ${p.release === "In stock" ? "Beim Lieferanten auf Lager." : "Voraussichtliche Lieferung: " + p.release + "."}`,
+    fr: `Statue en résine à l'échelle ${p.scale}, limitée à ${p.edition} exemplaires. Dimensions : ${p.dims}. ${p.release === "In stock" ? "En stock chez le fournisseur." : "Sortie prévue : " + p.release + "."}`
+  };
+  const lead = {
+    en: p.blurb.en || `${p.name}, a statue of the series ${p.series} by ${p.studio}.`,
+    de: p.blurb.de || `„${p.name}“ aus der Reihe ${p.series}, gefertigt von ${p.studio}.`,
+    fr: p.blurb.fr || `« ${p.name} », de la série ${p.series}, réalisée par ${p.studio}.`
+  };
+  return [lead[lang], facts[lang]];
+}
+const LANGS = [["en", "English"], ["de", "German"], ["fr", "French"]];
+
+function shopLines(p) {
+  const ph = phase(p), n = p.variants.length;
+  if (ph === "draft") return [`Draft in the shop since ${p.shop.since}, created by ${p.shop.by}.`, "The scheduled run activates it after 24 hours, if it is still what was planned."];
+  if (ph === "active") return [`Active in the shop since ${p.shop.since}.`, p.stock ? p.stock.words + " " + p.stock.next : "The stock is where the rule wants it: two on offer while the supplier delivers."];
+  if (ph === "ready" && dryOf(p)) return ["Not in the shop yet.", `Dry run of ${dryOf(p)}: would create the product with ${plural(n, "variant")} as a draft, starting stock 2 each. Nothing stands in the way.`];
+  if (ph === "ready") return ["Not in the shop yet.", "A dry run reads what a push would do. It sends nothing."];
+  if (ph === "paused") return ["Not in the shop.", "A paused product is not prepared and not pushed until a person releases it."];
+  return ["Not in the shop yet.", "A product is pushed once nothing is open and its review is finished."];
+}
+
+/* How far the preparation got: the steps are a sequence, so they are numbered. */
+function stepsDone(p) {
+  const ph = phase(p);
+  if (ph === "failed") return 6;
+  if (ph === "review" && openPoints(p).some(pt => pt.group === "variants")) return 2;
+  if (ph === "paused") return 1;
+  return STEPS.length;
+}
+
+/* ---------- small shared pieces ---------- */
+function stateMark(p) {
+  const ph = PHASE[phase(p)];
+  return `<span class="state state-${ph.tone}">${icon(ph.icon, 14)}<span>${ph.word}</span></span>`;
+}
+function thumb(p, cls = "", view = "front") { return `<span class="thumb ${cls}">${statue(p, view)}</span>`; }
+
+/* The controls that settle one open point. */
+function pointControls(p, pt) {
+  if (pt.id === "images") {
+    return gallery(p).filter(g => g.status === "undecided").map(g => `
+      <div class="pt-row">
+        <span class="pt-what">Image ${g.i + 1}, ${esc(g.label.toLowerCase())}</span>
+        <button type="button" class="btn btn-sm btn-do" data-act="decide" data-arg="${g.i}:approved">Approve</button>
+        <button type="button" class="btn btn-sm" data-act="decide" data-arg="${g.i}:left out">Leave out</button>
+        <button type="button" class="btn btn-sm btn-quiet" data-act="say" data-arg="In the app this opens the supplier's page in a new tab. An image that is not approved is never shown here.">Open at the supplier</button>
+      </div>`).join("");
+  }
+  if (pt.choose) {
+    const c = pt.choose, key = `${p.id}:${c.variant}:${c.field}`, value = key in state.pending ? state.pending[key] : c.proposed;
+    return `
+      <div class="pt-row">
+        <label class="pt-what" for="pt-${p.id}-${pt.id}">${cap(c.field)} of “${esc(p.variants[c.variant].option)}”</label>
+        <select class="field field-sm" id="pt-${p.id}-${pt.id}" data-value="${key}">
+          <option value="">Choose an entry of the shop</option>
+          ${SHOP_ENTRIES[c.field].map(o => `<option${o === value ? " selected" : ""}>${o}</option>`).join("")}
+        </select>
+        <button type="button" class="btn btn-sm btn-do" data-act="settle" data-arg="${pt.id}">${c.proposed && value === c.proposed ? "Accept" : "Save"}</button>
+      </div>`;
+  }
+  if (pt.options) {
+    return `<div class="pt-row">${pt.options.map((o, i) => `<button type="button" class="btn btn-sm${i === 0 ? " btn-do" : ""}" data-act="settle" data-arg="${pt.id}:${esc(o)}">${esc(o)}</button>`).join("")}</div>`;
+  }
+  const word = { series: "Confirm the series", finding: "Accept the doubt", failed: "Retry failed steps" }[pt.id] || "Settle";
+  return `<div class="pt-row"><button type="button" class="btn btn-sm btn-do" data-act="settle" data-arg="${pt.id}">${word}</button></div>`;
+}
+
+function mainAction(p, cls = "") {
+  const r = reason(p);
+  const glyph = { "Run dry run": "play", "Finish review": "check", "Release": "play", "Retry failed steps": "sync" }[r.action] || "right";
+  return `<button type="button" class="btn btn-primary btn-main ${cls}" data-act="main">${icon(glyph, 18)}<span>${esc(r.action)}</span></button>`;
+}
+const MENU_ITEMS = ["Prepare again", "Mark for review", "Pause", "Exclude from the import"];
+function moreMenu() {
+  const open = state.open === "menu";
+  return `
+    <div class="menu">
+      <button type="button" class="btn btn-more" data-act="toggle" data-arg="menu" aria-expanded="${open}" aria-haspopup="true">${icon("more", 18)}<span>More</span></button>
+      ${open ? `<div class="menu-panel" role="menu">${MENU_ITEMS.map(m => `<button type="button" role="menuitem" data-act="menu-item" data-arg="${m}">${m}</button>`).join("")}</div>` : ""}
+    </div>`;
+}
+
+/* The model cost of seven days as bars. Every size is an attribute of the SVG, none a style. */
+function costChart() {
+  const max = 0.3, band = 40, width = 26, floor = 96;
+  const bars = COST.days.map((d, i) => {
+    const h = Math.max(2, Math.round((d.usd / max) * 70)), x = i * band + (band - width) / 2, today = i === COST.days.length - 1;
+    return `<g><title>${d.day}: ${d.usd.toFixed(3)} USD</title>
+      <rect class="bar${today ? " bar-today" : ""}" x="${x}" y="${floor - h}" width="${width}" height="${h}"/>
+      <text class="bar-value" x="${x + width / 2}" y="${floor - h - 5}" text-anchor="middle">${d.usd.toFixed(2)}</text>
+      <text class="bar-day${today ? " bar-day-today" : ""}" x="${x + width / 2}" y="${floor + 14}" text-anchor="middle">${today ? "Today" : d.day.slice(0, 2)}</text></g>`;
+  }).join("");
+  return `<svg class="chart" viewBox="0 0 280 114" role="img" aria-label="Estimated model cost per day, 17 to 23 Dec, in USD. Today 0.14; the highest day was 22 Dec with 0.29.">
+    <line class="chart-floor" x1="0" x2="280" y1="${floor + 0.5}" y2="${floor + 0.5}"/>${bars}</svg>`;
+}
+function meter(share) {
+  return `<svg class="meter" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="meter-track" width="100" height="6"/><rect class="meter-fill" width="${Math.max(2, share)}" height="6"/></svg>`;
+}
+
+/* Previous and next: within the list as it is filtered, as the app keeps it. */
+function neighbours(p) {
+  const list = rows().some(r => r.id === p.id) ? rows() : PRODUCTS;
+  const i = list.findIndex(r => r.id === p.id);
+  return { prev: list[i - 1], next: list[i + 1], at: i + 1, of: list.length };
+}
+
+/* ---------- notes of the preview ---------- */
+let noteTimer;
+function note(text) {
+  const box = document.getElementById("pv-toast");
+  box.innerHTML = `<b>Preview:</b> ${esc(text)}`;
+  box.hidden = false;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { box.hidden = true; }, 6500);
+}
+
+/* ---------- what the buttons do ---------- */
+let afterRender = null;
+const ACTIONS = {
+  tab(arg) { state.tab = arg; },
+  chip(arg) { state[arg] = arg === "stockOnly" ? false : ""; },
+  clear() { Object.assign(state, { q: "", studio: "", group: "", stockOnly: false, tab: "all" }); },
+  /* A number of the dashboard leads to the list that shows exactly that number. */
+  filter(arg) {
+    const [key, value] = arg.split(":");
+    Object.assign(state, { q: "", studio: "", group: "", stockOnly: false, tab: "all" });
+    if (key === "stockOnly") state.stockOnly = true; else state[key] = value;
+    location.hash = href("list");
+  },
+  img(arg) { state.img = Number(arg); },
+  step(arg) { const n = current().gallery.length; state.img = (state.img + Number(arg) + n) % n; },
+  lang(arg) { state.lang = arg; },
+  toggle(arg) { state.open = state.open === arg ? "" : arg; },
+  decide(arg) {
+    const [i, word] = arg.split(":");
+    state.images[state.pid + ":" + i] = word;
+    note(word === "approved" ? `Image ${Number(i) + 1} approved. It is shown from now on.` : `Image ${Number(i) + 1} left out. It stays out of the shop.`);
+  },
+  settle(arg) {
+    const p = current(), [id, choice] = arg.split(":"), pt = p.points.find(x => x.id === id);
+    let word = { series: "confirmed", finding: "accepted", failed: "retry queued" }[id] || choice || "settled";
+    if (pt.choose) {
+      const key = `${p.id}:${pt.choose.variant}:${pt.choose.field}`, value = key in state.pending ? state.pending[key] : pt.choose.proposed;
+      if (!value) { note("Choose an entry of the shop first."); afterRender = () => document.getElementById(`pt-${p.id}-${id}`)?.focus(); return; }
+      state.values[key] = value;
+      word = (value === pt.choose.proposed ? "accepted: " : "set to ") + value;
+    }
+    state.settled[p.id + ":" + id] = word;
+    if (id === "failed") note("Retry queued. In the app the step runs again in a background job.");
+  },
+  reopen(arg) {
+    const p = current();
+    if (arg === "images") p.gallery.forEach((_, i) => delete state.images[p.id + ":" + i]);
+    const pt = p.points.find(x => x.id === arg);
+    if (pt && pt.choose) delete state.values[`${p.id}:${pt.choose.variant}:${pt.choose.field}`];
+    delete state.settled[p.id + ":" + arg];
+    delete state.finished[p.id];
+  },
+  main() {
+    const p = current(), ph = phase(p), r = reason(p);
+    if (ph === "paused") { state.released[p.id] = true; note("Released. The next run prepares it again."); }
+    else if (ph === "failed") ACTIONS.settle("failed");
+    else if (ph === "review") {
+      afterRender = () => {
+        const el = document.getElementById("point-" + r.point);
+        if (!el) return;
+        el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        (el.querySelector("select, button") || el).focus({ preventScroll: true });
+      };
+    }
+    else if (ph === "finish") { state.finished[p.id] = true; note("Review finished. The product is ready; a dry run comes next."); }
+    else if (ph === "ready" && !dryOf(p)) { state.dry[p.id] = "23 Dec, 11:48"; note("Dry run recorded: it read the shop and sent nothing."); }
+    else if (ph === "ready") note("In the app this opens the page that confirms the write, with the shop's name on its one button. Nothing is written here.");
+    else if (ph === "draft") note("A dry run of the activation: it reads the draft and sends nothing.");
+    else if (p.stock && !state.checked[p.id]) { state.checked[p.id] = true; note("Dry run recorded: would set the stock of 1 variant to 0."); }
+    else note(p.stock ? "In the app this opens the page that confirms the write. Nothing is written here." : "A dry run of the stock and the prices: it reads and sends nothing.");
+  },
+  "menu-item"(arg) { state.open = ""; note(`“${arg}” is one of the page's forms in the app. It does nothing in this preview.`); },
+  say(arg) { note(arg); },
+  ground(arg) { state.ground = arg; },
+  reset() { const keep = { view: state.view, pid: state.pid, ground: state.ground }; state = { ...fresh(), ...keep }; note("Everything is as it was at the start."); }
+};
+
+/* ---------- routes ---------- */
+function route() {
+  const m = /^#(dashboard|list|product)(?:-([a-z]+))?$/.exec(location.hash);
+  if (!m) return;
+  state.view = m[1];
+  if (m[2] && byId(m[2]) && m[2] !== state.pid) Object.assign(state, { pid: m[2], img: 0, lang: "en" });
+  state.open = "";
+}
+
+/* ---------- drawing the page ---------- */
+let PAGES = {};   // PAGES[view](): filled by the templates
+
+function focusKey(el) {
+  if (!el || !el.closest || !el.closest("#app")) return null;
+  if (el.id) return "#" + CSS.escape(el.id);
+  if (el.dataset.act) return `[data-act="${el.dataset.act}"]` + (el.dataset.arg !== undefined ? `[data-arg="${CSS.escape(el.dataset.arg)}"]` : ":not([data-arg])");
+  if (el.dataset.bind) return `[data-bind="${el.dataset.bind}"]`;
+  return null;
+}
+
+function render() {
+  const app = document.getElementById("app");
+  const active = document.activeElement, key = focusKey(active);
+  const caret = key && active.selectionStart !== undefined && active.type !== "checkbox" ? [active.selectionStart, active.selectionEnd] : null;
+
+  document.body.dataset.view = state.view;
+  document.body.dataset.open = state.open;
+  document.body.dataset.ground = GROUNDS.includes(state.ground) ? state.ground : GROUNDS[0];
+  app.innerHTML = PAGES[state.view]();
+  document.title = `${VIEW_NAMES[state.view]} · Docket, a preview`;
+
+  document.querySelectorAll("[data-pv-ground]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.pvGround === document.body.dataset.ground)));
+  document.querySelectorAll("[data-pv-view]").forEach(a => {
+    a.href = href(a.dataset.pvView);
+    a.setAttribute("aria-current", String(a.dataset.pvView === state.view));
+  });
+
+  if (key) {
+    const again = app.querySelector(key) || app.querySelector("[data-fallback-focus]");
+    if (again) {
+      again.focus({ preventScroll: true });
+      if (caret && again.setSelectionRange) { try { again.setSelectionRange(caret[0], caret[1]); } catch {} }
+    }
+  }
+  if (afterRender) { const run = afterRender; afterRender = null; run(); }
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
+}
+
+/* The height of the bar, for what sticks under it. */
+function measure() {
+  document.documentElement.style.setProperty("--pv-h", document.getElementById("pv").offsetHeight + "px");
+}
+/* ------------------------------------------------------------------------------------------
+   The controls: the list's filters, its tabs and chips, and the gallery.
+   ------------------------------------------------------------------------------------------ */
+
+const CONTROL = {
+  search: () => `
+    <label class="search">
+      <span class="sr">Search name, series, studio or SKU</span>${icon("search", 18)}
+      <input class="field" type="search" id="f-q" data-bind="q" value="${esc(state.q)}" placeholder="Search name, series, studio or SKU" autocomplete="off">
+    </label>`,
+  studio: () => `
+    <label class="select"><span class="lbl">Studio</span>
+      <select class="field" id="f-studio" data-bind="studio">
+        <option value="">Every studio</option>
+        ${STUDIOS.map(s => `<option${s === state.studio ? " selected" : ""}>${esc(s)}</option>`).join("")}
+      </select>
+    </label>`,
+  group: () => `
+    <label class="select"><span class="lbl">Why it waits</span>
+      <select class="field" id="f-group" data-bind="group">
+        <option value="">Any reason</option>
+        <option value="*"${state.group === "*" ? " selected" : ""}>Everything that waits for a person</option>
+        ${GROUPS.map(([id, words]) => `<option value="${id}"${id === state.group ? " selected" : ""}>${words}</option>`).join("")}
+      </select>
+    </label>`,
+  stock: () => `
+    <label class="check"><input type="checkbox" id="f-stock" data-bind="stockOnly"${state.stockOnly ? " checked" : ""}><span>Stock warnings only</span></label>`
+};
+
+function tabsHtml() {
+  return `<div class="tabs" role="group" aria-label="State">${TABS.map(([id, name]) => `
+    <button type="button" class="tab" data-act="tab" data-arg="${id}" aria-pressed="${state.tab === id}">${name}<span class="tab-count">${tabCount(id)}</span></button>`).join("")}</div>`;
+}
+function chipsHtml() {
+  const list = chips(), any = list.length || state.q || state.tab !== "all";
+  if (!any) return "";
+  return `<div class="chips">${list.map(c => `
+    <button type="button" class="chip" data-act="chip" data-arg="${c.key}" aria-label="Remove filter ${esc(c.label)}"><span>${esc(c.label)}</span>${icon("x", 14)}</button>`).join("")}
+    <button type="button" class="chip chip-clear" data-act="clear">Clear all</button></div>`;
+}
+
+const IMAGE_STATUS = {
+  undecided: { words: "Waits for your decision", short: "to decide", icon: "clock" },
+  excluded: { words: "Excluded by the content review", short: "excluded", icon: "x" },
+  "left out": { words: "Left out by a person", short: "left out", icon: "x" }
+};
+function galleryCount(p) {
+  const g = gallery(p), approved = g.filter(i => i.shown).length;
+  return `${approved} of ${g.length} approved`;
+}
+function galleryStage(p) {
+  const g = gallery(p), item = g[state.img] || g[0];
+  const nav = g.length > 1 ? `
+    <button type="button" class="stage-step stage-prev" data-act="step" data-arg="-1" aria-label="Previous image">${icon("left", 20)}</button>
+    <button type="button" class="stage-step stage-next" data-act="step" data-arg="1" aria-label="Next image">${icon("right", 20)}</button>` : "";
+  if (item.shown) {
+    return `<div class="stage">${statue(p, item.view)}${nav}<span class="stage-cap">${item.i + 1} of ${g.length}, ${esc(item.label.toLowerCase())}</span></div>`;
+  }
+  const status = IMAGE_STATUS[item.status];
+  return `
+    <div class="stage stage-quiet">
+      <div class="quiet">
+        ${icon("image", 30)}
+        <strong>${status.words}</strong>
+        <span>Image ${item.i + 1} is not shown. Only an approved image is a picture here.</span>
+        ${item.status === "undecided" ? `<span class="quiet-actions">
+          <button type="button" class="btn btn-sm btn-do" data-act="decide" data-arg="${item.i}:approved">Approve</button>
+          <button type="button" class="btn btn-sm" data-act="decide" data-arg="${item.i}:left out">Leave out</button></span>` : ""}
+      </div>${nav}
+    </div>`;
+}
+function galleryStrip(p) {
+  const g = gallery(p);
+  return `<div class="strip" data-gallery role="group" aria-label="Images, ${galleryCount(p)}">${g.map(item => `
+    <button type="button" class="strip-item${item.shown ? "" : " strip-quiet"}" data-act="img" data-arg="${item.i}" aria-pressed="${item.i === state.img}"
+      aria-label="Image ${item.i + 1}: ${esc(item.shown ? item.label : IMAGE_STATUS[item.status].words)}">${item.shown ? statue(p, item.view, 'aria-hidden="true"') : icon(IMAGE_STATUS[item.status].icon, 18) + `<span class="strip-word">${IMAGE_STATUS[item.status].short}</span>`}</button>`).join("")}</div>`;
+}
+
+/* The stock of one variant, in words. */
+function variantStock(p, i) {
+  const v = p.variants[i];
+  if (!p.shop) return { main: "starting stock 2", sub: "supplier: " + v.supplier, warn: false };
+  const off = v.target !== undefined && v.target !== v.offered;
+  return { main: `${v.offered} on offer`, sub: `supplier: ${v.supplier}` + (off ? `, the rule wants ${v.target}` : ""), warn: off && v.offered > v.target };
+}
+
+function langTabs(p) {
+  return `<div class="langs" role="tablist" aria-label="Language of the description">${LANGS.map(([id, name]) => `
+    <button type="button" role="tab" class="lang" data-act="lang" data-arg="${id}" aria-selected="${state.lang === id}" aria-controls="descr-panel">${name}</button>`).join("")}</div>`;
+}
+function descriptionBody(p) {
+  const text = description(p, state.lang);
+  return text.length
+    ? text.map(t => `<p>${esc(t)}</p>`).join("")
+    : `<p class="missing">No description yet: the step “description” failed. Retry it, or write the text yourself.</p>`;
+}
+function stepsLine(p) {
+  const done = stepsDone(p);
+  return `<ol class="steps" aria-label="Steps of the preparation">${STEPS.map((s, i) => `
+    <li class="${i < done ? "step-done" : i === done ? "step-now" : "step-wait"}"><span class="step-n">${i + 1}</span><span class="step-name">${s}</span><span class="sr">${i < done ? ", done" : i === done ? ", stopped here" : ", not run yet"}</span></li>`).join("")}</ol>`;
+}
+/* ------------------------------------------------------------------------------------------
+   The three pages. A petrol rail at the left; on a phone a bar at the foot.
+   ------------------------------------------------------------------------------------------ */
+PAGES = (() => {
+  const OTHER = [["Runs", "sync"], ["Purchases", "truck"], ["Settings", "cog"]];
+
+  function shell(inner, at) {
+    const link = (view, name, glyph) => `<a class="m-nav" href="${href(view)}"${at === view ? ' aria-current="page"' : ""}>${icon(glyph, 22)}<span>${name}</span></a>`;
+    return `
+      <div class="m-shell">
+        <nav class="m-rail" aria-label="Main">
+          <a class="m-brand" href="${href("dashboard")}" aria-label="HandsomeCake Supplier Feed">${logo(36)}</a>
+          ${link("dashboard", "Dashboard", "home")}
+          ${link("list", "Products", "box")}
+          ${OTHER.map(([name, glyph]) => `<button type="button" class="m-nav" data-act="say" data-arg="${name} is not part of this preview.">${icon(glyph, 22)}<span>${name}</span></button>`).join("")}
+          <span class="m-user" title="Signed in as you@example.test">${icon("person", 20)}<span class="sr">Signed in as you@example.test</span></span>
+        </nav>
+        <main class="m-main">${inner}</main>
+      </div>`;
+  }
+
+  const importButton = () => `<button type="button" class="btn btn-primary" data-act="say" data-arg="In the app this opens the form that imports one listing by its address.">Import by URL</button>`;
+
+  /* ---------- dashboard ---------- */
+  function dashboard() {
+    const q = queue(), groups = attention();
+    const count = ph => PRODUCTS.filter(p => phase(p) === ph).length;
+    const inShop = PRODUCTS.filter(p => p.shop && phase(p) !== "paused");
+    const stock = PRODUCTS.filter(p => p.stock);
+    const latest = [...PRODUCTS].filter(p => /^2[23] Dec/.test(p.seen)).slice(0, 5);
+    const at = AUTOMATION.stages.findIndex(s => s.id === AUTOMATION.stage);
+
+    return shell(`
+      <header class="m-head">
+        <div><h1>Dashboard</h1><p class="m-sub">Business day ${TODAY}</p></div>
+        ${importButton()}
+      </header>
+
+      <section class="m-strip" aria-label="Key figures">
+        <a class="m-cell m-cell-hot" href="${href("list")}" data-act="filter" data-arg="group:*">
+          <span class="m-cell-n">${q.length}</span><span class="m-cell-l">wait for you</span>
+          <span class="m-cell-s">${groups.length ? groups.slice(0, 2).map(g => g.words.toLowerCase()).join(", ") + (groups.length > 2 ? " and more" : "") : "nothing to do"}</span>
+        </a>
+        <a class="m-cell" href="${href("list")}" data-act="filter" data-arg="tab:failed">
+          <span class="m-cell-n">${count("failed")}</span><span class="m-cell-l">preparation failed</span><span class="m-cell-s">a step stopped with an error</span>
+        </a>
+        <a class="m-cell" href="${href("list")}" data-act="filter" data-arg="tab:ready">
+          <span class="m-cell-n">${count("ready")}</span><span class="m-cell-l">ready, not in the shop</span><span class="m-cell-s">a dry run or a push comes next</span>
+        </a>
+        <a class="m-cell" href="${href("list")}" data-act="filter" data-arg="tab:shop">
+          <span class="m-cell-n">${inShop.length}</span><span class="m-cell-l">in the shop</span>
+          <span class="m-cell-s">${inShop.filter(p => p.shop.status === "active").length} active, ${plural(inShop.filter(p => p.shop.status === "draft").length, "draft")}</span>
+        </a>
+        <a class="m-cell" href="#m-cost">
+          <span class="m-cell-n">${COST.today.used.slice(0, 4)}</span><span class="m-cell-l">USD model cost today</span><span class="m-cell-s">of ${COST.today.of} USD</span>
+        </a>
+      </section>
+
+      <div class="m-cols">
+        <div class="m-col">
+          <section aria-labelledby="m-waits">
+            <h2 id="m-waits">Waits for a person</h2>
+            ${groups.length ? `
+            <table class="m-table">
+              <thead><tr><th scope="col">Why</th><th scope="col">Products</th><th scope="col" class="num">Count</th></tr></thead>
+              <tbody>${groups.map(g => `
+                <tr>
+                  <td><a class="m-why" href="${href("list")}" data-act="filter" data-arg="group:${g.id}"><span class="mark">${g.words}</span></a></td>
+                  <td class="m-names">${g.products.map(p => `<a href="${href("product", p.id)}">${esc(p.name)}</a>`).join(", ")}</td>
+                  <td class="num m-big">${g.products.length}</td>
+                </tr>`).join("")}
+              </tbody>
+            </table>` : `<p class="m-none">${icon("check", 16)} Nothing waits for a person.</p>`}
+          </section>
+
+          <section aria-labelledby="m-stock">
+            <h2 id="m-stock">On offer, though the supplier no longer delivers</h2>
+            <table class="m-table">
+              <thead><tr><th scope="col">Product</th><th scope="col">At the supplier</th><th scope="col" class="num">Shop offers</th><th scope="col">What happens next</th></tr></thead>
+              <tbody>${stock.map(p => `
+                <tr>
+                  <td><a class="m-name" href="${href("product", p.id)}">${esc(p.name)}</a></td>
+                  <td><span class="m-warn">${icon("alert", 14)}${cap(p.variants[0].supplier)}</span></td>
+                  <td class="num m-big">${p.variants.reduce((s, v) => s + v.offered, 0)}</td>
+                  <td>${esc(p.stock.next)}</td>
+                </tr>`).join("")}
+              </tbody>
+            </table>
+            <p class="m-foot">The shop's stock was read today at 06:30. <a href="${href("list")}" data-act="filter" data-arg="stockOnly:1">Show these in the list</a></p>
+          </section>
+
+          <section aria-labelledby="m-latest">
+            <h2 id="m-latest">Latest products</h2>
+            <table class="m-table m-latest">
+              <thead><tr><th scope="col"><span class="sr">Picture</span></th><th scope="col">Product</th><th scope="col">First seen</th><th scope="col">State</th><th scope="col" class="num">Price</th></tr></thead>
+              <tbody>${latest.map(p => `
+                <tr>
+                  <td class="m-pic">${thumb(p)}</td>
+                  <td><a class="m-name" href="${href("product", p.id)}">${esc(p.name)}</a><span class="m-meta">${esc(p.studio)}</span></td>
+                  <td class="m-quiet">${p.seen}</td>
+                  <td>${stateMark(p)}</td>
+                  <td class="num">${priceRange(p)}</td>
+                </tr>`).join("")}
+              </tbody>
+            </table>
+          </section>
+        </div>
+
+        <div class="m-col">
+          <section aria-labelledby="m-auto">
+            <h2 id="m-auto">Automation</h2>
+            <p class="m-lead">The scheduled run <strong>${AUTOMATION.mode.split(" · ")[0].toLowerCase()}</strong> and <strong>keeps the stock</strong>.</p>
+            <ol class="m-ladder" aria-label="Stage of the scheduled run">${AUTOMATION.stages.map((s, i) => `
+              <li class="${i < at ? "is-below" : i === at ? "is-now" : ""}"${i === at ? ' aria-current="step"' : ""}>
+                <span class="m-ladder-n">${i}</span><span class="m-ladder-name">${s.name}</span>
+                <span class="sr">${i === at ? " (the stage in force)" : i < at ? " (included)" : ""}</span>
+              </li>`).join("")}
+            </ol>
+            <table class="m-table">
+              <thead><tr><th scope="col">What</th><th scope="col">Last time</th><th scope="col">Result</th></tr></thead>
+              <tbody>${AUTOMATION.feeds.map(f => `
+                <tr><td>${f.name}</td><td>${f.when}</td><td><span class="m-ok">${icon("check", 14)}${f.words}</span></td></tr>`).join("")}
+              </tbody>
+            </table>
+            <table class="m-table m-limits">
+              <thead><tr><th scope="col">Limit of the day</th><th scope="col" class="num">Used</th><th scope="col"><span class="sr">Share</span></th></tr></thead>
+              <tbody>${AUTOMATION.limits.map(l => `
+                <tr><td>${l.name}</td><td class="num">${l.used} of ${l.of}</td><td class="m-meter">${meter((l.used / l.of) * 100)}</td></tr>`).join("")}
+              </tbody>
+            </table>
+            <p class="m-foot">${AUTOMATION.model} A person's confirmed push is not part of the stage.</p>
+          </section>
+
+          <section id="m-cost" aria-labelledby="m-cost-h">
+            <h2 id="m-cost-h">Model cost</h2>
+            <dl class="m-budget">
+              <div><dt>Today</dt><dd>${COST.today.used} <span>of ${COST.today.of} USD</span></dd>${meter(COST.today.share)}</div>
+              <div><dt>December</dt><dd>${COST.month.used} <span>of ${COST.month.of} USD</span></dd>${meter(COST.month.share)}</div>
+            </dl>
+            ${costChart()}
+            <p class="m-foot">Estimated cost per day in USD, the last seven days.</p>
+          </section>
+        </div>
+      </div>`, "dashboard");
+  }
+
+  /* ---------- product list ---------- */
+  function row(p) {
+    const r = reason(p), s = stockWords(p);
+    return `
+      <tr>
+        <td class="m-pic" data-cell="picture"><a href="${href("product", p.id)}" tabindex="-1" aria-hidden="true">${thumb(p)}</a></td>
+        <td data-cell="product">
+          <a class="m-name" href="${href("product", p.id)}">${esc(p.name)}</a>
+          <span class="m-meta">${esc(p.studio)}, ${esc(p.series)}</span>
+          <span class="m-sku">${sku(p, 0)}${p.variants.length > 1 ? ` and ${p.variants.length - 1} more` : ""}</span>
+        </td>
+        <td data-cell="state">${stateMark(p)}</td>
+        <td data-cell="why">${r.label
+          ? `<span class="${r.waits ? "mark" : "m-quiet"}">${esc(r.label)}</span>${r.more ? ` <span class="m-more">and ${r.more} more</span>` : ""}`
+          : `<span class="m-quiet">Nothing open</span>`}</td>
+        <td class="num" data-cell="price">${priceRange(p)}</td>
+        <td data-cell="stock"><span class="${s.warn ? "m-warn" : ""}">${s.warn ? icon("alert", 14) : ""}${s.main}</span><span class="m-meta">${s.sub}</span></td>
+        <td data-cell="changed" class="m-quiet">${p.changed}</td>
+      </tr>`;
+  }
+
+  function list() {
+    const r = rows();
+    return shell(`
+      <header class="m-head">
+        <div><h1>Products</h1><p class="m-sub">Shop import: the supplier's listings, prepared for the shop</p></div>
+        ${importButton()}
+      </header>
+      ${tabsHtml()}
+      <div class="m-filters">${CONTROL.search()}${CONTROL.studio()}${CONTROL.group()}${CONTROL.stock()}</div>
+      ${chipsHtml()}
+      ${r.length ? `
+      <table class="m-table m-list">
+        <thead><tr>
+          <th scope="col" class="m-pic"><span class="sr">Picture</span></th><th scope="col">Product</th><th scope="col">State</th>
+          <th scope="col">Why it shows</th><th scope="col" class="num">Price</th><th scope="col">Stock</th><th scope="col">Changed</th>
+        </tr></thead>
+        <tbody>${r.map(row).join("")}</tbody>
+      </table>` : `<p class="m-empty">No product fits these filters. <button type="button" class="btn btn-sm" data-act="clear">Clear all</button></p>`}
+      <p class="m-count" role="status">${plural(r.length, "result")} of ${PRODUCTS.length} products</p>`, "list");
+  }
+
+  /* ---------- product page ---------- */
+  function points(p) {
+    if (!p.points.length) {
+      return `<section id="open-points" aria-labelledby="m-op"><h2 id="m-op">Open points</h2><p class="m-none">${icon("check", 16)} Nothing is open.</p></section>`;
+    }
+    const open = openPoints(p);
+    return `
+      <section id="open-points" aria-labelledby="m-op" data-fallback-focus tabindex="-1">
+        <h2 id="m-op">Open points <span class="m-h2n">${open.length} of ${p.points.length} open</span></h2>
+        <ul class="m-points">${p.points.map(pt => pointOpen(p, pt) ? `
+          <li class="m-point" id="point-${pt.id}" tabindex="-1">
+            <span class="m-box" aria-hidden="true"></span>
+            <div>
+              <h3><span class="mark">${esc(pointLabel(p, pt))}</span>${pt.soft ? ` <span class="m-soft">may be accepted with the review</span>` : ""}</h3>
+              <p>${esc(pt.hint)}</p>
+              ${pointControls(p, pt)}
+            </div>
+          </li>` : `
+          <li class="m-point m-point-done">
+            <span class="m-box m-box-done" aria-hidden="true">${icon("check", 14)}</span>
+            <div><h3>${POINT_TITLE[pt.id]}</h3><p>Settled: ${esc(settledWord(p, pt))}. <button type="button" class="link" data-act="reopen" data-arg="${pt.id}">Open again</button></p></div>
+          </li>`).join("")}
+        </ul>
+      </section>`;
+  }
+
+  function product() {
+    const p = current(), nb = neighbours(p);
+    const step = (to, word) => to
+      ? `<a class="btn btn-sm" href="${href("product", to.id)}">${word}</a>`
+      : `<span class="btn btn-sm" aria-disabled="true">${word}</span>`;
+    const label = [["Series", p.series], ["Studio", p.studio], ["Scale", p.scale], ["Edition", `${p.edition} pieces`], ["At the supplier", p.availability], ["Key", "hc-" + p.id]];
+
+    return shell(`
+      <div class="m-context">
+        <a class="btn btn-sm" href="${href("list")}">${icon("left", 16)}Back to products</a>
+        <span class="m-pos">${nb.at} of ${nb.of}</span>
+        ${step(nb.prev, "Previous")}${step(nb.next, "Next")}
+      </div>
+
+      <header class="m-phead">
+        <div class="m-ptitle"><h1>${esc(p.name)}</h1>${stateMark(p)}</div>
+        <div class="m-pactions">${mainAction(p)}${moreMenu()}</div>
+        <dl class="m-label">${label.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+      </header>
+
+      <div class="m-pgrid">
+        <aside class="m-gal" aria-label="Gallery">
+          ${galleryStage(p)}
+          ${galleryStrip(p)}
+          <p class="m-foot">${galleryCount(p)}. Only approved images go to the shop.</p>
+        </aside>
+
+        <div class="m-pbody">
+          ${points(p)}
+
+          <section aria-labelledby="m-data">
+            <h2 id="m-data">Prepared data</h2>
+            ${originLegend()}
+            <table class="m-table m-data">
+              <tbody>${fields(p).map(f => `
+                <tr>
+                  <th scope="row"><label for="fld-${f.id}">${f.label}</label></th>
+                  <td><input class="field m-input" id="fld-${f.id}" value="${esc(f.value)}" data-edit="${p.id}:${f.id}"></td>
+                  <td class="m-from">${origin(f.from)}</td>
+                </tr>`).join("")}
+              </tbody>
+            </table>
+          </section>
+
+          <section id="variants" aria-labelledby="m-var">
+            <h2 id="m-var">Variants</h2>
+            <table class="m-table m-variants">
+              <thead><tr><th scope="col">Supplier's option</th><th scope="col">Edition</th><th scope="col">Colour</th><th scope="col">Scale</th><th scope="col">SKU</th><th scope="col" class="num">Price</th><th scope="col">Stock</th></tr></thead>
+              <tbody>${p.variants.map((v, i) => {
+                const s = variantStock(p, i), edition = variantValue(p, i, "edition"), colour = variantValue(p, i, "colour");
+                const needs = pt => p.points.some(x => x.choose && x.choose.variant === i && x.choose.field === pt && pointOpen(p, x));
+                return `
+                <tr>
+                  <td data-cell="Supplier's option">${esc(v.option)}</td>
+                  <td data-cell="Edition">${edition ? `${esc(edition)} ${origin(variantFrom(p, i, "edition"))}` : `<span class="m-quiet">none</span>`}${needs("edition") ? ` <span class="mark">proposal</span>` : ""}</td>
+                  <td data-cell="Colour">${colour ? `${esc(colour)} ${origin(variantFrom(p, i, "colour"))}` : needs("colour") ? `<span class="mark">missing</span>` : `<span class="m-quiet">none</span>`}</td>
+                  <td data-cell="Scale">${p.scale}</td>
+                  <td data-cell="SKU" class="m-sku">${sku(p, i)}</td>
+                  <td data-cell="Price" class="num">${eur(v.eur)}<span class="m-meta">from ${v.usd} USD</span></td>
+                  <td data-cell="Stock"><span class="${s.warn ? "m-warn" : ""}">${s.warn ? icon("alert", 14) : ""}${s.main}</span><span class="m-meta">${s.sub}</span></td>
+                </tr>`; }).join("")}
+              </tbody>
+            </table>
+          </section>
+
+          <section id="descriptions" aria-labelledby="m-descr">
+            <h2 id="m-descr">Description</h2>
+            ${langTabs(p)}
+            <div class="m-descr" id="descr-panel" role="tabpanel">${descriptionBody(p)}${description(p, state.lang).length ? origin("model") : ""}</div>
+          </section>
+
+          <section id="shop" aria-labelledby="m-shop">
+            <h2 id="m-shop">Shop</h2>
+            <div class="m-shopline">${stateMark(p)}<div>${shopLines(p).map(l => `<p>${esc(l)}</p>`).join("")}</div></div>
+            ${stepsLine(p)}
+            <p class="m-foot">Next: ${esc(reason(p).action.toLowerCase().replace("…", ""))}. A write to the shop always has its own page that confirms it.</p>
+          </section>
+        </div>
+      </div>`, "list");
+  }
+
+  return { dashboard, list, product };
+})();
+/* ------------------------------------------------------------------------------------------
+   The start: one listener for clicks, one for typing, one for the address.
+   ------------------------------------------------------------------------------------------ */
+document.addEventListener("click", event => {
+  const el = event.target.closest("[data-act]");
+  if (!el) {
+    if (state.open && !event.target.closest(".menu, [data-panel]")) { state.open = ""; render(); }
+    return;
+  }
+  event.preventDefault();
+  if (state.open && !el.closest(".menu, [data-panel]") && el.dataset.act !== "toggle") state.open = "";
+  const before = location.hash;
+  ACTIONS[el.dataset.act]?.(el.dataset.arg, el);
+  if (location.hash === before) render();   // a new address draws the page itself
+});
+
+document.addEventListener("input", event => {
+  const el = event.target;
+  if (el.dataset.edit) state.edits[el.dataset.edit] = el.value;                 // kept, drawn again on change
+  else if (el.dataset.bind && el.type !== "checkbox" && el.tagName !== "SELECT") { state[el.dataset.bind] = el.value; render(); }
+});
+document.addEventListener("change", event => {
+  const el = event.target;
+  if (el.dataset.bind) state[el.dataset.bind] = el.type === "checkbox" ? el.checked : el.value;
+  else if (el.dataset.value) state.pending[el.dataset.value] = el.value;
+  else if (!el.dataset.edit) return;
+  render();
+});
+
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && state.open) {
+    const opener = `[data-act="toggle"][data-arg="${state.open}"]`;
+    state.open = "";
+    render();
+    document.querySelector(opener)?.focus();
+    return;
+  }
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName);
+  if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
+  /* The gallery: left and right while the focus is in its strip. */
+  if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && event.target.closest("[data-gallery]")) {
+    event.preventDefault();
+    ACTIONS.step(event.key === "ArrowRight" ? 1 : -1);
+    afterRender = () => document.querySelector(`[data-gallery] [data-arg="${state.img}"]`)?.focus();
+    render();
+  }
+});
+
+window.addEventListener("hashchange", () => {
+  const was = state.view + state.pid;
+  route();
+  render();
+  if (was !== state.view + state.pid) {
+    scrollTo(0, 0);
+    document.getElementById("app").focus({ preventScroll: true });
+  }
+});
+window.addEventListener("resize", measure);
+
+try {
+  const stored = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
+  if (stored && typeof stored === "object") state = { ...fresh(), ...stored, open: "" };
+} catch {}
+if (location.hash) route();
+measure();
+render();
+if (window.ResizeObserver) new ResizeObserver(measure).observe(document.getElementById("pv"));
+</script>
+</body>
+</html>
