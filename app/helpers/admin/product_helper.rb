@@ -161,8 +161,9 @@ module Admin
 
     # Where a line of "What the letters stand for" has its text from, in
     # words (#117): what the step stored of its source, or that a person
-    # wrote it. row: the label's PreparedVersionLine, or nil where it has none.
-    def version_line_source(row, written: true, outdated: false)
+    # wrote it. row: the label's PreparedVersionLine, or nil where it has
+    # none; label: of the field, for a label without a row.
+    def version_line_source(row, label: row&.label, written: true, outdated: false)
       if outdated
         return "Written by a person when #{row.label} was on other variants than now: it is kept and not sent. Tick “Still right”, change the line, or unlock it."
       end
@@ -170,7 +171,7 @@ module Admin
         return row.text.present? ? "Written by a person." : "Left empty by a person: the description gets no line for it."
       end
       return "Not written yet: the preparation writes the lines on its next run (“Prepare again”)." unless written
-      return "Nothing says it: neither the supplier's option values nor a labelled line of its description. Write the line." if row.nil? || row.text.blank?
+      return nothing_says(label) if row.nil? || row.text.blank?
 
       details = row.details.to_h
       case row.source
@@ -281,6 +282,16 @@ module Admin
     end
 
     private
+
+    # A letter needs its line; what an "Exclusive" adds may stay unsaid
+    # (Imports::VersionLines#extra).
+    def nothing_says(label)
+      if label == Imports::VersionLines::EXCLUSIVE
+        return "The supplier's words name no extra that “Exclusive” stands for: the description gets no line for it. Write one where a customer should read what it adds."
+      end
+
+      "Nothing says it: neither the supplier's option values nor a labelled line of its description. Write the line."
+    end
 
     # An anchor of the tab "Prepared data": on that tab the anchor alone,
     # from the other two the tab with it; without an anchor the tab itself.

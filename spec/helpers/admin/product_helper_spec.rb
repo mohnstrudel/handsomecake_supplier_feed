@@ -168,6 +168,14 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       expect(helper.version_line_source(line(text: nil))).to eq(nothing)
     end
 
+    it "says of an Exclusive without a line that the supplier names no extra, and asks for nothing" do
+      nothing = "The supplier's words name no extra that “Exclusive” stands for: the description gets no line for it. Write one where a customer should read what it adds."
+
+      expect(helper.version_line_source(nil, label: "Exclusive")).to eq(nothing)
+      expect(helper.version_line_source(PreparedVersionLine.new(label: "Exclusive"))).to eq(nothing)
+      expect(helper.version_line_source(nil, label: "A")).to start_with("Nothing says it")
+    end
+
     it "escapes the supplier's words like every text of a view" do
       words = helper.version_line_source(line(text: "x", source: "option", details: { "option" => "<b>", "value" => "<script>" }))
 
