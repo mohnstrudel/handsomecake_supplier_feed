@@ -213,9 +213,8 @@ module Shopify
       # rule wants it. (Shopify::Push activates such a draft; the chain does
       # not.)
       def stock_lost(prepared)
-        link = prepared.shop_product
-        return [] unless link&.created?
-
+        link = prepared.shop_product or return []
+        # (Only a product the import created has a creating push.)
         created = prepared.shop_pushes.written.where(action: "create", shopify_product_id: link.shopify_product_id).order(:id).last or return []
         skus = stock_notes(created)
         # (A maintenance run needs the link, which the creating push wrote: it came after it.)
