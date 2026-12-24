@@ -26,7 +26,7 @@ RSpec.describe Admin::OptionWords do
     listing("Anime ver.", "Realistic ver.")
     listing({ "Version" => "A: anime version", "Scale" => "1/6" }, { "Version" => "A: anime version", "Scale" => "1/4" })
     listing("1:4 Anime", "1:6 Anime")
-    listing("REALISTIC")
+    listing("REALISTIC", "Realistic edition")
 
     expect(words.map { |word| [ word.key, word.count ] }).to eq([ [ "anime", 3 ], [ "realistic", 2 ] ])
     expect(words.first).to have_attributes(name: "Anime", spellings: [ "A: anime version", "Anime", "Anime ver." ])
@@ -73,8 +73,7 @@ RSpec.describe Admin::OptionWords do
     listing("Anime")
     sold = listing("Anime")
     sold.create_shop_product!(shopify_product_id: "gid://shopify/Product/7101", origin: "created", linked_by: "owner@example.com")
-    listing("Anime", state: "excluded")
-    former = supplier_listing(supplier: supplier, variants: [ { options: { "Version" => "Anime" } } ])
+    former = listing("Anime", "Maid", state: "excluded").supplier_product
     sold.sources.create!(product: former, role: "alias", source_url: former.source_url)
 
     expect(words.sole).to have_attributes(count: 2, not_in_shop: 1)
