@@ -17,8 +17,8 @@
   copy_calls, translation_calls = @calls.values_at("product_copy", "translation")
 %>
 
-<div class="mb-3 text-sm"><%= link_to "← Shop import", admin_imports_path, class: "text-zinc-500 underline" %></div>
-<h1 class="page-title">Instructions for product descriptions</h1>
+<%= back_link "Shop import", admin_imports_path %>
+<h1 class="page-title page-title-long">Instructions for product descriptions</h1>
 <p class="mt-1 max-w-3xl text-sm text-zinc-500">
   What the model is told when it writes the English description of a product. The grey text is the frame: it is sent with every text as it stands,
   so that the product's data is taken as data and a description keeps to its three parts. The fields are yours: who the text is for and how it sounds,
@@ -30,7 +30,7 @@
 <section class="mt-4 <%= card %>" id="in-use">
   <div class="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-sm">
     <div>
-      <div class="text-xs uppercase tracking-wide text-zinc-500">In use</div>
+      <div class="label-text text-zinc-500">In use</div>
       <p class="mt-1 text-zinc-900">
         <% if @in_use.nil? %>
           The built-in text. Nobody has saved another one yet.
@@ -49,7 +49,7 @@
         Model <code class="font-mono"><%= @model_in_use %></code><%= @in_use&.model ? ", chosen here" : ", as configured (AI_CONTENT_MODEL)" %>: it writes the description and its German and French translations.
       </p>
       <% unless @model_priced %>
-        <p class="mt-1 text-xs text-rose-700" id="model-unpriced">
+        <p class="mt-1 text-xs text-error-ink" id="model-unpriced">
           <%= @model_in_use %> has no price for today in config/ai_model_prices.yml. Descriptions and translations are not written
           (their steps wait: <code class="font-mono">ai_price_unknown</code>) until it has one or another model is chosen.
         </p>
@@ -60,8 +60,8 @@
             form: { data: { turbo_confirm: "Use the built-in text again#{', with the model as configured' if @in_use.model}? The next description is written with it. No description is written again now." } } %>
     <% end %>
   </div>
-  <details class="border-t border-zinc-200 text-sm">
-    <summary class="cursor-pointer px-4 py-2.5 text-xs font-medium text-zinc-600">The text in use, exactly as it is sent</summary>
+  <details class="disclosure border-t border-zinc-200 text-sm">
+    <summary class="mx-4 my-1.5"><%= icon "chevron-right" %>The text in use, exactly as it is sent</summary>
     <pre class="whitespace-pre-wrap px-4 pb-3 font-mono text-xs leading-5 text-zinc-700" id="in-use-text"><%= @wording_in_use.instructions %></pre>
     <p class="px-4 pb-3 text-xs text-zinc-500" id="in-use-data">
       What is known about the product follows in a message of its own, between &lt;product&gt; tags, as data:
@@ -73,8 +73,8 @@
     </p>
   </details>
   <% unless @wording_in_use.built_in? %>
-    <details class="border-t border-zinc-200 text-sm">
-      <summary class="cursor-pointer px-4 py-2.5 text-xs font-medium text-zinc-600">The built-in text</summary>
+    <details class="disclosure border-t border-zinc-200 text-sm">
+      <summary class="mx-4 my-1.5"><%= icon "chevron-right" %>The built-in text</summary>
       <pre class="whitespace-pre-wrap px-4 pb-3 font-mono text-xs leading-5 text-zinc-700"><%= prompt::BUILT_IN.instructions %></pre>
     </details>
   <% end %>
@@ -107,7 +107,7 @@
 <%= form_with url: admin_description_instructions_path, method: :post, class: "mt-4 #{card}", id: "wording" do %>
   <h2 class="<%= heading %>">The instructions <span class="font-normal text-zinc-500">(grey: the frame, sent as it stands · fields: yours)</span></h2>
   <% if @errors.present? %>
-    <div class="mx-4 mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert">
+    <div class="mx-4 mt-3 note note-error" role="alert">
       Nothing was saved.
       <ul class="mt-1 list-disc pl-4"><% @errors.each do |message| %><li><%= message %></li><% end %></ul>
     </div>
@@ -157,7 +157,7 @@
     <% end %>
   </div>
   <div class="border-t border-zinc-200 px-4 py-3 text-sm" id="data">
-    <h3 class="text-xs font-medium uppercase tracking-wide text-zinc-500">The data</h3>
+    <h3 class="label-text text-zinc-500">The data</h3>
     <p class="mt-1 text-xs text-zinc-500">
       What the model is told about the product, between &lt;product&gt; tags: <%= prompt.data_labels(prompt::BUILT_IN).join(", ") %>. A value that is not known is left out.
     </p>
@@ -183,7 +183,7 @@
     </label>
   </div>
   <div class="border-t border-zinc-200 px-4 py-3 text-sm" id="model">
-    <label for="description_instruction_model" class="text-xs font-medium uppercase tracking-wide text-zinc-500">The model</label>
+    <label for="description_instruction_model" class="label-text text-zinc-500">The model</label>
     <p class="mt-1 text-xs text-zinc-500">
       Writes the description and its German and French translations. "As configured" is the model AI_CONTENT_MODEL names, now <%= FeedSettings.ai_content_model %>.
       Only a model with a price for today in config/ai_model_prices.yml can be chosen; the prices are per million tokens. The model is no part of the text's version.
@@ -214,7 +214,7 @@
   <h2 class="<%= heading %>">History <span class="font-normal text-zinc-500">(every text that was saved; nothing is changed or removed)</span></h2>
   <div class="overflow-x-auto">
     <table class="min-w-full text-sm">
-      <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
+      <thead class="text-left label-text text-zinc-500">
         <tr><th class="px-4 py-2 font-medium">When</th><th class="px-2 py-2 font-medium">Who</th><th class="px-2 py-2 font-medium">What</th><th class="px-2 py-2 font-medium">Version</th><th class="px-2 py-2 font-medium">Model</th><th class="px-4 py-2"></th></tr>
       </thead>
       <tbody class="divide-y divide-zinc-100">
@@ -227,8 +227,8 @@
                 Went back to the built-in text
               <% else %>
                 <%= row.reused? ? safe_join([ "Used the text of ", timestamp(row.reused_from.created_at), " again" ]) : "Saved a text" %>
-                <details class="mt-1">
-                  <summary class="cursor-pointer text-xs text-sky-700 underline">Show the text</summary>
+                <details class="disclosure mt-1">
+                  <summary><%= icon "chevron-right" %>Show the text</summary>
                   <pre class="mt-1 max-w-3xl whitespace-pre-wrap rounded bg-zinc-50 p-2 font-mono text-xs leading-5 text-zinc-700"><%= row.wording.instructions %></pre>
                   <% if row.wording.material_in_data %><p class="mt-1 text-xs text-zinc-500">The material is added to the data.</p><% end %>
                   <% if row.wording.photos_in_data %><p class="mt-1 text-xs text-zinc-500">The photos are shown after the data.</p><% end %>

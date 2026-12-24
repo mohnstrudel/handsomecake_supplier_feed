@@ -1,13 +1,13 @@
-<%# The product's fields (#77, PR 4): each names the form "prepared-form" (form=), with today's names, kinds and values (owner, decision K). After its label the origin of the value (Admin::ProductHelper#origin_mark): a lock and "Unlock" where a person set it, a star where the model did, the word otherwise. %>
+<%# The product's fields (#77, PR 4): each names the form "prepared-form" (form=), with today's names, kinds and values (owner, decision K). After its label the origin of the value (Admin::ProductHelper#origin_mark): a word with its icon, and "Unlock" where a person locked it. %>
 <%
   field = Admin::ImportsHelper::FIELD_CLASS
   label = "field-label"
   form_id = "prepared-form"
   mark = ->(name) { origin_mark(prepared, name, unlock: unlock_admin_product_preparation_path(@product, field: name), busy: busy) }
-  heading = ->(text, name) { tag.div(safe_join([ text, mark.call(name) ].compact, " "), class: "flex flex-wrap items-center gap-x-2 gap-y-1") }
+  heading = ->(text, name) { tag.div(safe_join([ text, mark.call(name) ].compact, " "), class: "mb-1 flex flex-wrap items-center gap-x-2 gap-y-1") }
 %>
 <section class="card p-4">
-  <h2 class="flex items-center gap-2 text-xl font-bold text-ink"><%= icon "sparkles", class: "size-5 text-ai-ink" %>Product details</h2>
+  <h2 class="card-title flex items-center gap-2 p-0"><%= icon "sparkles", class: "size-5 text-primary" %>Product details</h2>
   <%# What the card "Locked fields" said by being there (#77, PR 4a review): a correction is locked. %>
   <p class="mt-1 flex items-start gap-1.5 text-sm text-muted" id="lock-note"><%= icon "lock", class: "mt-0.5 size-4 shrink-0" %><span>A value you change here is locked: no later run and no model overwrites it until you unlock it.</span></p>
   <%= fields :prepared do |form| %>

@@ -2,7 +2,7 @@
 <%# The suppliers, each with its last successful synchronisation and, where it is active, the three buttons that queue a
     run (they post what they posted before the redesign). The values only a developer reads are folded. -%>
 <section class="mt-8" aria-labelledby="suppliers">
-  <h2 id="suppliers" class="text-lg font-bold text-ink">Suppliers</h2>
+  <h2 id="suppliers" class="card-title p-0">Suppliers</h2>
   <% if suppliers.any? %>
     <ul class="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-2">
       <% suppliers.each do |supplier| %>

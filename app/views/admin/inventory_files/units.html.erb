@@ -34,7 +34,7 @@
             <span class="w-28 shrink-0 font-semibold tabular-nums"><%= entry.free ? pluralize(number_with_delimiter(entry.free), "free unit") : (entry.read? ? "no units" : "not known") %></span>
             <span class="min-w-0 flex-1 basis-60 break-words"><% if entry.read? %><%= entry.title || "A purchase without a title" %><% if entry.sku %> <span class="font-mono text-xs text-muted"><%= entry.sku %></span><% end %><% unless entry.free %> <span class="block text-xs text-muted">StoreMate has a purchase and no units for it.</span><% end %>
               <% else %><%= entry.line ? "Line #{entry.line} of the export" : "A further line of the export" %> could not be read<% end %></span>
-            <% if entry.read? && entry.title %><%= link_to "Find it", admin_shop_inventory_path(q: entry.title), class: "underline", target: "_blank", rel: "noopener", "aria-label": "Find it: #{entry.title} (opens a new tab)" %><% end %>
+            <% if entry.read? && entry.title %><%= link_to "Find it", admin_shop_inventory_path(q: entry.title), class: "btn btn-ghost btn-sm", target: "_blank", rel: "noopener", "aria-label": "Find it: #{entry.title} (opens a new tab)" %><% end %>
             <% if @all && todo.exclude?(entry.id) %><%= badge("looked at", :good) %><% end %>
           </li>
         <% end %>

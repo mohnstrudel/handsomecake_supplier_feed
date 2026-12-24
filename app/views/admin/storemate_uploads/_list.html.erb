@@ -32,7 +32,7 @@
       <table class="min-w-full text-sm">
         <% case list
            when "proposed", "kept" %>
-          <thead class="text-left text-xs uppercase tracking-wide text-muted">
+          <thead class="text-left label-text">
             <tr>
               <th class="<%= th %>">Variant</th><th class="<%= th %> text-right">Units</th><th class="<%= th %> text-right">Free</th><th class="<%= th %> text-right">With a sale</th>
               <th class="<%= th %> text-right">Sold, not linked</th>
@@ -69,7 +69,7 @@
             <% end %>
           </tbody>
         <% when "not_linked" %>
-          <thead class="text-left text-xs uppercase tracking-wide text-muted">
+          <thead class="text-left label-text">
             <tr><th class="<%= th %>">Product of the shop</th><th class="<%= th %> text-right">Variants</th><th class="<%= th %> text-right">Units</th><th class="<%= th %> text-right">Free</th><th class="<%= th %> text-right">Left out without a sale</th><th class="<%= th %>">Link</th></tr>
           </thead>
           <tbody class="divide-y divide-line border-t border-line text-ink">
@@ -90,7 +90,7 @@
             <% end %>
           </tbody>
         <% when "no_variant", "no_units" %>
-          <thead class="text-left text-xs uppercase tracking-wide text-muted">
+          <thead class="text-left label-text">
             <tr><th class="<%= th %>">Purchase</th><th class="<%= th %>">Bought on</th><th class="<%= th %>">Product</th><th class="<%= th %>">SKU</th><th class="<%= th %> text-right">Amount</th><% if list == "no_variant" %><th class="<%= th %> text-right">Units</th><th class="<%= th %>">Why</th><% end %></tr>
           </thead>
           <tbody class="divide-y divide-line border-t border-line text-ink">
@@ -110,7 +110,7 @@
             <% end %>
           </tbody>
         <% when "unreadable" %>
-          <thead class="text-left text-xs uppercase tracking-wide text-muted"><tr><th class="<%= th %>">Line</th><th class="<%= th %>">Why</th></tr></thead>
+          <thead class="text-left label-text"><tr><th class="<%= th %>">Line</th><th class="<%= th %>">Why</th></tr></thead>
           <tbody class="divide-y divide-line border-t border-line text-ink">
             <% entries.each do |entry| %><tr><td class="<%= td %> tabular-nums"><%= entry["line"] %></td><td class="<%= td %>"><%= storemate_unreadable_text(entry) %></td></tr><% end %>
           </tbody>

@@ -47,7 +47,7 @@
 
       <% if (counted = row.counted) %>
         <div id="walk-check-<%= row.supplier.slug %>">
-          <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">The complete walk of <%= timestamp(counted.completed_at) %>, as a check</h3>
+          <h3 class="label-text">The complete walk of <%= timestamp(counted.completed_at) %>, as a check</h3>
           <dl class="mt-2 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-3">
             <div><dt class="text-xs text-muted">Cards</dt><dd class="font-semibold tabular-nums"><%= number_with_delimiter(counted.cards_seen) %></dd></div>
             <div><dt class="text-xs text-muted">Known listings, read lately, that it did not see</dt><dd class="font-semibold tabular-nums"><%= number_with_delimiter(counted.known_not_seen) %> <span class="font-normal text-muted">near 0 where the catalogue holds every listing</span></dd></div>

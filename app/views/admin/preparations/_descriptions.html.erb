@@ -6,14 +6,14 @@
   Ai::Prompts::Translation::LANGUAGES.each { |code, name| texts << [ code, name, "prepared[translations][#{code}]", prepared.translations.to_h[code].to_h, "translations" ] }
 %>
 <section class="card scroll-mt-4 p-4" id="descriptions" data-controller="tabs" data-tabs-key-value="copy-<%= prepared.id %>">
-  <h2 class="text-xl font-bold text-ink">Descriptions</h2>
+  <h2 class="card-title p-0">Descriptions</h2>
   <div class="mt-2 flex flex-wrap items-end justify-between gap-2" hidden data-tabs-target="list">
     <div class="tabline min-w-0 flex-1" role="tablist" aria-label="Languages">
       <% texts.each_with_index do |(code, name, _prefix, text, origin), index| %>
         <%
-          note = if prepared.locked?(origin) then [ "lock", "Locked" ]
+          note = if prepared.locked?(origin) then [ "lock", "Person" ]
           elsif text["heading"].blank? && text["paragraph"].blank? then [ nil, "Missing" ]
-          elsif prepared.origin_of(origin) == "model" then [ "sparkles", "AI-generated" ]
+          elsif prepared.origin_of(origin) == "model" then [ "sparkles", "Model" ]
           end
         %>
         <button type="button" role="tab" id="copy-tab-<%= code %>" aria-controls="copy-panel-<%= code %>" aria-selected="<%= index.zero? %>" tabindex="<%= index.zero? ? 0 : -1 %>"

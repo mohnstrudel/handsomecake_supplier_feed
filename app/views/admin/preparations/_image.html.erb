@@ -10,7 +10,7 @@
     <% else %>
       <div class="gallery-quiet min-h-48">
         <span>Not shown</span>
-        <% if image.manual_review? %><%= external_link "Open at the supplier ↗", source.original_url, class: "font-semibold text-primary hover:underline" %><% end %>
+        <% if image.manual_review? %><%= external_link "Open at the supplier", source.original_url, class: "font-semibold text-primary hover:underline" %><% end %>
       </div>
     <% end %>
   </div>
@@ -32,7 +32,7 @@
     <% next if in_shop || !prepared.locked?(field) || prepared.public_send(field) != image.sha256 %>
     <%# A div: a form may not stand in a paragraph, the parser would close it before "Hand back". %>
     <div class="mt-1 flex flex-wrap items-center gap-2 text-xs">
-      <span class="origin origin-locked" title="<%= Admin::ProductHelper::LOCKED %>"><%= icon "lock" %>Locked</span>
+      <%= locked_mark %>
       <%= button_to "Hand back", unlock_admin_product_preparation_path(@product, field: field), method: :patch, class: "origin-unlock", disabled: busy, title: "Hands the field back to the automatic preparation", form: { class: "inline-flex" } %>
     </div>
   <% end %>

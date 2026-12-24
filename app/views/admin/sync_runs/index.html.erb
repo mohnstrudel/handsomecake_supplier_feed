@@ -19,12 +19,12 @@
   <label class="text-xs font-medium text-zinc-600">Status
     <%= form.select :status, options_for_select(SyncRun::STATUSES, params[:status]), { include_blank: "All" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
   </label>
-  <%= link_to "Reset", admin_sync_runs_path, class: "px-2 py-1.5 text-sm text-zinc-500 underline" %>
+  <%= link_to "Reset", admin_sync_runs_path, class: "btn btn-ghost" %>
 <% end %>
 
 <div class="mt-4 overflow-x-auto card">
   <table class="min-w-full text-sm">
-    <thead class="border-b border-zinc-200 bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
+    <thead class="border-b border-ink text-left label-text">
       <tr>
         <th class="px-4 py-2 font-medium">Started</th><th class="px-2 py-2 font-medium">Finished</th><th class="px-2 py-2 text-right font-medium">Duration</th>
         <th class="px-2 py-2 font-medium">Supplier</th><th class="px-2 py-2 font-medium">Mode</th><th class="px-2 py-2 font-medium">Status</th>
@@ -45,10 +45,10 @@
           <% [ run.pages_scanned, run.products_discovered, run.products_created, run.products_updated, run.products_unchanged ].each do |value| %>
             <td class="px-2 py-2 text-right tabular-nums"><%= value %></td>
           <% end %>
-          <td class="px-2 py-2 text-right tabular-nums <%= 'font-semibold text-rose-600' if run.products_failed.positive? %>"><%= run.products_failed %></td>
+          <td class="px-2 py-2 text-right tabular-nums <%= 'font-semibold text-error-ink' if run.products_failed.positive? %>"><%= run.products_failed %></td>
           <td class="px-2 py-2 text-right tabular-nums"><%= run.products_deferred %></td>
           <td class="px-2 py-2 text-right tabular-nums"><%= run.requests_count %></td>
-          <td class="px-4 py-2 text-right tabular-nums <%= 'font-semibold text-rose-600' if run.errors_count.positive? %>"><%= run.errors_count %></td>
+          <td class="px-4 py-2 text-right tabular-nums <%= 'font-semibold text-error-ink' if run.errors_count.positive? %>"><%= run.errors_count %></td>
         </tr>
       <% end %>
       <% if @runs.empty? %><tr><td colspan="15" class="px-4 py-10 text-center text-zinc-500">No synchronisation runs recorded.</td></tr><% end %>

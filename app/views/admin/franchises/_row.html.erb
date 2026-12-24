@@ -8,7 +8,7 @@
   small = "btn btn-secondary btn-sm"
   categories = list.categories
   cell = "block py-1.5 @5xl:table-cell @5xl:px-2 @5xl:py-3"
-  label = "mb-1 text-xs font-medium uppercase tracking-wide text-muted @5xl:hidden"
+  label = "mb-1 label-text @5xl:hidden"
   # The row shows "Confirm": a proposed franchise nothing else settles. Its form asks for the category and for main or side.
   confirms = row.confirms?
 %>
@@ -130,7 +130,7 @@
             <% end %>
           </p>
           <% if names.size > 6 %>
-            <details class="mt-0.5"><summary class="cursor-pointer underline">and <%= names.size - 6 %> more</summary><p class="mt-0.5"><%= names.drop(6).join(", ") %>.</p></details>
+            <details class="disclosure mt-0.5"><summary><%= icon "chevron-right" %>and <%= names.size - 6 %> more</summary><p class="mt-0.5"><%= names.drop(6).join(", ") %>.</p></details>
           <% end %>
           <%= form_with url: same_admin_franchise_path(franchise), method: :post, class: "mt-1.5 flex w-full max-w-xs flex-wrap items-center gap-1.5", data: { same_form: true } do %>
             <% if candidates.one? %>

@@ -3,7 +3,7 @@
   field = Admin::ImportsHelper::FIELD_CLASS
   form_id = "variant-#{variant.id}"
   mark = ->(name) { origin_mark(variant, name) }
-  heading = ->(label, name) { tag.div(safe_join([ label, mark.call(name) ].compact, " "), class: "flex flex-wrap items-center gap-x-2 gap-y-1") }
+  heading = ->(label, name) { tag.div(safe_join([ label, mark.call(name) ].compact, " "), class: "mb-1 flex flex-wrap items-center gap-x-2 gap-y-1") }
   label = ->(text, id) { tag.label(text, for: id, class: "field-label") }
   supplier_options = variant.supplier_variant&.options.to_h
 %>
@@ -58,7 +58,7 @@
           <% if variant.manual_shipping? %>
             <%# From 1000 USD on the price rules name no shipping: a person enters it, and the cost is the purchase price plus it. %>
             <div>
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-1"><label for="<%= form_id %>-shipping" class="field-label">Shipping EUR</label> <%= mark.call("manual_shipping_cost_eur") %></div>
+              <div class="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1"><label for="<%= form_id %>-shipping" class="field-label">Shipping EUR</label> <%= mark.call("manual_shipping_cost_eur") %></div>
               <%= text_field_tag "variant[manual_shipping_cost_eur]", (variant.manual_shipping_cost_eur && number_with_precision(variant.manual_shipping_cost_eur, precision: 2)), form: form_id, id: "#{form_id}-shipping", class: "#{field} text-right tabular-nums", inputmode: "decimal" %>
             </div>
           <% end %>

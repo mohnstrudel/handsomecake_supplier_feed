@@ -15,7 +15,7 @@
   <% end %>
 </div>
 
-<p class="mt-4 rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700" id="owners">
+<p class="mt-4 card px-4 py-3 text-sm text-ink" id="owners">
   <% if @owners.zero? %>
     No administrator is an owner yet: the owner switches are read-only here and are changed in Heroku, until one is marked on the app
     (<span class="font-mono">heroku run bin/rails admin:owner EMAIL=&lt;address&gt;</span>).
@@ -27,42 +27,42 @@
 </p>
 
 <% if @takeover.positive? && current_admin.owner? %>
-  <p class="mt-4 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800" id="takeover">
+  <p class="mt-4 note note-info" id="takeover">
     Heroku holds <%= pluralize(@takeover, "value") %> this page could take over without changing what is in effect:
     <%= link_to "take them over", takeover_admin_settings_path, class: "underline" %>.
   </p>
 <% end %>
 <% if @overridden.any? %>
-  <div class="mt-4 rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700" id="overridden">
+  <div class="mt-4 card px-4 py-3 text-sm text-ink" id="overridden">
     A value saved here overrides these config vars, which may be removed (it restarts the dynos, which also applies what waits for a restart):
     <pre class="mt-1 overflow-x-auto rounded bg-zinc-50 px-2 py-1 font-mono text-xs">heroku config:unset <%= @overridden.map(&:key).join(" ") %></pre>
   </div>
 <% end %>
 
 <% if @boot_state == :unreadable %>
-  <p class="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+  <p class="mt-4 note note-error">
     This process could not read the settings table when it started: the process settings come from Heroku, else their default.
   </p>
 <% end %>
 <% if @invalid.any? %>
-  <p class="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" id="invalid">
+  <p class="mt-4 note note-error" id="invalid">
     No longer accepted, so their default holds: <%= @invalid.map(&:key).join(", ") %>.
   </p>
 <% end %>
 <% if @refused.any? %>
-  <p class="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800" id="refused">
+  <p class="mt-4 note note-review" id="refused">
     Heroku holds values this page would not accept, each read as before: <%= @refused.map(&:key).join(", ") %>.
   </p>
 <% end %>
 <% if @waiting.any? %>
-  <p class="mt-4 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800">
+  <p class="mt-4 note note-info">
     Saved and waiting for the next restart of the process: <%= @waiting.map(&:key).join(", ") %>.
   </p>
 <% end %>
 
 <% if @owner_changes.any? %>
   <section class="mt-4" id="owner-changes">
-    <h2 class="text-sm font-semibold text-zinc-900">Changes of owner switches</h2>
+    <h2 class="card-title p-0">Changes of owner switches</h2>
     <ul class="mt-1 space-y-0.5 text-sm text-zinc-700">
       <% @owner_changes.each do |change| %>
         <li>
@@ -80,7 +80,7 @@
     <%= form.search_field :q, value: @query, placeholder: "Key, name or description", class: "#{field} mt-1 block w-72" %>
   </label>
   <%= form.submit "Search", name: nil, class: "btn btn-primary" %>
-  <% if @query %><%= link_to "Reset", admin_settings_path, class: "px-2 py-1.5 text-sm text-zinc-500 underline" %><% end %>
+  <% if @query %><%= link_to "Reset", admin_settings_path, class: "btn btn-ghost" %><% end %>
 <% end %>
 
 <% if @groups.empty? %>
@@ -89,13 +89,13 @@
 
 <% @groups.each do |group, title, entries| %>
   <section class="mt-6" id="group-<%= group %>">
-    <h2 class="text-sm font-semibold text-zinc-900"><%= title %></h2>
+    <h2 class="card-title p-0"><%= title %></h2>
     <% if group == :heroku %>
       <p class="mt-1 text-xs text-zinc-500">These stay in Heroku: a secret, or what is needed before the database can be read. The page shows whether they are set.</p>
     <% end %>
     <div class="mt-2 overflow-x-auto card">
       <table class="min-w-full text-sm">
-        <thead class="border-b border-zinc-200 bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
+        <thead class="border-b border-ink text-left label-text">
           <tr>
             <th class="px-3 py-2 font-medium">Setting</th>
             <th class="px-3 py-2 font-medium">Value</th>

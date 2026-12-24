@@ -12,8 +12,8 @@
   <p class="px-4 text-sm text-muted">These products are “No longer listed” too, but need you.</p>
   <div class="divide-y divide-line px-4 pb-2 text-sm text-ink">
     <% lists.each do |key, title, what, variants| %>
-      <details class="py-3" data-beside="<%= key %>">
-        <summary class="cursor-pointer font-semibold"><%= title %>: <span class="tabular-nums"><%= pluralize(number_with_delimiter(variants.size), "variant") %></span></summary>
+      <details class="disclosure py-1.5" data-beside="<%= key %>">
+        <summary><%= icon "chevron-right" %><%= title %>: <span class="tabular-nums"><%= pluralize(number_with_delimiter(variants.size), "variant") %></span></summary>
         <p class="mt-2 max-w-3xl"><%= what %></p>
         <ul class="mt-2 list-disc space-y-0.5 pl-5">
           <% variants.first(listed).each do |variant| %><li class="break-words"><%= inventory_product_link(variant.product_id, variant.title) %><% if variant.option_values %>, <%= variant.option_values %><% end %><% if variant.sku %> <span class="font-mono text-xs text-muted"><%= variant.sku %></span><% end %></li><% end %>

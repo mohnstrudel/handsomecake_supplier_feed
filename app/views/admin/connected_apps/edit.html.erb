@@ -1,5 +1,5 @@
 <% content_for :title, "Edit #{@app.name}" %>
-<h1 class="page-title">Edit <%= @app.name %></h1>
+<h1 class="<%= page_title_class("Edit #{@app.name}") %>">Edit <%= @app.name %></h1>
 <p class="mt-1 max-w-2xl text-sm text-zinc-600">Client ID and secret stay as they are. To replace them, remove the app and register it again.</p>
 <div class="mt-4 max-w-2xl card p-6">
   <%= render "form", app: @app %>

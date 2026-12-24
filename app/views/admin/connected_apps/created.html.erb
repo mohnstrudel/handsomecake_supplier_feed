@@ -1,9 +1,9 @@
 <% content_for :title, "#{@app.name} registered" %>
-<h1 class="page-title"><%= @app.name %> is registered</h1>
+<h1 class="<%= page_title_class("#{@app.name} is registered") %>"><%= @app.name %> is registered</h1>
 
 <div class="mt-4 max-w-2xl card p-6">
   <% if @client_secret %>
-    <p class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+    <p class="note note-review">
       Copy the client secret now. Only its digest is stored, so it cannot be shown again.
     </p>
   <% end %>

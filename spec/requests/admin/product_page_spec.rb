@@ -145,8 +145,8 @@ RSpec.describe "Admin product page", type: :request do
         expect(gallery.css("[src='#{address}']")).to be_empty
       end
       # The one address of another image on the page: "Open at the supplier" of the one waiting for a person.
-      expect(gallery.css("a").map { |link| [ link.text.squish, link["href"] ] }).to eq([ [ "Open at the supplier ↗", undecided.product_image.original_url ] ])
-      expect(panels[2].at_css(".gallery-quiet").text.squish).to eq("Not shown Open at the supplier ↗")
+      expect(gallery.css("a").map { |link| [ link.text.squish, link["href"] ] }).to eq([ [ "Open at the supplier", undecided.product_image.original_url ] ])
+      expect(panels[2].at_css(".gallery-quiet").text.squish).to eq("Not shown Open at the supplier")
       expect(panels[3].at_css(".gallery-quiet").text.squish).to eq("Not shown")
 
       # The panel's picture, the strip's small one, the large view's original; only the first picture loads at once.
@@ -230,7 +230,7 @@ RSpec.describe "Admin product page", type: :request do
       get tab(product)
 
       tabs = page.css("#descriptions [role='tab']")
-      expect(tabs.map { |button| button.text.squish }).to eq([ "EN English AI-generated", "DE German Locked", "FR French Locked" ])
+      expect(tabs.map { |button| button.text.squish }).to eq([ "EN English Model", "DE German Person", "FR French Person" ])
       # Panels without script, tab panels once tabs_controller.js connects (it names them by their tabs).
       panels = page.css("#descriptions [data-tabs-target~='panel']")
       expect(panels.map { |panel| panel.at_css("h3").text }).to eq(%w[English German French])
@@ -238,7 +238,7 @@ RSpec.describe "Admin product page", type: :request do
       expect(page.css("[role='tabpanel']")).to be_empty
       # One lock for both translations, with its "Unlock" on each of the two panels.
       expect(page.css("#descriptions form[action*='unlock']").map { |form| form["action"] }).to eq([ unlock_admin_product_preparation_path(product, field: "translations") ] * 2)
-      expect(panels.drop(1).map { |panel| panel.at_css(".origin").parent.text.squish }).to eq([ "German Locked Unlock", "French Locked Unlock" ])
+      expect(panels.drop(1).map { |panel| panel.at_css(".origin").parent.text.squish }).to eq([ "German Person Unlock", "French Person Unlock" ])
       expect(page.at_css("#descriptions input[type='submit'][form='prepared-form']")["value"]).to eq("Save & prepare again")
       expect(page.css("#descriptions textarea").map { |area| area.parent["class"] }.uniq).to eq([ "field-grow" ])
     end

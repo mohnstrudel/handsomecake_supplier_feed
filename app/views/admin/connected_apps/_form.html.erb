@@ -1,7 +1,7 @@
 <% field = "field mt-1 block w-full" %>
 
 <% if app.errors.any? %>
-  <div class="mb-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+  <div class="mb-4 note note-error">
     <ul class="list-disc pl-4"><% app.errors.full_messages.each do |message| %><li><%= message %></li><% end %></ul>
   </div>
 <% end %>
@@ -38,6 +38,6 @@
   <% end %>
   <div class="flex items-center gap-3">
     <%= form.submit app.persisted? ? "Save" : "Register app", class: "btn btn-primary" %>
-    <%= link_to "Cancel", admin_connected_apps_path, class: "text-sm text-zinc-500 underline" %>
+    <%= link_to "Cancel", admin_connected_apps_path, class: "btn btn-ghost" %>
   </div>
 <% end %>

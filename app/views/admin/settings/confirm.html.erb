@@ -8,8 +8,8 @@
   errors = (@refusal.presence || proposal.errors)
 %>
 
-<div class="mb-3 text-sm"><%= link_to "← Back to #{proposal.key}", admin_setting_path(proposal.key), class: "text-zinc-500 underline" %></div>
-<h1 class="page-title"><%= proposal.clear ? "Clear" : "Change" %> the owner switch <span class="font-mono"><%= proposal.key %></span></h1>
+<%= back_link "Back to #{proposal.key}", admin_setting_path(proposal.key) %>
+<h1 class="page-title page-title-long"><%= proposal.clear ? "Clear" : "Change" %> the owner switch <span class="font-mono"><%= proposal.key %></span></h1>
 
 <section class="mt-4 <%= card %>" id="proposal">
   <h2 class="<%= heading %>">What would change</h2>
@@ -29,9 +29,9 @@
     <% if proposal.list? && !proposal.personal? && (proposal.added.any? || proposal.removed.any?) %>
       <dt class="text-zinc-500">Entries</dt>
       <dd id="entries">
-        <% proposal.added.each do |entry| %><div class="text-emerald-800">added: <span class="font-mono"><%= entry %></span><% if proposal.key == "OAUTH_REDIRECT_HOSTS" %>: an app an administrator registers may then send authorization codes to https://<%= entry %>/…<% end %></div><% end %>
-        <% proposal.removed.each do |entry| %><div class="text-rose-800">removed: <span class="font-mono"><%= entry %></span></div><% end %>
-        <% if proposal.apps_losing.positive? %><div class="text-amber-800"><%= pluralize(proposal.apps_losing, "connected app") %> redirect to a host that is removed: they can no longer be authorized.</div><% end %>
+        <% proposal.added.each do |entry| %><div class="text-success-ink">added: <span class="font-mono"><%= entry %></span><% if proposal.key == "OAUTH_REDIRECT_HOSTS" %>: an app an administrator registers may then send authorization codes to https://<%= entry %>/…<% end %></div><% end %>
+        <% proposal.removed.each do |entry| %><div class="text-error-ink">removed: <span class="font-mono"><%= entry %></span></div><% end %>
+        <% if proposal.apps_losing.positive? %><div class="text-review-ink"><%= pluralize(proposal.apps_losing, "connected app") %> redirect to a host that is removed: they can no longer be authorized.</div><% end %>
       </dd>
     <% end %>
     <% if proposal.effect %>
@@ -50,7 +50,7 @@
 
   <div class="border-t border-zinc-200 px-4 py-3">
     <% if errors.any? %>
-      <p class="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert" id="refusal">Not possible: <%= errors.join("; ") %>.</p>
+      <p class="note note-error" role="alert" id="refusal">Not possible: <%= errors.join("; ") %>.</p>
     <% else %>
       <%= form_with url: confirm_admin_setting_path(proposal.key), method: :post, class: "flex flex-wrap items-end gap-3", id: "confirm-form" do %>
         <% if proposal.clear %>

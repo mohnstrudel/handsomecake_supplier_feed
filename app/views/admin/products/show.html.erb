@@ -129,7 +129,7 @@
         ]
       %>
       <table class="min-w-full text-sm">
-        <thead class="text-left text-xs uppercase tracking-wide text-muted">
+        <thead class="text-left label-text">
           <tr><th class="px-4 py-2 font-medium">Attribute</th><th class="px-2 py-2 font-medium">Normalised value</th><th class="px-4 py-2 font-medium">Original source value</th></tr>
         </thead>
         <tbody class="divide-y divide-line border-t border-line">
@@ -149,7 +149,7 @@
     <h2 class="card-title">Variants and prices</h2>
     <div class="overflow-x-auto">
       <table class="min-w-full text-sm">
-        <thead class="text-left text-xs uppercase tracking-wide text-muted">
+        <thead class="text-left label-text">
           <tr>
             <th class="px-4 py-2 font-medium">Variant</th><th class="px-2 py-2 font-medium">Scale</th>
             <th class="px-2 py-2 text-right font-medium">Full price</th><th class="px-2 py-2 text-right font-medium">Deposit</th>
@@ -200,10 +200,10 @@
       <% end %>
       <% { "Payment options" => product.source_values["payment_options"], "Payment plan text" => product.source_values["payment_plan"] }.each do |label, values| %>
         <% next if values.blank? %>
-        <div><h3 class="text-xs font-semibold uppercase tracking-wide text-muted"><%= label %></h3><ul class="mt-1 list-inside list-disc text-ink"><% Array(values).each do |value| %><li><%= value %></li><% end %></ul></div>
+        <div><h3 class="label-text"><%= label %></h3><ul class="mt-1 list-inside list-disc text-ink"><% Array(values).each do |value| %><li><%= value %></li><% end %></ul></div>
       <% end %>
       <% if product.source_values["variant_options"].present? %>
-        <div><h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Variant options</h3>
+        <div><h3 class="label-text">Variant options</h3>
           <ul class="mt-1 text-ink"><% product.source_values["variant_options"].each do |label, values| %><li><span class="text-muted"><%= label %>:</span> <%= Array(values).join(" / ") %></li><% end %></ul></div>
       <% end %>
       <% trail = { "Breadcrumbs" => product.source_values["breadcrumbs"], "Categories" => product.source_values["categories"] }.compact_blank %>
@@ -212,7 +212,7 @@
           <summary><%= icon "chevron-right" %>Breadcrumbs and categories</summary>
           <div class="mt-2 space-y-4">
             <% trail.each do |label, values| %>
-              <div><h3 class="text-xs font-semibold uppercase tracking-wide text-muted"><%= label %></h3><ul class="mt-1 list-inside list-disc text-ink"><% Array(values).each do |value| %><li><%= value %></li><% end %></ul></div>
+              <div><h3 class="label-text"><%= label %></h3><ul class="mt-1 list-inside list-disc text-ink"><% Array(values).each do |value| %><li><%= value %></li><% end %></ul></div>
             <% end %>
           </div>
         </details>

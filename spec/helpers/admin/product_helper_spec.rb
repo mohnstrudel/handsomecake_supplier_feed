@@ -195,17 +195,33 @@ RSpec.describe Admin::ProductHelper, type: :helper do
     end
   end
 
+  describe "OpenPoints" do
+    def points(**own) = described_class::OpenPoints.new(**{ excluded: [], to_settle: [], findings: [], errors: [], accepted: [], notes: [] }.merge(own))
+
+    it "waits for a person where something is to settle, found or failed, and not for a note, an accepted point or an excluded product" do
+      %i[to_settle findings errors].each { |group| expect(points(group => [ "x" ])).to be_waiting }
+      expect(points).not_to be_waiting
+      expect(points(accepted: [ "x" ], notes: [ "x" ])).not_to be_waiting
+      expect(points(excluded: [ "x" ], to_settle: [ "x" ])).not_to be_waiting
+    end
+  end
+
   describe "#origin_mark" do
+    it "has a word and an icon for every origin a prepared field can have" do
+      expect(described_class::ORIGIN_MARKS.keys).to match_array(PreparedFields::ORIGINS)
+      expect(described_class::ORIGIN_MARKS.values.map(&:first) - Admin::IconHelper::ICONS.keys).to be_empty
+    end
+
     let(:record) { prepared }
 
     def mark(field, **options) = html(helper.origin_mark(record, field, **options))
 
-    it "stars a value the model set, and says so to a screen reader" do
+    it "marks a value the model set with the star and the word" do
       record.prepare("model", character: "Messmer")
 
       expect(mark("character").at_css(".origin-ai svg")).to be_present
-      expect(mark("character").text.squish).to eq("AI-generated")
-      expect(mark("character").at_css(".sr-only").text).to eq("AI-generated")
+      expect(mark("character").text.squish).to eq("Model")
+      expect(mark("character").at_css(".origin")["title"]).to eq("Written or recognised by a model")
     end
 
     it "gives a title built by rule no star, also where the model named the character it is built from" do
@@ -213,10 +229,12 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       record.prepare("derived", title: "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
       record.prepare("supplier", studio: "Dragon Studio")
 
-      expect(mark("title").css("svg")).to be_empty
-      expect(mark("title").text.squish).to eq("derived")
-      expect(mark("studio").css("svg")).to be_empty
-      expect(mark("studio").text.squish).to eq("supplier")
+      expect(mark("title").css(".origin-ai")).to be_empty
+      expect(mark("title").text.squish).to eq("Rule")
+      expect(mark("studio").css(".origin-ai")).to be_empty
+      expect(mark("studio").text.squish).to eq("Supplier")
+      star = html(helper.icon("sparkles")).at_css("svg").inner_html
+      expect([ mark("title"), mark("studio") ].map { |own| own.at_css("svg").inner_html }).not_to include(star)
       expect(helper.origin_mark(record, "theme")).to be_nil
     end
 
@@ -227,7 +245,7 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       locked = mark("character", unlock: unlock)
 
       expect(locked.at_css(".origin-locked svg")).to be_present
-      expect(locked.at_css(".origin-locked").text.squish).to eq("Locked")
+      expect(locked.at_css(".origin-locked").text.squish).to eq("Person")
       expect(locked.at_css(".origin-locked")["title"]).to eq("You changed this value. No later run and no model overwrites it.")
       expect(locked.css(".origin-ai")).to be_empty
       form = locked.at_css("form")
@@ -236,8 +254,9 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       expect(mark("character").css("form")).to be_empty
 
       record.unlock("character")
-      expect(mark("character").css("svg, form")).to be_empty
-      expect(mark("character").text.squish).to eq("manual")
+      expect(mark("character").css("form, .origin-locked, .origin-ai")).to be_empty
+      expect(mark("character").at_css(".origin")["title"]).to eq("Set by a person")
+      expect(mark("character").text.squish).to eq("Person")
       record.prepare("model", character: "Messmer")
       expect(mark("character").at_css(".origin-ai")).to be_present
     end

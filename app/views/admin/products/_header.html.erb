@@ -17,7 +17,7 @@
 <div class="mt-5 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
   <div class="min-w-0 grow basis-80">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <h1 class="page-title"><%= name.text %></h1>
+      <h1 class="<%= page_title_class(name.text) %>"><%= name.text %></h1>
       <% if name.kind == :shop_title %>
         <span class="pill">shop title</span>
       <% elsif name.kind == :supplier_title %>

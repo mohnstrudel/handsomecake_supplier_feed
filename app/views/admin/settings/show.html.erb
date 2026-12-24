@@ -5,7 +5,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <h1 class="page-title font-mono"><%= @entry.key %></h1>
+    <h1 class="page-title page-title-long font-mono"><%= @entry.key %></h1>
     <p class="mt-1 text-sm text-zinc-600"><%= @entry.label %> · <%= FeedSettings::Registry::GROUPS.fetch(@entry.group) %></p>
     <div class="mt-1"><%= render "admin/settings/marks", entry: @entry %></div>
   </div>
@@ -44,9 +44,9 @@
 
 <% if @entry.movable? %>
   <section class="mt-4 card p-4" id="change">
-    <h2 class="text-sm font-semibold text-zinc-900">Change it</h2>
+    <h2 class="card-title p-0">Change it</h2>
     <% if @refusal.present? %>
-      <div class="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert" id="refusal">
+      <div class="mt-2 note note-error" role="alert" id="refusal">
         Not saved: <%= @refusal.join("; ") %>.
       </div>
     <% end %>
@@ -82,18 +82,18 @@
       <% end %>
     <% end %>
     <% if @entry.definition.production_only && !Rails.env.production? %>
-      <p class="mt-2 text-xs text-amber-800">Saved in production only: never in a development environment.</p>
+      <p class="mt-2 text-xs text-review-ink">Saved in production only: never in a development environment.</p>
     <% end %>
   </section>
 
   <section class="mt-4" id="history">
-    <h2 class="text-sm font-semibold text-zinc-900">History</h2>
+    <h2 class="card-title p-0">History</h2>
     <% if @history.empty? %>
       <p class="mt-1 text-sm text-zinc-500">Never changed on this page.</p>
     <% else %>
       <div class="mt-2 overflow-x-auto card">
         <table class="min-w-full text-sm">
-          <thead class="border-b border-zinc-200 bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
+          <thead class="border-b border-ink text-left label-text">
             <tr><th class="px-3 py-2 font-medium">When</th><th class="px-3 py-2 font-medium">What</th><th class="px-3 py-2 font-medium">Before</th><th class="px-3 py-2 font-medium">After</th><th class="px-3 py-2 font-medium">Who</th></tr>
           </thead>
           <tbody class="divide-y divide-zinc-100">

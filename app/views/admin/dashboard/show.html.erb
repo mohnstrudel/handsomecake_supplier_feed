@@ -1,6 +1,6 @@
 <% content_for :title, "Dashboard" %>
 
-<%# "Import by URL" stands here since the sidebar has no entry for it (#77). %>
+<%# "Import by URL" stands here since the rail has no entry for it (#77). %>
 <%= render layout: "admin/shared/page_header", locals: { title: "Dashboard", beside: business_day_pill } do %>
   <%= link_to new_admin_product_path, class: "btn btn-primary" do %><%= icon "plus" %>Import by URL<% end %>
 <% end %>

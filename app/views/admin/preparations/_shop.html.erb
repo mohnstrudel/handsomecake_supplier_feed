@@ -193,7 +193,7 @@
       <%# What the action rests on: the latest push in sight, what it would send and the earlier ones folded. %>
       <% if latest %>
         <div class="px-4 py-4">
-          <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Pushes</h3>
+          <h3 class="label-text">Pushes</h3>
           <div class="mt-2 scroll-mt-4" id="latest-push"><%= render "admin/preparations/push", push: latest, notes: true, in_the_way: shop.in_the_way %></div>
           <% if latest.dry_run? && latest.steps.any? %>
             <details class="disclosure mt-2">
@@ -215,7 +215,7 @@
       <% end %>
 
       <div class="scroll-mt-4 px-4 py-4" id="shop-has">
-        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">
+        <h3 class="label-text">
           What the shop has<% if reading %> <span class="font-normal normal-case tracking-normal">(read <%= timestamp(reading.created_at) %> for <%= reading.started_by %>)</span><% end %>
         </h3>
         <% if reading.nil? %>
@@ -226,7 +226,7 @@
           <%# One table, laid out as a table from 40rem and stacked below it: a product, what it was found by, its SKU, what was decided and the two buttons under one another, so that no button is off the screen. Its roles are written out, because a table laid out as blocks loses them. %>
           <div class="mt-1 sm:overflow-x-auto">
             <table role="table" class="min-w-full text-sm max-sm:block">
-              <thead role="rowgroup" class="text-left text-xs uppercase tracking-wide text-muted max-sm:sr-only">
+              <thead role="rowgroup" class="text-left label-text max-sm:sr-only">
                 <tr role="row"><th role="columnheader" scope="col" class="py-1.5 pr-2 font-medium">Product of the shop</th><th role="columnheader" scope="col" class="px-2 py-1.5 font-medium">Found by</th><th role="columnheader" scope="col" class="px-2 py-1.5 font-medium">SKU</th><th role="columnheader" scope="col" class="px-2 py-1.5 font-medium">Decided</th><th role="columnheader" scope="col" class="py-1.5 pl-2"><span class="sr-only">Decide</span></th></tr>
               </thead>
               <tbody role="rowgroup" class="divide-y divide-line max-sm:block">
@@ -270,7 +270,7 @@
 
       <% if shop.other_statues.any? %>
         <div class="px-4 py-4">
-          <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Said to be other statues</h3>
+          <h3 class="label-text">Said to be other statues</h3>
           <ul class="mt-1 space-y-1">
             <% shop.other_statues.each do |other| %>
               <li class="flex flex-wrap items-center gap-2">

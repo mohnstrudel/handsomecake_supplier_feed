@@ -2,11 +2,11 @@
 <% points = open_points(prepared, steps) %>
 <% if points.any? %>
   <section class="card scroll-mt-4 p-4" id="open-points">
-    <h2 class="text-xl font-bold text-ink">What was found</h2>
+    <h2 class="<%= tape_title(points.waiting?, inside: true) %>">What was found</h2>
     <% groups = [ [ "Excluded", points.excluded, :bad ], [ "To settle", points.to_settle, :warn ], [ "AI findings", points.findings, :ai ] ] %>
     <% groups.each do |title, entries, tone| %>
       <% next if entries.empty? %>
-      <h3 class="mt-4 text-xs font-semibold uppercase tracking-wide text-muted"><%= title %></h3>
+      <h3 class="mt-4 label-text"><%= title %></h3>
       <ul class="mt-1 divide-y divide-line text-sm">
         <% entries.each do |point| %>
           <li class="flex flex-wrap items-start gap-3 py-2.5" data-point="<%= point.code %>">
@@ -32,7 +32,7 @@
       </ul>
     <% end %>
     <% if points.errors.any? %>
-      <h3 class="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">Technical errors</h3>
+      <h3 class="mt-4 label-text">Technical errors</h3>
       <ul class="mt-1 divide-y divide-line text-sm">
         <% points.errors.each do |step| %>
           <li class="flex flex-wrap items-start gap-3 py-2.5">

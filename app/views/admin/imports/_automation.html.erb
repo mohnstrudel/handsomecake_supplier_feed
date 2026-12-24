@@ -80,7 +80,7 @@
     <% outcomes.each do |filter, text| %>
       <%= link_to admin_imports_path(state: "ready", shop: filter), aria: { current: ("true" if @list.shop == filter) },
             class: "rounded-control border border-line px-3 py-2 hover:border-line-strong aria-[current=true]:ring-2 aria-[current=true]:ring-primary" do %>
-        <div class="text-xs font-semibold uppercase tracking-wide text-muted"><%= text %></div>
+        <div class="label-text"><%= text %></div>
         <div class="mt-0.5 text-lg font-bold tabular-nums text-ink"><%= dry_runs[filter] %></div>
       <% end %>
     <% end %>

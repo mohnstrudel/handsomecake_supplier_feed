@@ -8,8 +8,8 @@
     <% else %>
       <p class="max-w-3xl">Shopify finds the columns of a file by their names. So that they are spelled as in your shop, paste the first line of an export of yours once.</p>
     <% end %>
-    <%= tag.details open: header.nil? do %>
-      <summary class="cursor-pointer font-semibold"><%= header ? "Paste another line" : "Paste the first line" %></summary>
+    <%= tag.details class: "disclosure", open: header.nil? do %>
+      <summary><%= icon "chevron-right" %><%= header ? "Paste another line" : "Paste the first line" %></summary>
       <ol class="mt-2 max-w-3xl list-decimal space-y-1 pl-5">
         <li>In Shopify, open Products › Inventory, click “Export”, choose “All states” and “All variants”.</li>
         <li>Open the file and copy its first line, the one with the names of the columns. In Excel or Numbers, copy the first row, and do not save the file there.</li>
