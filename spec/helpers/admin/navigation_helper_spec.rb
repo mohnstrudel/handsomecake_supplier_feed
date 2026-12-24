@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The entries of the sidebar and the one a page marks (#77, PR 1).
+# The entries of the rail and the one a page marks (#77, PR 1), and the bar of a narrow screen (#111).
 RSpec.describe Admin::NavigationHelper, type: :helper do
   before { helper.extend(Admin::IconHelper) }
 
@@ -8,9 +8,8 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
   def link(html) = Nokogiri::HTML5.fragment(html).at_css("a")
 
   describe "the entries" do
-    it "are five, in their order, with a line above the last" do
+    it "are five, in their order" do
       expect(helper.navigation_entries.map(&:label)).to eq([ "Dashboard", "Products", "Synchronisation", "Connected apps", "Settings" ])
-      expect(helper.navigation_entries.select(&:divider).map(&:label)).to eq([ "Settings" ])
     end
 
     it "have the three views of the products and the three of the synchronisation under them" do
@@ -90,34 +89,48 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
     end
   end
 
-  describe "#navigation_open?" do
-    let(:products) { described_class::ENTRIES.find { |entry| entry.label == "Products" } }
-    let(:synchronisation) { described_class::ENTRIES.find { |entry| entry.label == "Synchronisation" } }
+  describe "the bar of a narrow screen" do
+    def bar(page) = helper.navigation_bar.map { |item| link(helper.navigation_bar_link(item, page && helper.marked_entry(*page))) }
 
-    it "shows the views of an entry on its own pages and on theirs" do
-      expect(helper.navigation_open?(products, helper.marked_entry("products", "show"))).to be(true)
-      expect(helper.navigation_open?(products, helper.marked_entry("imports", "index"))).to be(true)
-      expect(helper.navigation_open?(products, helper.marked_entry("sync_runs", "index"))).to be(false)
-      expect(helper.navigation_open?(synchronisation, helper.marked_entry("import_runs", "index"))).to be(true)
-      expect(helper.navigation_open?(synchronisation, helper.marked_entry("dashboard", "show"))).to be(false)
-      expect(helper.navigation_open?(synchronisation, nil)).to be(false)
+    it "has four pages, each with an icon the helper draws and its address" do
+      expect(bar(nil).map { |item| [ item.text, item["href"], item["class"], item.css("svg[aria-hidden='true']").size ] }).to eq(
+        [ [ "Dashboard", "/admin", "phonebar-item", 1 ], [ "Products", "/admin/imports", "phonebar-item", 1 ],
+          [ "Runs", "/admin/sync_runs", "phonebar-item", 1 ], [ "Purchases", "/admin/storemate_uploads", "phonebar-item", 1 ] ]
+      )
+      expect(bar(nil).map { |item| item["aria-current"] }).to eq([ nil ] * 4)
     end
 
-    it "is never open for an entry without views" do
-      settings = described_class::ENTRIES.last
+    it "names entries of the rail only, each at most once" do
+      named = described_class::BAR.flat_map(&:entries)
 
-      expect(helper.navigation_open?(settings, settings)).to be(false)
+      expect(named - described_class::ALL.map(&:label)).to be_empty
+      expect(named).to eq(named.uniq)
     end
+
+    it "says page on the page it leads to, true on the others it stands for, and nothing on the rest" do
+      marks = ->(*page) { bar(page).map { |item| item["aria-current"] } }
+
+      expect(marks.call("dashboard", "show")).to eq([ "page", nil, nil, nil ])
+      expect(marks.call("imports", "index")).to eq([ nil, "page", nil, nil ])
+      expect(marks.call("shop_inventory", "show")).to eq([ nil, "true", nil, nil ])
+      expect(marks.call("import_runs", "index")).to eq([ nil, nil, "true", nil ])
+      expect(marks.call("storemate_uploads", "index")).to eq([ nil, nil, nil, "page" ])
+      expect(marks.call("settings", "index")).to eq([ nil ] * 4)
+    end
+  end
+
+  it "has a sample for each ground a person chooses among" do
+    expect(described_class::GROUND_SAMPLES.keys).to eq(AdminUser::GROUNDS)
   end
 
   describe "#navigation_link" do
     let(:products) { described_class::ENTRIES.find { |entry| entry.label == "Products" } }
     let(:shop_import) { products.children.first }
 
-    it "draws an entry with its icon, its name and the name the rail shows" do
+    it "draws an entry with its icon and its name" do
       entry = link(helper.navigation_link(products, nil))
 
-      expect(entry.to_h).to include("href" => "/admin/imports", "class" => "nav-item", "data-tip" => "Products", "data-action" => "sidebar#close")
+      expect(entry.to_h).to include("href" => "/admin/imports", "class" => "nav-item", "data-action" => "sidebar#close")
       expect(entry.to_h.keys).not_to include("aria-current", "data-open")
       expect(entry.text).to eq("Products")
       expect(entry.css("svg").size).to eq(1)
@@ -137,12 +150,11 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
       expect(entry["aria-current"]).to be_nil
     end
 
-    it "draws a view under an entry without an icon and without a name for the rail" do
+    it "draws a view under an entry without an icon" do
       view = link(helper.navigation_link(shop_import, nil, child: true))
 
       expect(view["class"]).to eq("nav-item nav-item-child")
       expect(view.css("svg")).to be_empty
-      expect(view.to_h.keys).not_to include("data-tip")
       expect(view.text).to eq("Shop import")
     end
   end

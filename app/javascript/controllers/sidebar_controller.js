@@ -1,17 +1,13 @@
 import { Controller } from "@hotwired/stimulus"
 
-// The sidebar of the admin interface (app/views/admin/shared/_sidebar.html.erb)
-// in its two states, each an attribute of <html> that the stylesheet reads
-// (the variants `rail` and `drawer` of components/frame.css):
+// The drawer of the admin interface (app/views/admin/shared/_sidebar.html.erb):
+// below 1024 px the rail lies over the page while <html> carries
+// data-drawer="open", which the stylesheet reads (components/frame.css).
+// Wider, the rail is always there and nothing here acts.
 //
-//   data-sidebar="collapsed"  1024 px and wider: a rail of icons. The choice
-//                             is remembered in this browser.
-//   data-drawer="open"        below 1024 px: the sidebar lies over the page.
-//
-// Turbo replaces <body> and keeps <html>, so the rail holds from page to page
-// without a flicker. The controller sets attributes and moves the focus; it
-// builds no markup and sets no style.
-const STORE = "hsmc:sidebar"
+// Turbo replaces <body> and keeps <html>. The controller sets attributes and
+// moves the focus; it builds no markup, sets no style and remembers nothing
+// in the browser.
 const WIDE = "(min-width: 64rem)"
 
 // The page the drawer was opened on, and where the focus stood in it when
@@ -21,8 +17,6 @@ let openedOn = null
 let focusAt = -1
 
 export default class extends Controller {
-  static targets = ["collapse"]
-
   connect() {
     this.root = document.documentElement
     this.wide = window.matchMedia(WIDE)
@@ -34,16 +28,13 @@ export default class extends Controller {
     // visits a busy product's page every few seconds, and the drawer stays.
     if (this.isOpen && !this.wide.matches && openedOn === this.address) this.resume()
     else this.shut()
-    this.collapsed = this.remembered() === "collapsed"
   }
 
   disconnect() {
     this.wide.removeEventListener("change", this.widened)
   }
 
-  // --- the drawer
-
-  // A click anywhere in the document: the menu button of the top bar and the
+  // A click anywhere in the document: the button "Menu" of the bar and the
   // backdrop are outside the sidebar and name what they do.
   control(event) {
     const control = event.target instanceof Element && event.target.closest("[data-sidebar-control]")
@@ -105,7 +96,7 @@ export default class extends Controller {
   }
 
   // While the drawer is open nothing behind it can be reached: the page and
-  // the top bar are inert, and the menu button says that it is expanded.
+  // the bar are inert, and the menu button says that it is expanded.
   mark(open) {
     this.openers.forEach((opener) => opener.setAttribute("aria-expanded", String(open)))
     document.querySelectorAll("[data-sidebar-inert]").forEach((element) => {
@@ -129,40 +120,5 @@ export default class extends Controller {
 
   get openers() {
     return Array.from(document.querySelectorAll(`[aria-controls="${this.element.id}"]`))
-  }
-
-  // --- the rail
-
-  toggle() {
-    this.collapsed = !this.collapsed
-    this.remember(this.collapsed ? "collapsed" : "expanded")
-  }
-
-  get collapsed() {
-    return this.root.getAttribute("data-sidebar") === "collapsed"
-  }
-
-  set collapsed(value) {
-    if (value) this.root.setAttribute("data-sidebar", "collapsed")
-    else this.root.removeAttribute("data-sidebar")
-    if (this.hasCollapseTarget) this.collapseTarget.setAttribute("aria-pressed", String(value))
-  }
-
-  // The browser may refuse its storage (private mode, a full disk): the
-  // choice then holds until the page is loaded anew.
-  remembered() {
-    try {
-      return window.localStorage.getItem(STORE)
-    } catch {
-      return null
-    }
-  }
-
-  remember(value) {
-    try {
-      window.localStorage.setItem(STORE, value)
-    } catch {
-      // Nothing to do: see remembered().
-    }
   }
 }

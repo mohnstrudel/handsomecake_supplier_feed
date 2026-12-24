@@ -8,10 +8,10 @@
     <%= tag.span role: ("status" if live) do %><%= number_with_delimiter(pagination[:total]) %> results · page <%= pagination[:page] %> of <%= pagination[:pages] %><% end %>
     <span class="flex gap-2">
       <% if pagination[:page] > 1 %>
-        <%= link_to "← Previous", query_address(page: pagination[:page] - 1), class: "btn btn-secondary btn-sm", data: { turbo_action: "advance" } %>
+        <%= link_to safe_join([ icon("chevron-left"), "Previous" ]), query_address(page: pagination[:page] - 1), class: "btn btn-secondary btn-sm", data: { turbo_action: "advance" } %>
       <% end %>
       <% if pagination[:page] < pagination[:pages] %>
-        <%= link_to "Next →", query_address(page: pagination[:page] + 1), class: "btn btn-secondary btn-sm", data: { turbo_action: "advance" } %>
+        <%= link_to safe_join([ "Next", icon("chevron-right") ]), query_address(page: pagination[:page] + 1), class: "btn btn-secondary btn-sm", data: { turbo_action: "advance" } %>
       <% end %>
     </span>
   </nav>

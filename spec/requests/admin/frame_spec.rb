@@ -1,7 +1,7 @@
 require "rails_helper"
 
 # The frame of the admin interface (#77, PR 1; docs/design/README.md): every
-# page a signed-in administrator opens stands in the same sidebar, marks its
+# page a signed-in administrator opens stands beside the same rail, marks its
 # one entry there, has one <main> and one <h1>, and brings nothing the content
 # security policy would have to be loosened for. The sign-in page and the two
 # pages of the OAuth consent show the logo and nothing of the frame.
@@ -161,7 +161,7 @@ RSpec.describe "The frame of the admin interface", type: :request do
         expect(page.css("main").size).to eq(1), name
         # The skip link's target, which takes the focus without being a stop of the keyboard.
         expect(page.at_css("main").to_h).to include("id" => "main", "tabindex" => "-1"), name
-        expect(page.at_css("body").to_h).to include("data-controller" => "submit"), name
+        expect(page.at_css("body").to_h).to include("data-controller" => "submit", "data-ground" => "cream"), name
         expect(page.at_css("body")["data-action"].split).to eq(GUARD), name
         expect(page.css("h1").size).to eq(1), "#{name} has #{page.css('h1').size} h1"
         expect(page.css("main h1").size).to eq(1), "#{name}: the heading is the page's, inside main"
@@ -179,50 +179,53 @@ RSpec.describe "The frame of the admin interface", type: :request do
       end
     end
 
-    it "shows the views under an entry on its pages and on theirs, and nowhere else" do
-      shown = lambda do
-        sidebar.css("nav > ul > li").filter_map do |entry|
-          views = entry.at_css("ul")
-          entry.at_css("a").text if views && !views["class"].split.include?("hidden")
-        end
-      end
+    # The owner, #111: the rail is always the same, its views in sight on every page.
+    it "shows the views under every entry on every page, and has nothing that collapses" do
+      addresses.each do |name, address|
+        get address
+        views = sidebar.css("nav > ul > li").to_h { |entry| [ entry.at_css("a").text, entry.css("ul a").map(&:text) ] }
 
-      get admin_root_path
-      expect(shown.call).to be_empty
-      get admin_imports_path
-      expect(shown.call).to eq([ "Products" ])
-      get admin_products_path
-      expect(shown.call).to eq([ "Products" ])
-      get admin_shop_inventory_path
-      expect(shown.call).to eq([ "Products" ])
-      get admin_import_runs_path
-      expect(shown.call).to eq([ "Synchronisation" ])
-      get admin_settings_path
-      expect(shown.call).to be_empty
+        expect(views).to include("Products" => [ "Shop import", "Supplier catalog", "Shop inventory" ], "Synchronisation" => [ "Supplier syncs", "Scheduled runs", "Purchases" ]), name
+        expect(sidebar.css("nav [hidden], nav .hidden, [aria-pressed]:not([name='ground'])")).to be_empty, name
+        expect(response.body).not_to include("Collapse"), name
+      end
     end
 
-    it "has the button that opens the drawer, the one that collapses the sidebar and the one behind the drawer" do
+    # Below 1024 px: the four pages used most and the menu, at the foot of the screen.
+    it "has the bar of a narrow screen on every page, lit for the entry the page marks" do
+      lit = { "Dashboard" => "Dashboard", "Products" => "Products", "Shop import" => "Products", "Supplier catalog" => "Products", "Shop inventory" => "Products",
+              "Supplier syncs" => "Runs", "Scheduled runs" => "Runs", "Purchases" => "Purchases" }
+      addresses.each do |name, address|
+        get address
+        bar = page.at_css("body > nav.phonebar")
+
+        expect(bar["aria-label"]).to eq("Main pages"), name
+        expect(bar.css("a, button").map { |item| item.text.strip }).to eq(%w[Dashboard Products Runs Purchases Menu]), name
+        expect(bar.css("[aria-current]").map(&:text)).to eq([ lit[PAGES.fetch(name)] ].compact), name
+      end
+    end
+
+    it "has the button that opens the drawer and the one behind it that closes it" do
       get admin_root_path
 
-      menu = page.at_css("body > header button[aria-label='Open menu']")
-      expect(menu.to_h).to include("type" => "button", "aria-controls" => "sidebar", "aria-expanded" => "false")
+      menu = page.at_css("body > nav.phonebar button[aria-label='Open menu']")
+      expect(menu.to_h).to include("type" => "button", "aria-controls" => "sidebar", "aria-expanded" => "false", "data-sidebar-control" => "open")
       expect(page.at_css("##{menu['aria-controls']}")).to eq(sidebar)
-      expect(sidebar.at_css("button[data-sidebar-target='collapse']").to_h).to include("type" => "button", "aria-pressed" => "false")
-      expect(sidebar.at_css("button[data-sidebar-target='collapse']").text.strip).to eq("Collapse sidebar")
-      expect(page.at_css("button[aria-label='Close menu']")["type"]).to eq("button")
-      # What goes inert behind the open drawer: the top bar and the page, never the drawer itself.
-      expect(page.css("[data-sidebar-inert]").map(&:name)).to eq(%w[header div])
+      expect(page.at_css("button[aria-label='Close menu']").to_h).to include("type" => "button", "data-sidebar-control" => "close")
+      # What goes inert behind the open drawer: the bar and the page, never the drawer itself.
+      expect(page.css("[data-sidebar-inert]").map(&:name)).to eq(%w[nav div])
       expect(page.css("[data-sidebar-inert] aside, aside [data-sidebar-inert]")).to be_empty
       expect(page.at_css("[data-sidebar-inert] main#main")).to be_present
     end
 
-    it "shows who is signed in, with a form that signs out" do
+    it "shows who is signed in, with the choice of the ground and a form that signs out" do
       get admin_root_path
 
       profile = sidebar.at_css("details")
       expect(profile.at_css("summary").text.squish).to eq("AS anna.schmidt@example.com")
       expect(profile.at_css("summary .avatar").to_h).to include("aria-hidden" => "true")
-      form = profile.at_css("form")
+      expect(profile.css("form").map { |form| form["action"] }).to eq([ admin_ground_path, admin_logout_path ])
+      form = profile.css("form").last
       expect(form.to_h).to include("action" => admin_logout_path, "method" => "post")
       expect(form.at_css("input[name='_method']")["value"]).to eq("delete")
       expect(form.at_css("button").text.strip).to eq("Sign out")
@@ -236,7 +239,7 @@ RSpec.describe "The frame of the admin interface", type: :request do
       addresses.each do |name, address|
         get address
 
-        logos = page.css("aside#sidebar img, body > header img")
+        logos = page.css("aside#sidebar img")
         expect(logos.map { |logo| logo["src"] }.uniq).to contain_exactly(a_string_matching(%r{\A/assets/logo-\h+\.svg\z})), name
         expect(logos.map { |logo| logo["alt"] }.uniq).to eq([ "" ]), "#{name}: the drawing is decoration, the wordmark names the link"
         expect(page.css("[style]")).to be_empty, "#{name} carries a style attribute"
@@ -244,7 +247,9 @@ RSpec.describe "The frame of the admin interface", type: :request do
         expect(page.css("script").reject { |script| script["nonce"].present? || script["src"].to_s.start_with?("/assets/") }).to be_empty, "#{name} carries a script without a nonce"
         expect(page.css("script[src], link[rel='stylesheet'], link[rel='preload'], link[rel='modulepreload'], link[rel='icon']").map { |tag| host_of(tag["src"] || tag["href"]) }.compact)
           .to be_empty, "#{name} takes an asset from another host"
-        expect(page.at_css("link[rel='preload'][as='font']")["href"]).to match(%r{\A/assets/InterVariable-\h+\.woff2\z}), name
+        expect(page.css("link[rel='preload'][as='font']").map { |font| font["href"] }).to match(
+          %w[Barlow-Regular BarlowCondensed-SemiBold BarlowCondensed-Bold].map { |font| a_string_matching(%r{\A/assets/#{font}-\h+\.woff2\z}) }
+        ), name
         expect(page.at_css("meta[name='referrer']")["content"]).to eq("same-origin"), name
       end
     end
@@ -313,6 +318,8 @@ RSpec.describe "The frame of the admin interface", type: :request do
     def unframed
       expect(page.css("aside, nav, main ~ aside, details")).to be_empty
       expect(page.css("[aria-controls='sidebar'], [data-controller='sidebar']")).to be_empty
+      # On Cream, whoever chose what: nothing of a person is on these pages.
+      expect(page.css("[data-ground], [name='ground']")).to be_empty
       expect(page.css("form[action='#{admin_logout_path}']")).to be_empty
       expect(page.text).not_to include("Sign out")
       expect(page.css("h1").size).to eq(1)

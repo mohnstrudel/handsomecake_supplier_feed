@@ -3,14 +3,17 @@ module Admin
     include IconHelper
 
     # The tones of a badge and the class of each (app/assets/tailwind/components/base.css):
-    # a pastel area with dark text. `ai` is for what a model wrote or found.
+    # a pill in the tone's soft colour with dark text. `ai` is for what a
+    # model wrote or found, and nothing else; `accent`, petrol, for a word
+    # that is no state.
     TONES = {
       neutral: "badge-neutral",
       good: "badge-success",
       warn: "badge-review",
       bad: "badge-error",
       info: "badge-info",
-      ai: "badge-ai"
+      ai: "badge-ai",
+      accent: "badge-accent"
     }.freeze
 
     STATUS_TONES = {
@@ -91,15 +94,38 @@ module Admin
       specs.find { |label, _| labels.include?(label.to_s.downcase) }&.then { |label, value| "#{label}: #{value}" }
     end
 
+    # The class of a page's <h1>: a name up to LARGE_TITLE characters is set
+    # large, a longer one, as a supplier's title often is, smaller.
+    LARGE_TITLE = 28
+
+    def page_title_class(title) = title.to_s.length > LARGE_TITLE ? "page-title page-title-long" : "page-title"
+
+    # The class of a title that may carry the tape (docs/design/README.md,
+    # "Tape"): while something in its tile waits for a person, and never
+    # otherwise. inside: the tile has its room at the sides itself, so the
+    # title has none of its own.
+    def tape_title(waiting, inside: false)
+      return inside ? "card-title p-0" : "card-title" unless waiting
+
+      inside ? "card-title tape tape-inside" : "card-title tape"
+    end
+
+    # The way back to the list or page above, over a page's title.
+    def back_link(label, path)
+      tag.div(class: "mb-3") do
+        link_to safe_join([ icon("arrow-left"), label ]), path, class: "btn btn-secondary btn-sm"
+      end
+    end
+
     # A heading that sorts a list by its column: descending first, the other
     # way round on the second click. The order is a field of the form
     # outside the list as well, so the link loads the whole page.
     def sort_link(label, key)
       active = @sort == key
       direction = active && @direction == "desc" ? "asc" : "desc"
-      arrow = active ? (@direction == "asc" ? " ↑" : " ↓") : ""
-      link_to "#{label}#{arrow}", query_address(sort: key, direction: direction),
-              class: "rounded hover:text-ink #{active ? 'text-ink' : 'text-muted'}", data: { turbo_frame: "_top", turbo_action: "advance" }
+      arrow = icon(@direction == "asc" ? "arrow-up" : "arrow-down", class: "size-3.5") if active
+      link_to safe_join([ label, arrow ].compact), query_address(sort: key, direction: direction),
+              class: "inline-flex items-center gap-1 rounded hover:text-ink #{active ? 'text-ink' : 'text-muted'}", data: { turbo_frame: "_top", turbo_action: "advance" }
     end
 
     # The value of aria-sort for the heading of a column a list sorts by.

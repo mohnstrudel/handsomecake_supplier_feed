@@ -145,7 +145,10 @@ RSpec.describe Admin::UiHelper, type: :helper do
       active = Nokogiri::HTML5.fragment(helper.sort_link("Title", "title")).at_css("a")
       other = Nokogiri::HTML5.fragment(helper.sort_link("Full price", "price")).at_css("a")
 
-      expect(active.text).to eq("Title ↓")
+      expect([ active.text, other.text ]).to eq([ "Title", "Full price" ])
+      # The arrow is decoration: the heading's aria-sort says the order.
+      expect([ active, other ].map { |link| link.css("svg[aria-hidden='true']").size }).to eq([ 1, 0 ])
+      expect(active.at_css("svg").inner_html).to include(Admin::IconHelper::ICONS.fetch("arrow-down").to_s[/d="([^"]+)"/, 1])
       expect(Rack::Utils.parse_query(URI(active["href"]).query)).to eq("q" => "reze", "sort" => "title", "direction" => "asc")
       expect(Rack::Utils.parse_query(URI(other["href"]).query)).to eq("q" => "reze", "sort" => "price", "direction" => "desc")
       expect([ active, other ].map { |link| link["data-turbo-frame"] }).to eq(%w[_top _top])
@@ -153,6 +156,31 @@ RSpec.describe Admin::UiHelper, type: :helper do
       expect(other["class"].split).to include("text-muted")
       expect(active["class"] + other["class"]).not_to match(palette)
       expect([ helper.sort_state("title"), helper.sort_state("price") ]).to eq([ "descending", nil ])
+    end
+  end
+
+  # The parts every page is headed with (#111; docs/design/README.md, "Type" and "Tape").
+  describe "the titles" do
+    it "sets a page's name large, and a long one, as a supplier's title often is, smaller" do
+      expect(helper.page_title_class("Shop import")).to eq("page-title")
+      expect(helper.page_title_class("a" * 28)).to eq("page-title")
+      expect(helper.page_title_class("a" * 29)).to eq("page-title page-title-long")
+      expect(helper.page_title_class(nil)).to eq("page-title")
+    end
+
+    it "puts tape on a tile's title while something in it waits for a person, and never otherwise" do
+      expect(helper.tape_title(true)).to eq("card-title tape")
+      expect(helper.tape_title(true, inside: true)).to eq("card-title tape tape-inside")
+      expect(helper.tape_title(false)).to eq("card-title")
+      expect(helper.tape_title(false, inside: true)).to eq("card-title p-0")
+    end
+
+    it "leads back with a button that names where to" do
+      back = Nokogiri::HTML5.fragment(helper.back_link("All runs", "/admin/sync_runs")).at_css("a")
+
+      expect(back.to_h).to include("href" => "/admin/sync_runs", "class" => "btn btn-secondary btn-sm")
+      expect(back.text).to eq("All runs")
+      expect(back.css("svg[aria-hidden='true']").size).to eq(1)
     end
   end
 end

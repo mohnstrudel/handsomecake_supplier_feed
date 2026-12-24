@@ -1,11 +1,27 @@
-<%# The signed-in administrator, at the foot of the sidebar: the e-mail address they signed in with, initials
-    from it, and "Sign out" once it is opened. A <details>, so that it works without JavaScript. -%>
+<%# The signed-in administrator, at the foot of the rail: initials from the e-mail address they signed in with, and,
+    once it is opened, the address, the ground and "Sign out". A <details>, so that it works without JavaScript;
+    menu_controller.js closes it on Escape and on a click outside. -%>
 <% email = current_admin&.email.to_s %>
-<details class="group">
-  <summary class="nav-item list-none [&::-webkit-details-marker]:hidden" title="<%= email %>">
+<details class="rail-profile" data-controller="menu" data-action="keydown.esc->menu#close click@document->menu#outside">
+  <summary class="nav-item" title="<%= email %>" data-menu-target="button">
     <span class="avatar" aria-hidden="true"><%= initials(email) %></span>
-    <span class="min-w-0 flex-1 truncate lg:rail:sr-only"><%= email %></span>
-    <%= icon "chevron-down", class: "size-4 transition-transform duration-150 group-open:rotate-180 lg:rail:hidden" %>
+    <span class="min-w-0 truncate lg:sr-only"><%= email %></span>
   </summary>
-  <%= button_to admin_logout_path, method: :delete, class: "nav-item mt-1", data: { tip: "Sign out" } do %><%= icon "log-out" %><span class="lg:rail:sr-only">Sign out</span><% end %>
+  <div class="rail-panel">
+    <p class="text-sm"><span class="block text-muted">Signed in as</span><span class="block font-medium [overflow-wrap:anywhere]"><%= email %></span></p>
+    <%# The ground (#111): a person's own taste, on their row of admin_users. Three buttons of one form; the one in use is pressed. %>
+    <%= form_with url: admin_ground_path, method: :patch do %>
+      <fieldset>
+        <legend class="label-text mb-1">Ground</legend>
+        <div class="ground-choice">
+          <% AdminUser::GROUNDS.each do |ground| %>
+            <button type="submit" name="ground" value="<%= ground %>" class="ground-item" aria-pressed="<%= current_admin.ground == ground %>">
+              <span class="ground-sample <%= Admin::NavigationHelper::GROUND_SAMPLES.fetch(ground) %>" aria-hidden="true"></span><%= ground.capitalize %>
+            </button>
+          <% end %>
+        </div>
+      </fieldset>
+    <% end %>
+    <%= button_to admin_logout_path, method: :delete, class: "btn btn-secondary w-full" do %><%= icon "log-out" %>Sign out<% end %>
+  </div>
 </details>
