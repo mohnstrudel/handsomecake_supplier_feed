@@ -602,6 +602,30 @@ RSpec.describe Shopify::PushAndActivate do
       expect(shop.product["status"]).to eq("DRAFT")
     end
 
+    it "takes the starting stock of a draft for unverified where no row says the product was read back: the process was killed right after the creating call" do
+      prepared = prepared_in
+      prepared.supplier_product.update_columns(last_scraped_at: Time.current, availability: "preorder", last_error: nil)
+      written = draft(prepared)
+      expect(offer(prepared)).to have_attributes(kind: :activate, refusal: nil)
+      # What a killed process leaves: the link, written right after the creating call, and no row of the run.
+      ShopPush.where(id: written.id).delete_all
+      link = prepared.reload.shop_product
+      expect(link).to be_created
+      expect(link.shop_variants.sole.shop_read_at).to be_nil
+
+      travel(1.second) do
+        dry_run(prepared)
+        unverified = "#{described_class::UNVERIFIED}: activated now, it could be visible without that stock. #{described_class::STOCK_READ}"
+        expect(offer(prepared).refusal).to eq(unverified)
+
+        # The stock dry run reads the variants' numbers: stated after the link was made, as the rule wants them.
+        expect(dry_run(prepared, maintain: true)).to have_attributes(action: "maintain")
+        expect(prepared.shop_variants.reload.sole.shop_read_at).to be > link.created_at
+        dry_run(prepared)
+        expect(offer(prepared).refusal).to be_nil
+      end
+    end
+
     it "takes the stock for in place by what the shop states of every variant, whoever read it" do
       prepared = prepared_in
       prepared.supplier_product.update_columns(last_scraped_at: Time.current, availability: "preorder", last_error: nil)

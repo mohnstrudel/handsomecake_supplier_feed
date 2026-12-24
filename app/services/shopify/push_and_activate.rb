@@ -266,13 +266,15 @@ module Shopify
         link = prepared.shop_product
         return nil unless link&.created?
 
-        # (Only a product the import created has a creating push.)
-        created = prepared.shop_pushes.written.where(action: "create", shopify_product_id: link.shopify_product_id).order(:id).last or return nil
-        lost = stock_notes(created)
-        return nil if lost.empty? && read_back?(created)
+        # The push that created it. A process that was killed right after
+        # the creating call left the link and no row: nothing read that
+        # product back either.
+        created = prepared.shop_pushes.written.where(action: "create", shopify_product_id: link.shopify_product_id).order(:id).last
+        lost = created ? stock_notes(created) : []
+        return nil if created && lost.empty? && read_back?(created)
 
         rows = Stock::Status.rows(link.shop_variants, now: now)
-        open = rows.reject { |row| in_place?(row, created.read_at) }
+        open = rows.reject { |row| in_place?(row, created&.read_at || link.created_at) }
         return nil if rows.any? && open.empty?
 
         what = lost.any? ? "The starting stock of #{lost.to_sentence} was not in the shop when the new product was read back" : UNVERIFIED
@@ -441,15 +443,15 @@ module Shopify
       def planned(push) = push.steps_after_readings.select { |step| step["status"] == "planned" }.map { |step| step["name"] }.uniq
 
       # The steps a dry run plans that the push shown did not show as
-      # planned. A write shows none, nor does the dry run of an activation:
-      # resting on those, the dry run of the push must plan nothing, or the
-      # chain ends there and the button rests on that dry run, which shows
-      # them. The dry run of an activation plans the status and nothing
-      # else, whatever was shown.
+      # planned. A write plans none (its steps were sent), and the dry run
+      # of an activation plans the status alone: resting on those, the dry
+      # run of the push must plan nothing, or the chain ends there and the
+      # button rests on that dry run, which shows its steps. The dry run of
+      # an activation plans the status and nothing else, whatever was shown.
       def unseen(made, shown)
         return planned(made) - [ Push::ACTIVATE ] if made.activation?
 
-        planned(made) - (shows?(shown) ? planned(shown) : [])
+        planned(made) - planned(shown)
       end
 
       # Which of the four steps a request under way is at, for the page: by
