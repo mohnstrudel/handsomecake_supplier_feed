@@ -539,10 +539,14 @@ successor panel, the section "Shop", the steps and the supplier's listings
   tab panels when it shows the tabs, as it does the images of the gallery.
 * **What the letters stand for** (`_version_lines`, `#version-lines`;
   #117): under the descriptions, only for a product one of whose variants
-  holds a letter. A card with one `field` per label ("A", "B", "Combo",
-  "Exclusive"), the label before it, the origin mark beside it (no star in
-  part 1: no line is a model's; a lock with "Unlock" at a person's line) and a line of
-  muted text that says where the line is from. The fields belong to one
+  holds a letter. A card with a row per label ("A", "B", "Combo",
+  "Exclusive") and in it one `field` per language: the English one, whose
+  label is the letter, then "German" and "French"; three beside each other
+  from 64 rem, below it one under the other. Beside each label the origin
+  mark (a star at a translated line, none at an English one: no model
+  writes it; a lock with "Unlock" at a person's), under each field a line
+  of muted text that says where it is from. An empty field of another
+  language shows as its placeholder what the shop gets there. The fields belong to one
   form of their own ("Save lines"), which the save bar offers like the
   others; with each field goes a hidden one with what the page showed, so
   that a field nobody touched locks nothing. Where the step has not
@@ -550,7 +554,8 @@ successor panel, the section "Shop", the steps and the supplier's listings
   that nothing names the letter. Under a person's line whose letter is on
   other variants than when it was written, the muted text says that it is
   kept and not sent, and a checkbox with its label ("Still right for A")
-  belongs to the same form. For a product the shop has, a sentence says
+  belongs to the same form; the same under a person's line in another
+  language whose English line changed ("Still right for A in German"). For a product the shop has, a sentence says
   that a description the shop has there is not changed (one it lacks is
   added by a person's push, with the lines).
 * **The save bar** (`_savebar`): while a form is changed, "Unsaved
