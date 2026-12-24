@@ -2486,7 +2486,10 @@ Read `docs/design/README.md` first.
   grounds, and a mark reaches 3:1. No view names a
   colour of Tailwind's own palette.
 * **Everything is served by the app.** The content security policy stays as
-  it is. Do not add a host to it, a font or an icon from a CDN, a `style`
+  it is. Its nonce is the session's ID, which `ApplicationController` begins
+  before every page (#93): do not make it a value per request (a Turbo visit
+  keeps the first page's policy), and do not begin a session in the nonce
+  generator, which runs for the API and the public endpoints too. Do not add a host to it, a font or an icon from a CDN, a `style`
   attribute, an inline script or an inline style. A size that depends on
   data is an SVG attribute, a `<progress>` value or a class. The fonts are
   whole, unmodified files of their release, each with its SHA-256 in

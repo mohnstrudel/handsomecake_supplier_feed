@@ -692,9 +692,35 @@ module Ops
       presence("SMTP_USERNAME")
       presence("SMTP_PASSWORD")
       presence("MAIL_FROM", absent: "not set: the default sender is used")
+      sender_address
       presence("REPORT_TO")
       report_recipients
       last_report
+    end
+
+    # Whether the mailer can use the address in MAIL_FROM, and what is likely
+    # wrong with it where it cannot (#62): in words, never a part of the
+    # value. No line where the default sender is used because nothing is set.
+    def sender_address
+      if FeedSettings.source("MAIL_FROM") == :page_invalid
+        missing("Sender address", "the saved value is no longer accepted: the default sender is used", need: :health)
+      elsif !set?("MAIL_FROM") then nil
+      elsif FeedSettings.mail_from_usable? then ok("Sender address", "one valid address")
+      else missing("Sender address", "MAIL_FROM holds no address the mailer can use: #{sender_fault}", need: :health)
+      end
+    end
+
+    QUOTES = %w[" ' “ ” „ ‘ ’ ‚ « »].freeze
+
+    def sender_fault
+      value = FeedSettings.mail_from.strip
+      if value.length > 1 && value.start_with?(*QUOTES) && value.end_with?(*QUOTES)
+        "there are quotes around the whole value, take them out (Heroku's dashboard keeps them)"
+      elsif value.exclude?("@") then "it has no @"
+      elsif FeedSettings.mail_from_entries.many?
+        "more than one is read from it, enter one (a name with a comma needs quotes around the name)"
+      else "enter an address, or a name and an address in angle brackets; a name with a comma or a colon needs quotes around it"
+      end
     end
 
     # How many of REPORT_TO's entries are addresses: a count, never a part of one.
@@ -907,7 +933,7 @@ module Ops
     def report_needs
       needs = []
       needs << "the SMTP settings (SMTP_ADDRESS, SMTP_USERNAME, SMTP_PASSWORD)" unless FeedSettings.mail_configured?
-      needs << "MAIL_FROM" unless set?("MAIL_FROM")
+      needs << "MAIL_FROM" unless set?("MAIL_FROM") && FeedSettings.mail_from_usable?
       needs << "REPORT_TO" if FeedSettings.report_recipients.empty?
       today = FeedSettings.business_day(@now)
       needs << "the Scheduler entry bin/rails daily:run (every hour at :30)" unless DailyReport.where(day: (today - 1)..today).exists?

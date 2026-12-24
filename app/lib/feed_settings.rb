@@ -141,6 +141,26 @@ module FeedSettings
   SMTP_ENCRYPTIONS = %w[starttls tls none].freeze
 
   def mail_from = raw("MAIL_FROM").presence || "HandsomeCake Supplier Feed <no-reply@localhost>"
+
+  # The addresses the mailer reads from the sender: what the mail gem makes
+  # of it, as for every mail (ApplicationMailer). One it cannot read
+  # completely gives none; the mailer would send the whole text as the
+  # sender, and the provider refuses it.
+  def mail_from_entries
+    # Rails loads the gem with Action Mailer, so not in every process (a task).
+    require "mail"
+    entries = Mail.new(from: mail_from).from
+    entries.is_a?(Array) ? entries : []
+  end
+
+  # Whether a mail can be sent from MAIL_FROM: exactly one address is read
+  # from it. The value is only read, never repaired (#62). For some names
+  # with a dot and a comma the gem gives nil beside what it reads.
+  def mail_from_usable?
+    entries = mail_from_entries
+    entries.size == 1 && entries.first.to_s.match?(URI::MailTo::EMAIL_REGEXP)
+  end
+
   def mail_configured? = smtp_settings.present?
 
   def smtp_address = raw("SMTP_ADDRESS").presence

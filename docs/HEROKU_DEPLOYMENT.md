@@ -1043,6 +1043,10 @@ heroku run -e TO=you@example.com -- bin/rails mail:test
 
 The connection is encrypted (STARTTLS, or TLS on port 465). `MAIL_FROM` must be
 an address your provider lets you send from, otherwise it rejects the message.
+Quotes belong to the command above only: `heroku config:set` takes them off,
+Heroku's dashboard keeps them, and the provider then refuses every mail
+(`555 5.5.2 Syntax error`). `bin/rails ops:check` says so in the line "Sender
+address", without showing the value.
 A mail add-on from the Heroku marketplace works as well: copy the SMTP values
 it sets into the variables above.
 
@@ -1099,9 +1103,11 @@ sent), prints one line, for example
 and exits with status 1 when the report was refused or the outcome of its
 delivery is unknown.
 
-**What `ops:check` shows.** Under "Mail": `REPORT_TO` as set or not set,
-how many valid addresses it holds, and the last daily report with its day
-and status, marked `!!` when it was refused or its delivery is unknown, or
+**What `ops:check` shows.** Under "Mail": whether the mailer can use the
+address in `MAIL_FROM`, marked `!!` with the likely cause when it cannot
+(quotes around the whole value, no `@`, more than one address); `REPORT_TO`
+as set or not set, how many valid addresses it holds, and the last daily
+report with its day and status, marked `!!` when it was refused or its delivery is unknown, or
 when mail and recipients are set and no report has been stored since the
 day before yesterday. Under "Daily run": the report's time, in the shop's
 zone and in UTC today, and the report's job of the day, marked `!!` when it
@@ -1622,12 +1628,6 @@ run of keeping the stock, then the confirmation, as before. With it, the
 scheduled run writes these within the hour: enter the purchases before it
 is switched on. A deleted listing counts as gone on about the third morning;
 until then its stock stays.
-
-The two columns of the person's word that such a listing is sold out
-(`prepared_products.listing_sold_out_at`, `listing_sold_out_by`) are no
-longer read: the model ignores them, so that the code still serving
-requests during the release phase never misses them. A later release drops
-them.
 
 ## Costs to expect
 
