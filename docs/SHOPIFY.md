@@ -572,13 +572,13 @@ then reads that product and prints the additions instead of the plan.
 
 | Part | Rule |
 | --- | --- |
-| Product | Title and description as prepared (`Imports::DescriptionHtml` builds the HTML and escapes every text), vendor in the shop's spelling of the studio, tag `SMM`, template `free-shipping-product`, status `DRAFT`. |
+| Product | Title and description as prepared (`Imports::DescriptionHtml` builds the HTML and escapes every text; where a variant holds a letter, the description ends with the list of what the letters stand for, [`IMPORT.md`](IMPORT.md), "What the letters stand for"), vendor in the shop's spelling of the studio, tag `SMM`, template `free-shipping-product`, status `DRAFT`. |
 | Product type, category | The category is the one the shop's other products of the franchise carry; where they do not say (none with a category, or no majority), the one a person chose for the franchise on the page "Franchises" (#115; [`IMPORT.md`](IMPORT.md), "Franchises"). The product type follows from it and says what the object is: "Anime and Manga" gives `Collectibles > Comics > Figurines`, "Computer Games" gives `Collectibles > Video Games > Figurines`, "Books & Films" and "Other" give `Collectibles > Figurines` (`PRODUCT_TYPES`; the last two: owner, 2026-12-11). Without a clear category, or for a category without a rule, the field stays empty with a note. Apart from both, a product the import creates gets Shopify's standard product category `Arts & Entertainment > Hobbies & Creative Arts > Collectibles` (owner, 2026-12-11; `STANDARD_CATEGORY`), whatever its franchise and its category: the ID the references found for it, sent as `productSet`'s `category`. Without exactly one such category in Shopify's taxonomy a new product is not created (`product_category_missing`). A product the shop had before gets none, and its own stays. |
 | Variants | The active variants in order. SKU, price and cost per item as decimals in text. Stock is tracked, cannot be oversold, weight 0. Edition, scale and colour are options only where the variants differ in them; one variant has no option. |
 | Starting stock | The stock rule's number per variant (`Stock::Policy`, see [Stock](#stock)) at the shop's one active location of its own: 2, fewer where the supplier states fewer, 0 where it sold out. With several such locations nothing is chosen. A product the shop has gets no starting stock: its stock is kept by the maintenance run. |
 | Metafields | `hsmc_meta.franchise`, `manufacturer`, `scale`, `edition`, `color`, `warehouse_location` as references to the shop's entries; `release_date`, `dimensions` (written as the shop's products have it: "H30 W19 D16 cm"), `edition_size` and `category` as values. A field the shop does not define, or defines with another type, is left out with a note. A product without a scale has no scale field. A release date that only stands in for one the supplier did not name is marked `assumed`. |
 | Images | The approved images in gallery order, at the supplier's URL (`original_url`, else `source_url`). Nothing else is ever handed on. |
-| Translations | For every published language other than the primary one: the title by rule (`Imports::Title.localize`: "1:6 Resin-Statue \| von Studio", "Statue en résine 1:6 \| par Studio"; names are not translated), the description as prepared, the option names. |
+| Translations | For every published language other than the primary one: the title by rule (`Imports::Title.localize`: "1:6 Resin-Statue \| von Studio", "Statue en résine 1:6 \| par Studio"; names are not translated), the description as prepared (with the list of the letters under that language's heading), the option names. |
 | Sales channels | All the shop has. |
 | Selling plan | For a pre-order: the group "Partial Payments", and the way into it (`via`): `shopify` for a group this app created, `seal` for a group of Seal Subscriptions, nothing for a group of an app the import knows no way into. |
 
@@ -595,7 +595,7 @@ A problem either blocks or is a note:
 | `studio_to_create` | no | The shop has no entry for the studio. This one kind of entry the import may create (owner, 2026-12-08): the plan lists it under `creates`, and the `manufacturer` metafield waits for it (`pending`). |
 | `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
 | `stock_undecided` | yes | The supplier's listing of a variant is unknown or closed: no starting stock can be given. A listing that is unknown only because its last reading is too old is read again by the push itself before the plan is built (see [The starting stock](#the-starting-stock)); the detail says what became of that reading and what a person can do ("Re-fetch details" on the listing's page). |
-| `preparation_due` | yes | Raised by the push, not the plan: it read a listing again for the starting stock, and the preparation is due again for it (`Imports::Pipeline#due_step`). Nothing is created; a person prepares the product again and reads the shop again. |
+| `preparation_due` | yes | Raised by the push, not the plan: it read a listing again for the starting stock, and the preparation is due again for it (`Imports::Pipeline#due_step`); or it would create the product while a step whose result is sent with the creating write would run (`Imports::Pipeline#due_for_creation`: the lines that say what the variants' letters stand for, #117, which nothing adds to a product the shop has). Nothing is created; a person prepares the product again and reads the shop again. |
 | `starting_stock_zero` | no | The supplier sold out the variant: it is created with 0. |
 | `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a similar one: a product whose studio and name agree with ours (`Shopify::ExistingProducts`; see [How the shop is asked](#how-the-shop-is-asked)). The product the prepared one is linked to does not count; any other one does, also for a linked product, unless a person said it is another statue (see [Another statue](#another-statue)). A similar product only the wider rule of #104 finds stops a new product; beside a link it is the note `similar_beside_link`. The detail names what agreed. |
 | `shop_not_read`, `skus_not_read` | yes | The shop's products, or its variants with the planned SKUs, were not read completely (see [How the shop is asked](#how-the-shop-is-asked)): whether the shop has the product is not known. The next push reads them again. |
@@ -780,7 +780,7 @@ missing). `Shopify::Completion` compares it with the plan:
 | SKU, cost per item | the variant has none | left; a different value is listed. One exception, below: a SKU the import wrote itself. |
 | Metafields | the product has no value for the key | left; a different value is listed. A text that differs only in spacing or capitals counts as the same. An **assumed** release date is not added (`assumption_not_added`): it is good enough for a draft a person looks at, and no fact about a product that is on sale. |
 | Images | the product has no image at all | left. Each image is read with the status the shop gives it: one the shop gave up on (`image_failed`) or is not finished with (`images_processing`) is reported, and none is sent a second time or removed. In a product the import created, another number of images than the plan has is listed as a difference; the gallery of a product the shop had before is the shop's own. |
-| Translations | the language has no title or no description | left. The title is the shop's title in the other language, not the prepared one. The description is the prepared text of that language: it describes the same product and is not a translation of the shop's own description. |
+| Translations | the language has no title or no description | left. The title is the shop's title in the other language, not the prepared one. The description is the prepared text of that language: it describes the same product and is not a translation of the shop's own description. A description the shop has gets no list of the letters added (#117, part 1). |
 | Option names | an option the import knows ("Scale", "Edition", "Color") has no translation | left |
 | Sales channels | the product is not selected for a channel. A draft is published nowhere: a channel it is staged for counts as there. | |
 | Selling plan | a pre-order is not in the group, and there is a way into it | |
@@ -1016,7 +1016,7 @@ What a push does, in this order:
 | --- | --- | --- |
 | `references` | queries | Where the shop's references are missing or older than 24 hours, for every kind of run: they are read again first (see [Read again by a push](#read-again-by-a-push)). Where they still are afterwards, the run ends `blocked`, and nothing else is read or sent. |
 | `listings` | the supplier's listing, through the synchronisation | For a product the push would create: the listings whose last reading is too old for the starting stock are read again first, each once, a dry run included (see [The starting stock](#the-starting-stock)). Not a request to the shop. |
-| The plan | queries | Whatever blocks the plan ends the push (`blocked`); nothing is sent. The app's scopes are checked first, so that no write begins that would be refused halfway. A listing read again that leaves the preparation due ends it too (`preparation_due`). |
+| The plan | queries | Whatever blocks the plan ends the push (`blocked`); nothing is sent. The app's scopes are checked first, so that no write begins that would be refused halfway. A listing read again that leaves the preparation due ends it too (`preparation_due`), and so does a creation while the lines of the variants' letters are due. |
 | `create_entry` | `metaobjectCreate` | A studio the shop lacks: its name and nothing else, visible. Not created when the shop's entries need more than a name. |
 | `create_product` | `productSet` without an identifier | A new product only: a **draft** with Shopify's standard category, options, variants (SKU, price, cost, tracked, not oversold), the starting stock and the metafields. The row in `shop_products` is written at once. The step records the category's full name (`about`), which its line shows with the product type. |
 | What the product lacks | | `Shopify::Completion` against the product as it is now; for a product the shop already had, this is the whole push. |
@@ -1497,6 +1497,14 @@ push then creates nothing (`preparation_due`), prepares nothing and asks no
 model; a person prepares the product again ("Prepare again") and reads the
 shop again. A number the supplier states is no step's input: the starting
 stock follows it.
+
+**A creation waits for what is created with the product.** Whether or not a
+listing was read: a push that would create is blocked with
+`preparation_due` while the step `version_lines` would run
+(`Imports::Pipeline::CREATED_WITH`, #117). Its lines are part of the
+description the creating call sends, and a product the shop has is
+completed, never written again. No other step holds a creation back this
+way, and the push of a product the shop has is not blocked by it.
 
 A write runs the same code. A write from the admin interface rests on a dry
 run of the last 30 minutes, which read the listing where it had to, so the

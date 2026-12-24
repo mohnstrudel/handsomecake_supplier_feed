@@ -196,6 +196,39 @@ RSpec.describe Shopify::Completion do
     ])
   end
 
+  # #117, part 1: the lines of the letters reach a new product with its
+  # description. A description the shop has is the shop's, in every language.
+  describe "a product whose variants hold a letter" do
+    def lettered_plan
+      read_shop_references
+      store_shop_values(editions: %w[A B])
+      prepared = prepare(supplier_listing(**attributes, variants: [ "A: Tokomaki", "B: Sufolaki" ].map { |value|
+        { variant_key: value[0], name: value, options: { "Version" => value }, full_price: BigDecimal("609.00") }
+      })).prepared
+      Imports::Decisions.new(prepared, by: "owner@example.com").link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID, basis: "title")
+      Shopify::ProductPlan.call(prepared.reload)
+    end
+
+    it "keeps the description and the translations the shop has: no line is added to them" do
+      plan = lettered_plan
+      expect(plan.product["descriptionHtml"]).to include("<li>A: Tokomaki</li>")
+
+      completion = described_class.call(plan, state_of(shop_product))
+
+      expect(completion.additions.map(&:field).grep(/descriptionHtml|body_html/)).to be_empty
+      expect(completion.kept.map(&:field).grep(/description|body_html/)).to be_empty
+    end
+
+    it "gives a product without a description the prepared one, as before: with its lines" do
+      plan = lettered_plan
+      completion = described_class.call(plan, state_of(shop_product(descriptionHtml: ""), { "de" => german, "fr" => {} }))
+
+      expect(completion.additions.select { |addition| addition.field.match?(/descriptionHtml|body_html/) }.map { |addition| [ addition.field, addition.value ] }).to eq([
+        [ "product.descriptionHtml", plan.product["descriptionHtml"] ], [ "translation.fr.body_html", plan.translations.last["descriptionHtml"] ]
+      ])
+    end
+  end
+
   it "hands on the approved images only to a product without any image" do
     plan = linked_plan
 

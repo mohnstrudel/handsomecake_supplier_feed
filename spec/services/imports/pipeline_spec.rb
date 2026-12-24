@@ -19,7 +19,7 @@ RSpec.describe Imports::Pipeline do
   end
 
   it "runs the steps in a fixed order" do
-    expect(described_class::STEP_NAMES).to eq(%w[eligibility variants pricing image_review variant_values successor analysis franchise identity copy translation image_order])
+    expect(described_class::STEP_NAMES).to eq(%w[eligibility variants pricing image_review variant_values version_lines successor analysis franchise identity copy translation image_order])
   end
 
   it "lists what the steps found in the order of the steps, whatever order the rows come in" do
@@ -155,10 +155,10 @@ RSpec.describe Imports::Pipeline do
       result = prepare(listing, model: false)
       prepared = result.prepared
 
-      expect(result).to have_attributes(ran: %w[eligibility variants pricing image_review variant_values], ai_stop: "ai_disabled")
+      expect(result).to have_attributes(ran: %w[eligibility variants pricing image_review variant_values version_lines], ai_stop: "ai_disabled")
       expect(step_states(prepared)).to eq(
-        "eligibility" => "succeeded", "variants" => "succeeded", "pricing" => "succeeded", "image_review" => "blocked", "variant_values" => "succeeded", "successor" => "blocked",
-        "analysis" => "blocked", "franchise" => "blocked", "identity" => "blocked", "copy" => "blocked", "translation" => "blocked", "image_order" => "blocked"
+        "eligibility" => "succeeded", "variants" => "succeeded", "pricing" => "succeeded", "image_review" => "blocked", "variant_values" => "succeeded",
+        "version_lines" => "succeeded", "successor" => "blocked", "analysis" => "blocked", "franchise" => "blocked", "identity" => "blocked", "copy" => "blocked", "translation" => "blocked", "image_order" => "blocked"
       )
       expect(prepared.steps.index_by(&:name).transform_values(&:blocked_reason).compact).to eq(
         "image_review" => "ai_disabled", "successor" => "waiting_for_image_review", "analysis" => "waiting_for_image_review", "franchise" => "waiting_for_analysis",
@@ -499,8 +499,9 @@ RSpec.describe Imports::Pipeline do
       expect(openai_requests).to be_empty
 
       # The run ended at the refusal, before the edition of the variant was
-      # proposed: that step, which needs no model and no image, runs once.
-      expect(prepare(prepared, workspaces: refusing).ran).to eq(%w[variant_values])
+      # proposed: that step and the lines of the letters, which need no model
+      # and no image, run once.
+      expect(prepare(prepared, workspaces: refusing).ran).to eq(%w[variant_values version_lines])
       expect(prepare(prepared, workspaces: refusing).ran).to be_empty
     end
   end

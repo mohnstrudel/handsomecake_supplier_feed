@@ -1,0 +1,79 @@
+require "rails_helper"
+require "rake"
+
+# The free count of #117: how many prepared products have a lettered
+# variant, and for how many something says what every letter stands for. It
+# reads the database and nothing else, also before the step ran.
+RSpec.describe Imports::VersionLineEvidence do
+  let(:supplier) { create(:fnc_supplier) }
+
+  # values: { edition => the value of the option "Version" }.
+  def prepared(values, description: nil, external_id: SecureRandom.hex(4))
+    product = supplier_listing(
+      supplier: supplier, external_id: external_id, description: description,
+      variants: values.values.each_with_index.map { |value, index| { variant_key: "v#{index}", name: value, options: { "Version" => value }, full_price: BigDecimal("300") } }
+    )
+    Imports::Intake.call(product).tap do |row|
+      values.keys.each_with_index { |edition, index| create(:prepared_variant, prepared_product: row, variant_key: "v#{index}", edition: edition, position: index) }
+    end
+  end
+
+  def in_shop(row, id) = row.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{id}", origin: "created", linked_by: "owner@example.com")
+
+  before do
+    prepared({ "A" => "A: Tokomaki", "B" => "B: Sufolaki" })
+    prepared({ "A" => "A", "B" => "B" }, description: "A: Girl in the red kimono\nB: Boy with the wooden sword")
+    prepared({ "A" => "A", "B" => "B" })
+    in_shop(prepared({ "Regular A" => "A: Tokomaki", "Regular B" => "B: Sufolaki" }), 7101)
+    in_shop(prepared({ "A" => "A", "B" => "B: Sufolaki" }), 7102)
+    # A person's line stands for the rule's; an emptied one is none.
+    prepared({ "A" => "A", "B" => "B: Sufolaki" }).version_lines.create!(label: "A", text: "Girl", locked_fields: %w[text])
+    prepared({ "A" => "A: Tokomaki", "B" => "B: Sufolaki" }).version_lines.create!(label: "A", text: nil, locked_fields: %w[text])
+    prepared({ "A" => "A", "B" => "B" }).then do |row|
+      row.version_lines.create!(label: "A", text: "Girl", locked_fields: %w[text], details: { "held_by" => %w[v0] })
+      row.version_lines.create!(label: "B", text: "Boy", locked_fields: %w[text], details: { "held_by" => %w[v1] })
+    end
+    # A person's line whose letter moved to other variants since is not sent: it explains nothing.
+    prepared({ "A" => "A: Tokomaki", "B" => "B: Sufolaki" }).version_lines.create!(label: "A", text: "Girl", locked_fields: %w[text], details: { "held_by" => %w[v1] })
+    # No letter: not counted. Nor a lettered variant that is not active.
+    prepared({ "Regular" => "Regular", "Deluxe" => "Deluxe" })
+    prepared({ "Regular" => "Regular", "A" => "A" }).variants.last.update!(status: "withdrawn")
+  end
+
+  it "counts the lettered products, those with a line for every letter, and of both those the shop has" do
+    expect(described_class.new.counts).to eq(described_class::Counts.new(lettered: 9, explained: 5, in_shop: 2, in_shop_explained: 1))
+  end
+
+  it "reads only: no row is written, no step is recorded, no job is queued and nothing is sent" do
+    tables = [ PreparedVersionLine, ImportStep, ImportDecision, PreparedVariant ]
+    before = tables.map { |model| model.order(:id).map(&:attributes) }
+
+    expect { described_class.new.counts }.not_to have_enqueued_job
+    expect(tables.map { |model| model.order(:id).map(&:attributes) }).to eq(before)
+    expect(a_request(:any, //)).not_to have_been_made
+  end
+
+  describe "bin/rails imports:version_lines" do
+    before(:all) do
+      Rake.application = Rake::Application.new
+      Rails.application.load_tasks
+    end
+
+    it "prints the counts" do
+      output = StringIO.new
+      original = $stdout
+      $stdout = output
+      Rake::Task["imports:version_lines"].reenable
+      Rake::Task["imports:version_lines"].invoke
+      $stdout = original
+
+      expect(output.string).to eq(<<~TEXT)
+        Prepared products with a lettered variant: 9 (in the shop: 2).
+          a line for every letter: 5 (in the shop: 1)
+          a letter without a line: 4 (in the shop: 1)
+      TEXT
+    ensure
+      $stdout = original
+    end
+  end
+end

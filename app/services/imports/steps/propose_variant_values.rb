@@ -60,17 +60,29 @@ module Imports
       # waits for a person because of its variants: with an option of
       # versions that holds nothing it is asked once more (#101), and where
       # its description is read and leaves a line, a record older than #96
-      # is still taken again (BF).
+      # is still taken again (BF). And of 2026-12-23, before two options
+      # that both give an edition were put together (#116), each option
+      # read by itself as then: such a record holds too, also for a listing
+      # #101 asked once and that still waits. One exception, by code and
+      # without a model (#read_again): a product not in the shop that waits
+      # for a person because of its variants is read once more where its
+      # two options are now put together, and one whose record reports the
+      # variants' gap although a person set the edition of every variant
+      # (the gap of two options did not end for them before); the new
+      # record holds the present digest.
       def alternate_fingerprints
-        return [] if asked_again_for_order?
+        return [] if read_again_by_code?
 
-        before_order = Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_ORDER, scope: true, description: true))
-        return [ before_order ] if asked_again?
+        before_pair = Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_PAIR, scope: true, description: true, read: unpaired, unseen: true))
+        return [ before_pair ] if asked_again_for_order?
+
+        before_order = Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_ORDER, scope: true, description: true, read: unpaired))
+        return [ before_pair, before_order ] if asked_again?
 
         [
           Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_SCOPE, scope: false, description: false, read: earlier)),
           Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_DESCRIPTION, scope: true, description: false, read: earlier)),
-          before_order
+          before_order, before_pair
         ]
       end
 
@@ -92,6 +104,26 @@ module Imports
 
       # An open doubt outlives a run that is blocked, fails or skips the step.
       def carried_details = doubted.present? ? { "doubted" => { "variants" => doubted } } : {}
+
+      # What #116 reads once more, by code alone, of a listing not in the
+      # shop: :set where a person set the edition of every variant, no
+      # model is asked and the step's record still reports the variants'
+      # gap; :pair where the listing waits for a person because of its
+      # variants and its two options are put together; else nil. The first
+      # goes by the step's own record and not by the product's reasons,
+      # which leave that gap out meanwhile (Imports::State): it must not
+      # come and go with them. Also what Imports::VariantEvidence counts.
+      def read_again
+        return if prepared.shop_product
+        return :set if gap_recorded? && set_by_a_person?
+
+        :pair if waits_outside_shop? && proposal.paired?
+      end
+
+      # The two options would be put together but for what the variants
+      # hold from an earlier run, which is not replaced (#116): for the free
+      # count, which asks it of listings not in the shop.
+      def pair_held? = proposal.pair_held?
 
       private
 
@@ -121,15 +153,25 @@ module Imports
           # review: the input moves once the review succeeded, so that the
           # wait is not taken up again before (Pipeline#stays_blocked?).
           **(versions || read.needs_model_by_words? ? { "reviewed" => reviewed? } : {}),
-          **(description && described? ? { "description" => description_lines.lines } : {})
+          **(description && described?(read) ? { "description" => description_lines.lines } : {})
         )
       end
 
       # The lines of the description are read and at least one is left.
-      def described? = proposal.reads_description? && description_lines.any?
+      def described?(read = proposal) = read.reads_description? && description_lines.any?
 
       def asked_again? = described? && waits_outside_shop?
       def asked_again_for_order? = waits_outside_shop? && proposal.pending_options.any?
+
+      def read_again_by_code? = read_again.present?
+
+      def set_by_a_person?
+        !proposal.needs_model? && proposal.pending_options.empty? && VariantCompleteness.settled?(prepared.variants)
+      end
+
+      def gap_recorded?
+        prepared.steps.find_by(name: step_name)&.reasons("review").to_a.any? { |reason| reason["code"] == State::VARIANTS_GAP }
+      end
 
       def waits_outside_shop?
         prepared.shop_product.nil? && prepared.open_review_reasons.any? { |entry| entry["step"] == step_name && WAITING.include?(entry["code"]) }
@@ -177,9 +219,19 @@ module Imports
 
       def values = @values ||= ShopValues.new
       def listed = @listed ||= product.variants.to_a
-      def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, description: description_lines, doubted: doubted)
+      def proposal
+        @proposal ||= VariantProposal.new(
+          values: values, listed: listed, prepared: prepared.variants.to_a, description: description_lines, doubted: doubted, title: product.original_title
+        )
+      end
+
+      # Each option read by itself, as before two were put together (#116).
+      def unpaired
+        @unpaired ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, description: description_lines, doubted: doubted, pairs: false)
+      end
+
       # The values read as before the supplier's letter was filler (#96, BB).
-      def earlier = @earlier ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, labels: false)
+      def earlier = @earlier ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, labels: false, pairs: false)
 
       # The content review ran before this step in the same walk: its
       # record says how it ended.
@@ -207,9 +259,13 @@ module Imports
         # A variant the shop has keeps its values: only a person changes them.
         return if variant.shop_variant.present?
 
-        variant.prepare(assignment.edition_origin || "derived", edition: assignment.edition)
-        variant.prepare(assignment.color_origin || "derived", color: assignment.color)
-        variant.prepare("derived", name: [ variant.edition, variant.color, variant.scale ].compact.join(" / ").presence || supplier_variant.name)
+        # Kept: two options that are put together name every variant or
+        # none (#116), and what a variant holds stays meanwhile.
+        unless assignment.kept
+          variant.prepare(assignment.edition_origin || "derived", edition: assignment.edition)
+          variant.prepare(assignment.color_origin || "derived", color: assignment.color)
+          variant.prepare("derived", name: [ variant.edition, variant.color, variant.scale ].compact.join(" / ").presence || supplier_variant.name)
+        end
         variant.unresolved_options = assignment.unresolved
         variant.save! if variant.changed?
       end
@@ -230,6 +286,7 @@ module Imports
         details["photos"] = answer.photos if answer&.photos&.positive?
         details["description"] = answer.description if answer&.description&.positive?
         details["compared"] = proposal.compared_options.map(&:name) if proposal.compared_options.any?
+        details["paired"] = proposal.pair_names if proposal.paired?
         details["versions"] = answer.versions.transform_keys(&:to_s) if answer&.versions&.any?
         details["cached"] = answer.cached if answer
         outcome(details: details, review: review, notes: notes)

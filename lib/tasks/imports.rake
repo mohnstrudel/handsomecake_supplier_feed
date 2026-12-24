@@ -110,7 +110,7 @@ namespace :imports do
   end
 
   desc "How many listings that wait for a person because of their variants have lines in the supplier's description the variant question carries (#96), " \
-       "and how many have an option of versions that holds nothing (#101). " \
+       "how many have an option of versions that holds nothing (#101), and how many are read once more by code (#116). " \
        "PRODUCT=<supplier product ID> prints those lines for one listing. Reads the database only: asks no model, writes nothing."
   task variant_evidence: :environment do
     if ENV["PRODUCT"].present?
@@ -125,6 +125,10 @@ namespace :imports do
     puts "  with a line of the description after the cut: #{counts.with_lines}"
     puts "  with a line that names one of their option values: #{counts.naming}"
     puts "  with an option of two or three versions that holds nothing (asked again once by #101): #{counts.pending}"
+    puts "  with two options that are put together into editions such as \"Regular A\" (read once more by code, #116): #{counts.pairs}"
+    puts "  with every variant's edition set by a person (read once more by code, #116): #{counts.set}"
+    puts "Listings not in the shop, waiting or not, whose two options would be put together but for editions their variants hold from an earlier run " \
+         "(they stay; a person sets other ones in the variants' table): #{counts.held}."
   end
 
   desc "How many listings wait for a person because of a concern of the product analysis, and how many of those asked again by version 3 lost theirs (#98). " \
@@ -149,6 +153,15 @@ namespace :imports do
       puts "  now:      no concern" if row.lost?
       puts "  versions: #{row.versions_seen}" if row.versions_seen.present?
     end
+  end
+
+  desc "How many prepared products have a variant with a lettered edition (A, Regular A), and for how many the supplier's words or a person say what every letter " \
+       "stands for (#117). Reads the database only: asks no model, writes nothing."
+  task version_lines: :environment do
+    counts = Imports::VersionLineEvidence.new.counts
+    puts "Prepared products with a lettered variant: #{counts.lettered} (in the shop: #{counts.in_shop})."
+    puts "  a line for every letter: #{counts.explained} (in the shop: #{counts.in_shop_explained})"
+    puts "  a letter without a line: #{counts.lettered - counts.explained} (in the shop: #{counts.in_shop - counts.in_shop_explained})"
   end
 
   desc "Where the prepared products stand"

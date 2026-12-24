@@ -641,6 +641,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
     t.check_constraint "status::text = ANY (ARRAY['active'::character varying::text, 'excluded'::character varying::text, 'withdrawn'::character varying::text])", name: "prepared_variants_status_known"
   end
 
+  create_table "prepared_version_lines", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.string "label", null: false
+    t.string "text"
+    t.jsonb "translations"
+    t.string "source"
+    t.jsonb "details", default: {}, null: false
+    t.jsonb "field_origins", default: {}, null: false
+    t.string "locked_fields", default: [], null: false, array: true
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["prepared_product_id", "label"], name: "index_prepared_version_lines_on_product_and_label", unique: true
+    t.check_constraint "char_length(label::text) >= 1 AND char_length(label::text) <= 40 AND label::text = btrim(label::text)", name: "prepared_version_lines_label_is_a_short_text"
+    t.check_constraint "source IS NULL OR (source::text = ANY (ARRAY['option'::character varying, 'description'::character varying, 'photos'::character varying, 'letters'::character varying]::text[]))", name: "prepared_version_lines_source_known"
+    t.check_constraint "text IS NULL OR char_length(text::text) >= 1 AND char_length(text::text) <= 80", name: "prepared_version_lines_text_is_a_short_line"
+  end
+
   create_table "product_changes", force: :cascade do |t|
     t.bigint "product_id", null: false
     t.bigint "sync_run_id"
@@ -1430,6 +1447,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
   add_foreign_key "prepared_variant_sources", "prepared_variants", on_delete: :cascade
   add_foreign_key "prepared_variant_sources", "product_variants", on_delete: :cascade
   add_foreign_key "prepared_variants", "prepared_products", on_delete: :cascade
+  add_foreign_key "prepared_version_lines", "prepared_products", on_delete: :cascade
   add_foreign_key "product_changes", "products", on_delete: :cascade
   add_foreign_key "product_changes", "sync_runs", on_delete: :nullify
   add_foreign_key "product_images", "products", on_delete: :cascade

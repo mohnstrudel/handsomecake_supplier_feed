@@ -63,6 +63,14 @@ RSpec.describe Imports::Automation::Drafts do
         @shop
       end
 
+      # The same shop with the letters A and B among its editions.
+      def open_shop_with_letters
+        open_shop
+        %w[A B].each_with_index { |name, index| shop.entries << { "id" => "gid://shopify/Metaobject/#{4900 + index}", "handle" => name.downcase, "displayName" => name, "type" => "edition" } }
+        Shopify::ReferenceSync.call(client: shopify_client)
+        shopify_requests.clear
+      end
+
       def automate(env = {}) = run_with(env)
       def run_with(env, **options) = with_env(released.merge(env)) { Imports::Automation::Run.new(workspaces: import_workspaces, **options).call.run }
       def scheduled = ShopPush.where(started_by: Imports::Automation::BY).order(:id)
@@ -119,6 +127,46 @@ RSpec.describe Imports::Automation::Drafts do
           other = ready(2)
           Shopify::Push.new(by: person, client: shopify_client(allow_mutations: true), seal: Seal::Client.new(token: nil), write: true).call(other)
           expect(operations(sent)).to eq(operations.first(sent))
+        end
+
+        # #117: what the letters stand for is part of the description the creating write sends,
+        # and nothing adds it afterwards. A product prepared before the step existed has no
+        # lines yet: the run writes them first.
+        it "is prepared first where the lines of its letters are due, and created with its list" do
+          store_shop_values(editions: %w[A B Regular])
+          values = [ "A: Tokomaki", "B: Sufolaki" ]
+          prepared = ready(1, variants: values.each_with_index.map { |value, index| { variant_key: "v#{index}", name: value, options: { "Version" => value }, full_price: BigDecimal("300") } })
+          PreparedVersionLine.where(prepared_product: prepared).delete_all
+          prepared.steps.where(name: "version_lines").delete_all
+          open_shop_with_letters
+
+          run = automate
+
+          expect(run.counts).to include("drafts_created" => 1)
+          expect(prepared.steps.find_by!(name: "version_lines")).to be_succeeded
+          expect(shop.sent("CreateProduct").sole["input"]["descriptionHtml"]).to end_with("<h4>Versions</h4>\n<ul>\n  <li>A: Tokomaki</li>\n  <li>B: Sufolaki</li>\n</ul>")
+        end
+
+        # The run's preparation did not get to it (its limit, its time): no dry run of the run
+        # plans it, and it is not created without its list.
+        it "is not created while the lines of its letters are due and the run did not prepare it" do
+          store_shop_values(editions: %w[A B Regular])
+          values = [ "A: Tokomaki", "B: Sufolaki" ]
+          prepared = ready(1, variants: values.each_with_index.map { |value, index| { variant_key: "v#{index}", name: value, options: { "Version" => value }, full_price: BigDecimal("300") } })
+          PreparedVersionLine.where(prepared_product: prepared).delete_all
+          prepared.steps.where(name: "version_lines").delete_all
+          open_shop_with_letters
+          nothing = Imports::Automation::Selection::Batch.new(listings: [], prepared: [], listings_waiting: 0, prepared_waiting: 1, left_to_person: 0, since: Date.new(2026, 12, 10))
+          allow_any_instance_of(Imports::Automation::Selection).to receive(:call).and_return(nothing)
+
+          run = automate
+
+          expect(created).to eq(0)
+          expect(attempts).to be_empty
+          expect(scheduled.sole).to have_attributes(dry_run: true, status: "blocked")
+          expect(scheduled.sole.problems.map { |problem| problem["code"] }).to eq(%w[preparation_due])
+          expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).refusal(prepared.reload, scheduled.sole).code).to eq("dry_run_blocked")
+          expect(run.status).to eq("done")
         end
 
         it "gets its instalment plan from Seal where it is a pre-order" do
