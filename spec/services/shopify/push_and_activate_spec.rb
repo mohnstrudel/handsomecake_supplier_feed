@@ -388,7 +388,7 @@ RSpec.describe Shopify::PushAndActivate do
 
       expect(rows(prepared, after: basis.id)).to eq([ %w[dry\ run create planned], [ "write", nil, "blocked" ] ])
       expect(codes(last)).to eq(%w[push_not_released])
-      expect(page_says(prepared)).to eq("Not released. Nothing was sent. #{READ}")
+      expect(page_says(prepared)).to eq("Not released. Nothing was sent. #{described_class::RELEASE}")
       expect(shop.mutations).to be_empty
     end
   end
@@ -906,7 +906,7 @@ RSpec.describe Shopify::PushAndActivate do
       expect(rows(prepared, after: basis.id)).to eq([ %w[write create done], %w[dry\ run activate planned], [ "write", nil, "blocked" ] ])
       expect(codes(last)).to eq(%w[push_not_released])
       # The sentence says what the chain's push sent, not "nothing".
-      expect(page_says(prepared)).to eq("Not released. #{CREATED} and is not activated. #{READ}")
+      expect(page_says(prepared)).to eq("Not released. #{CREATED} and is not activated. #{described_class::RELEASE}")
       expect(offer(prepared).refusal).to eq(described_class::STOPPED)
       expect(shop.product["status"]).to eq("DRAFT")
       expect(operations).to include("CreateProduct")
