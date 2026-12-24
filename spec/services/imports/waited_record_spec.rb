@@ -112,6 +112,53 @@ RSpec.describe "A step that waited for another" do
       expect(asked).to include("product_analysis")
     end
 
+    # A person's wish holds until it is met (docs/IMPORT.md, "A wait keeps the record"): the run that forced the step could not run it.
+    it "is a step a person asked to run again while the one it requires could not run: it runs once that one is done, whoever starts the run" do
+      prepared = prepare(product).prepared
+      records = kept(prepared)
+      steps(prepared)["image_review"].update!(input_fingerprint: nil)
+
+      waiting = prepare(prepared.reload, model: false, force: %w[analysis identity])
+
+      expect(waiting.ran).to eq(%w[image_review])
+      expect(steps(prepared).slice("analysis", "identity").values.map(&:input_fingerprint)).to eq([ nil, nil ])
+      expect(kept(prepared).except("analysis", "identity")).to eq(records.except("analysis", "identity"))
+      expect(due(prepared)).to eq("image_review")
+      AiResult.where.not(purpose: "content_review").delete_all
+      openai_requests.clear
+
+      result = prepare(prepared.reload)
+
+      expect(result.ran).to include("image_review", "analysis", "identity")
+      expect(result.ran).not_to include("successor", "franchise")
+      expect(asked).to include("product_analysis")
+      expect(steps(prepared).values.map(&:status).uniq).to eq(%w[succeeded])
+    end
+
+    # #120, the review's finding 3: a decision that empties what a step wrote makes its record due.
+    it "is the image order after a person left out the image it had placed, also where the decision is taken back before a run" do
+      prepared = prepare(product).prepared
+      first = PreparedProduct.find(prepared.id).first_image_sha256
+      placed = prepared.images.reload.detect { |image| image.sha256 == first }
+      decisions = -> { Imports::Decisions.new(PreparedProduct.find(prepared.id), by: "anna@example.com") }
+
+      decisions.call.decide_image(PreparedImage.find(placed.id), "excluded")
+
+      expect(PreparedProduct.find(prepared.id).first_image_sha256).to be_blank
+      expect(steps(prepared)["image_order"].input_fingerprint).to be_nil
+      # The analysis has to ask again and cannot: the image order waits for it.
+      AiResult.where(purpose: "product_analysis").delete_all
+      prepare(PreparedProduct.find(prepared.id), model: false)
+      expect(steps(prepared)["image_order"]).to have_attributes(status: "blocked", blocked_reason: "waiting_for_analysis")
+
+      decisions.call.decide_image(PreparedImage.find(placed.id), nil)
+      result = prepare(PreparedProduct.find(prepared.id))
+
+      expect(result.ran).to include("image_order")
+      expect(PreparedProduct.find(prepared.id).first_image_sha256).to eq(first)
+      expect(due(prepared)).to be_nil
+    end
+
     it "is a step that had failed, was blocked for a reason of its own, was skipped or never ran before it waited" do
       prepared = prepare(product).prepared
       whole = steps(prepared)["analysis"].result

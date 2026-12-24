@@ -694,6 +694,11 @@ module Imports
       field = PLACES.values.find { |name| @prepared.public_send(name) == image.sha256 } or return nil
       release_place(field)
       @prepared.save!
+      # The step's record no longer says what the product has: it chooses
+      # again, also where its input is back to what it was (the decision
+      # taken back before a run), and no wait brings the record back as it
+      # was (Imports::Pipeline, a record that only waited).
+      @prepared.steps.where(name: STEP_OF.fetch(field)).update_all(input_fingerprint: nil)
       PLACES.key(field)
     end
 

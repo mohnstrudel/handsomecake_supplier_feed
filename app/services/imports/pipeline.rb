@@ -152,7 +152,7 @@ module Imports
         walk(context, force, records) do |verdict, record, step, fingerprint, reason|
           case verdict
           when :skip then skip(record, step)
-          when :wait then wait(record, reason)
+          when :wait then wait(record, reason, forced: force.include?(record.name))
           when :restore then restore(record)
           when :run
             execute(step, record, fingerprint)
@@ -225,8 +225,13 @@ module Imports
       record.update!(status: "skipped", blocked_reason: nil, error: nil, result: { "details" => step.carried_details }.compact_blank)
     end
 
-    # The record keeps its input and its result: what #waited? reads.
-    def wait(record, reason)
+    # The record keeps its input and its result: what #waited? reads. Not
+    # the record of a step a person asked to run again (forced): it loses
+    # its input, as after a decision that makes a step due, so that the
+    # step runs once the one it waits for is done, whoever starts that run
+    # and without having to remember the wish.
+    def wait(record, reason, forced: false)
+      record.update!(input_fingerprint: nil) if forced && record.input_fingerprint
       record.update!(status: "blocked", blocked_reason: reason, error: nil) unless record.blocked? && record.blocked_reason == reason
     end
 
