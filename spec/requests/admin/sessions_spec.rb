@@ -88,6 +88,7 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/shop_inventory/files/:stock_file_id/download
     /admin/import_runs
     /admin/franchises
+    /admin/option_words
     /admin/description_instructions
     /admin/settings
     /admin/settings/takeover

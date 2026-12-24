@@ -1,0 +1,73 @@
+<% content_for :title, "Option words" %>
+<%# The page "Option words" (#99; docs/IMPORT.md, "Option words without an entry"): the words of the supplier's options the shop has no entry for, with how many
+    listings use each. Every number is Admin::OptionWords'; the page reads the database only and has nothing to press but links. %>
+<%= back_link "Shop import", admin_imports_path %>
+<%= render layout: "admin/shared/page_header", locals: {
+      title: "Option words",
+      note: "Words the supplier uses for its versions that are no edition and no colour of the shop, and how many listings use each. A word that keeps coming up may be worth an edition."
+    } do %><% end %>
+
+<div class="card mt-5 p-4 text-sm">
+  <p class="max-w-3xl">The app adds nothing to the shop: create an edition yourself in Shopify (Content, Metaobjects), then open a product's page and press “Read the shop's entries again”.</p>
+  <p class="mt-2 max-w-3xl">Where the words of one listing belong together, such as “Anime” and “Realistic”, add all of them. With only one, a listing that has letters now waits for you.</p>
+  <details class="disclosure mt-2 text-xs text-muted">
+    <summary><%= icon "chevron-right" %>What is counted, and what a new edition changes</summary>
+    <div class="mt-1 max-w-3xl space-y-1.5">
+      <p>Counted are the listings of all prepared products that are not excluded. The scale, words like “version” and a letter in front (“A: …”) are left out, so “Anime ver.” and “A: Anime” are one word.
+        Not counted: single letters and numbers, sets of several versions, and two options the app already reads together.</p>
+      <p>After the shop's entries were read again, the scheduled run prepares the listings again, a few with each run, and gives a product that is not in the shop the new edition.
+        A product in the shop, an edition you set, and a listing whose values begin with letters (“A: Anime”) and that already has letters keep what they have.
+        Any change of the shop's editions, colours or scales can also make the app ask the AI again about listings it cannot read by itself; that costs a little.</p>
+    </div>
+  </details>
+</div>
+
+<section class="card table-frame mt-5" id="words">
+  <h2 class="card-title">The words</h2>
+  <% if @list.read? %>
+    <nav class="tabs px-4 pb-3" aria-label="Lists">
+      <% { "recurring" => "In 2 or more listings", "once" => "In one listing" }.each do |used, label| %>
+        <%= link_to query_address("used" => (used unless used == "recurring")), class: "tab", aria: { current: ("true" if used == @list.used) } do %><%= label %> <span class="tab-count"><%= number_with_delimiter(@list.counts.fetch(used)) %></span><% end %>
+      <% end %>
+    </nav>
+    <p class="px-4 pb-3 text-sm text-muted">Compared with the shop's entries as they were read <%= timestamp(@list.read_at) %>.</p>
+    <% if @words.any? %>
+      <table class="table-tile table-stack table-top" role="table" aria-label="Option words">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">Word</th>
+            <th role="columnheader" scope="col" class="number">Listings</th>
+            <th role="columnheader" scope="col" class="number">Not in the shop</th>
+            <th role="columnheader" scope="col">Editions now</th>
+            <th role="columnheader" scope="col">Newest examples</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          <% @words.each do |word| %>
+            <% spellings = word.spellings - [ word.name ] %>
+            <tr role="row" data-word="<%= word.key %>">
+              <th role="rowheader" scope="row" class="text-left font-medium wrap-anywhere"><%= word.name %>
+                <% if spellings.any? %><span class="block text-xs font-normal text-muted">written <%= spellings.first(3).map { |text| "“#{text}”" }.join(", ") %><%= " and #{spellings.size - 3} more" if spellings.size > 3 %></span><% end %>
+              </th>
+              <td role="cell" class="number font-semibold" data-cell="listings" data-label="Listings"><%= number_with_delimiter(word.count) %></td>
+              <td role="cell" class="number" data-cell="not-in-shop" data-label="Not in the shop"><%= number_with_delimiter(word.not_in_shop) %></td>
+              <td role="cell" class="cell-wide" data-cell="editions" data-label="Editions now">
+                <% if word.editions.any? %><%= word.editions.first(4).map { |edition, count| "#{edition} (#{count})" }.join(", ") %><%= " and #{word.editions.size - 4} more" if word.editions.size > 4 %><% else %><span class="text-muted">none yet</span><% end %>
+              </td>
+              <td role="cell" class="cell-wide" data-cell="examples" data-label="Newest examples">
+                <ul class="space-y-1">
+                  <% word.examples.each do |listing| %><li><%= link_to listing.title, admin_product_preparation_path(listing.product_id, anchor: "variants"), class: "underline wrap-anywhere" %></li><% end %>
+                </ul>
+              </td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    <% else %>
+      <p class="border-t border-line px-4 py-6 text-center text-sm text-muted"><%= @list.used == "once" ? "No word is used by one listing only." : "No word is used by two listings or more." %></p>
+    <% end %>
+  <% else %>
+    <p class="px-4 pb-4 text-sm text-ink">The shop's entries have not been read, so the app cannot tell which words the shop lacks. Open a product's page and press “Read the shop's entries again”.</p>
+  <% end %>
+</section>
+<%= render "admin/shared/pagination" if @pagination[:pages] > 1 %>

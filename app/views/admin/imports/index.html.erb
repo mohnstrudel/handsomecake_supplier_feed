@@ -8,6 +8,7 @@
   <%= link_to "Instructions for descriptions", admin_description_instructions_path, class: "btn btn-secondary",
         title: "What the model is told when it writes a product's description" %>
   <%= link_to "Franchises#{" (#{@proposed_franchises} to confirm)" if @proposed_franchises.positive?}", admin_franchises_path, class: "btn btn-secondary" %>
+  <%= link_to "Option words", admin_option_words_path, class: "btn btn-secondary", title: "The words of the supplier's options the shop has no edition or colour for, counted" %>
 <% end %>
 
 <%= render "status_bar" %>
