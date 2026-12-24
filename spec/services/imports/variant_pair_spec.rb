@@ -212,6 +212,40 @@ RSpec.describe Imports::VariantPair do
     end
   end
 
+  # The extra by itself, a word of its sale or stock, a size, a number or a
+  # bracket: the value does not say that a version has the extra (second
+  # review of #116, 3).
+  describe "an extra that is offered by itself, or with more than its name" do
+    [
+      [ "No", "DLC alone" ], [ "No", "DLC Part Alone" ], [ "No", "DLC Purchased Separately" ], [ "No DLC", "DLC separate" ], [ "No DLC", "DLC sold separately" ], [ "No", "Just DLC" ],
+      [ "No", "DLC Sold Out" ], [ "No", "DLC Free" ], [ "No", "Free DLC" ], [ "No DLC", "DLC out of stock" ], [ "No DLC", "DLC pre-order" ], [ "No DLC", "DLC preorder" ],
+      [ "No DLC", "DLC unavailable" ], [ "No DLC", "DLC available later" ], [ "No bonus", "Bonus early bird" ], [ "No DLC", "DLC on sale" ], [ "No DLC", "DLC discount" ],
+      [ "No", "Extra Large" ], [ "No extra", "Extra small base" ], [ "No", "Extra size" ], [ "No DLC", "DLC big head" ], [ "No DLC", "DLC mini bust" ], [ "No DLC", "DLC medium" ],
+      [ "No", "Bonus (Early Bird)" ], [ "No", "DLC Head (Replaces Default Head)" ], [ "No", "Extra bust 2" ], [ "No", "DLC [bust]" ], [ "No", "With 2 DLC" ]
+    ].each do |texts|
+      it "is none for #{texts.last.inspect}" do
+        [ texts, texts.reverse ].each do |pair_of_values|
+          read = extra(*pair_of_values)
+
+          expect(read).not_to be_read
+          expect(read.refusal).to include("\"DLC\" offers an extra, but its two values (#{pair_of_values.map { |text| "\"#{text}\"" }.join(' and ')}) are not read as one with it and one without")
+        end
+      end
+    end
+
+    # Every word of the lists, alone beside the noun.
+    it "has an example for each word that says so" do
+      expect(extra("No DLC", "DLC bust")).to be_read
+      (described_class::ONLY + described_class::SALE + described_class::SIZES).each do |word|
+        expect(extra("No DLC", "DLC #{word}")).not_to be_read, word
+        expect(extra("No DLC", "With DLC #{word}")).not_to be_read, word
+      end
+      expect(described_class::ONLY).to eq(%w[only alone separate separately just])
+      expect(described_class::SALE).to eq(%w[sold out stock order preorder pre available unavailable free sale discount early bird purchased])
+      expect(described_class::SIZES).to eq(%w[size small large big mini medium])
+    end
+  end
+
   describe "the option that says which one" do
     it "takes a value by its letter: bare after the filler words, or as the supplier's label" do
       read = which("A", "Version B", "C: Kim Dokja", "D) the other one", title: "Some Studio 1:6 Pair")
@@ -261,7 +295,10 @@ RSpec.describe Imports::VariantPair do
                    "A+B Set", "C: Set", "C: A+B", "Bundle of A and B" ],
       %w[A B C] => [ "A+B+C", "Set of three", "Set of 3", "A, B and C", "Set", "Combo" ],
       [ "Kim Dokja", "Yoo Joonghyuk" ] => [ "Kim Dokja & Yoo Joonghyuk", "Kim Dokja, Yoo Joonghyuk", "Kim Dokja + Yoo Joonghyuk", "Yoo Joonghyuk and Kim Dokja", "Kim Dokja / Yoo Joonghyuk",
-                                            "Kim Dokja x Yoo Joonghyuk", "Kim Dokja & Yoo Joonghyuk Set", "Both" ],
+                                            "Kim Dokja x Yoo Joonghyuk", "Kim Dokja & Yoo Joonghyuk Set", "Both",
+                                            # "N in 1", N the number of the other values; and "Full set" (second review of #116, 2).
+                                            "2in1", "2 in 1", "2-in-1", "2IN1", "2in1 Set", "Full Set", "The full set", "Full set of 2" ],
+      %w[Tokomaki Sufolaki Third] => [ "3in1", "3 in 1", "3-in-1 set", "Full set of three" ],
       [ "A: Nami", "B: Robin" ] => [ "C: Nami & Robin", "A+B", "Nami and Robin", "C: Both", "Nami + Robin set" ]
     }.each do |single, sets|
       sets.each do |set|
@@ -297,7 +334,20 @@ RSpec.describe Imports::VariantPair do
       [ %w[A B C], "Set of two" ] => "\"Set of two\" (Figure) speaks of 2, and 3 other values are offered",
       [ %w[A B C], "Set of 2" ] => "\"Set of 2\" (Figure) speaks of 2, and 3 other values are offered",
       [ %w[A B], "Set of three" ] => "\"Set of three\" (Figure) speaks of 3, and 2 other values are offered",
-      [ %w[A B], "Set of 3" ] => "\"Set of 3\" (Figure) speaks of 3, and 2 other values are offered"
+      [ %w[A B], "Set of 3" ] => "\"Set of 3\" (Figure) speaks of 3, and 2 other values are offered",
+      # "N in 1" with another number than that of the other values, or with more words.
+      [ [ "Kim Dokja", "Yoo Joonghyuk" ], "3in1" ] => "\"3in1\" (Figure) speaks of 3, and 2 other values are offered",
+      [ [ "Kim Dokja", "Yoo Joonghyuk" ], "3 in 1" ] => "\"3 in 1\" (Figure) speaks of 3, and 2 other values are offered",
+      [ %w[A B C], "2-in-1" ] => "\"2-in-1\" (Figure) speaks of 2, and 3 other values are offered",
+      [ %w[A B C], "2in1 set of three" ] => "\"2in1 set of three\" (Figure) speaks of 2, and 3 other values are offered",
+      [ [ "Kim Dokja", "Yoo Joonghyuk" ], "2-in-1 Deluxe" ] => "\"2-in-1 Deluxe\" (Figure) is not read as the set of the other values: \"deluxe\" is neither one of them nor a word for a set",
+      [ %w[Tokomaki Sufolaki Third], "Tokomaki 3in1" ] => "\"Tokomaki 3in1\" (Figure) names only some of the other values",
+      [ [ "Kim Dokja", "Yoo Joonghyuk" ], "Complete Set" ] => "\"Complete Set\" (Figure) is not read as the set of the other values: \"complete\" is neither one of them nor a word for a set",
+      [ [ "Kim Dokja", "Yoo Joonghyuk" ], "Twin Set" ] => "\"Twin Set\" (Figure) is not read as the set of the other values: \"twin\" is neither one of them nor a word for a set",
+      [ [ "Kim Dokja", "Yoo Joonghyuk" ], "Full" ] => "\"Full\" (Figure) may be several figures together, and is no word for the set that is read here",
+      [ [ "Kim Dokja", "Yoo Joonghyuk" ], "2 in 10" ] => "\"2 in 10\" (Figure) is not read as the name of a figure: it has a number, a bracket or another sign",
+      [ [ "Kim Dokja", "Yoo Joonghyuk" ], "12in1" ] => "\"12in1\" (Figure) speaks of 12, and 2 other values are offered",
+      [ [ "Kim Dokja", "Yoo Joonghyuk" ], "V2in1" ] => "\"V2in1\" (Figure) is not read as the name of a figure: it has a number, a bracket or another sign"
     }.each do |(single, value), why|
       it "takes #{value.inspect} beside #{single.to_sentence} neither for the set nor for a figure" do
         read = which(*single, value, name: "Figure")
@@ -317,7 +367,7 @@ RSpec.describe Imports::VariantPair do
 
     # Words for several figures together that are no word for the set
     # (review of #116, 1): a person reads them.
-    %w[All Duo Trio Pair Pack Double Triple Twin Twins Couple Together Team Group Full Complete Whole Figures Characters Statues Pieces Pcs].each do |word|
+    %w[All Duo Trio Pair Pack Double Triple Twin Twins Couple Together Team Group Full Complete Whole Figures Characters Statues Pieces Pcs Everything Collection Ensemble].each do |word|
       it "takes no #{word.inspect} for a figure, nor for the set" do
         [ word, "#{word} Tokomaki", "The #{word.downcase}" ].each do |value|
           read = which("A", "B", value, name: "Figure")
@@ -397,10 +447,153 @@ RSpec.describe Imports::VariantPair do
       expect(read).to be_read
       expect(labelled.map { |text| read.letter(text) }).to eq(%w[A B C D E F G H I])
 
-      names = [ "C.C.", "D.Va", "K-On", "A-Train", "L.Lawliet", "E.T", "Mr. X", "J -Tenth" ]
+      names = [ "C.C.", "D.Va", "K-On", "A-Train", "L.Lawliet", "E.T", "Mr. X" ]
       plain = which(*names, name: "Character")
       expect(plain).to be_read
       expect(names.map { |text| plain.letter(text) }).to eq([ nil ] * names.size)
+
+      # No label, and no name code is sure of: a hyphen before a word.
+      odd = which("J -Tenth", "Kim Dokja", name: "Character")
+      expect(odd.letter("J -Tenth")).to be_nil
+      expect(odd.refusal).to include("\"J -Tenth\" (Character) is not read as the name of a figure: it has a number, a bracket or another sign")
+    end
+
+    # A value is a figure's name only where it looks like one: words of
+    # letters and no word of the trade (second review of #116: a closed
+    # list of words that are no name will always miss one).
+    {
+      "(B) Yoo" => "(A) Kim", "Yoo (B)" => "Kim (A)", "[B] Yoo" => "[A] Kim", "B_Yoo" => "A_Kim", "B：Yoo" => "A：Kim", "Type B: Yoo" => "Type A: Kim", "Yoo (Ver. B)" => "Kim (Ver. A)",
+      "02" => "01", "Kim Dokja 2.0" => "Yoo Joonghyuk", "Kim Dokja (Sold Out)" => "Yoo Joonghyuk", "Kim Dokja - Pre-order" => "Yoo Joonghyuk", "Kim Dokja!" => "Yoo Joonghyuk",
+      "Android 18" => "Android 17", "Kim Dokja #1" => "Yoo Joonghyuk", "Kim Dokja*" => "Yoo Joonghyuk", "【Kim Dokja】" => "Yoo Joonghyuk", "Kim Dokja 1" => "Kim Dokja 2"
+    }.each do |value, other|
+      it "takes no #{value.inspect} for the name of a figure: a number, a bracket or another sign" do
+        [ [ value, other ], [ other, value ] ].each do |texts|
+          read = which(*texts, name: "Figure")
+
+          expect(read).not_to be_read
+          expect(read.refusal).to include("\"#{(texts - [ "Yoo Joonghyuk" ]).first}\" (Figure) is not read as the name of a figure: it has a number, a bracket or another sign")
+          expect(read).to be_near
+        end
+      end
+    end
+
+    it "takes a name with a full stop, a hyphen or an apostrophe, and one with a number where the title has it whole" do
+      expect(which("Kim D'Okja", "Yoo-Joonghyuk Jr.", "Señor Ñandú", name: "Figure")).to be_read
+      expect(which("Android 18", "Android 17", "Both", name: "Figure", title: "Some Studio 1:6 Android 18 & Android 17")).to be_read
+      expect(which("Gear 5 Luffy", "Kaido", title: "Some Studio 1:6 Gear 5 Luffy & Kaido")).to be_read
+      # The title has the name, not the value whole; and a bracket is none with the title either.
+      expect(which("Android 18", "Android 17", name: "Figure", title: "Some Studio 1:6 Android & Cell")).not_to be_read
+      expect(which("Android (18)", "Kaido", name: "Figure", title: "Some Studio 1:6 Android (18) & Kaido")).not_to be_read
+      expect(which("18", "17", name: "Figure", title: "Some Studio 1:6 Android 18 & 17")).not_to be_read
+    end
+
+    # A word for several figures together that no list has looks like a
+    # name. Where the title names two of the values or more and not this
+    # one, nothing tells it from one more figure: a person's.
+    it "takes no value the title does not name beside two or more that it names" do
+      %w[Completo Tutti Whatever].each do |word|
+        read = which("Kim Dokja", "Yoo Joonghyuk", word, name: "Figure")
+
+        expect(read.refusal).to eq(
+          "The options \"DLC\" and \"Figure\" were not combined into editions such as \"Regular A\": the listing's title names \"Kim Dokja\" and \"Yoo Joonghyuk\" " \
+          "and not \"#{word}\" (Figure): whether that is one more figure or several of them together cannot be told. Set the edition of each variant yourself."
+        )
+        expect(read).to be_near
+        expect(read.set?(word)).to be(false)
+      end
+      expect(which("Kim Dokja", "Han Sooyoung", "Yoo Joonghyuk", "Lee Hyunsung", "Set", name: "Characters").refusal).to include(
+        "the listing's title names \"Kim Dokja\" and \"Yoo Joonghyuk\" and not \"Han Sooyoung\" and \"Lee Hyunsung\" (Characters): " \
+        "whether those are one more figure or several of them together cannot be told"
+      )
+      expect(which("Kim Dokja", "Yoo Joonghyuk", "Han Sooyoung").refusal).to include("the listing's title names \"Kim Dokja\" and \"Yoo Joonghyuk\" and not \"Han Sooyoung\" (Version)")
+    end
+
+    it "takes names the title does not have where it names at most one of them, or where the values state letters" do
+      [
+        [ "Kim Dokja", "Tokomaki" ], [ "Kim Dokja", "Tokomaki", "Sufolaki" ], %w[Tokomaki Sufolaki Third], [ "Kim Dokja", "Yoo Joonghyuk" ],
+        [ "A: Kim Dokja", "B: Yoo Joonghyuk", "C: Han Sooyoung" ], [ "Kim Dokja", "Yoo Joonghyuk", "Kim Dokja & Yoo Joonghyuk" ]
+      ].each do |texts|
+        expect(which(*texts, name: "Figure")).to be_read, texts.inspect
+      end
+    end
+
+    # The supplier's words for a kind, a part or a state of a product, and
+    # for its sale and its sizes: each word of the lists, and values as a
+    # supplier writes them.
+    {
+      [ "Statue", "Bust" ] => "statue", [ "Painted", "Unpainted Kit" ] => "painted", [ "Battle Damage", "Kim Dokja" ] => "battle", [ "Head A", "Head B" ] => "head",
+      [ "Long Hair", "Short Hair" ] => "hair", [ "Half Body", "Whole Body" ] => "half", [ "Random", "Kim Dokja", "Yoo Joonghyuk" ] => "random", [ "Kim Dokja Swimsuit", "Yoo Joonghyuk" ] => "swimsuit",
+      [ "Kim Dokja Sold Out", "Yoo Joonghyuk" ] => "sold", [ "Small", "Large" ] => "small", [ "Cast Off", "Kim Dokja" ] => "cast", [ "Kim Dokja Prototype", "Yoo Joonghyuk" ] => "prototype"
+    }.each do |texts, word|
+      it "takes no #{texts.first.inspect} for the name of a figure: #{word.inspect} is a word of the trade" do
+        read = which(*texts, name: "Figure", title: "Some Studio 1:6 #{texts.join(' ')}")
+
+        expect(read).not_to be_read
+        expect(read.refusal).to include("\"#{texts.first}\" (Figure) is not read as the name of a figure: \"#{word}\" is a word for a kind, a part or a state of a product, or for its sale")
+        expect(read).to be_near
+      end
+    end
+
+    it "has an example for each word of the trade, and takes a name beside it" do
+      expect(which("Kim Tokomaki", "Yoo Joonghyuk", name: "Figure")).to be_read
+      (described_class::TRADE + described_class::SALE + described_class::SIZES).each do |word|
+        expect(which("Kim #{word}", "Yoo Joonghyuk", name: "Figure").refusal)
+          .to include("\"Kim #{word}\" (Figure) is not read as the name of a figure: \"#{word}\" is a word for a kind, a part or a state of a product, or for its sale"), word
+      end
+      expect(described_class::TRADE).to eq(
+        %w[
+          statue bust busts head heads body hair face base bases stand kit kits part parts painted unpainted prototype diorama half random
+          damage damaged battle special clothes outfit uniform swimsuit armor armour weapon sword effect effects led lights lighting cast off nude naked nsfw sfw
+        ]
+      )
+    end
+
+    # A word of the shop's editions or colours, of three letters or more:
+    # "Naughty Kim" is not a figure called so in a shop that has "Naughty".
+    it "takes no value with a word of the shop's editions or colours for the name of a figure" do
+      store_shop_values(editions: [ "Long hair", "Limited", "Ex", "Of gold" ], colours: [ "Dark red" ], scales: [])
+
+      { "Naughty Kim" => "naughty", "Kim Dokja Limited" => "limited", "Kim the Dark" => "dark", "Kim Long" => "long", "Gold Kim" => "gold" }.each do |value, word|
+        read = which(value, "Yoo Joonghyuk", name: "Figure")
+
+        expect(read.refusal).to include("\"#{value}\" (Figure) is not read as the name of a figure: \"#{word}\" is a word of the shop's editions or colours"), value
+        expect(read).to be_near
+      end
+      # Not a word of two letters ("Ex"), and not the glue ("of").
+      expect(which("Ex Kim", "Yoo Joonghyuk", name: "Figure").refusal).to include("\"Ex Kim\" (Figure) itself says how rich a version is")
+      expect(which("Kim Ex", "Yoo Joonghyuk", name: "Character", title: "Some Studio 1:6 Pair").refusal).to include("itself says how rich a version is")
+      expect(which("Kim of Dokja", "Yoo Joonghyuk", name: "Figure")).to be_read
+      expect(which("Kim Lo", "Yoo Joonghyuk", name: "Figure")).to be_read
+    end
+
+    # An option that says how large a version is offers no figures, and
+    # bare letters that may be sizes are no letters of versions ("Size: M
+    # / L" asks nobody for an edition "Regular M").
+    %w[Size Sizes Scale Height].each do |name|
+      it "takes no option called #{name} for the one that says which" do
+        [ %w[M L], [ "Kim Dokja", "Yoo Joonghyuk" ], %w[A B] ].each do |texts|
+          read = which(*texts, name: name)
+
+          expect(read.refusal).to eq(
+            "The options \"DLC\" and \"#{name}\" were not combined into editions such as \"Regular A\": \"#{name}\" says how large a version is, " \
+            "not which figure or version it is. Set the edition of each variant yourself."
+          )
+          expect(read).to be_near
+        end
+      end
+    end
+
+    it "takes no bare S, M and L for the supplier's letters, unless the option is called Figure or Character" do
+      { %w[M L] => "\"M\" and \"L\"", %w[S M] => "\"S\" and \"M\"", %w[S L] => "\"S\" and \"L\"", %w[S M L] => "\"S\", \"M\", and \"L\"",
+        [ "Version S", "Version M" ] => "\"Version S\" and \"Version M\"" }.each do |texts, called|
+        read = which(*texts)
+
+        expect(read.refusal).to include("#{called} (Version) may be sizes, and are not read as the supplier's letters for versions"), texts.inspect
+        expect(read).to be_near
+      end
+      [ %w[L N], %w[A S], %w[M L A], [ "S: Kim Dokja", "M: Yoo Joonghyuk" ] ].each { |texts| expect(which(*texts)).to be_read, texts.inspect }
+      expect(which("M", "L", name: "Character")).to be_read
+      expect(which("S", "M", "L", name: "Figures")).to be_read
     end
 
     it "takes letters from every value or from none: a letter beside names is a person's to read" do

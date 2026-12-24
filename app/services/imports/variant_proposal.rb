@@ -438,7 +438,7 @@ module Imports
       held = held_apart and return refuse_pair(held)
 
       letters, lettered, fault = pair_letters(pair)
-      crossed = pair_crossing(pair, letters) and return refuse_pair(crossed)
+      crossed = pair_crossing(pair, letters) || pair_contradicted(pair, letters) and return refuse_pair(crossed)
 
       wanted = @listed.to_h do |variant|
         row = @rows.fetch(variant.variant_key)
@@ -524,7 +524,7 @@ module Imports
 
     # A letter code gives a value in the supplier's order must not differ
     # from one the value may state itself, in the wider reading of check 10
-    # ("Type B", "B-Yoo", "Mr. X", "C.C."): whether that is the supplier's
+    # ("Type B", "Type-B", "B-Yoo", "Mr. X", "C.C."): whether that is the supplier's
     # lettering or part of a name is not sure, and the listing a person's
     # (#101: no letter by code that differs from one the value states). Not
     # for a value a variant's edition fixes the letter of: a name the rule
@@ -532,12 +532,32 @@ module Imports
     def pair_crossing(pair, letters)
       which = @by_name.fetch(pair.which)
       text = letters.keys.detect do |value|
-        ![ nil, letters[value] ].include?(stated_letter(value)) && holders(which).none? { |held, prepared| held == value && letter_held(prepared) }
+        (stated_letters(value) - [ letters[value] ]).any? && holders(which).none? { |held, prepared| held == value && letter_held(prepared) }
       end
       return nil unless text
 
-      "\"#{text}\" (#{pair.which}) would get the letter #{letters[text]} here, and may state the letter #{stated_letter(text)} itself: " \
+      own = (stated_letters(text) - [ letters[text] ]).to_sentence(two_words_connector: " or ", last_word_connector: " or ")
+      "\"#{text}\" (#{pair.which}) would get the letter #{letters[text]} here, and may state the letter #{own} itself: " \
         "whether that is the supplier's lettering or part of a name cannot be told"
+    end
+
+    # The supplier's description letters the figures itself where a line
+    # begins with a letter and says nothing but the name of a value ("A:
+    # Kim Dokja"): where code would give that value another letter, the
+    # listing is a person's. Not for a value a variant's edition fixes the
+    # letter of, and not for a bare letter, which names nothing.
+    def pair_contradicted(pair, letters)
+      return nil unless @description&.any?
+
+      which = @by_name.fetch(pair.which)
+      letters.each do |text, letter|
+        name = VariantPair.words(text.sub(VariantPair::LABEL, ""))
+        next if letter.nil? || name.join.size < 2 || holders(which).any? { |held, prepared| held == text && letter_held(prepared) }
+
+        other = (@description.labels - [ letter ]).detect { |label| @description.worded(label).any? { |rest| VariantPair.words(rest) == name } }
+        return "\"#{text}\" (#{pair.which}) would get the letter #{letter} here, and the supplier's description letters it #{other}" if other
+      end
+      nil
     end
 
     # The letter a variant's edition fixes for its value: of a name the
@@ -1321,10 +1341,22 @@ module Imports
 
     def colour_words(text) = Names.slug(text).split("-").map { |word| word == "grey" ? "gray" : word }
 
-    # The letter a value states, for the letters that must not cross it: also
-    # one that opens or ends its words ("B with LED", "Type B").
-    def stated_letter(text)
-      ListingDescription.letter_of(text) || text.gsub(VariantReading::FILLER, " ").squish.match(/\A([A-Z])\s|\s([A-Z])\z/)&.captures&.compact&.first
+    # The letters a value may state, for the letters that must not cross
+    # them: in every form the lines of the letters read ("B with LED", "Type
+    # B", "(B) Yoo", "Yoo (B)", "B_Yoo"), and a capital that stands alone
+    # anywhere in it ("Type-B", "Yoo (Ver. B)"). One list for both
+    # (Imports::VersionLines.letters_in), so that a letter and its line
+    # never disagree. The initial of a name is none where the listing's
+    # title has the name with it ("Monkey D. Luffy").
+    def stated_letters(text)
+      text = VersionLines.without_initials(text) { |name| in_title?(name) }
+      (VersionLines.letters_in(text) + VersionLines.letters_in(text.gsub(VariantReading::FILLER, " "))).uniq
+    end
+
+    # The words stand in the listing's title, whole and side by side.
+    def in_title?(text)
+      wanted = VariantPair.words(text)
+      wanted.any? && VariantPair.words(@title).each_cons(wanted.size).any?(wanted)
     end
 
     # Letters by code (check 9, 10): the supplier's own where every value
@@ -1349,7 +1381,7 @@ module Imports
       free = ShopValues::LETTERS - held - kept.values
       given = plain.to_h { |entry| [ entry.number, kept[entry.number] || free.shift ] }
       settled, new = plain.partition { |entry| kept.key?(entry.number) }
-      crossed = new.select { |entry| given[entry.number] && ![ nil, given[entry.number] ].include?(stated_letter(entry.text)) }
+      crossed = new.select { |entry| given[entry.number] && (stated_letters(entry.text) - [ given[entry.number] ]).any? }
       if crossed.any?
         # The letters given before stay; what has none waits.
         wait(option, new, "in the supplier's order #{crossed.map { |entry| "\"#{entry.text}\" would be lettered #{given[entry.number]}" }.join(' and ')}, " \

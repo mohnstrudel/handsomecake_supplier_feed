@@ -749,8 +749,14 @@ Read `docs/IMPORT.md` first.
     by the rule, a colour option included; "With LED" / "No LED" as the
     extra; a set that has anything but set words, the names and letters
     of all the other values and what joins them, or a value that joins
-    names and is no such set read as one more figure; a negation read as
-    the extra being there; a letter that moves, or that differs between
+    names and is no such set read as one more figure; a value that does
+    not look like a name (a number the title does not have, a bracket, a
+    sign, a word of the trade or of the shop's editions and colours) read
+    as a figure; a negation read as
+    the extra being there, or the extra offered by itself read as a
+    version with it; a letter that differs from one the value may state in
+    any form (`Imports::VersionLines.letters_in`) or from the one the
+    description gives it; a letter that moves, or that differs between
     the variants of one value, a person's edition among them; the pair for
     a listing a variant of which
     is the shop's or holds an edition or a colour the rule did not give

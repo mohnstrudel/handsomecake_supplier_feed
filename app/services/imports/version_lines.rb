@@ -81,6 +81,13 @@ module Imports
     # "Type B", "Tokomaki B": a capital letter alone behind the words.
     TRAILING = /\A(?<rest>.*\S)\s+(?<letter>[A-Z])\z/
     FORMS = [ *ListingDescription::LABEL_FORMS, BEFORE_FILLER, BRACKETED, IN_BRACKETS, WRAPPED, WIDE, LEADING, TRAILING ].freeze
+    # A capital letter that stands alone anywhere in a value, in a form
+    # that is not taken apart: "Type-B", "Type B: Yoo", "Yoo (Ver. B)".
+    # Not before an apostrophe and a letter: "D'Artagnan" is one word.
+    ALONE = /(?<![[:alnum:]])[A-Z](?![[:alnum:]]|['’]\p{L})/
+    # "Monkey D. Luffy": a capital with a full stop between two words may
+    # be the initial of a name.
+    INITIAL = /(?<before>\p{L}+)\s[A-Z]\.\s(?<after>\p{L}{2,})/
 
     # What is left at the edges once a letter and the filler words are
     # gone. A colon at the end stays: a text that ends in one announces
@@ -152,6 +159,33 @@ module Imports
       end
 
       def set?(edition) = edition.to_s.match?(SET)
+
+      # The letter an option value states and the words it has beside it, or
+      # nil where it states none: in one of FORMS, or bare ("A", "Version B").
+      def stated(value)
+        match = FORMS.lazy.filter_map { |form| value.match(form) }.first
+        return [ match[:letter].upcase, match[:rest] ] if match
+
+        bare = ListingDescription.letter_of(value)
+        [ bare, nil ] if bare
+      end
+
+      # Every letter an option value may state: the one of its form, and
+      # each capital that stands alone in it. The one list for the lines and
+      # for the letters code gives, which must not differ from one of them
+      # (Imports::VariantProposal, check 10; #116). An initial counts for
+      # the letters code gives, unless the listing's title has the name
+      # with it; for a line it does not (#without_initials).
+      def letters_in(value)
+        value = value.to_s.squish
+        [ stated(value)&.first, *value.scan(ALONE) ].compact.uniq
+      end
+
+      # The value without the initials of names, or without those the block
+      # says are one: "Monkey D. Luffy" -> "Monkey Luffy".
+      def without_initials(value)
+        value.to_s.squish.gsub(INITIAL) { |found| !block_given? || yield(found) ? "#{$~[:before]} #{$~[:after]}" : found }
+      end
 
       # The labels a product's lines are shown for, in their order: the
       # letters its editions hold, then the set where it has one. Without a
@@ -327,34 +361,36 @@ module Imports
       value = values[letter] or return nil
       details = { "option" => option, "value" => value }
       own = own_words(value, letter)
-      return Line.new(label: letter, text: own, source: "option", origin: "supplier", details: details) if passes?(own)
+      return Line.new(label: letter, text: own, source: "option", origin: "supplier", details: details) if passes?(own) && !tier_for?(letter, own)
 
       said = described(value, letter)
-      return nil unless passes?(said)
+      return nil unless passes?(said) && !tier_for?(letter, said)
 
       Line.new(label: letter, text: said, source: "description", origin: "supplier", details: details.merge("lines" => @description.labelled_lines(letter)))
     end
 
+    # A letter that is a figure of a tier ("Regular A", "Exclusive A"; #116)
+    # is never explained by a tier's word: "A: Regular version" is a line
+    # about the other option, whose label the description shares.
+    def tier_for?(letter, text)
+      lettered.any? { |variant| VariantPair.letter_of(variant.edition) == letter } && VariantPair.words(text).intersect?(VariantProposal::SCOPE_WORDS)
+    end
+
     # The value's own words. A value that states another letter than the
     # variant holds, in any of its forms, is not taken apart: nothing says
-    # which of the two the words belong to. Nothing for a bare letter
-    # ("A", "Version B").
+    # which of the two the words belong to. Nor is a value with a capital
+    # that stands alone in a form code does not know ("Yoo (Ver. B)", "Type
+    # B: Yoo"), whose letter it is or not. Nothing for a bare letter ("A",
+    # "Version B").
     def own_words(value, letter)
       held, rest = stated(value)
-      return nil if held && held != letter
+      may = self.class.letters_in(self.class.without_initials(value))
+      return nil if (may - [ letter ]).any? || (held.nil? && may.any?)
 
       (held ? rest : value)&.gsub(VariantReading::FILLER, " ")&.squish&.gsub(EDGES, "").presence
     end
 
-    # The letter an option value states and the words it has beside it, or
-    # nil where it states none: in one of FORMS, or bare ("A", "Version B").
-    def stated(value)
-      match = FORMS.lazy.filter_map { |form| value.match(form) }.first
-      return [ match[:letter].upcase, match[:rest] ] if match
-
-      bare = ListingDescription.letter_of(value)
-      [ bare, nil ] if bare
-    end
+    def stated(value) = self.class.stated(value)
 
     # The letters the listing knows: those the variants hold and those a
     # value it offers states, a version the import leaves out included.

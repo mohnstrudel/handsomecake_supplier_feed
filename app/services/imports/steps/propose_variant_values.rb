@@ -153,7 +153,9 @@ module Imports
           # review: the input moves once the review succeeded, so that the
           # wait is not taken up again before (Pipeline#stays_blocked?).
           **(versions || read.needs_model_by_words? ? { "reviewed" => reviewed? } : {}),
-          **(description && described?(read) ? { "description" => description_lines.lines } : {})
+          # Two options read together are checked against the letters
+          # the description gives the figures (#116): its lines are read.
+          **(description && (described?(read) || (read.word_pair && description_lines.any?)) ? { "description" => description_lines.lines } : {})
         )
       end
 

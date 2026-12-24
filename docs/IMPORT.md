@@ -697,17 +697,27 @@ has a value in both. The lists are closed; every word has an example in
   or after it ("DLC: No", "Bonus: none"), and a noun before "not included".
   Present: a noun first, or `with` and a noun ("With DLC", "Extra … bust",
   "Bonus head"), or `yes`. A negation in any other place is not read as
-  either, and neither is a value with `only` ("DLC only" is the extra
-  alone). A bare "No", "None", "Without" or "Yes" counts only where the
-  option's name is a noun or the other value names one. Absent is
-  `Regular`, present `Exclusive`, whatever their order.
-* **The which-one option** has at least two values that are no set and at
+  either, and neither is a value that offers the extra by itself (`only`,
+  `alone`, `separate`, `separately`, `just`: "DLC only", "DLC part alone",
+  "DLC purchased separately"), that has a word of its sale or stock (`sold`,
+  `out`, `stock`, `order`, `preorder`, `pre`, `available`, `unavailable`,
+  `free`, `sale`, `discount`, `early`, `bird`, `purchased`) or of a size
+  (`size`, `small`, `large`, `big`, `mini`, `medium`: "Extra large" is no
+  extra), or a number or a bracket ("Bonus (early bird)"). A bare "No",
+  "None", "Without" or "Yes" counts only where the option's name is a noun
+  or the other value names one. Absent is `Regular`, present `Exclusive`,
+  whatever their order.
+* **The which-one option** is not called `Size`, `Sizes`, `Scale` or
+  `Height`, and has at least two values that are no set and at
   most one set. **A set** consists of the words for one (`set`, `combo`,
   `bundle`, `both`), the names and the letters of the other values, what
-  joins them (`&`, `+`, `,`, `/`, `×`, `x`, `and`), `of`, `the` and a count
-  that is theirs (`both`, `two`, `2`, `three`, `3`), and nothing else; where
+  joins them (`&`, `+`, `,`, `/`, `×`, `x`, `and`), `of`, `the`, `full` and
+  a count that is theirs (`both`, `two`, `2`, `three`, `3`, and "N in 1":
+  "2in1", "2 in 1", "3-in-1"), and nothing else; where
   it names other values it names all of them ("Kim Dokja & Yoo Joonghyuk",
-  "A+B", "C: Nami & Robin" beside "A: Nami" and "B: Robin", "Set of two").
+  "A+B", "C: Nami & Robin" beside "A: Nami" and "B: Robin", "Set of two",
+  "Full set"). "3in1" beside two figures speaks of another number, and is
+  a person's.
   A value that joins names or has a word of a set and is no such set
   ("C + LED", "A + Bonus head", "C (18+)", "Deluxe Set", "A+B with DLC",
   two of three figures, names that are no other value) is no further
@@ -715,11 +725,30 @@ has a value in both. The lists are closed; every word has an example in
   a word for several figures that is no word of a set (`all`, `duo`,
   `trio`, `pair`, `pack`, `double`, `triple`, `twin`, `twins`, `couple`,
   `together`, `team`, `group`, `full`, `complete`, `whole`, `figures`,
-  `characters`, `statues`, `pieces`, `pcs`), that names another value and
+  `characters`, `statues`, `pieces`, `pcs`, `everything`, `collection`,
+  `ensemble`), that names another value and
   adds to it ("Kim Dokja Bust" beside "Kim Dokja"), that is the same name
   as another, or that says what it comes with or without. No value is one code reads as a written-out
   edition or a colour of the shop, none has a word of a tier or a noun of
-  the extra; and for every value that is no set there is evidence that it
+  the extra. **A value that is no letter must look like a name**, and what
+  does not is a person's by default (second review of #116: a list of
+  words that are no name always misses one): every word of it is letters,
+  with a full stop, a hyphen or an apostrophe inside or behind them
+  ("C.C.", "K-On", "D'Artagnan"); a number passes only where the listing's
+  title has the value whole ("Android 18"), a bracket or another sign
+  never ("(B) Yoo", "Yoo (Ver. B)", "B_Yoo", "Type B: Yoo", "Kim Dokja
+  (Sold out)"); and it has no word of the trade: of the supplier's for a
+  kind, a part or a state of a product (`Imports::VariantPair::TRADE`:
+  "Statue" / "Bust", "Painted" / "Unpainted kit", "Battle damage", "Head
+  A", "Random"), of the sale or of a size (the two lists of the tier
+  option), nor a word of three letters or more of the shop's own editions
+  and colours ("Naughty Kim" in a shop that has `Naughty`). Bare letters
+  that may be sizes ("M" / "L", only S, M and L) are no letters of
+  versions, unless the option is called `Figure` or `Character`. Where the
+  listing's title names two of the values or more and not another, that
+  one may be a word for several of them together that no list has
+  ("Completo"), and the listing is a person's. And for
+  every value that is no set there is evidence that it
   is one of several: a letter (bare after the filler words, or the
   supplier's label: "A", "Version B", "A: Kim Dokja", "B) Yoo", "C -
   Third"; "C.C." and "D.Va" are names), every word of the value in the
@@ -733,7 +762,21 @@ has a value in both. The lists are closed; every word has an example in
   the wider reading of check 10 ("Type B" first, "B-Yoo", "Mr. X",
   "C.C."), is not given: whether that is the supplier's lettering or part
   of a name is not sure, and the listing is a person's, with that reason
-  (a letter a person set for the value is their word, and stands).
+  (a letter a person set for the value is their word, and stands). The
+  letters a value may state are one list for this check, for check 10 of
+  one option and for the lines of the letters
+  (`Imports::VersionLines.letters_in`): the letter of each form the lines
+  read ("(B) Yoo", "Yoo (B)", "[B] Yoo", "B_Yoo", "B：Yoo") and every
+  capital that stands alone in the value ("Type-B", "Type B: Yoo", "Yoo
+  (Ver. B)", "E.T"); the initial of a name ("Monkey D. Luffy") is none
+  where the listing's title has the name with it. For one option this
+  holds for a letter that is new: what a variant holds stays, and the
+  step's input is the same, so that no record becomes due. Nor is a letter
+  given against the supplier's description: where a line of it is a letter
+  and nothing but the name of a value ("A: Kim Dokja"), and the order
+  would give that value another letter, the listing is a person's (the
+  description's lines are part of the step's input for two options read
+  together).
   The letter belongs to the value: what a variant with the value holds
   fixes it, a name the rule gave and a person's edition alike, where that
   is a tier with a letter or a bare letter ("Regular A" set by hand on one
@@ -1182,7 +1225,11 @@ this order, per letter:
    ("A：Tokomaki", "A_Tokomaki"), and as a capital letter alone before or
    behind the words ("A with LED", "Tokomaki A", "Type A"). A value that
    states another letter than the variant holds gives nothing, in any of
-   these forms: nothing says which of the two the words belong to. The
+   these forms: nothing says which of the two the words belong to. Nor
+   does a value with a capital that stands alone in a form that is not
+   read ("Yoo (Ver. B)", "Type B: Yoo", "Type-B"; #116): nothing says
+   whose letter it is, and the line would repeat it ("A: Yoo ( B)"). The
+   initial of a name ("Monkey D. Luffy") is no such capital. The
    price of the last form: a name that ends in a capital letter alone
    ("Mr. X") states that letter and gives no line for another.
 2. **A labelled line of the supplier's description** (`description`): a
@@ -1195,7 +1242,10 @@ this order, per letter:
    known), with every letter from A up to it labelled too. "A) Figure
    body / B) Base / C) Effect parts" beside the versions A and B lists
    parts, not versions, and gives nothing. A stray label is no such list
-   ("P.S. …", "H: 45cm").
+   ("P.S. …", "H: 45cm"). The letter of a figure of a tier ("Regular A",
+   "Exclusive A"; #116) gets no line that has a word for a tier ("A:
+   Regular version"): the description labels its lines for the other
+   option with the same letters.
 3. Otherwise there is no line. The step notes `version_lines_missing` with
    the letters, and nothing waits (owner, 2026-12-23: a hint, so that a
    person can add the text).
