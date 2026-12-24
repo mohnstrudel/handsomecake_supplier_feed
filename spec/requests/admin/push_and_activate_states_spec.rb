@@ -457,6 +457,58 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
       expect(rows(prepared)).to include("write/maintain/done")
     end
 
+    it "does not activate with the stock of a variant the new product was read back without" do
+      attributes[:variants] = [ { variant_key: "regular", name: "Regular", options: { "Edition" => "Regular" }, full_price: BigDecimal("300") },
+                                { variant_key: "naughty", name: "Naughty", options: { "Edition" => "Naughty" }, full_price: BigDecimal("520") } ]
+      # The shop's editions are read before the product is prepared.
+      store_shop_values(editions: %w[Regular Naughty])
+      prepared = read
+      expect(prepared).to have_attributes(state: "ready")
+      last = nil
+      clicked(prepared) do
+        shop.on("CreateProduct") do
+          last = shop.product["variants"]["nodes"].last
+          @kept = last.slice("sku", "selectedOptions")
+          last.merge!("sku" => nil, "stock" => [], "selectedOptions" => [ { "name" => "Edition", "value" => "Something else" } ])
+        end
+      end
+      expect(prepared.shop_pushes.written.find_by!(action: "create").notes.map { |note| note["code"] }).to include("variant_not_in_shop")
+
+      # A person gives the variant its name back, and nobody its stock.
+      last.merge!(@kept)
+      travel 2.seconds
+      press(prepared, READ_SHOP)
+
+      state = expect_a_next_step(prepared)
+      expect(state).not_to be_offered
+      expect(state.refusal).to include("could be visible without that stock").and include(CHECK_STOCK)
+      walk(prepared)
+      expect(shop.product["status"]).to eq("DRAFT").or eq("ACTIVE")
+      stated = shop.product["variants"]["nodes"].map { |node| Array(node["stock"]).sum { |row| row["quantity"] } }
+      expect(stated).to all(be_positive) if shop.product["status"] == "ACTIVE"
+    end
+
+    # The ledger has both numbers, the lost one and the one written for it. What counts is the last.
+    { "is too old to say what the supplier delivers" => proc { travel 4.days },
+      "failed" => proc { |listing| listing.update_columns(last_error: { "class" => "Http::StatusError" }) } }.each do |what, change|
+      it "takes a lost starting stock that was written again for in place, also once the reading of the listing #{what}" do
+        prepared = read
+        clicked(prepared) { shop.lose_stock! }
+        shop.stock!(prepared.variants.sole.sku, 0)
+        travel 2.seconds
+        press(prepared, CHECK_STOCK)
+        confirm(prepared)
+        expect(prepared.shop_product.shop_variants.sole.stock_entries.order(:id).pluck(:quantity_after)).to eq([ 2, 2 ])
+        travel 2.seconds
+        instance_exec(prepared.supplier_product, &change)
+
+        press(prepared, READ_SHOP)
+
+        expect(shown(prepared)).to have_attributes(button: "Activate in #{SHOP}", refusal: nil)
+        expect(walk(prepared)).to have_attributes(active: true)
+      end
+    end
+
     it "says what to do in Shopify where the app cannot write the lost stock, and takes the number a person put there" do
       prepared = read
       clicked(prepared) { shop.lose_stock! }
@@ -626,7 +678,7 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
       state = clicked(prepared, calm: -> { ENV["SHOPIFY_ADMIN_PUSH_ENABLED"] = "true" }) { shop.on("CreateProduct") { ENV["SHOPIFY_ADMIN_PUSH_ENABLED"] = "false" } }
 
       expect(rows(prepared).last(3)).to eq(%w[write/create/done dry/activate/planned write/-/blocked])
-      expect(state.outcome).to include("The product was created as a draft and is not activated.").and end_with(Shopify::PushAndActivate::READ)
+      expect(state.outcome).to include("The product was created as a draft and is not activated.").and end_with(Shopify::PushAndActivate::RELEASE)
       expect(walk(prepared)).to have_attributes(active: true)
     end
 
@@ -911,6 +963,44 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
       travel 2.seconds
       press(prepared, CHECK_DRAFT)
       expect(shown(prepared)).to have_attributes(button: "Activate in #{SHOP}")
+      expect(walk(prepared)).to have_attributes(active: true)
+    end
+
+    # The dry run of the activation is the person's own: the write is the first to read the draft again.
+    it "sends to the check of the draft where a value changed after a person's check, and to nothing that does not bring the button back" do
+      prepared = drafted
+      press(prepared, CHECK_DRAFT)
+      shop.product["title"] = "Another title"
+      travel 2.seconds
+
+      state = clicked(prepared)
+
+      expect(rows(prepared).last).to eq("write/activate/blocked")
+      expect(state.outcome).to start_with("The draft was not activated: the run was stopped before it sent the status.")
+                           .and end_with("Once that is settled, #{Shopify::PushAndActivate::CHECK}")
+      expect_a_next_step(prepared)
+      walk(prepared, steps: 2)
+      expect(shop.product["status"]).to eq("DRAFT")
+
+      shop.product["title"] = prepared.reload.title
+      travel 2.seconds
+      press(prepared, CHECK_DRAFT)
+      expect(walk(prepared)).to have_attributes(active: true)
+    end
+
+    it "says that the status comes first where a person archived the product after a check of the draft" do
+      prepared = drafted
+      press(prepared, CHECK_DRAFT)
+      shop.product["status"] = "ARCHIVED"
+      travel 2.seconds
+
+      state = clicked(prepared)
+
+      expect(state.outcome).to end_with("set it back to a draft in the shop, then read the shop (the button \"#{READ_SHOP}\").")
+      expect_a_next_step(prepared)
+      shop.product["status"] = "DRAFT"
+      travel 2.seconds
+      press(prepared, READ_SHOP)
       expect(walk(prepared)).to have_attributes(active: true)
     end
 
