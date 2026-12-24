@@ -1446,7 +1446,10 @@ Read `docs/IMPORT.md` first.
     raised for a wording;
   * an instruction that is not true in every state it is shown in, or that
     names a button, a field or a section the page does not have then
-    (`spec/requests/admin/plain_sentences_spec.rb`);
+    (`spec/requests/admin/plain_sentences_spec.rb`), or that does not end the
+    wait: a dry run only looks, so what gets into the shop names the write
+    after it (`PlainWords.look_and_write`), and "Re-fetch details" prepares
+    nothing (`spec/requests/admin/plain_sentences_end_spec.rb`);
   * a code, a class or a word of the code in a sentence: the technical
     details are folded beside it, and stay there;
   * a sentence without its variant where the stored text names one, or two

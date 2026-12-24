@@ -471,7 +471,9 @@ a listing nobody prepared; "being prepared…" (a word, no button) while a
 run waits; nothing for a joined product; "Release" for a held one; "Retry
 failed steps" where a step failed; in review, a link to the field or the
 section of the first reason that names something to do ("Enter studio",
-"Set variant values", …), else "Finish review"; "Prepare again" for a new
+"Set variant values", …), else "Finish review" (where it accepts more than
+one open doubt, a line under it and under the same button in "More" says how
+many, and names a possible duplicate: `finishing_note`, #118); "Prepare again" for a new
 or waiting product; and for a ready one the shop's next step: while "Push
 & activate" runs, its step as a word ("Push & activate: step 2 of 4…");
 "Push & activate in <domain>", "Complete & activate in <domain>" or

@@ -443,12 +443,30 @@ A stored text no pattern of `PlainWords` knows (an older one, a new one that
 nobody told it) gives the general sentence of its code. A sentence is true
 in the state it is shown in: "Finish review" is named only where that button
 is on the page, "Approve" only where an image can be approved
-(`PlainWords::Context`).
+(`PlainWords::Context`). And doing what it says ends the wait
+(`spec/requests/admin/plain_sentences_end_spec.rb`):
+
+* a dry run only looks. What has to get into the shop names the write that
+  follows it: "If it finds something to write, press "Write the stock and
+  prices…" and confirm." Where pushes are switched off that button is not
+  there, and the sentence ends with the dry run;
+* "Re-fetch details" prepares nothing, so "Prepare again" follows it;
+* a variant is named only where the stored text says that this one lacks
+  something. Where it does not say so surely, the variants as they are now
+  do (`Imports::VariantCompleteness`), or the sentence stays general;
+* why a product is not ready is read from its state now, not from when a
+  dry run noted it.
+
+"Finish review" accepts every open doubt at once. Where more than one is
+open, a line beside the button says how many, and that one of them may be
+the same statue as another product (`possible_duplicate`).
 
 The reasons the scheduled run gives why it waits (`DraftCheck`,
 `ActivationCheck`, `MaintenanceCheck`) are made anew at every look, so their
 own texts are plain; a code in them is put into words by
-`Imports::Automation.in_words`.
+`Imports::Automation.in_words`. The daily report names what waits by the
+same labels (`Reports::Daily::Format#report_reason`); its row keeps the
+codes.
 
 For a product in review, with a made-up example each
 (`spec/support/plain_words_examples.rb`; the specs hold this table against
@@ -464,37 +482,37 @@ the code):
 | `manual_exclusion` | Excluded by a person | A person excluded this product. To import it after all, press "Release". |
 | `joined` | Joined into another product | This listing now belongs to another product of the shop. To undo that, press "Undo" on that product's page. |
 | `supplier_listing_gone` | The supplier's listing is gone | The supplier's listing of this product no longer exists. If you do not want the product any more, press "Exclude from the import" under "More". |
-| `no_variants` | No variant with a price | The supplier's listing has no variant with a price. Press "Re-fetch details" on the tab "Supplier data" to see whether that changed. |
-| `full_price_unknown` | Full price missing | The supplier names no full price for "Regular" and "Deluxe". A price is never made from the deposit alone. Press "Re-fetch details" on the tab "Supplier data" to see whether that changed. |
-| `currency_not_usd` | Price not in US dollars | The supplier's price of "Regular" and "Deluxe" is not in US dollars, and the app cannot calculate with it. Press "Re-fetch details" on the tab "Supplier data" to see whether that changed. |
+| `no_variants` | No variant with a price | The supplier's listing has no variant with a price. Press "Re-fetch details" on the tab "Supplier data" to see whether that changed. When it is done, press "Prepare again". |
+| `full_price_unknown` | Full price missing | The supplier names no full price for "Regular" and "Deluxe". A price is never made from the deposit alone. Press "Re-fetch details" on the tab "Supplier data" to see whether that changed. When it is done, press "Prepare again". |
+| `currency_not_usd` | Price not in US dollars | The supplier's price of "Regular" and "Deluxe" is not in US dollars, and the app cannot calculate with it. Press "Re-fetch details" on the tab "Supplier data" to see whether that changed. When it is done, press "Prepare again". |
 | `manual_price_required` | Price missing | "Regular" costs 5000 USD or more at the supplier. The app sets no price for that. Enter "Price EUR" of the variant under "Variants & pricing". |
 | `shipping_cost_required` | Shipping cost missing | The shipping cost of "Regular" is missing, so the app does not know what it costs you. Enter "Shipping EUR" of the variant under "Variants & pricing". |
-| `variant_values_missing` | Edition, colour or scale missing | The edition of "Type B: Sufolaki" and "Type A: Tokomaki" is not clear. Choose their editions under "Variants & pricing". |
+| `variant_values_missing` | Edition, colour or scale missing | The edition of the option "Version" is not clear. Choose the edition of each variant under "Variants & pricing". |
 | `variant_values_unconfirmed` | Edition or colour not certain | The variants with "Tokomaki" have different colours: Red and Black. Check edition and colour under "Variants & pricing". If they are right, press "Finish review". |
 | `variant_option_unresolved` | Option not understood | The app does not understand one of the supplier's options. Check edition and colour under "Variants & pricing". If they are right, press "Finish review". |
-| `no_images` | No image | The supplier's listing has no image. Press "Re-fetch details" on the tab "Supplier data" to see whether that changed. |
+| `no_images` | No image | The supplier's listing has no image. Press "Re-fetch details" on the tab "Supplier data" to see whether that changed. When it is done, press "Prepare again". |
 | `no_approved_image` | No image approved | None of the 4 images may be used in the shop. Press "Approve" at a good image in the "Gallery". |
 | `images_need_review` | Images to decide on | 2 of 3 images need your decision. Choose "Approve", where it is offered, or "Leave out" at each of them in the "Gallery". |
 | `few_images_left` | Few images left | The image check left out 2 of 4 images. 1 can be used. Look at the "Gallery". If the images that are left are enough, press "Finish review". |
 | `analysis_refused` | Not looked at by the AI | The AI did not look at this product, so nobody checked what the photos show. Look at the photos, the character and the franchise yourself. If all is right, press "Finish review". |
 | `product_type_unclear` | Maybe not a statue | The AI is not sure that this is a statue: it may be "action figure". Look at the photos. If it belongs in the shop, press "Finish review". |
-| `model_concerns` | Something to look at | The AI noticed something in the photos or the listing. Compare it with the photos. If nothing is wrong, press "Finish review". |
+| `model_concerns` | Something to look at | The AI found a possible problem, listed below. Compare it with the photos. If nothing is wrong, press "Finish review". |
 | `franchise_unknown` | Franchise missing | No franchise was found for this product. Choose it in the field "Franchise" and save. |
 | `franchise_unconfirmed` | Franchise not confirmed | "Hollow Knight" is not confirmed as a franchise of the shop yet. Confirm it on the page "Franchises", or choose another one in the field "Franchise". |
 | `franchise_conflict` | Two possible franchises | The supplier says "Elden Ring", the AI sees "Dark Souls". Check the field "Franchise". If it is right, press "Finish review". |
-| `franchise_uncertain` | Franchise not certain | The franchise may be "Elden Ring": the AI read "Shadow of the Erdtree Chronicles". Check the field "Franchise". If it is right, press "Finish review". |
+| `franchise_uncertain` | Franchise not certain | The name "Shadow of the Erdtree Chronicles" may mean the franchise "Elden Ring". The app is not sure. Check the field "Franchise". If it is right, press "Finish review". |
 | `character_missing` | Character missing | No character was found for this product. Enter it in the field "Character" and save. |
 | `character_unconfirmed` | Character not certain | The AI did not recognise the character, so the supplier's words are used: "Messmer". Check the field "Character". If it is right, press "Finish review". |
 | `many_characters` | Several characters | The AI sees 4 characters: Messmer, Malenia, Radahn, Ranni. Check the field "Character". If it is right, press "Finish review". |
 | `studio_missing` | Studio missing | The supplier names no studio. Enter it in the field "Studio / manufacturer" and save. |
-| `possible_duplicate` | SKU already used | Another product (number 1941) already has the SKU dragon-studio-messmer. If it is another statue, press "Finish review": this one then keeps the new SKU dragon-studio-messmer-2.0. If it is the same statue, press "Exclude from the import" under "More". |
+| `possible_duplicate` | SKU already used | Another product already has the SKU dragon-studio-messmer. If it is another statue, press "Finish review": this one then keeps the new SKU dragon-studio-messmer-2.0. If it is the same statue, press "Exclude from the import" under "More". |
 | `sku_incomplete` | SKU missing | The app cannot make the SKU yet. Missing: the studio, the character. Fill in "Studio / manufacturer" and "Character" and save. |
 | `sku_not_unique` | Same SKU twice | Several variants would get the same SKU: some-studio-pair-type-b-sufolaki. Give each its own edition, colour or SKU under "Variants & pricing". |
 | `copy_refused` | Description missing | The AI wrote no description. Write it under "Descriptions" and save. |
 | `copy_length` | Length of the description | The English description has 3 words. It should have 55 to 85. Read it under "Descriptions". If it is right, press "Finish review". |
-| `copy_money_amount` | Money amount in the description | The description names an amount of money: "$609" in the heading and "609 USD" in feature 1. Customers must not read a price there. Look at it under "Descriptions". If it is not a price, press "Finish review". |
+| `copy_money_amount` | Money amount in the description | The description names an amount of money: "$609" in the heading and "609 USD" in feature 1. Customers must not read a price there. Correct it under "Descriptions" and save. If it is not a price, press "Finish review". |
 | `translation_refused` | Translations missing | The AI did not translate the description. Write German and French under "Descriptions". If you want to go on without them, press "Finish review". |
-| `translation_incomplete` | Translation incomplete | In German there are no words yet for what A ("with wings") stands for, so customers read the English ones. Write them under "What the letters stand for". If the English words are fine, press "Finish review". |
+| `translation_incomplete` | Translation incomplete | There is no German text: the AI's translation was not complete. Write it under "Descriptions" and save. If customers may read the English text there, press "Finish review". In German there are no words yet for what A ("with wings") stands for, so customers read the English ones. Write them under "What the letters stand for". If the English words are fine, press "Finish review". |
 | `successor_undecided` | Maybe in the shop already | This may be the same statue as "Elden Ring - Messmer 2.0 \| 1:6 Resin Statue \| by Dragon Studio" in the shop, listed again by the supplier. Compare them under "A successor listing" and press "The same statue: join" or "Another statue". |
 | `manual_review` | Review asked for by a person | A person asked for a look: "The price looks low". When you have looked, press "Finish review". |
 | `variants_below_minimum` | Variants left out | "Small bust" and "Key ring" are left out, because they cost too little at the supplier. |
@@ -505,10 +523,10 @@ the code):
 | `images_not_fetched` | Images not loaded | 1 of 2 images could not be loaded this time. What the image check said about them before still counts. |
 | `versions_in_photos` | What the photos show | Two versions: one on a plain base, one on a ship's deck. The Ex parts are in none of these photos. |
 | `release_date_assumed` | Release date assumed | The supplier names no release date, so 2027-12-24 is used. |
-| `theme_in_sku` | Theme in the SKU | "Train Conductor" is part of the SKU, so that it differs from another statue of the same character. |
+| `theme_in_sku` | Theme in the SKU | The SKU contains "Train Conductor" to tell it apart from this character's other statue. |
 | `number_in_sku` | Number in the SKU | The shop has another statue with the same SKU or title, so this one got a number: dragon-studio-messmer-3.0. |
 | `version_lines_missing` | A letter without an explanation | The description does not say what B stands for. Write it under "What the letters stand for". |
-| `version_lines_outdated` | A line that no longer fits | The line a person wrote for A (German) may no longer fit: the English line changed since. It is kept, but the shop does not get it. Tick "Still right" under "What the letters stand for", or change the line. |
+| `version_lines_outdated` | A line that no longer fits | The line a person wrote for A (German) may no longer fit: the English line changed since. It is kept, but the shop does not get it. Tick "Still right" under "What the letters stand for", or change the line. Then press "Save lines". |
 | `image_place_gone` | Image place free again | The image you placed first in the shop is no longer there. The app chooses that place again. |
 | `image_order_kept` | Supplier's image order kept | A photo could not be loaded. The images stay in the supplier's order. |
 | `image_order_chosen` | Image order chosen | First in the shop: #3 (the whole statue, centred). On hover: #4 (a closer view of the first). |
