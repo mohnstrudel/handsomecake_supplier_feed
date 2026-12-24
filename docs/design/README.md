@@ -902,14 +902,15 @@ What #111, step 5, rebuilt. The preview does not show these pages; they take
 its tiles, its label strip, its ladder and its tables. Each keeps its forms,
 its addresses and the order of its parts. A page begins with a sentence that
 says what it means for the owner; the exact description stands behind a
-`disclosure`, never left out.
+`disclosure`, never left out. Only an explanation is folded: a warning, a
+cost, a present state and what a person has to do stay in sight.
 
 | Page | How it is arranged |
 | --- | --- |
-| Settings | A tile per group, with links to the groups above them. A row has the name, one plain sentence (`IN_SHORT`), the value and where it comes from; the description of `FeedSettings::Registry` is folded under it. An owner switch keeps its badge. |
+| Settings | A tile per group, with links to the groups above them. A row has the name, a plain sentence or two (`IN_SHORT`), the value and where it comes from; the description of `FeedSettings::Registry` is folded under it. The sentence is true of the code that reads the setting, and carries what a person has to heed ("Set it to 1 for the first live run"); the search finds it. An owner switch keeps its badge. |
 | One setting, its confirmation, the takeover | One tile, at most 46 rem wide. The button that writes an owner switch or takes values over is `btn-danger` and names what it writes. |
 | Purchases | The upload with its numbered `steps`, the numbers as a `label-strip`, the tables below. |
-| Scheduled runs | The four stages as the `ladder`, with the one in force; what a run would do now as `run-figure` and `wait-list`, each a link to its products; the table of the runs. |
+| Scheduled runs | The four stages as the `ladder`, with the one in force; what the run does in `run_does`, which says first what holds its writes back and never that the run writes what it does not write now; what a run would do now as `run-figure` and `wait-list`, each a link to its products; the table of the runs. |
 | Supplier syncs | The panel "Catalogue walk", then the table of the syncs; one sync as `facts` with its errors as a `note`. |
 | Stock file | The numbered cards of #51; the steps in Shopify as `steps`. |
 | Vendors, franchises | One table in a tile; "The page "Franchises"" above holds for the second. |
