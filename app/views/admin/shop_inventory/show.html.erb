@@ -17,6 +17,7 @@
 
   <% if reading %>
     <%= render "admin/shop_inventory/figures", figures: @list.figures %>
+    <%= render "admin/shop_inventory/comparison", list: @list %>
     <%= render "admin/shop_inventory/filters" %>
     <%= render "admin/shop_inventory/list" %>
   <% end %>

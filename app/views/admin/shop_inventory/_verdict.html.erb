@@ -1,0 +1,63 @@
+<%# locals: (group:, deciding:) -%>
+<%# What the comparison says of one older product (OlderProducts::Classes::Verdict): its class and why. Under one of the comparison's tabs (deciding) also the
+    listings of the catalogue beside it and what a person can choose for it; under another tab a link to the product under its class's tab. The choices are fields
+    of the page's one form (form="decisions"); nothing is preselected but "not decided" and "keep it as it is", which save nothing. A listing's picture and address
+    are the supplier's, as its card stored them (rule 5). -%>
+<%
+  verdict = group.verdict
+  number = verdict.product.id[/\d+\z/]
+  name = "choice[#{number}]"
+  choice = "inline-flex items-start gap-2"
+  cards = verdict.klass == "still_listed" ? [ verdict.card ].compact : verdict.candidates
+  cards = [] unless deciding
+  choosing = deciding && verdict.klass == "not_clear"
+%>
+<div class="space-y-2" data-verdict="<%= verdict.klass %>" data-reason="<%= verdict.reason %>">
+  <p><%= older_class_badge(verdict.klass) %> <span data-cell="why"><%= older_reason(verdict) %></span>
+    <% unless deciding || verdict.klass == "not_suppliers" %>
+      <%= link_to verdict.klass == "not_clear" ? "Decide on this product" : "Show this product under “#{Admin::InventoryList::CLASS_WORDS.fetch(verdict.klass)}”",
+                  admin_shop_inventory_path(tab: verdict.klass, q: group.handle, anchor: "list"), class: "underline" %>
+    <% end %></p>
+
+  <% if cards.any? %>
+    <ul class="space-y-2" aria-label="Listings of the supplier's catalogue">
+      <% cards.each do |card| %>
+        <li class="flex items-start gap-3" data-card="<%= card.external_id %>">
+          <%= render "admin/shared/thumbnail", url: card.thumbnail_url %>
+          <span class="min-w-0">
+            <span class="block font-medium"><%= external_link(card.title.presence || "Listing #{card.external_id}", card.url, class: "underline") %></span>
+            <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+              <% if verdict.fitting.include?(card.external_id) %><%= badge "fits the whole title", :good %><% end %>
+              <% if verdict.unseen.include?(card.external_id) %><%= badge "new", :warn %><% end %>
+              <% if card_state(card).present? %><span><%= card_state(card) %></span><% end %>
+              <span>last seen on the catalogue <%= timestamp(card.last_seen_at) %></span>
+            </span>
+            <% if choosing && verdict.basis %>
+              <label class="<%= choice %> mt-1"><%= radio_button_tag name, "card:#{card.external_id}", false, id: nil, form: "decisions" %> It is this listing</label>
+            <% end %>
+          </span>
+        </li>
+      <% end %>
+    </ul>
+  <% elsif choosing && verdict.basis %>
+    <p class="text-muted">The catalogue shows no listing of this studio that shares a word of the name.</p>
+  <% end %>
+
+  <% if deciding && verdict.klass != "not_suppliers" %>
+    <fieldset class="flex flex-col gap-1">
+      <legend class="sr-only">Your decision for <%= verdict.product.title %></legend>
+      <%= hidden_field_tag "seen[#{number}]", verdict.signature, id: nil, form: "decisions" %>
+      <% if choosing && verdict.basis %>
+        <label class="<%= choice %>"><%= radio_button_tag name, "none", false, id: nil, form: "decisions" %> <%= cards.any? ? "It is none of these: the supplier no longer lists it" : "The supplier no longer lists it" %></label>
+      <% end %>
+      <% unless verdict.klass == "left_out" %>
+        <label class="<%= choice %>"><%= radio_button_tag name, "left_out", false, id: nil, form: "decisions" %> Leave it out: nothing follows for it until I take that back</label>
+      <% end %>
+      <% if verdict.decision %>
+        <label class="<%= choice %>"><%= radio_button_tag name, "take_back", false, id: nil, form: "decisions" %>
+          <%= verdict.klass == "left_out" ? "Take it back: compare this product again" : "Take the decision back: let the code compare again" %></label>
+      <% end %>
+      <label class="<%= choice %>"><%= radio_button_tag name, "", true, id: nil, form: "decisions" %> <%= choosing ? "Not decided yet" : "Keep it as it is" %></label>
+    </fieldset>
+  <% end %>
+</div>

@@ -69,6 +69,7 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/products/:listing_id/shop/push
     /admin/imports
     /admin/shop_inventory
+    /admin/shop_inventory/vendors
     /admin/import_runs
     /admin/franchises
     /admin/description_instructions
@@ -120,6 +121,9 @@ RSpec.describe "Admin authentication", type: :request do
     [ :delete, "/admin/products/:listing_id/shop/discount" ],
     [ :post, "/admin/imports/reconcile_stock" ],
     [ :post, "/admin/shop_inventory" ],
+    [ :patch, "/admin/shop_inventory/vendors" ],
+    [ :put, "/admin/shop_inventory/vendors" ],
+    [ :post, "/admin/shop_inventory/decisions" ],
     [ :post, "/admin/automation_stop" ],
     [ :delete, "/admin/automation_stop" ],
     [ :patch, "/admin/franchises/sorting" ],

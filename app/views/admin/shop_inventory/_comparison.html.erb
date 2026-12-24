@@ -1,0 +1,54 @@
+<%# locals: (list:) -%>
+<%# The comparison of the shop's older products with the supplier's catalogue (#51; OlderProducts::Classes through Admin::InventoryList#comparison): what it rests on and
+    how old that is, the classes with their numbers, each a link to its tab, and what a decision of a person rests on. It reads the database only and has no control
+    but the link to the vendors' page. -%>
+<%
+  comparison = list.comparison
+  catalogue = comparison.catalogue
+  counts = comparison.counts
+  days = CatalogWalk::CURRENT_FOR.in_days.to_i
+%>
+<section class="card mt-5" id="comparison" aria-labelledby="comparison-title">
+  <h2 class="card-title" id="comparison-title">Older products and the supplier's catalogue</h2>
+  <p class="card-subtitle">(the products of the shop the import does not look after, compared by studio and name with every listing the supplier's catalogue shows. Nothing here changes the shop.)</p>
+  <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+    <% if catalogue.basis? %>
+      <p id="comparison-basis">Compared with the supplier's catalogue as it was read completely <%= timestamp(catalogue.older.completed_at) %> and again <%= timestamp(catalogue.newer.completed_at) %>,
+        and with the shop as it was read <%= timestamp(list.reading.finished_at) %>.
+        A reading of the catalogue counts for <%= days %> days, so this comparison holds until <%= timestamp(catalogue.holds_until) %>. After that the catalogue has to be read again before the code says anything.</p>
+      <% if catalogue.unfinished %><p class="text-muted">A further reading of the catalogue is under way. A listing it has seen counts already; a listing it has not reached yet is not called missing.</p><% end %>
+    <% elsif catalogue.supplier.nil? %>
+      <p class="note note-review" id="comparison-basis">Nothing is compared: there is not exactly one active supplier, so there is no catalogue to compare the shop with.</p>
+    <% else %>
+      <% complete = catalogue.complete_walks.select(&:bears_absence?) %>
+      <% unfinished = catalogue.unfinished %>
+      <div class="note note-review space-y-1" id="comparison-basis">
+        <p><span class="font-semibold">Nothing is compared yet.</span> Before the code says that a product is still listed or no longer listed, the supplier's catalogue has to be read completely twice within <%= days %> days: a single reading can miss a listing.</p>
+        <p>So far:
+          <% if complete.empty? %>no complete reading of the last <%= days %> days<% else %><%= pluralize(complete.size, "complete reading") %> of the last <%= days %> days (the latest <%= timestamp(complete.first.completed_at) %>)<% end %><%
+          if unfinished&.blocked? %>, and one that is blocked and waits for a person<% elsif unfinished %>, and one under way<% end %>.
+          <% if complete.size >= 2 %>They began at different addresses of the catalogue, so they cannot be used together.<% end %></p>
+        <p>What to do: a reading of the catalogue cannot be started from this page. Whoever runs the application starts it on the server
+          (<span class="font-mono">bin/rails "suppliers:catalogue[<%= catalogue.supplier.slug %>]" START=yes BY=name</span>); the hourly synchronisation then reads on by itself, over several hours,
+          and the page <%= link_to "Supplier syncs", admin_sync_runs_path, class: "underline" %> shows how far it is. Until two readings are complete, every older product stands under “Not clear”.
+          You can already mark vendors and leave products out.</p>
+      </div>
+    <% end %>
+
+    <dl class="grid gap-x-8 gap-y-3 lg:grid-cols-2" id="comparison-classes">
+      <% Admin::InventoryList::CLASS_WORDS.each do |klass, words| %>
+        <div>
+          <dt class="font-semibold"><%= link_to admin_shop_inventory_path(tab: klass, anchor: "list"), class: "underline" do %><%= words %>: <span class="tabular-nums" data-class="<%= klass %>"><%= number_with_delimiter(counts.fetch(klass)) %></span><% end %></dt>
+          <dd class="text-muted"><%= Admin::OlderProductsHelper::CLASS_MEANS.fetch(klass) %></dd>
+        </div>
+      <% end %>
+    </dl>
+
+    <% if comparison.known_to_import.positive? %>
+      <p class="text-muted" id="comparison-known"><%= pluralize(number_with_delimiter(comparison.known_to_import), "older product") %> <%= comparison.known_to_import == 1 ? "is" : "are" %> linked to a listing by the import already.
+        <%= comparison.known_to_import == 1 ? "It is" : "They are" %> not compared here: the stock of such a product is taken over on its own page.</p>
+    <% end %>
+    <p class="text-muted" id="comparison-decisions"><%= Admin::OlderProductsHelper::DECISIONS_STAND %></p>
+    <p><%= link_to "Vendors: which are not this supplier's", admin_shop_inventory_vendors_path, class: "btn btn-secondary" %></p>
+  </div>
+</section>

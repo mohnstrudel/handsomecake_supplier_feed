@@ -117,7 +117,14 @@ Rails.application.routes.draw do
     # The shop's whole inventory as a reading a person starts finds it (#51;
     # docs/SHOPIFY.md, "The shop's inventory"): the POST asks for a
     # reading, which a job makes by queries. Nothing is written to the shop.
-    resource :shop_inventory, only: %i[show create], controller: "shop_inventory"
+    resource :shop_inventory, only: %i[show create], controller: "shop_inventory" do
+      # The older products compared with the supplier's catalogue (#51;
+      # docs/SHOPIFY.md, "The older products and the supplier's
+      # catalogue"): a person's words about vendors and about products.
+      # Both write the two tables of those words and nothing else.
+      resource :vendors, only: %i[show update], controller: "inventory_vendors"
+      resource :decisions, only: :create, controller: "inventory_decisions"
+    end
     # The scheduled runs of the import, as they recorded themselves. Nothing
     # here starts one: Heroku Scheduler does, in the stage the owner set.
     resources :import_runs, only: :index

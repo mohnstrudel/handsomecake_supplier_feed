@@ -12,9 +12,29 @@ module Admin
   # with all its variants. "Kept" is a variant whose stock the import keeps
   # (ShopVariant.managed), by the shop's ID of the variant; an older product
   # is one none of whose variants is kept.
+  #
+  # The older products the import does not know are compared with the
+  # supplier's catalogue (#comparison, OlderProducts::Classes; #51, the
+  # revised plan's second pull request). The list hands the comparison the
+  # reading's products and takes each product's class back: five further
+  # tabs, a filter by the reason a product is not clear, the verdict beside
+  # each product, and the vendors of the vendors' page. The classes are
+  # worked out anew for every request and stored nowhere.
   class InventoryList
+    # The classes of the comparison, each with its words, in the order of their tabs.
+    CLASS_WORDS = {
+      "still_listed" => "Still listed", "no_longer_listed" => "No longer listed", "not_clear" => "Not clear",
+      "left_out" => "Left out", "not_suppliers" => "Not this supplier's"
+    }.freeze
     # The tabs, each with its words, in their order.
-    TAB_WORDS = { "older" => "Older products", "kept" => "Stock kept by the import", "without_stock" => "Sells without stock" }.freeze
+    TAB_WORDS = { "older" => "Older products", **CLASS_WORDS, "kept" => "Stock kept by the import", "without_stock" => "Sells without stock" }.freeze
+    # Why a product is not clear, in a few words: the filter's choices and its chip.
+    WHY_WORDS = {
+      "near_cards" => "A listing shares part of the name", "several_cards" => "Several listings fit", "card_for_several" => "The listing fits several products",
+      "card_taken" => "The listing belongs to another product", "studio_unknown" => "Studio not on the catalogue", "new_in_shop" => "Newer than the catalogue's readings",
+      "title_form" => "Title without its studio", "studio_differs" => "Vendor and studio differ", "title_changed" => "Decided, then the title changed",
+      "card_gone" => "Decided, then the listing went", "new_card" => "Decided, then a listing appeared", "no_basis" => "Catalogue not read twice"
+    }.freeze
     OFFER_WORDS = { "yes" => "Yes", "no" => "No" }.freeze
     # The sort orders, each by its parameter; the product's ID settles a tie.
     SORTS = {
@@ -24,13 +44,15 @@ module Admin
     }.freeze
     SORT_WORDS = { "title" => "Title", "vendor" => "Vendor", "available" => "Available, most first" }.freeze
     # The filters a chip shows and removes, in their order. The tab has none.
-    FILTERS = %w[q vendor status offer].freeze
+    FILTERS = %w[q vendor status offer why].freeze
     PER_PAGE = 50
 
     # One product of the shop with its variants (ShopInventoryItem), in the
     # shop's order. link: the ShopProduct where the import knows the product.
     # known: { the shop's ID of a variant => ShopVariant } of its variants.
-    Group = Data.define(:product_id, :items, :link, :known) do
+    # verdict: what the comparison says of the product
+    # (OlderProducts::Classes::Verdict), nil for one that is not compared.
+    Group = Data.define(:product_id, :items, :link, :known, :verdict) do
       def title = items.first.product_title
       def handle = items.first.handle
       def vendor = items.first.vendor
@@ -41,7 +63,14 @@ module Admin
 
     Figures = Data.define(:products, :variants, :kept, :continuing, :untracked, :without_stock, :not_stocked)
 
-    attr_reader :reading, :tab, :q, :vendor, :status, :offer, :sort
+    # A vendor of the compared products, for the vendors' page: how many of
+    # them it has, how many cards the catalogue shows of the studio (nil
+    # without a basis), whether a walk ever kept one, and the word that holds.
+    Vendor = Data.define(:name, :products, :cards, :known, :decision) do
+      def not_suppliers? = decision&.not_suppliers == true
+    end
+
+    attr_reader :reading, :tab, :q, :vendor, :status, :offer, :why, :sort
 
     def initialize(params, reading: ShopInventoryReading.current)
       params = params.to_h.transform_keys(&:to_s)
@@ -50,6 +79,7 @@ module Admin
       @tab = known(params["tab"], TAB_WORDS.keys)
       @status = known(params["status"], statuses)
       @offer = known(params["offer"], OFFER_WORDS.keys)
+      @why = known(params["why"], WHY_WORDS.keys)
       @sort = known(params["sort"], SORTS.keys) || "title"
     end
 
@@ -94,6 +124,23 @@ module Admin
       )
     end
 
+    # What the comparison with the supplier's catalogue says of the older
+    # products the import does not know: the reading's products, handed to
+    # OlderProducts::Classes with the catalogue as it stands.
+    def comparison = @comparison ||= OlderProducts::Classes.new(shop_products, catalogue: OlderProducts::Catalogue.of_shop)
+
+    # The vendors of the compared products, and those a word holds for, by their names.
+    def vendors
+      compared = comparison.verdicts.values.group_by { |verdict| verdict.product.vendor }
+      standing = VendorDecision.standing
+      catalogue = comparison.catalogue
+      (compared.keys | standing.select { |_, decision| decision.not_suppliers }.keys).sort_by { |name| [ name.downcase, name ] }.map do |name|
+        keys = OlderProducts::Fit.keys([ name ])
+        Vendor.new(name: name, products: compared.fetch(name, []).size, cards: (catalogue.cards(keys).size if catalogue.basis?),
+                   known: keys.any? { |key| catalogue.known?(key) }, decision: standing[name])
+      end
+    end
+
     # The filters that are set, without the tab, in the order of FILTERS.
     def active = FILTERS.filter_map { |name| [ name, public_send(name) ] if public_send(name) }.to_h
 
@@ -125,6 +172,7 @@ module Admin
         found = items.where("product_title ILIKE :q OR handle ILIKE :q OR vendor ILIKE :q OR sku ILIKE :q", q: like(@q))
         scope = scope.where(shopify_product_id: products_with(found))
       end
+      scope = scope.where(shopify_product_id: comparison.ids_for(@why)) if @why
       on_offer = products_with(items.where("available > 0"))
       case @offer
       when "yes" then scope.where(shopify_product_id: on_offer)
@@ -139,6 +187,7 @@ module Admin
       when "older" then scope.where.not(shopify_product_id: kept)
       when "kept" then scope.where(shopify_product_id: kept)
       when "without_stock" then scope.where(shopify_product_id: products_with(items.selling_without_stock))
+      when *CLASS_WORDS.keys then scope.where(shopify_product_id: comparison.ids(tab))
       else scope
       end
     end
@@ -151,7 +200,19 @@ module Admin
       links = ShopProduct.where(shopify_product_id: ids).includes(prepared_product: :sources).index_by(&:shopify_product_id)
       known = ShopVariant.where(shopify_variant_id: rows.values.flatten.map(&:shopify_variant_id)).index_by(&:shopify_variant_id)
       ids.map do |id|
-        Group.new(product_id: id, items: rows.fetch(id), link: links[id], known: known.slice(*rows.fetch(id).map(&:shopify_variant_id)))
+        Group.new(product_id: id, items: rows.fetch(id), link: links[id], known: known.slice(*rows.fetch(id).map(&:shopify_variant_id)), verdict: comparison[id])
+      end
+    end
+
+    # Every product of the reading as the comparison takes it: its title and
+    # vendor, whether the import keeps a variant of it or knows its listing,
+    # and when a reading first found it.
+    def shop_products
+      kept = items.where(shopify_variant_id: kept_variants).distinct.pluck(:shopify_product_id).to_set
+      linked = ShopProduct.pluck(:shopify_product_id).to_set
+      first_read = ShopProductSighting.times
+      items.group(:shopify_product_id).order(:shopify_product_id).pluck(:shopify_product_id, Arel.sql("MIN(product_title)"), Arel.sql("MIN(vendor)")).map do |id, title, vendor|
+        OlderProducts::Classes::Product.new(id: id, title: title, vendor: vendor, kept: kept.include?(id), linked: linked.include?(id), first_read_at: first_read[id])
       end
     end
   end

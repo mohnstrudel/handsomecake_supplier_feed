@@ -16,6 +16,13 @@
   <label class="field-label">Units available
     <%= form.select :offer, options_for_select(Admin::InventoryList::OFFER_WORDS.invert, @list.offer), { include_blank: "All" }, class: "field mt-1 block" %>
   </label>
+  <% if @list.tab == "not_clear" || @list.why %>
+    <% reasons = @list.comparison.reasons %>
+    <label class="field-label">Why not clear
+      <%= form.select :why, options_for_select(Admin::InventoryList::WHY_WORDS.select { |reason, _| reasons.key?(reason) || reason == @list.why }.map { |reason, words| [ "#{words} (#{reasons.fetch(reason, 0)})", reason ] }, @list.why),
+            { include_blank: "All" }, class: "field mt-1 block max-w-64" %>
+    </label>
+  <% end %>
   <label class="field-label">Sort by
     <%= form.select :sort, options_for_select(Admin::InventoryList::SORT_WORDS.invert, @list.sort), {}, class: "field mt-1 block" %>
   </label>
