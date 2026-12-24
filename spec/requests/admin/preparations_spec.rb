@@ -307,7 +307,7 @@ RSpec.describe "Admin prepared product", type: :request do
 
       expect {
         patch tab(product), params: { prepared: { character: "Messmer the Impaler", title: prepared.title, studio: "Dragon Studio", edition_size: "288", release_date: "2027-12-31" } }
-      }.to have_enqueued_job(ProductPreparationJob).with(prepared.id, force: [])
+      }.to have_enqueued_job(ProductPreparationJob).with(prepared.id, force: [], by: admin.email)
       follow_redirect!
       expect(notice_text).to eq("Saved and locked: character, release date, edition size. Preparing again…")
 
@@ -665,7 +665,7 @@ RSpec.describe "Admin prepared product", type: :request do
         expect(enqueued_jobs).to be_empty
 
         with_env(configured) do
-          expect { post references_admin_product_preparation_path(product) }.to have_enqueued_job(ShopReferencesJob).with(prepared.id)
+          expect { post references_admin_product_preparation_path(product) }.to have_enqueued_job(ShopReferencesJob).with(prepared.id, by: admin.email)
           follow_redirect!
         end
         expect(notice_text).to eq("Reading the shop's entries again… Nothing is written to the shop. The product is prepared again afterwards.")
@@ -677,7 +677,7 @@ RSpec.describe "Admin prepared product", type: :request do
         Imports::Decisions.new(prepared, by: admin.email).pause
 
         with_env(configured) do
-          expect { post references_admin_product_preparation_path(product) }.to have_enqueued_job(ShopReferencesJob).with(nil)
+          expect { post references_admin_product_preparation_path(product) }.to have_enqueued_job(ShopReferencesJob).with(nil, by: admin.email)
         end
         expect(prepared.reload.run_requested_at).to be_nil
       end
@@ -728,6 +728,72 @@ RSpec.describe "Admin prepared product", type: :request do
       expect(prepared.reload.state).to eq("ready")
     end
 
+    # #97: once a person's POST leaves the product ready, the shop is read without a further click.
+    describe "the dry run without a click" do
+      include ShopifyHelpers
+
+      let(:configured) { { "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN } }
+
+      def in_review
+        prepared
+        Imports::Decisions.new(prepared, by: admin.email).flag("Price?")
+        expect(prepared.reload.state).to eq("review")
+      end
+
+      it "is queued by \"Finish review\" that leaves the product ready, for the person, and by no request to the shop" do
+        in_review
+
+        with_env(configured) do
+          expect { patch review_admin_product_preparation_path(product) }.to have_enqueued_job(ShopPreviewJob).exactly(:once)
+          follow_redirect!
+        end
+
+        expect(notice_text).to eq("Review finished. The shop is being read for a dry run: nothing is written.")
+        expect(prepared.reload.state).to eq("ready")
+        expect(prepared.shop_push_requests.sole).to have_attributes(dry_run: true, activate: false, maintain: false, requested_by: admin.email, started_at: nil)
+        expect(a_request(:any, /myshopify/)).not_to have_been_made
+      end
+
+      it "is not queued while something stays open, nor where Shopify is not configured" do
+        in_review
+        expect { patch review_admin_product_preparation_path(product) }.not_to have_enqueued_job(ShopPreviewJob)
+        follow_redirect!
+        expect(notice_text).to eq("Review finished.")
+
+        stub_openai_pipeline("product_analysis" => analysis(franchise: "Bloodborne"),
+                             "franchise_resolution" => openai_http(openai_answer({ "match" => nil, "short_name" => "Bloodborne", "confidence" => "high" })))
+        open = with_model { prepare(listing(franchise: nil, external_id: "77", source_url: "https://www.fanaticanimestore.com/another/")).prepared }
+        expect(open.open_review_reasons.map { |entry| entry["code"] }).to include("franchise_unconfirmed")
+        with_env(configured) do
+          expect { patch review_admin_product_preparation_path(open.supplier_product) }.not_to have_enqueued_job(ShopPreviewJob)
+        end
+        expect(ShopPushRequest.count).to eq(0)
+      end
+
+      it "is queued by \"Release\" of a product that is ready, and not by a pause or an exclusion" do
+        prepared
+        with_env(configured) do
+          expect { patch hold_admin_product_preparation_path(product), params: { state: "pause" } }.not_to have_enqueued_job(ShopPreviewJob)
+          expect { patch hold_admin_product_preparation_path(product), params: { state: "release" } }.to have_enqueued_job(ShopPreviewJob).exactly(:once)
+          follow_redirect!
+          expect(notice_text).to eq("Released. The shop is being read for a dry run: nothing is written.")
+          expect { patch hold_admin_product_preparation_path(product), params: { state: "exclude" } }.not_to have_enqueued_job(ShopPreviewJob)
+        end
+      end
+
+      it "follows a preparation a person queued, once that leaves the product ready, and is asked for once" do
+        prepared
+        with_env(configured) do
+          expect { post run_admin_product_preparation_path(product) }.not_to have_enqueued_job(ShopPreviewJob)
+          expect { run_queued }.to have_enqueued_job(ShopPreviewJob).exactly(:once)
+          # A second run that changes nothing finds the first request waiting.
+          post run_admin_product_preparation_path(product)
+          expect { run_queued }.not_to have_enqueued_job(ShopPreviewJob)
+        end
+        expect(prepared.shop_push_requests.sole).to have_attributes(dry_run: true, requested_by: admin.email)
+      end
+    end
+
     it "pauses, excludes and releases" do
       prepared
 
@@ -755,7 +821,7 @@ RSpec.describe "Admin prepared product", type: :request do
       prepared
 
       expect { post run_admin_product_preparation_path(product), params: { steps: %w[identity nonsense copy] } }
-        .to have_enqueued_job(ProductPreparationJob).with(prepared.id, force: %w[identity copy])
+        .to have_enqueued_job(ProductPreparationJob).with(prepared.id, force: %w[identity copy], by: admin.email)
 
       prepared.steps.find_by(name: "copy").update!(status: "failed", attempts: 3, error: { "class" => "Ai::Error", "message" => "boom" })
       get tab(product)
@@ -766,7 +832,7 @@ RSpec.describe "Admin prepared product", type: :request do
         "A description you corrected is locked: running the step leaves it as it is."
       )
       expect(page.at_css("#copy-step-hint a")["href"]).to eq(admin_description_instructions_path)
-      expect { post run_admin_product_preparation_path(product, retry: "failed") }.to have_enqueued_job(ProductPreparationJob).with(prepared.id, force: %w[copy])
+      expect { post run_admin_product_preparation_path(product, retry: "failed") }.to have_enqueued_job(ProductPreparationJob).with(prepared.id, force: %w[copy], by: admin.email)
     end
 
     it "shows that it is being prepared, and stops waiting for a request nobody picked up" do

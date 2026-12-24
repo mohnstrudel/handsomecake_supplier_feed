@@ -113,6 +113,7 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/products/:listing_id/shop/other_statue" ],
     [ :delete, "/admin/products/:listing_id/shop/other_statue" ],
     [ :post, "/admin/products/:listing_id/shop/push" ],
+    [ :post, "/admin/products/:listing_id/shop/push_and_activate" ],
     [ :post, "/admin/products/:listing_id/shop/purchases" ],
     [ :delete, "/admin/products/:listing_id/shop/purchases/:purchase_id" ],
     [ :post, "/admin/products/:listing_id/shop/take_over" ],
@@ -180,6 +181,7 @@ RSpec.describe "Admin authentication", type: :request do
     when %r{/preparation/run\z} then { steps: %w[pricing] }
     when %r{/shop/(link|other_statue)\z} then { shop_product: "gid://shopify/Product/7001" }
     when %r{/shop/push\z} then { preview_id: "1", shop: "test-shop.myshopify.com" }
+    when %r{/shop/push_and_activate\z} then { basis_id: "1", digest: "digest", shop: "test-shop.myshopify.com" }
     when %r{/shop/purchases\z} then { shop_variant: shop_variant.id, quantity: "2", purchased_on: Date.current.iso8601, reference: "PO-2" }
     when %r{/shop/take_over\z} then { units: { shop_variant.id.to_s => "0" }, seen: { shop_variant.id.to_s => Time.current.iso8601 } }
     when %r{/shop/discount\z} then { shop_variant: shop_variant.id, amount: "10", ends_on: Date.current.iso8601 }

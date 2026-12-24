@@ -110,7 +110,7 @@ it works.
 | `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
 | `app/services/stock/`, `app/services/stock/storemate/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `storemate_upload.rb`, `storemate_purchase.rb`, `storemate_warehouse.rb`, `app/controllers/admin/storemate_uploads_controller.rb`, `storemate_warehouses_controller.rb`, `app/views/admin/storemate_uploads/`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `NotFoundCheck` (a listing that was not found, read again once an answer counts), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`); StoreMate's purchases export as a person uploads it (`Storemate::Export`, `Units`, `UnlinkedSales`, `Table`, `Intake`, `Lock`: read in the request, kept without a customer's data; `Storemate::Holdings`: the free units per variant, for the page "Purchases" and the proposal at a take-over; tables `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
-| `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. |
+| `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb`, `app/services/shopify/auto_preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. `AutoPreview`: the dry run a person's POST queues without a click (#97). `app/services/shopify/push_and_activate.rb`: "Push & activate" (#97), the dry run, the push and the activation of one product as one request, run by `ShopPushJob` with its clients; when it is offered, its steps and how each ends. |
 | `app/services/shopify/inventory.rb`, `app/jobs/shop_inventory_job.rb`, `app/models/shop_inventory_reading.rb`, `shop_inventory_item.rb`, `app/services/admin/inventory_list.rb`, `app/controllers/admin/shop_inventory_controller.rb`, `app/helpers/admin/inventory_helper.rb`, `app/views/admin/shop_inventory/` | The page "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's inventory"): `Shopify::Inventory` (every variant of the shop with its product, whether it sells without stock, and its numbers at the stock location: queries only, complete or an error), `ShopInventoryJob` (the reading a person's button queues, with a client built to read; it keeps a complete reading and nothing of another), tables `shop_inventory_readings` (one row a reading, kept) and `shop_inventory_items` (the variants of the complete one, replaced by the next), `Admin::InventoryList` (the one reader of the variants and of the reading the page shows: the rows, the tabs' numbers, the figures), and the page, whose controller asks the readings' table itself only for the reading under way and the last that was not kept. Nothing here writes to the shop, and nothing else reads what a reading stores. |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
@@ -1098,7 +1098,9 @@ Read `docs/IMPORT.md` first.
   thing it may write to the shop is the stock, under a switch of its own
   (the rule after the next). A person's write never rests on its dry runs, and
   its own write rests on a dry run it made itself in the same run and on no
-  other (`Shopify::Preview`). It leaves a product alone that a person is at:
+  other (`Shopify::Preview`). (The scheduled run's dry run may be what
+  the page of "Push & activate" showed, #97: the write then rests on the
+  dry run the job made for the person.) It leaves a product alone that a person is at:
   a waiting request, a push of theirs a preview may still be confirmed
   from, a queued preparation. Only the owner sets the stage, on the
   settings page (an administrator marked as owner, on its confirmation page
@@ -1401,20 +1403,32 @@ Read `docs/SHOPIFY.md` first.
   2. `ShopPushJob`, which the confirmed admin action queues and nothing else
      does, for one prepared product. It requires that
      `SHOPIFY_ADMIN_PUSH_ENABLED` is on; that a signed-in administrator
-     confirmed a dry run of that product with the button of the confirmation
-     page, which names the product and the shop's domain and carries that
-     domain in its POST (not a GET, not a dialog; owner, 2026-12-09: nothing
-     is typed); that the dry
-     run still holds (`Shopify::Preview`: a person's, not the scheduled
+     confirmed the write with a button that names the product and the
+     shop's domain and carries that domain in its POST (not a GET, not a
+     dialog; owner, 2026-12-09: nothing is typed): the button of the
+     confirmation page, for a dry run of that product; or the button "Push
+     & activate" of the product's page (#97; owner, 2026-12-21: "Finish
+     review und Push to shop - das soll alles machen, anlegen,
+     aktivieren"), for the product's latest push as the page showed it and
+     the digest of its plan. Every write rests on a dry run that holds
+     (`Shopify::Preview`, unchanged: a person's, not the scheduled
      run's, the product's latest push, nothing in the way, something to
      send, younger than 30 minutes, no decision or waiting run after it, the
-     same plan digest); and, checked again when the
-     job runs, that the switch is still on, the person (`requested_by`, the
-     session's e-mail address) is still an administrator, the product is the
-     dry run's and the confirmed domain is the configured one. It takes its
-     request once and is never retried. It writes what the confirmed dry
-     run was of and nothing else: a push, the activation of a draft, or a
-     maintenance run (below). A write has no kind of its own.
+     same plan digest): the confirmed one, or for "Push & activate" one the
+     job made for that person just before, which found nothing in the way,
+     has the confirmed digest, and notes nothing and plans no step the
+     confirmed push did not show as planned (`Shopify::PushAndActivate`,
+     given the job's clients; a write and the dry run of an activation
+     show no step, so "Activate" completes nothing). Checked again
+     when the job runs, and for "Push & activate" before each of its
+     writes: that the switch is still on, the person (`requested_by`, the
+     session's e-mail address) is still an administrator, the product is
+     the confirmed one and the confirmed domain is the configured one. It
+     takes its request once and is never retried. It writes what was
+     confirmed and nothing else: a push, the activation of a draft, a
+     maintenance run (below), or for "Push & activate" a push and then the
+     activation of that draft, each a run of its own. A write has no kind
+     of its own.
   3. `Imports::Automation::Writer`, in the scheduled run, for one prepared
      product at a time. Who is the scheduled run (`Imports::Automation::BY`,
      a name no person has: the task refuses it, and no administrator can
@@ -1496,6 +1510,19 @@ Read `docs/SHOPIFY.md` first.
   default of the registry (specs set it against the stand-in shop only), and do not
   confirm a push against the live shop unless the owner asked for that push.
   A dry run is always allowed: it sends queries only.
+* **A dry run nobody clicked for is queued by a person's POST about that
+  product and by the scheduled run, and by nothing else** (built as #97
+  asks, not the owner's words; docs/SHOPIFY.md, "The dry run without a
+  click"): `Shopify::AutoPreview`, called by the admin controllers' POSTs
+  and by the two jobs such a POST queues (`ProductPreparationJob`,
+  `ShopPushJob`), each naming the administrator. It is the dry run of the
+  button, one per POST and product, marked as nobody's click
+  (`shop_push_requests.automatic`): it lifts no doubt about a write
+  (below), and it does not replace a person's dry run that still shows
+  the product as it is, of whatever kind. Do not add a caller that is a page view, a script, a
+  timer, a webhook, a recurring task or the scheduled run, a dry run for
+  several products at once, one that asks again by itself, or a write that
+  follows one without a person's confirmation.
 * **Every mutation is in `Shopify::Mutations`**, read from the schema of the
   pinned API version. No mutation elsewhere, no REST Admin API.
 * **A product is created once, by `productSet` without an identifier, and
@@ -1650,7 +1677,8 @@ Read `docs/SHOPIFY.md` first.
   a value a person set or to another field.
 * **A draft is activated by a run of its own, and only as it was planned**
   (owner, 2026-12-10). `Shopify::Push` with `activate` sends the status
-  `ACTIVE` and nothing else, in the task, in `ShopPushJob`, and, in the
+  `ACTIVE` and nothing else, in the task, in `ShopPushJob` (alone, or as
+  the last run of "Push & activate", #97), and, in the
   stage `activate` (owner, 2026-12-17, #29), in the scheduled run, for the
   drafts it created itself (`Imports::Automation::Activations`), and
   nowhere else; for a product the import created (`shop_products.origin`) that the shop
@@ -1662,7 +1690,59 @@ Read `docs/SHOPIFY.md` first.
   Nothing activates by default, and on a schedule only the scheduled run
   does, in the stage `activate`, which only the owner sets (see "Changing
   the preparation of products"): do not add another activation on a
-  schedule, in a job, a recurring task, a webhook or the daily run.
+  schedule, in a job, a recurring task, a webhook or the daily run. "Push
+  & activate" makes the push and the activation one after another in one
+  job, and the activation stays a run of its own, with a dry run of its
+  own, after the push was read back `done`: a person no longer looks at
+  the draft in between, which is what the owner's wish gives up
+  (2026-12-21: "das soll alles machen, anlegen, aktivieren"), and nothing
+  else of the conditions is. The rest is built as #97 asks, and after
+  its reviews (docs/SHOPIFY.md, "Pushing from the admin interface"). The
+  button is offered only where the chain, asked now with what is stored,
+  would not refuse the click, and every sentence of it ends in one next
+  step whose button is on the page
+  (`spec/requests/admin/push_and_activate_states_spec.rb` drives every end
+  through the POST and the jobs and checks both). The chain is stricter
+  than `Shopify::Push`, and changes nothing there: it does not activate a
+  new product whose starting stock is not known to be in the shop (the
+  creating push noted it, or never read the product back) until the shop
+  states, of every variant at its location and read after the creation,
+  the number the stock rule wants, whoever read it; nor a draft with an
+  image the shop could not process; nor one the creating push or a check
+  found to differ from the plan, until a later check of the draft finds no
+  difference; and it is not offered while the plan names something no
+  push adds (the instalment plan where the app has no access to Seal, or
+  where Seal's rule lists the product and the shop does not show it, say),
+  a request of the dry run to Seal failed, a dry run notes a scope the
+  shop has not granted, or a dry run would send again, unchanged, what the
+  shop did not keep of the last write. A doubt
+  is a request whose answer is not known: a request that changes the shop
+  and failed, a run that broke, a request for a write without a recorded
+  outcome, an attempt of the scheduled run under way or failed. After
+  one, the chain is offered again only after a dry run a person asked
+  for with the button "Read the shop (dry run)", afterwards, that read
+  the shop to the end: not one nobody clicked for, not one of the stock,
+  not one that found the product's lock held or that the shop did not
+  answer. A request that only reads and failed, the shop's refusal and a
+  step that sent nothing are no doubt, and are said as what they are.
+  What the page says of a chain that ended is read from the steps of its
+  rows (`PushAndActivate.outcome`): never more than they say was sent,
+  and every sentence ends in what to do. Do not add a chain that starts
+  without a person's click on that product; a second try, a job queued
+  for later, a wait of its own or a timer for it (a push waits for the
+  shop's images as it always did, and the chain adds nothing to that); a
+  chain for a product the shop had, for a maintenance run or for several
+  products; another way out of a doubt; a write of the chain that goes on
+  past a blocker, another digest, or a note or a planned step the
+  confirmed push did not show as planned; "Complete & activate" on
+  anything but a dry run that shows its steps; a list of notes that pass;
+  a guard of the stock that reads a run's notes or status where the
+  shop's numbers say it; a button that is offered where the chain would
+  refuse it, or a sentence that names a button the page does not have; a
+  sentence of its outcome that says something was sent, queued or read
+  that the rows do not show, or that blames a request that was not sent;
+  or a spec of it whose rows are made by hand where the stand-in shop can
+  make them.
 * **The stock follows the owner's rule, and only the maintenance run writes
   it** (owner, 2026-12-08; `Stock::Policy`, docs/SHOPIFY.md, "Stock"): the
   owner's own units first; otherwise two on offer while the supplier
@@ -2112,18 +2192,24 @@ Read `docs/design/README.md` first.
   view show approved images only, at the supplier's stored addresses; any
   other image is a quiet tile with its status. The main action is one of
   the page's own buttons shown a second time, chosen by `main_action`, and
-  a push, an activation and a maintenance run stay behind their
-  confirmation page. The page that confirms a push, an activation or a
-  maintenance run is one page with one form, which carries the dry run and
-  the shop's domain, and one `btn-danger` button that names the domain: no
-  dialog, no second button, no script. The tab "History" orders what the
+  a maintenance run stays behind its confirmation page, and so do a push
+  and an activation asked for step by step. The page that confirms a push,
+  an activation or a maintenance run is one page with one form, which
+  carries the dry run and the shop's domain, and one `btn-danger` button
+  that names the domain: no dialog, no second button, no script. "Push &
+  activate" (#97) is confirmed by its own button on the product's page:
+  one form, which carries the latest push shown, the plan's digest and the
+  shop's domain, and one `btn-danger` button that names the domain, which
+  the main action shows a second time (`form=`): no dialog, no second
+  form, no script. The tab "History" orders what the
   database has by time (`Admin::HistoryHelper`) and counts nothing; the
   model work's totals are the head's. The tab "Supplier data" shows the
   supplier's gallery at the addresses its rows store. Back, previous and
   next are kept in the browser's tab, never in a parameter, a form or the
   session. Every form of the page posts what it posted
   (`spec/requests/admin/product_forms_spec.rb`); do not change that spec's
-  list to make a rebuild pass.
+  list to make a rebuild pass (its one row since PR 4b is the form of
+  "Push & activate", #97).
 * **A chart is SVG from the server, with a table of the same numbers.** A
   helper has the geometry, a partial the drawing; no chart library, no
   script that draws, no `<canvas>`. A cost is a `BigDecimal` from the query

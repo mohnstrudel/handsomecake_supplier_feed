@@ -84,6 +84,67 @@ module Shopify
 
     def pushable? = released? && configured? && !busy? && push_refusal.nil?
 
+    # The plan as the database gives it now, built once for the page and
+    # without a request.
+    def plan = @plan ||= ProductPlan.call(prepared, now: now)
+
+    # "Push & activate" (#97; Shopify::PushAndActivate): what it would rest
+    # on now, the product's latest push, or why it is not offered.
+    def chain = @chain ||= PushAndActivate.offer(prepared, now: now)
+    def chain_offered? = released? && configured? && !busy? && chain.offered?
+    # After a write that failed or has no known outcome: a person reads the shop first.
+    def chain_in_doubt? = released? && chain.refusal == PushAndActivate::DOUBT
+    # What the refusal tells a person to do first, where that is one of the
+    # page's dry runs: :read (the shop, for a push), :stock or :check (the
+    # draft, for its activation).
+    def chain_next = (PushAndActivate.next_step(chain.refusal) if released? && configured?)
+    # Whether the page says why the button is not offered, beside what the
+    # last "Push & activate" came to (outcome, or nil). Not for an active
+    # product, which needs no word on why nothing is activated; and not
+    # where the outcome sends a person to a dry run itself. Where it names
+    # a button to click instead ("Activate", say) and that button is not
+    # offered by now, the page says why and what to do.
+    def chain_refusal_said?(outcome)
+      refusal = chain.refusal
+      return false if refusal.blank? || refusal == PushAndActivate::ACTIVE
+
+      # (An outcome that ends in the refusal itself has said it.)
+      outcome.nil? || (PushAndActivate.next_step(outcome).nil? && !outcome.include?(refusal))
+    end
+
+    def chain_under_way = pending.detect(&:combined?)
+
+    # [the number of the step under way, its words], for a request under way.
+    def chain_step
+      request = chain_under_way or return nil
+      made = prepared.shop_pushes.where("id > ?", request.confirms_id).order(:id).last
+      number = PushAndActivate.step(request, made)
+      [ number, PushAndActivate::STEPS.fetch(number - 1) ]
+    end
+
+    # What the last "Push & activate" came to, while the run it ended with
+    # is still the product's latest push: [the sentence, that push].
+    def chain_outcome
+      request = requests.detect { |asked| asked.combined? && asked.finished? }
+      return nil unless request&.shop_push_id && request.shop_push_id == latest&.id
+
+      [ PushAndActivate.outcome(request, latest, refusal: chain.refusal), latest ]
+    end
+
+    # Whether a push still shows the product as it is: no decision about
+    # the product after it, and the digest of the plan where it recorded one.
+    def current?(push)
+      return false if prepared.decisions.where("created_at >= ?", push.created_at).exists?
+
+      push.plan_digest.nil? || push.plan_digest == plan.digest
+    end
+
+    # What stands in the way by the latest push, while that still shows the
+    # product as it is (#97): the page links each to where it is settled.
+    def in_the_way
+      @in_the_way ||= latest&.blocked? && current?(latest) ? latest.blockers : []
+    end
+
     # The stock (docs/SHOPIFY.md, "Stock"), from the database: one row per
     # variant of the shop's product.
     def stock_rows = @stock_rows ||= (link ? Stock::Status.rows(link.shop_variants, now: now) : [])

@@ -28,6 +28,18 @@ RSpec.describe ShopReferencesJob do
     expect(openai_requests).to be_empty
   end
 
+  # #97: who pressed the button is handed on to the preparation, which reads the shop for them where it leaves the product ready.
+  it "hands on who pressed the button to the preparation, and nobody where it was not said" do
+    stub_shop_references
+    allow(ProductPreparationJob).to receive(:perform_now).and_call_original
+
+    with_env(configured) { described_class.perform_now(prepared.id, by: "anna@example.com") }
+    expect(ProductPreparationJob).to have_received(:perform_now).with(prepared.id, by: "anna@example.com")
+
+    with_env(configured) { described_class.perform_now(prepared.id) }
+    expect(ProductPreparationJob).to have_received(:perform_now).with(prepared.id, by: nil)
+  end
+
   it "reads with a client built to read" do
     stub_shop_references
     expect(Shopify::ReferenceReading).to receive(:new).and_wrap_original do |original, client:, **options|
