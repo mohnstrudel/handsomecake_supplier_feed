@@ -1,24 +1,22 @@
 <% content_for :title, "#{@product.title} · history" %>
 <%# The tab "History" (#77, PR 4b; docs/design/README.md, "History"; owner, decision AJ): one list by time of what the supplier changed, what a person decided and what the preparation did; the model work, open, where the card "AI usage" leads (#ai-calls); the tables of the steps and of the image review, folded. It shows what the action loaded and asks nothing further. %>
 <%
-  th = "px-2 py-2 font-medium first:pl-4 last:pr-4"
-  td = "px-2 py-2 first:pl-4 last:pr-4"
   entries = history_entries(@changes, @decisions, @steps)
   usage = @head.usage
 %>
 
 <%= render layout: "admin/products/header", locals: { head: @head, tab: :history } do %><% end %>
 
-<section class="card mt-5">
-  <h2 class="card-title">Timeline</h2>
+<section class="card mt-6">
+  <h2 class="card-title px-5">Timeline</h2>
   <% if entries.any? %>
     <ol class="divide-y divide-line border-t border-line text-sm">
       <%= render partial: "admin/products/history_entry", collection: entries.first(30), as: :entry, locals: { supplier: @product.supplier.name } %>
     </ol>
     <% if entries.size > 30 %>
-      <details class="disclosure border-t border-line px-4 py-3">
+      <details class="disclosure border-t border-line px-5 py-3">
         <summary><%= icon "chevron-right" %>Older entries</summary>
-        <ol class="-mx-4 mt-3 divide-y divide-line border-t border-line text-sm">
+        <ol class="timeline-older -mx-5 mt-3 divide-y divide-line border-t border-line text-sm">
           <%= render partial: "admin/products/history_entry", collection: entries.drop(30), as: :entry, locals: { supplier: @product.supplier.name } %>
         </ol>
       </details>
@@ -26,67 +24,67 @@
   <% end %>
   <% nothing = [ ("No changes recorded." if @changes.empty?), ("Nobody has decided anything about this product." if @decisions.empty?), ("The product has not been prepared yet." if @steps.empty?) ].compact %>
   <% if nothing.any? %>
-    <ul class="space-y-1 border-t border-line px-4 py-3 text-sm text-muted">
+    <ul class="space-y-1 border-t border-line px-5 py-3 text-sm text-muted">
       <% nothing.each do |sentence| %><li><%= sentence %></li><% end %>
     </ul>
   <% end %>
 </section>
 
-<section class="card mt-5 scroll-mt-4" id="ai-calls">
-  <h2 class="card-title">Model work
-    <span class="text-sm font-normal text-muted">(<%= usage.calls %> paid call<%= "s" unless usage.calls == 1 %>, <%= usage.cached %> from the cache, <%= number_with_delimiter(usage.input) %> input and <%= number_with_delimiter(usage.output) %> output tokens, <%= usd(usage.cost) %> estimated)</span>
+<section class="card mt-6 scroll-mt-4" id="ai-calls">
+  <h2 class="card-title px-5">Model work
+    <span class="card-title-note">(<%= usage.calls %> paid call<%= "s" unless usage.calls == 1 %>, <%= usage.cached %> from the cache, <%= number_with_delimiter(usage.input) %> input and <%= number_with_delimiter(usage.output) %> output tokens, <%= usd(usage.cost) %> estimated)</span>
   </h2>
   <% if @ai_requests.any? %>
-    <div class="overflow-x-auto">
-      <table class="min-w-full text-sm">
-        <thead class="text-left label-text">
-          <tr>
-            <th class="<%= th %>">Time</th><th class="<%= th %>">Question</th><th class="<%= th %>">Model</th><th class="<%= th %>">Status</th>
-            <th class="<%= th %> text-right">Input</th><th class="<%= th %> text-right">Cached</th><th class="<%= th %> text-right">Output</th><th class="<%= th %> text-right">Cost</th>
+    <div class="px-5 pb-2">
+      <table role="table" class="product-table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">Time</th><th role="columnheader" scope="col">Question</th><th role="columnheader" scope="col">Model</th><th role="columnheader" scope="col">Status</th>
+            <th role="columnheader" scope="col" class="product-table-number">Input</th><th role="columnheader" scope="col" class="product-table-number">Cached</th><th role="columnheader" scope="col" class="product-table-number">Output</th><th role="columnheader" scope="col" class="product-table-number">Cost</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-line border-t border-line">
+        <tbody role="rowgroup">
           <% @ai_requests.each do |request| %>
-            <tr>
-              <td class="<%= td %> text-xs text-muted"><%= timestamp(request.started_at) %></td>
-              <td class="<%= td %> text-ink"><%= request.purpose.tr("_", " ") %> <span class="text-xs text-muted"><%= request.prompt_version %></span></td>
-              <td class="<%= td %> text-xs text-muted"><%= request.model %></td>
-              <td class="<%= td %>"><%= badge request.status %><% if request.error.present? %> <span class="text-xs text-error-ink"><%= request.error["class"].to_s.demodulize %></span><% end %></td>
-              <td class="<%= td %> text-right tabular-nums text-ink"><%= number_with_delimiter(request.input_tokens) || "—" %></td>
-              <td class="<%= td %> text-right tabular-nums text-ink"><%= number_with_delimiter(request.cached_input_tokens) || "—" %></td>
-              <td class="<%= td %> text-right tabular-nums text-ink"><%= number_with_delimiter(request.output_tokens) || "—" %></td>
-              <td class="<%= td %> whitespace-nowrap text-right tabular-nums text-ink"><%= request.cached? ? "—" : usd(request.estimated_cost, 5) %></td>
+            <tr role="row">
+              <td role="cell" data-label="Time" class="text-sm text-muted"><%= timestamp(request.started_at) %></td>
+              <td role="cell" data-label="Question"><%= request.purpose.tr("_", " ") %> <span class="text-xs text-muted"><%= request.prompt_version %></span></td>
+              <td role="cell" data-label="Model" class="text-sm text-muted"><%= request.model %></td>
+              <td role="cell" data-label="Status"><%= badge request.status %><% if request.error.present? %> <span class="text-xs text-error-ink"><%= request.error["class"].to_s.demodulize %></span><% end %></td>
+              <td role="cell" data-label="Input" class="product-table-number tabular-nums"><%= number_with_delimiter(request.input_tokens) || "—" %></td>
+              <td role="cell" data-label="Cached" class="product-table-number tabular-nums"><%= number_with_delimiter(request.cached_input_tokens) || "—" %></td>
+              <td role="cell" data-label="Output" class="product-table-number tabular-nums"><%= number_with_delimiter(request.output_tokens) || "—" %></td>
+              <td role="cell" data-label="Cost" class="product-table-number tabular-nums"><%= request.cached? ? "—" : usd(request.estimated_cost, 5) %></td>
             </tr>
           <% end %>
         </tbody>
       </table>
     </div>
   <% else %>
-    <p class="border-t border-line px-4 py-3 text-sm text-muted">No model has been asked about this product.</p>
+    <p class="border-t border-line px-5 py-3 text-sm text-muted">No model has been asked about this product.</p>
   <% end %>
-  <p class="border-t border-line px-4 py-2.5 text-xs text-muted">Costs are estimates from the token counts and the price list (<code class="font-mono">config/ai_model_prices.yml</code>), in USD.</p>
+  <p class="border-t border-line px-5 py-2.5 text-xs text-muted">Costs are estimates from the token counts and the price list (<code class="font-mono">config/ai_model_prices.yml</code>), in USD.</p>
 </section>
 
 <% if @prepared %>
-  <section class="card mt-5">
-    <h2 class="card-title">Details of the preparation</h2>
-    <div class="space-y-2 px-4 pb-4 text-sm">
+  <section class="card mt-6">
+    <h2 class="card-title px-5">Details of the preparation</h2>
+    <div class="space-y-2 px-5 pb-4 text-sm">
       <details class="disclosure">
         <summary><%= icon "chevron-right" %>Preparation steps</summary>
-        <div class="-mx-4 mt-2 overflow-x-auto">
-          <table class="min-w-full text-sm">
-            <thead class="text-left label-text">
-              <tr><th class="<%= th %>">Step</th><th class="<%= th %>">Status</th><th class="<%= th %>">Attempts</th><th class="<%= th %>">Started</th><th class="<%= th %>">Finished</th><th class="<%= th %>">Result</th></tr>
+        <div class="mt-2">
+          <table role="table" class="product-table">
+            <thead role="rowgroup">
+              <tr role="row"><th role="columnheader" scope="col">Step</th><th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col">Attempts</th><th role="columnheader" scope="col">Started</th><th role="columnheader" scope="col">Finished</th><th role="columnheader" scope="col">Result</th></tr>
             </thead>
-            <tbody class="divide-y divide-line border-t border-line">
+            <tbody role="rowgroup">
               <% @steps.each do |step| %>
-                <tr class="align-top">
-                  <td class="<%= td %> font-medium text-ink"><%= step.name.tr("_", " ") %></td>
-                  <td class="<%= td %>"><%= badge step.status %></td>
-                  <td class="<%= td %> tabular-nums text-ink"><%= step.attempts %></td>
-                  <td class="<%= td %> text-xs text-muted"><%= timestamp(step.started_at) %></td>
-                  <td class="<%= td %> text-xs text-muted"><%= timestamp(step.finished_at) %></td>
-                  <td class="<%= td %> text-xs text-muted">
+                <tr role="row">
+                  <td role="cell" class="product-table-whole font-semibold"><%= step.name.tr("_", " ") %></td>
+                  <td role="cell" data-label="Status"><%= badge step.status %></td>
+                  <td role="cell" data-label="Attempts" class="tabular-nums"><%= step.attempts %></td>
+                  <td role="cell" data-label="Started" class="text-sm text-muted"><%= timestamp(step.started_at) %></td>
+                  <td role="cell" data-label="Finished" class="text-sm text-muted"><%= timestamp(step.finished_at) %></td>
+                  <td role="cell" <%= 'data-label="Result"'.html_safe if step.blocked? || step.error.present? || ImportStep::KINDS.any? { |kind| step.reasons(kind).any? } %> class="product-table-whole wrap-anywhere text-sm text-muted">
                     <% if step.blocked? %><%= blocked_reason_text(step.blocked_reason) %><% end %>
                     <% if step.error.present? %><span class="text-error-ink"><%= step.error["class"] %>: <%= step.error["message"] %></span><% end %>
                     <% ImportStep::KINDS.each do |kind| %>
@@ -95,29 +93,29 @@
                   </td>
                 </tr>
               <% end %>
-              <% if @steps.empty? %><tr><td colspan="6" class="px-4 py-6 text-center text-muted">The product has not been prepared yet.</td></tr><% end %>
             </tbody>
           </table>
+          <% if @steps.empty? %><p class="py-4 text-center text-sm text-muted">The product has not been prepared yet.</p><% end %>
         </div>
       </details>
       <% if @images.any? %>
         <details class="disclosure">
           <summary><%= icon "chevron-right" %>Content review of the images</summary>
-          <div class="-mx-4 mt-2 overflow-x-auto">
-            <table class="min-w-full text-sm">
-              <thead class="text-left label-text">
-                <tr><th class="<%= th %>">#</th><th class="<%= th %>">Counts as</th><th class="<%= th %>">Review</th><th class="<%= th %>">Reasons</th><th class="<%= th %>">Reviewed by</th><th class="<%= th %>">Decision</th><th class="<%= th %>">File</th></tr>
+          <div class="mt-2">
+            <table role="table" class="product-table">
+              <thead role="rowgroup">
+                <tr role="row"><th role="columnheader" scope="col">#</th><th role="columnheader" scope="col">Counts as</th><th role="columnheader" scope="col">Review</th><th role="columnheader" scope="col">Reasons</th><th role="columnheader" scope="col">Reviewed by</th><th role="columnheader" scope="col">Decision</th><th role="columnheader" scope="col">File</th></tr>
               </thead>
-              <tbody class="divide-y divide-line border-t border-line">
+              <tbody role="rowgroup">
                 <% @images.each do |image| %>
-                  <tr class="align-top">
-                    <td class="<%= td %> tabular-nums text-ink"><%= image.position + 1 %></td>
-                    <td class="<%= td %>"><%= badge image.status %></td>
-                    <td class="<%= td %>"><%= badge image.reviewed_status %></td>
-                    <td class="<%= td %> text-xs text-muted"><%= Array(image.reasons).map { |reason| reason.to_s.tr("_", " ") }.join(", ") %><%= " – #{image.note}" if image.note.present? %></td>
-                    <td class="<%= td %> text-xs text-muted"><% if (review = image.image_review) %><%= review.decided_by_model || review.model %> · <%= review.basis.tr("_", " ") %> · rules <%= review.rules_version %><% else %>—<% end %></td>
-                    <td class="<%= td %> text-xs text-muted"><% if image.decision %><%= image.decision %> by <%= image.decided_by %>, <%= timestamp(image.decided_at) %><% else %>—<% end %></td>
-                    <td class="<%= td %> font-mono text-xs text-muted"><%= image.sha256.to_s.first(12) %>…</td>
+                  <tr role="row">
+                    <td role="cell" data-label="#" class="tabular-nums"><%= image.position + 1 %></td>
+                    <td role="cell" data-label="Counts as"><%= badge image.status %></td>
+                    <td role="cell" data-label="Review"><%= badge image.reviewed_status %></td>
+                    <td role="cell" <%= 'data-label="Reasons"'.html_safe if image.reasons.present? || image.note.present? %> class="product-table-whole wrap-anywhere text-sm text-muted"><%= Array(image.reasons).map { |reason| reason.to_s.tr("_", " ") }.join(", ") %><%= " – #{image.note}" if image.note.present? %></td>
+                    <td role="cell" data-label="Reviewed by" class="text-sm text-muted"><% if (review = image.image_review) %><%= review.decided_by_model || review.model %> · <%= review.basis.tr("_", " ") %> · rules <%= review.rules_version %><% else %>—<% end %></td>
+                    <td role="cell" data-label="Decision" class="text-sm text-muted"><% if image.decision %><%= image.decision %> by <%= image.decided_by %>, <%= timestamp(image.decided_at) %><% else %>—<% end %></td>
+                    <td role="cell" data-label="File" class="font-mono text-sm text-muted"><%= image.sha256.to_s.first(12) %>…</td>
                   </tr>
                 <% end %>
               </tbody>

@@ -236,7 +236,8 @@ where it stands.
 | A frame that loads | `turbo-frame[busy]` | A line runs along its top while Turbo loads it and the list stays readable; with reduced motion the word "Loading…". |
 | Tabs of a page | `tabline`, `tabline-item`, `tabline-note` | Pills like `tab`: the tabs of a product's page (links, the current one `aria-current="page"`) and the descriptions' tabs (buttons, the chosen one `aria-selected="true"`), the chosen one petrol. A tab's word (`tabline-note`) is not shown below 640 px, where the panel's heading says it. |
 | Label of the product | `label-strip product-label` (`admin/products/_label`), its links `product-label-link` | The label strip under the name: the facts, and the three words about the work and the one about the shop, each a link to the section that settles it. Six and four cells beside each other from 1180 px, two on a phone, where the links are rows. |
-| Table of the product page | `product-data` (label, field, origin); `product-table` (`-wide`, `-whole`, `-number`) | `product-data` has the origin in a column of its own, on a phone under the label. `product-table` is whole from 1180 px; below, each row is a block whose cells carry their column as `data-label`. Its roles are written out. |
+| Table of the product page | `product-data` (label, field, origin); `product-table` (`-wide`, `-whole`, `-number`) | `product-data` has the origin in a column of its own, on a phone under the label. `product-table` is whole from 1180 px, with `product-table-late` from 1400 px (the stock, what the shop has: wide tables beside the gallery); below, each row is a block whose cells carry their column as `data-label`. Its roles are written out. |
+| Parts of a tile of the product page | `card-title-note`, `part-title`, `product-link`, `fact-list`, `sends`, `step-table`, `timeline-entry` | What stands beside a tile's title in the text's type; a heading inside a tile; a link in a line of a tile, 44 px high on a phone; names beside their values (`<dl>`), on a phone under one another; the list of what a write sends; a step with its details; one entry of the timeline, its time in a column of its own from 640 px. |
 | Gallery | `gallery-stage`, `gallery-stage-small`, `gallery-quiet`, `gallery-round` with `gallery-zoom` and `gallery-step`, `gallery-strip`, `gallery-thumb`, `gallery-thumb-mark`, `gallery-thumb-flag`; `lightbox` | One large picture at 3:4, round buttons for the image before and after and for the large view on it, the strip of small ones under it, the large view a `<dialog>` on a backdrop of `ink`. An image that is not approved is a quiet tile (`gallery-quiet`) with its status, never a picture. `gallery-thumb-mark` is a word at the foot of a small picture ("1st"), `gallery-thumb-flag` a word across its top on `review-soft` ("unverified" in the supplier's gallery): a status is text, never a dot. |
 | Note | `note` with `note-success`, `note-review`, `note-error`, `note-info` | A boxed sentence inside a card or a page: a tone's soft surface with its ink, `radius-control`. For what a person should read before acting (a write that never finished, a stock in doubt, a closed listing, a last error, the refusal of the confirmation page), and with `note-success` for what a check found in order. It carries no role by itself: the flash is the page's `role="alert"` and `role="status"`, and a note takes a role only where it is the page's one message (the refusal). |
 | Origin of a value | `origin`, `origin-ai`, `origin-locked`, `origin-unlock`; `Admin::ProductHelper#origin_mark`, `#locked_mark` | After a field's label, a pill with an icon and a word, from the stored origin: "Supplier", "Rule" (`derived`: what the code worked out), "Model" with a star in amber, "Person". At a locked field "Person" carries a lock and "Unlock". A value without a stored origin shows nothing. |
@@ -699,9 +700,9 @@ bottom in the order a person acts:
 | Part | In sight | Folded |
 | --- | --- | --- |
 | The status | "Link": which product of the shop this is, how it was found, by whom, its status when it was last read, and "Remove link" for a product the shop had; the scheduled run's rows (`#scheduled-draft`, `#scheduled-activation`); what is being read or written; a request that never finished or was not taken up, as a `note` | |
-| The action (`#shop-action`) | What the last "Push & activate" came to (`#push-and-activate-outcome`: a good badge "Active in the shop" with the time, else a `note` with one sentence that says what was sent and ends in what to do, in the error colour after a write that failed). Then "Push & activate" (#97) where `Shopify::Overview#chain_offered?` says so: one form (`#push-and-activate-form`) with three hidden fields (the push shown, the plan's digest, the shop's domain), one `btn-danger` button that names the domain ("Push & activate in <domain>", "Complete & activate in <domain>", "Activate in <domain>") and one sentence on what it does; else why not, in a sentence that ends in what to do (`#push-and-activate-refusal`: "“Push & activate” is not offered. …", or a `note` in the error colour after a write in doubt; under the sentence of a run that ended only where that sentence neither sends to a dry run nor ends in the reason itself, `Shopify::Overview#chain_refusal_said?`). A sentence names only buttons the page has, by their labels, and a button that comes later as "is offered". While it runs, the status above says "Push & activate: step n of 4" with the step's words. A stock in doubt (`#stock-in-doubt`) as a `note` | "Step by step" (`#step-by-step`), open where "Push & activate" is not offered: the write where the latest dry run offers one, a link to the page that confirms it ("Push into the shop…", "Activate the draft…", "Write the stock and prices…"), only where `Shopify::Overview#pushable?` says so, else why not; and the dry runs in one row, each a secondary button with the `title` it had. "What the dry runs do": the three sentences that stood beside the buttons |
+| The action (`#shop-action`) | What the last "Push & activate" came to (`#push-and-activate-outcome`: a good badge "Active in the shop" with the time, else a `note` with one sentence that says what was sent and ends in what to do, in the error colour after a write that failed). Then "Push & activate" (#97) where `Shopify::Overview#chain_offered?` says so: one form (`#push-and-activate-form`) with three hidden fields (the push shown, the plan's digest, the shop's domain), one `btn-danger` button that names the domain ("Push & activate in <domain>", "Complete & activate in <domain>", "Activate in <domain>") and one sentence on what it does; else why not, in a sentence that ends in what to do (`#push-and-activate-refusal`: "“Push & activate” is not offered. …", or a `note` in the error colour after a write in doubt; under the sentence of a run that ended only where that sentence neither sends to a dry run nor ends in the reason itself, `Shopify::Overview#chain_refusal_said?`). A sentence names only buttons the page has, by their labels, and a button that comes later as "is offered". While it runs, the status above says "Push & activate: step n of 4" with the step's words, and the four steps stand under it in a line (`ladder`), the one under way in petrol with `aria-current="step"`. A stock in doubt (`#stock-in-doubt`) as a `note` | "Step by step" (`#step-by-step`), open where "Push & activate" is not offered: the write where the latest dry run offers one, a link to the page that confirms it ("Push into the shop…", "Activate the draft…", "Write the stock and prices…"), only where `Shopify::Overview#pushable?` says so, else why not; and the dry runs in one row, each a secondary button with the `title` it had. "What the dry runs do": the three sentences that stood beside the buttons |
 | "Pushes" | The latest push (`_push`): dry run or write, what for, for whom, when, what stood in the way in plain sentences (`PlainWords::Pushes`, #118), each blocker with what to do and a link to where it is settled while the push still shows the product as it is (#97), and its notes. The steps in a line, the codes and the stored texts are folded under "Technical details". Under the head, what a step said for itself, one line each ("selling plan: Seal is not configured (SEAL_API_TOKEN): …"): in the error colour for a step that failed or was refused, in the review colour for one that was skipped; a sentence of "Push & activate" that says something is done by hand quotes these words. It is what the action above rests on | "What it would send": the list of the confirmation page (`admin/shop/_sends`), for a latest dry run with steps. "Earlier pushes": the four before it |
-| "What the shop has" | The products the latest reading found, with "This is the product" and "Another statue": one table with its roles written out, laid out as a table from 40rem and stacked below it (the product, then what it was found by, its SKU, what was decided and the two buttons under one another), so that no button is off the screen | |
+| "What the shop has" | The products the latest reading found, with "This is the product" and "Another statue": one table with its roles written out, whole from 1400 px and below it a block per product (the product, then what it was found by, its SKU, what was decided and the two buttons under one another), so that no button is off the screen. A product nobody has decided on has the marker (`mark-wait`) | |
 | "Said to be other statues" | The list, with "Take back" while the product has no link | |
 
 The section has no `role="alert"` and no `role="status"`: the page's flash
@@ -718,8 +719,9 @@ push it rests on, with its notes and "What it would send", stands directly
 under it.
 
 **The stock** (`_stock`, `#stock`, inside `#shop`, for a linked product) is
-three cards: "Stock" (the table of `Stock::Status`, eight columns, which
-scrolls sideways by itself; the note of a proposed successor or of a closed
+three cards: "Stock" (the table of `Stock::Status`, eight columns, whole
+from 1400 px and below it a block per variant, so that nothing scrolls
+sideways; the note of a proposed successor or of a closed
 listing; "Take the stock over" with a field per variant, each with its
 label), "Purchases" (the list, a voided one struck through and "voided by"
 in words, "Void", and the form "Record the purchase") and "Discounts"
@@ -729,8 +731,8 @@ ones). The rows keep their ids (`dom_id`), which the lists' links and the
 redirects use. No form stands in a paragraph or in another form.
 
 **A successor panel** (`_successors`, `#successors`, `#successor-<id>`)
-changed in its classes only: once every class is blanked, the version
-before PR 4b and this one are equal. Its photos are approved images of the
+shows what each kind of evidence says as names beside values
+(`fact-list`), the pairs of photos and the two buttons. Its photos are approved images of the
 two listings, each at the supplier's stored address, a pair only while
 both are still approved.
 
@@ -741,10 +743,8 @@ with two hidden fields, the dry run and the shop's domain, and one
 `btn-danger` button that names the domain ("Write to <domain>", "Activate
 in <domain>"). No dialog, no second button, no script, nothing typed. A
 dry run a write may not rest on shows the refusal as a `note` with
-`role="alert"` and no form. Beside its classes it differs from the page
-before PR 4b in three things: the class variables are gone, the way back
-is a secondary button with an arrow icon, and the list of steps is the
-partial.
+`role="alert"` and no form. The way back stands above the title
+(`back_link`), and the page is one column of at most 56 rem.
 
 **"Supplier data"** (`admin/products/show`) shows what the supplier's page
 said, as the feed stores it:
@@ -753,8 +753,8 @@ said, as the feed stores it:
 | --- | --- | --- |
 | "Supplier reading" (`#reading`) | The supplier, its ID, the extraction status, "needs review", "reviewed", "fetching…"; the four times; "Re-fetch details", "Re-run parser" and "Retry image extraction", each disabled as before; the sentences about the stored snapshot; "Changes: see History" | in sight |
 | Last error, warnings | "Last fetch failed (…)" as a `note`; the extraction warnings | in sight |
-| Gallery | The large picture as a link to the original, with the original's address as its caption; the strip of small pictures as buttons, each named by its picture ("Image N"); "1st" on the primary one, "unverified" on one whose original is not verified, and the sentence that says what that marks | in sight, two of five columns from 64 rem |
-| Attributes | "Attribute", "Normalised value", "Original source value", thirteen rows | in sight, three of five columns |
+| Gallery | The large picture as a link to the original, with the original's address as its caption; the strip of small pictures as buttons, each named by its picture ("Image N"); "1st" on the primary one, "unverified" on one whose original is not verified, and the sentence that says what that marks | in sight, at the left without a tile from 768 px |
+| Attributes | "Attribute", "Normalised value", "Original source value", thirteen rows; below 1180 px a name beside its value, and the original value under it | in sight, beside the gallery |
 | Variants and prices | Nine columns: full price, deposit, remaining balance, instalments, price source; the storefront's listed price | in sight; "all sources" per variant folded |
 | Original source values | The specification fields, "Payment options", "Payment plan text", "Variant options" | in sight; "Breadcrumbs and categories" folded |
 | Description, raw data | "Description (text only)"; "Raw JSON (products.raw_data)", "Auxiliary supplier responses (…)" | folded |
@@ -782,7 +782,9 @@ cards and makes no query beyond what its action loads:
   step that never finished is no entry. At the same time the later cause
   stands first: a decision, the preparation, the supplier's change. Dry
   runs and pushes are not entries: they are in the section "Shop". The
-  first thirty entries are in sight, older ones folded ("Older entries").
+  first thirty entries are in sight, older ones folded ("Older entries"),
+  which the browser lays out only when they are opened
+  (`content-visibility`).
   Where a kind has nothing, a muted line says so. The timeline counts
   nothing.
 * **"Model work"** (`#ai-calls`, where "Model cost" in the head leads): open,

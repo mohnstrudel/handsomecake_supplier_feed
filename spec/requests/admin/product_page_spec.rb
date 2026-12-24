@@ -595,10 +595,10 @@ RSpec.describe "Admin product page", type: :request do
         )
         cells = table.css("tbody tr > td")
         expect(cells.map { |cell| cell["role"] }).to eq(%w[cell] * 5)
-        # Below 40rem the table, its rows and its cells are blocks, and nothing of it scrolls sideways: the two
-        # buttons stand under the product, on the screen. The headings stay for a screen reader.
-        expect(([ table, table.at_css("tbody") ] + table.css("tbody tr").to_a + cells.to_a).map { |node| node["class"].split.include?("max-sm:block") }).to all(be(true))
-        expect(table.at_css("thead")["class"].split).to include("max-sm:sr-only")
+        # Below 1400 px each row is a block (product.css, .product-table), each value with the name of its column, and
+        # nothing of it scrolls sideways: the two buttons stand under the product, on the screen.
+        expect(table["class"].split).to include("product-table", "product-table-late")
+        expect(cells.map { |cell| cell["data-label"] }).to eq([ nil, nil, "SKU", "Decided", nil ])
         expect(table.ancestors.take_while { |node| node["id"] != "shop" }.flat_map { |node| node["class"].to_s.split }).not_to include("overflow-x-auto")
         expect(cells.last.css("form button").map { |button| button.text.squish }).to eq([ "This is the product", "Another statue" ])
         expect(cells[3].text.squish).to eq("stands in the way until you decide")
@@ -629,6 +629,9 @@ RSpec.describe "Admin product page", type: :request do
         expect(shown.values_at("Bought", "Offered", "Sold")).to eq(%w[3 2 1])
         expect(shown["Variant"]).to eq(variant.sku)
         expect(shown["The shop has"]).to start_with("1 ")
+        # As a block, below 1400 px, every value but the variant's name has the name of its column before it.
+        expect(stock["class"].split).to include("product-table", "product-table-late")
+        expect(stock.css("tbody tr").first.css("td").map { |cell| cell["data-label"] }).to eq([ nil, *headings.drop(1) ])
       end
     end
 
@@ -909,6 +912,8 @@ RSpec.describe "Admin product page", type: :request do
       expect(entries.size).to eq(32)
       expect(entries.select { |entry| entry.ancestors("details").any? }.map { |entry| entry.at_css("[data-part='result']").text.squish }).to eq([ "note: Entry 1", "note: Entry 0" ])
       expect(times).to eq(times.sort.reverse)
+      # The browser lays the older ones out when they are opened (product.css, .timeline-older).
+      expect(older.css("ol.timeline-older > li").size).to eq(2)
     end
 
     it "shows the model work open where the card leads, as ai_requests stores it, and the two tables of the preparation folded" do
