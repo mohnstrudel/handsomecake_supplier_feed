@@ -1504,9 +1504,11 @@ Read `docs/SHOPIFY.md` first.
   image the shop could not process; nor one the creating push or a check
   found to differ from the plan, until a later check of the draft finds no
   difference; and it is not offered while the plan names something no
-  push adds (the instalment plan where Seal cannot be asked, say), a dry
-  run notes a scope the shop has not granted, or a dry run would send
-  again, unchanged, what the shop did not keep of the last write. A doubt
+  push adds (the instalment plan where the app has no access to Seal, or
+  where Seal's rule lists the product and the shop does not show it, say),
+  a request of the dry run to Seal failed, a dry run notes a scope the
+  shop has not granted, or a dry run would send again, unchanged, what the
+  shop did not keep of the last write. A doubt
   is a request whose answer is not known: a request that changes the shop
   and failed, a run that broke, a request for a write without a recorded
   outcome, an attempt of the scheduled run under way or failed. After
