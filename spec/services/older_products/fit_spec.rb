@@ -73,7 +73,8 @@ RSpec.describe OlderProducts::Fit do
     [ "the digits of a 2.0 are no shared word", "Made-up Saga - Mira 2.0 | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio Tavi 2.0", :studio ],
     [ "a scale beside the name is no shared word", "Made-up Saga - Mira 1/6 | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio Unit 6", :studio ],
     [ "a name that is a studio's generic word", "Made-up Saga - Toy | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Toy", :fits ],
-    [ "a name that is a studio's generic word, and another card", "Made-up Saga - Toy | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Tavi", :studio ]
+    [ "a name that is a studio's generic word, and another card", "Made-up Saga - Toy | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Tavi", :studio ],
+    [ "a generic word in a longer name", "Made-up Saga - Toy Warden | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Toy Vale", :near ]
   ].each do |what, title, vendor, card, expected|
     it "#{what}: #{expected}" do
       expect(relation(title, vendor, card)).to eq(expected)
@@ -87,7 +88,6 @@ RSpec.describe OlderProducts::Fit do
       expect(subject).to have_attributes(problem: nil, key: "lingvale", name: "Tavi Orn 2.0", words: %w[tavi orn], letters: "taviorn20", scales: %w[1:4 1:6], parts: [], franchise: "Made-up Saga",
                                          before: %w[made up saga], studios: [ %w[ling vale] ])
       expect(subject.keys).to eq(%w[lingvale lingvalestudio])
-      expect(subject.form?).to be(true)
     end
 
     it "takes a title without a franchise by its whole first part" do

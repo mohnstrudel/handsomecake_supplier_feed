@@ -57,6 +57,7 @@ RSpec.describe OlderProducts::Classes do
       [ "a theme on the card only", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio Beach Mira" ], "not_clear", "near_cards" ],
       [ "the name inside a longer word", "Made-up Saga - Orrin | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio KalOrrin" ], "not_clear", "near_cards" ],
       [ "a studio that only begins alike", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Works Studio Mira" ], "not_clear", "near_cards" ],
+      [ "the first word of the studio stands further back in the card's studio", "Made-up Saga - Mira | by Nimbus Art Studio", "Nimbus Art Studio", [ "【PRE-ORDER】Black Nimbus Studio 1:6 Mira" ], "not_clear", "studio_alike" ],
       [ "a name of three words as one word, under a studio spelled alike", "Made-up Saga - Tavi Orn Vale | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbvs Studio TaviOrnVale" ], "not_clear", "studio_alike" ],
       [ "a theme of the shop's title under a studio written almost the same", "Made-up Saga - Mira | Tidal Form | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbvs Studio Tidal" ], "not_clear", "studio_alike" ],
       [ "one studio of the collaboration", "Made-up Saga - Mira | by Nimbus × Vale Studio", "Nimbus × Vale Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "not_clear", "near_cards" ],

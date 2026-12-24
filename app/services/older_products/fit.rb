@@ -72,9 +72,7 @@ module OlderProducts
     # the words a near card may share. franchise: what stands before the
     # name, nil without it; before: its words. studios: the words of the vendor and of the
     # studio the title names, without the generic ones.
-    Subject = Data.define(:vendor, :named_studio, :key, :keys, :studios, :name, :words, :spelled, :letters, :parts, :tokens, :franchise, :before, :scales, :problem) do
-      def form? = problem.nil?
-    end
+    Subject = Data.define(:vendor, :named_studio, :key, :keys, :studios, :name, :words, :spelled, :letters, :parts, :tokens, :franchise, :before, :scales, :problem)
 
     # What a card's title says: its words without the listing's state and
     # the scales, the scales, what its first words spell, the words before
@@ -174,7 +172,7 @@ module OlderProducts
     def near?(reading, subject, rest = beyond(reading, subject.keys))
       rest.words.intersect?(subject.tokens) ||
         subject.tokens.any? { |word| word.size >= LETTERS && rest.joined.include?(word) } || rest.long.any? { |word| subject.letters.include?(word) } ||
-        spelled_apart?(rest, subject) || (subject.words - GENERIC).empty? && rest.all.intersect?(subject.words)
+        spelled_apart?(rest, subject) || rest.all.intersect?(subject.words)
     end
 
     # Words too short to be looked for inside others, written together on one
@@ -188,8 +186,9 @@ module OlderProducts
         subject.letters.size == LETTERS - 1 && rest.words.any? { |word| word.start_with?(subject.letters) || word.end_with?(subject.letters) }
     end
 
+    # A title without the form has no key, and nothing is of its studio.
     def fits?(reading, subject, rest = beyond(reading, subject.keys))
-      subject.form? && subject.parts.empty? && of?(reading, subject.key) && near?(reading, subject, rest) &&
+      subject.parts.empty? && of?(reading, subject.key) && near?(reading, subject, rest) &&
         Imports::Successors::Titles.named?(reading.words, subject.name) &&
         Imports::Successors::Titles.left(reading.words, subject.vendor, subject.name).empty? &&
         (subject.scales.empty? || reading.scales.empty? || subject.scales.sort == reading.scales.sort)
@@ -236,7 +235,7 @@ module OlderProducts
     # Their digits have to be the same: "Unit18" and "Unit19" are two.
     def one_letter?(one, other)
       short, long = [ one, other ].sort_by(&:size)
-      return false if short.size < ALIKE_FROM || long.size - short.size > 1 || short.tr("a-z", "") != long.tr("a-z", "")
+      return false if short.size < ALIKE_FROM || short.tr("a-z", "") != long.tr("a-z", "")
       return true if short.chars.sort == long.chars.sort
 
       same = short.each_char.with_index.take_while { |letter, index| letter == long[index] }.size
