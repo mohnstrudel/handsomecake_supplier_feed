@@ -4,7 +4,7 @@ module Imports
   # Beschreibung dazu schreiben, um wen es sich handelt"; docs/IMPORT.md,
   # "What the letters stand for"): one line per letter, "A: Kim Dokja",
   # also where several variants share it ("Regular A" and "Exclusive A"),
-  # written by code from the supplier's words and never by a model.
+  # written by code, from the supplier's words wherever there are some.
   #
   #   rule = Imports::VersionLines.new(variants: [ Variant.new(variant_key: "a", edition: "A", options: { "Version" => "A: Tokomaki" }), … ], description: cut)
   #   rule.letters  # => ["A", "B"]
@@ -25,7 +25,11 @@ module Imports
   #    code cuts and reads it (Imports::ListingDescription), where the
   #    option value itself states that letter and exactly one text follows
   #    the label: whole, never shortened;
-  # 3. none: no line. A name is never invented.
+  # 3. what the photos show, a model's words that passed every check of
+  #    code (Ai::Tasks::DescribeVersions; owner, 2026-12-23): not read here.
+  #    This rule says which versions are asked about (#versions, #asks?),
+  #    and the step fills the letters its own words leave open;
+  # 4. none: no line. A name is never invented.
   # A set gets a line of its own where code knows its members: "Combo: A
   # and B".
   #
@@ -167,6 +171,9 @@ module Imports
     # label: what the line explains. origin: of the prepared text
     # (PreparedFields). details: the option, the value and the lines read.
     Line = Data.define(:label, :text, :source, :origin, :details)
+    # A lettered version as the photos are asked about it: its letter, and
+    # the supplier's value of the option that tells the letters apart.
+    Version = Data.define(:label, :value)
 
     class << self
       # The rule for a prepared product, from the rows as they are: its
@@ -404,6 +411,32 @@ module Imports
 
     # The letters nothing says the meaning of.
     def missing = letters - lines.map(&:label)
+
+    # The versions the photos would be asked about: every letter with its
+    # value, also one that has a line, since what sets one version apart is
+    # seen beside the others.
+    def versions = values.map { |letter, value| Version.new(label: letter, value: value) }
+
+    # Whether the photos are worth a question: one option tells two letters
+    # or more apart, and one of the open letters is among them. open: the
+    # letters without a line, those a person settled left out. Not where a
+    # value states another letter than its variants hold: a photo labelled
+    # "A" would then show what the shop calls B.
+    def asks?(open)
+      open.any? && versions.size.between?(2, Ai::Prompts::VersionLines::MAX_VERSIONS) &&
+        versions.all? { |version| (self.class.letters_in(self.class.without_initials(version.value)) - [ version.label ]).empty? }
+    end
+
+    # Whether the option offers these versions and sets of them alone, so
+    # that a photo that does not show the one of two shows the other.
+    def only_versions? = (offered - values.values - sets.map { |variant| variant.options[option].to_s.squish }).empty?
+
+    # Whether a value has words of its own beside its letter.
+    def worded?(value) = says_something?(bare_words(stated(value) ? stated(value).last : value).to_s)
+
+    # Whether the labelled lines of the description run on past the letters
+    # the listing knows: they list parts, and name no version (#beyond).
+    def parts_listed? = beyond.any?
 
     # Whether a text may stand as a line: short; with a word that says
     # something; not the rest of a sentence about another letter and no

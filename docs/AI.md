@@ -87,6 +87,9 @@ A request contains the instructions, the JSON schema, and the material:
   photos only for an option where one value names an edition and another
   does not, or for an option of two or three versions whose values are
   letters or not read by code ([The variant options](#the-variant-options));
+* for what a letter stands for: the listing's title, the option values of
+  its lettered versions, the description as code cuts it, and up to ten
+  approved photos ([What the photos say of a letter](#what-the-photos-say-of-a-letter));
 * for the image framing: the approved photos on numbered contact sheets,
   and their numbers. Nothing about the product
   ([The image framing](#the-image-framing));
@@ -125,7 +128,7 @@ Without `OPENAI_API_KEY` no model is called.
 | `AI_VISION_MODEL` | `gpt-6-luna` | content review, product analysis, listing comparison, image framing |
 | `AI_CONTENT_MODEL` | `gpt-6-luna` | description, translations; a model chosen on the page of the description prompt takes its place for both ([The description prompt](#the-description-prompt)) |
 | `AI_CLASSIFICATION_MODEL` | `gpt-6-luna` | franchise names |
-| `AI_VARIANT_MODEL` | `gpt-6.1-terra` | the variant options ([The variant options](#the-variant-options)) |
+| `AI_VARIANT_MODEL` | `gpt-6.1-terra` | the variant options ([The variant options](#the-variant-options)), and what a letter stands for in the photos ([What the photos say of a letter](#what-the-photos-say-of-a-letter)) |
 | `AI_FALLBACK_MODEL` | `gpt-6.1-terra` | a second opinion on an image the vision model stayed unsure about |
 | `AI_REASONING_EFFORT` | `low` | all calls |
 
@@ -891,11 +894,12 @@ fetched anyway (`prepared_images.visual_hash`), and
 
 ### The lines of the versions
 
-What a letter of the variants stands for is no text work of a model: the
-lines "A: …" at the end of a description are the supplier's own words, read
-and checked by code (`Imports::VersionLines`, step `version_lines`, #117;
+What a letter of the variants stands for is the supplier's own words
+wherever there are some: the lines "A: …" at the end of a description are
+read and checked by code (`Imports::VersionLines`, step `version_lines`, #117;
 [`IMPORT.md`](IMPORT.md), "What the letters stand for"). They live beside
-the description and are not in the product block of `WriteCopy`.
+the description and are not in the product block of `WriteCopy`. Where the supplier's words leave a letter
+open, the photos are asked ([What the photos say of a letter](#what-the-photos-say-of-a-letter)).
 
 Their translation is. A line that is a name stays as it is; one that is
 words ("with LED", "Extra Kim Dokja Bust") goes with the description to
@@ -1182,6 +1186,64 @@ nothing from version 3's cache; a step runs again only where its input
 changed, so the deploy asks only the listings of `IMPORT.md`, "What
 becomes due", again: at most about 1.7 cents each by estimate, spread over
 the scheduled run's hours within the budgets.
+
+## What the photos say of a letter
+
+Where neither an option value nor the description says what "A" stands for,
+the photos may (owner, 2026-12-23, #117: only where the model was sure,
+marked as the model's, open to a person's change; the rest as built after the
+plan). One question per product (`Ai::Prompts::VersionLines`, purpose
+`version_lines`, version 1; `Ai::Tasks::DescribeVersions`), by
+`AI_VARIANT_MODEL`, asked by the step `version_lines`
+([`IMPORT.md`](IMPORT.md), "The photos as a source", says when).
+
+**What is sent:** the title, the option's name and the value of each lettered
+version, numbered; the lines of the description code kept; up to ten approved
+photos spread over the gallery (`Ai::Photos.spread`). No price, no list of the
+shop, no letter code gave.
+
+**What is asked:** whether the versions contain the same; and per version the
+photos that show it, the lines that name it, how it is known there, one to six
+words for what is visible of it and of no other, and how sure the model is.
+Never a letter, a name, a price, a scale, or which version is Regular, Deluxe
+or Exclusive.
+
+**What code checks.** The phrases are used where all of this holds for every
+version that was asked about; otherwise none is:
+
+1. No refusal; every version answered once and no other; every fact one the
+   question allows; photos and lines among those shown.
+2. Every version is in a photo and known there: by a label; by its own words,
+   where the value has some beside its letter; by the description, only where
+   a line the model named names the version for code too
+   (`ListingDescription#naming`), and not where the labelled lines list parts;
+   or as the remaining one of two, where the option offers nothing beside the
+   two and their set and the other one is known in one of these ways.
+3. The model was sure of every version (`high`, a constant).
+4. The versions contain the same. Where one has more, that is the question
+   about the variants, and a tier it did not grant is not written as a line.
+5. The phrase has at most six words and 60 characters, in Latin letters
+   without a digit or a sign but comma, hyphen and apostrophe; no letter of a
+   version as a word (so no article "a" beside a version A); no word for a
+   tier (`VariantProposal::SCOPE_WORDS`) and none of `COMPARING` ("larger",
+   "extra", "limited", "other", "version", …); no capitalised word that is
+   not in the listing's title or its character, since a model names nobody
+   from a picture; and it passes the checks of every line
+   (`VersionLines#passes?`: money amounts, shop talk, the supplier's name, …).
+6. No two phrases are the same.
+
+A refusal, a cut-off answer or a photo that could not be had is no line, and
+is not asked again for the same photos and words. An error of the provider
+fails the step, which is tried again like every other. What code cannot
+check: whether the model took one version for another and was sure of it, or
+named a character in small letters.
+
+**Cost.** By formula and price list, not measured: ten photos of 768 by 768
+pixels are 692 tokens each (`Ai::Estimate`), the instructions, the schema and
+the listing about 1,350, a description up to 900 more: at most about 9,200
+tokens in, 200 to 500 out (`MAX_OUTPUT_TOKENS` 2,000). At `gpt-6.1-terra`
+(1 USD a million in, 5 USD out) that is about 1.0 to 1.2 cents a product; the
+reservation is at most about 1.9 cents. The answer is cached like every other.
 
 ## The description prompt
 
@@ -1503,6 +1565,7 @@ and a `VERSION`.
 | `ListingComparison` | `listing_comparison` | 1 |
 | `VariantOptions` | `variant_options` | 4 |
 | `ImageFraming` | `image_framing` | 1 |
+| `VersionLines` | `version_lines` | 1 |
 
 **Change the version with every change of instructions or schema.** It is part
 of the cache key and stored with every request, so an answer can always be
