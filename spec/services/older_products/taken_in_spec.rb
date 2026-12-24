@@ -5,7 +5,7 @@ require "rails_helper"
 # hold of it from then on, each through the code that would do or show it:
 # it is not new anywhere, nothing prepares, creates, completes, activates or
 # prices it, no model is asked, and nothing writes to the shop before a
-# person takes the stock over. Afterwards the stock alone, and only down.
+# person takes the stock over. Afterwards the stock alone, by the stock rule.
 RSpec.describe "A product taken in for its stock", type: :request do
   let(:now) { Time.utc(2026, 12, 24, 10, 5) }
   let(:supplier) { create(:fnc_supplier) }
@@ -249,10 +249,14 @@ RSpec.describe "A product taken in for its stock", type: :request do
       expect(sent.first.last["variants"].sole.keys).to match_array(%w[id price compareAtPrice])
     end
 
-    it "is never refilled while it is on this hold" do
+    # Owner, 2026-12-24 (#51): the same stock rule as for a product the import created (taken_over_refill_spec.rb).
+    it "is refilled once nothing is left on offer and the supplier delivers, and nothing else of it is sent" do
+      listing.update_columns(last_scraped_at: now, availability: "in_stock", stock_quantity: nil)
+      listing.variants.update_all(availability: "in_stock", stock_quantity: nil)
       shop.stock!("mira", 0)
       push(write: true)
-      expect(shop.mutations).to be_empty
+      expect(shop.mutations.map(&:first)).to eq([ "SetStock" ])
+      expect(shop.stock_of("mira")).to eq(2)
     end
 
     it "leaves a variant alone that a person left to the shop: no run pairs it, and its stock stays" do

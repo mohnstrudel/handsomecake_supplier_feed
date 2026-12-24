@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_25_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -1205,10 +1205,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_130000) do
     t.string "shop_read_via"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.datetime "giving_back_since"
+    t.string "giving_back_by"
     t.index ["inventory_item_id"], name: "index_shop_variants_on_inventory_item_id", unique: true
     t.index ["prepared_variant_id"], name: "index_shop_variants_on_prepared_variant_id", unique: true
     t.index ["shop_product_id"], name: "index_shop_variants_on_shop_product_id"
     t.index ["shopify_variant_id"], name: "index_shop_variants_on_shopify_variant_id", unique: true
+    t.check_constraint "(giving_back_since IS NULL) = (giving_back_by IS NULL) AND (giving_back_since IS NULL OR managed_since IS NOT NULL)", name: "shop_variants_given_back_while_managed"
     t.check_constraint "(shop_read_at IS NULL) = (shop_read_via IS NULL)", name: "shop_variants_reading_has_its_source"
     t.check_constraint "basis::text = ANY (ARRAY['created'::character varying, 'paired'::character varying]::text[])", name: "shop_variants_basis_known"
     t.check_constraint "inventory_item_id::text ~ '^gid://shopify/InventoryItem/[0-9]+$'::text", name: "shop_variants_item_is_an_inventory_item"
@@ -1385,7 +1388,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_130000) do
     t.check_constraint "(quantity_before IS NULL) = (reason::text = 'take_over'::text)", name: "stock_entries_only_a_take_over_writes_nothing"
     t.check_constraint "change = (quantity_after - COALESCE(quantity_before, 0))", name: "stock_entries_change_adds_up"
     t.check_constraint "location_id::text ~ '^gid://shopify/Location/[0-9]+$'::text", name: "stock_entries_location_is_a_location"
-    t.check_constraint "reason::text = ANY (ARRAY['starting_stock'::character varying, 'refill'::character varying, 'cut_back'::character varying, 'sold_out'::character varying, 'listing_closed'::character varying, 'own_goods'::character varying, 'take_over'::character varying]::text[])", name: "stock_entries_reason_known"
+    t.check_constraint "reason::text = ANY (ARRAY['starting_stock'::character varying, 'refill'::character varying, 'cut_back'::character varying, 'sold_out'::character varying, 'listing_closed'::character varying, 'own_goods'::character varying, 'take_over'::character varying, 'put_back'::character varying]::text[])", name: "stock_entries_reason_known"
   end
 
   create_table "stock_take_ins", force: :cascade do |t|

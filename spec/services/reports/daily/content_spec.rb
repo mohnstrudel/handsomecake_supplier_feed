@@ -869,7 +869,7 @@ RSpec.describe Reports::Daily::Content do
     report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
 
     expect(report.slice("version", "day", "period", "time_zone")).to eq(
-      "version" => 12, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+      "version" => 13, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
     )
     expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
   end

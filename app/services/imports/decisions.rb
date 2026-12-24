@@ -39,6 +39,9 @@ module Imports
     STOCK_ONLY_UNLINKED = "This product was taken in for its stock only, and its link was removed. To take it in again, open \"Shop inventory\", \"Take in for the stock\". " \
                           "To have the app prepare it like any other product, press \"Release\" in the menu \"More\"; then it can be linked here.".freeze
 
+    # Why nothing is entered for a variant whose stock goes back to the shop.
+    GIVING_BACK = "The stock of this variant is being given back to the shop, so this no longer counts. Wait until that is done; then you can take the stock over again.".freeze
+
     # What a join the import makes by itself may rest on (Successors::Verdict).
     AUTOMATIC_CARRIERS = %w[same_title identical_photos similar_photos model].freeze
 
@@ -427,6 +430,8 @@ module Imports
       reference = reference.to_s.squish.truncate(100).presence
       change("record_purchase") do
         variant = own_variant!(shop_variant)
+        raise Error, GIVING_BACK if variant.giving_back?
+
         same = reference && variant.purchases.standing.find_by(source: source.to_s, reference: reference)
         if same
           next nil if same.quantity == quantity && same.purchased_on == date
@@ -464,7 +469,8 @@ module Imports
     #
     # Where StoreMate's export in use names a variant (#107), the log says
     # what it proposed beside what the person stated. It decides nothing.
-    def take_over_stock(units, seen:, now: Time.current)
+    # export: a caller that takes over many has read it already.
+    def take_over_stock(units, seen:, now: Time.current, export: Stock::Storemate::Holdings.current)
       units = units.to_h.transform_keys(&:to_i)
       seen = seen.to_h.transform_keys(&:to_i)
       change("take_over_stock") do
@@ -477,7 +483,6 @@ module Imports
         location = Shopify::References.new.stock_location&.shop_id or raise Error, "The app cannot tell at which location the stock is, so nothing was taken over. Check the locations in Shopify."
         observed.each { |variant| check_reading!(variant, units, seen, location, now) }
         today = FeedSettings.business_day(now)
-        export = Stock::Storemate::Holdings.current
         taken = observed.map do |variant|
           own = whole(units[variant.id], "Enter how many units of #{variant.sku || variant.shopify_variant_id} you have yourself: a whole number, 0 or more.")
           variant.update!(managed_since: now, managed_by: @by, purchases_count_from: today + 1, location_id: location)
@@ -489,6 +494,44 @@ module Imports
           { "shop_variant" => variant.shopify_variant_id, "shop_had" => variant.shop_available, "own_units" => own, "export" => proposed_by(export, variant) }.compact
         end
         { "location" => location, "variants" => taken }
+      end
+    end
+
+    # Undoes a take-over (#51; docs/SHOPIFY.md, "Giving the stock back"), for
+    # every variant of the product the import keeps: the units stated at the
+    # take-over no longer count, no rule applies any more, and the shop gets
+    # back what it had less what was sold since (Stock::Policy.put_back).
+    # Where the import changed nothing, the stock is the shop's at once;
+    # otherwise the next maintenance run writes the number, a person's or the
+    # scheduled run's within its limits, and the stock is the shop's then.
+    #
+    # Nothing is written here. The link, the pairs, the ledger and other
+    # recorded purchases stay. Not for a product the import created: its
+    # stock never was the shop's.
+    def give_stock_back(now: Time.current)
+      change("give_stock_back") do
+        link = @prepared.shop_product or raise Error, "This product is not linked to a product of the shop yet."
+        raise Error, "The app created this product, so its stock cannot be given back." if link.created?
+
+        kept = link.shop_variants.select { |variant| variant.managed? && !variant.giving_back? }
+        next nil if kept.empty?
+
+        # On this hold a run writes a discount only while the app keeps the stock: nothing would put the regular price back.
+        if @prepared.stock_only? && Discount.not_closed.exists?(shop_variant_id: kept.map(&:id))
+          raise Error, "This product has a discount. End it first and wait until the regular price is back in the shop; then give the stock back."
+        end
+
+        given = kept.map do |variant|
+          variant.lock!
+          had = variant.had_at_take_over or raise Error, "The app does not know what the shop had of #{variant.sku || variant.shopify_variant_id} before, so it cannot give the stock back."
+          changed = variant.offered - had
+          variant.purchases.standing.where(source: "take_over").find_each { |purchase| purchase.void!(by: @by, now: now) }
+          variant.update!(giving_back_since: now, giving_back_by: @by)
+          back = variant.decision(nil).target
+          variant.given_back! if changed.zero?
+          { "shop_variant" => variant.shopify_variant_id, "shop_had" => had, "changed_by_app" => changed, "puts_back" => (back unless changed.zero?) }.compact
+        end
+        { "variants" => given }
       end
     end
 
@@ -514,6 +557,7 @@ module Imports
       change("set_discount") do
         variant = own_variant!(shop_variant)
         raise Error, "This product was taken in for its stock only. Take its stock over first; then a discount can be entered." if @prepared.stock_only? && !variant.managed?
+        raise Error, GIVING_BACK if @prepared.stock_only? && variant.giving_back?
 
         discount = variant.discounts.not_closed.first
         regular = discount&.written? ? discount.regular_price_eur : (variant.prepared_variant.price_eur if variant.shop_product.created?)

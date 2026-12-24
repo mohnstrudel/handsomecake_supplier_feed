@@ -92,7 +92,7 @@ RSpec.describe "rake stock:*" do
       expect(output).to include(
         "#{prepared.shop_product.shopify_product_id} (prepared product #{prepared.id}, created):",
         "messmer-regular", "WRITE 0 -> 2 (refill)",
-        "1 variants, 1 managed by the import: 1 not at the rule's number, 0 not read, 0 products with a closed or gone listing that are still on offer.",
+        "1 variants, 1 managed by the import: 1 not at the rule's number, 0 not read, 0 products with a closed or gone listing that are still on offer, 0 variants with more in the shop than the import last wrote.",
         "bin/rails shopify:push MAINTAIN=yes"
       )
       expect(a_request(:any, //)).not_to have_been_made

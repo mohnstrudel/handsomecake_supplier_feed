@@ -68,6 +68,21 @@ RSpec.describe Stock::SupplierCheck do
     expect(reads("yagami")).to have_been_made.twice
   end
 
+  # With many take-overs the batch does not reach every listing in a day (#51).
+  it "reads those behind created products first, then taken-over ones with units on offer, then the empty ones" do
+    %w[ruri yagami messmer].each { |name| prepared!(name, managed: true) }
+    variants = %w[ruri yagami messmer].index_with { |name| ShopVariant.joins(prepared_variant: { sources: :product_variant }).find_by!(product_variants: { product_id: product(name).id }) }
+    variants["ruri"].update!(basis: "paired", shop_available: 0)
+    variants["yagami"].update!(basis: "paired", shop_available: 1)
+    variants["messmer"].update!(shop_available: 0)
+    product("ruri").update_columns(last_scraped_at: 9.days.ago)
+    product("yagami").update_columns(last_scraped_at: 5.days.ago)
+    prepared!("naruto_in_stock")
+
+    expect(described_class.new.due).to eq(%w[messmer yagami ruri naruto_in_stock].map { |name| product(name) })
+    expect(described_class.new(batch_size: 2).due).to eq(%w[messmer yagami].map { |name| product(name) })
+  end
+
   it "does not read a listing again that was read within the day" do
     prepared!("yagami", managed: true)
     product("yagami").update_columns(last_scraped_at: 2.hours.ago)

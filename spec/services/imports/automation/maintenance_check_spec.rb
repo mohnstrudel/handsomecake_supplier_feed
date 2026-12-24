@@ -261,6 +261,12 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
           started_with(variant, 2) if variant.managed? && random.rand(4).positive?
           available = pick.(nil, 0, 1, 2, 2, 3, 6)
           shop_stated(variant, available, at: now) if available
+          # Being given back (#51): put back what the shop had, whatever the supplier says.
+          if variant.managed? && random.rand(6).zero?
+            variant.stock_entries.create!(reason: "take_over", quantity_after: had = random.rand(5), change: had, location_id: StockHelpers::STOCK_LOCATION, recorded_by: "owner@example.com")
+            variant.stock_entries.create!(reason: "own_goods", quantity_before: had, quantity_after: had + 1, change: 1, location_id: StockHelpers::STOCK_LOCATION, recorded_by: "owner@example.com")
+            variant.update!(giving_back_since: now, giving_back_by: "owner@example.com")
+          end
           next unless variant.managed? && random.rand(4).zero?
 
           units, voided = 1 + random.rand(3), random.rand(3).zero?

@@ -10,6 +10,10 @@
 # created is managed from its creation; one of a product the shop had is
 # observed only, until a person took its stock over (Imports::Decisions).
 #
+# giving_back_since: a person gave the stock back to the shop (the undo of a
+# take-over, Imports::Decisions#give_stock_back). The variant stays managed
+# until what the import changed is put back; then it is only observed again.
+#
 # shop_available is the latest quantity the shop stated at the location,
 # shop_available_at the time the shop gives for it. An older statement never
 # replaces a newer one: a webhook can arrive after a reading that already
@@ -36,8 +40,15 @@ class ShopVariant < ApplicationRecord
 
   def managed? = managed_since.present?
 
-  # What the import offered: the sum of what it wrote and what it took over.
-  def offered = stock_entries.sum(:change)
+  # Given back by a person, and not put back in the shop yet.
+  def giving_back? = giving_back_since.present?
+
+  # What the import offered: the sum of what it wrote and what it took over
+  # (StockEntry.counting: from the latest take-over on).
+  def offered = stock_entries.counting.sum(:change)
+
+  # What the shop had when a person took the stock over; nil where nobody did.
+  def had_at_take_over = stock_entries.where(reason: "take_over").last&.quantity_after
 
   # Whether the import created the variant with its product. Then the shop
   # never had a unit of it the import does not know of.
@@ -56,7 +67,7 @@ class ShopVariant < ApplicationRecord
   # rules of the two methods above, in two queries whatever their number.
   def self.ledger(ids)
     purchased = Purchase.counting.where(shop_variant_id: ids).group(:shop_variant_id).sum(:quantity)
-    offered = StockEntry.where(shop_variant_id: ids).group(:shop_variant_id).sum(:change)
+    offered = StockEntry.counting.where(shop_variant_id: ids).group(:shop_variant_id).sum(:change)
     ids.index_with { |id| { purchased: purchased.fetch(id, 0), offered: offered.fetch(id, 0) } }
   end
 
@@ -65,15 +76,27 @@ class ShopVariant < ApplicationRecord
 
   # What the stock rule says this variant's stock should be, from what the
   # shop last stated (Stock::Policy). A list hands in the numbers of the
-  # ledger it read for all its variants at once (.ledger).
-  def decision(supplier, may_refill: true, purchased: self.purchased, offered: self.offered)
-    Stock::Policy.call(purchased: purchased, offered: offered, available: shop_available, supplier: supplier, may_refill: may_refill)
+  # ledger it read for all its variants at once (.ledger). A variant that is
+  # being given back follows no rule any more, whatever the supplier says.
+  def decision(supplier, may_refill: true, available: shop_available, purchased: self.purchased, offered: self.offered)
+    return Stock::Policy.put_back(had: had_at_take_over, offered: offered, available: available) if giving_back?
+
+    Stock::Policy.call(purchased: purchased, offered: offered, available: available, supplier: supplier, may_refill: may_refill)
+  end
+
+  # The stock is the shop's again: nothing is left to put back.
+  def given_back!
+    update!(managed_since: nil, managed_by: nil, purchases_count_from: nil, giving_back_since: nil, giving_back_by: nil)
+    EventLog.info("stock.given_back", shop_variant: shopify_variant_id)
   end
 
   # A quantity the shop stated. Returns false, and keeps what it has, when
   # it knows a newer one, or when the quantity is another location's than
   # the one the import manages the variant at. location: where it was read;
   # for a variant that is only observed it becomes the variant's.
+  #
+  # A stock that is being given back is the shop's once the shop states the
+  # number it is to get, whoever set it.
   #
   # Under the row's lock: a webhook and a reading of the same variant may
   # arrive at once.
@@ -87,6 +110,7 @@ class ShopVariant < ApplicationRecord
         attributes = { shop_available: available, shop_available_at: at, shop_read_at: read_at, shop_read_via: via }
         attributes[:location_id] = location if location && !managed?
         update!(attributes)
+        given_back! if giving_back? && !decision(nil).write?(available)
         true
       end
     end

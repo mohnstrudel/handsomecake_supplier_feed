@@ -8,6 +8,7 @@
       <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <span><span class="font-display text-2xl font-bold tabular-nums"><%= @stock["not_at_target"] %></span> variants not at the rule's number</span>
         <span><span class="font-display text-2xl font-bold tabular-nums"><%= @stock["listings_closed"] %></span> products with a closed or gone listing that are still on offer</span>
+        <span><span class="font-display text-2xl font-bold tabular-nums"><%= @stock["raised_elsewhere"] %></span> variants with more units in the shop than the app last wrote</span>
         <span class="text-xs text-muted"><%= @stock["managed"] %> of <%= @stock["variants"] %> variants kept by the import<%= ", #{@stock['not_read']} of them not read" if @stock["not_read"].positive? %></span>
       </div>
       <p class="mt-1 text-xs text-muted">

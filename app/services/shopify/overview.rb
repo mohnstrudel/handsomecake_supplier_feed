@@ -155,6 +155,9 @@ module Shopify
     # The variants of a product the shop had whose stock is still the shop's.
     def take_over_rows = (link&.existing? ? stock_rows.reject(&:managed?) : [])
 
+    # The variants of a product the shop had whose stock can be given back (Imports::Decisions#give_stock_back).
+    def give_back_rows = (link&.existing? ? stock_rows.select { |row| row.managed? && !row.variant.giving_back? } : [])
+
     # StoreMate's export in use (#107; docs/SHOPIFY.md, "StoreMate's
     # export"), or nil, and what it says about a variant (nil where it names
     # no purchase of it): the units a person may state at the take-over.

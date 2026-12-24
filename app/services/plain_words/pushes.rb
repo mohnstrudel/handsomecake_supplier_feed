@@ -10,7 +10,7 @@ module PlainWords
   class Pushes
     LABELS = {
       # In the way, on this page.
-      "on_hold" => "Paused or excluded", "not_ready" => "Not ready yet", "preparation_due" => "Has to be prepared again", "no_variant" => "No variant to sell",
+      "on_hold" => "Paused or excluded", "not_ready" => "Not ready yet", "stock_only" => "Taken in for its stock only", "preparation_due" => "Has to be prepared again", "no_variant" => "No variant to sell",
       "sku_missing" => "SKU missing", "price_missing" => "Price missing", "cost_missing" => "Cost missing", "option_value_missing" => "Edition, colour or scale missing",
       "variants_indistinct" => "Variants look the same", "stock_undecided" => "Starting stock not known", "title_missing" => "Title missing",
       "description_missing" => "Description missing", "no_image" => "No image approved", "studio_missing" => "Studio missing",
@@ -98,6 +98,8 @@ module PlainWords
       else say("A person paused this product.", "Press \"Release\".")
       end
     end
+
+    def stock_only(_) = say("This product was taken in for its stock only, so nothing else of it is written.", "There is nothing to do.")
 
     # From the product as it is now: the dry run may be older than what holds it.
     def not_ready(_) = @c.not_ready.then { |now| now.todo ? now : say(now.says, "Press #{@c.again}") }
@@ -376,8 +378,6 @@ module PlainWords
     # --- notes of keeping the stock
 
     def plan_blocked(_)
-      return say("This product was taken in for its stock only, so nothing is refilled. The app lowers the stock where it has to.", "There is nothing to do.") if @c.prepared&.stock_only?
-
       say("Something is in the way of this product, so nothing is refilled. The app still lowers the stock where it has to.", settle_first)
     end
     def values_left(_) = say("This run only looks after the stock. Price, cost and discounts stay as they are.")

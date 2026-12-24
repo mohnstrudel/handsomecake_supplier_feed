@@ -27,13 +27,20 @@ module Shopify
   # A refill rests on a reading of the supplier's listing that is at most
   # STOCK_REFILL_READING_MINUTES old; an older one is read again first,
   # through the synchronisation, and a listing that cannot be read gets no
-  # refill. A refill also needs a plan nothing blocks. Lowering and the
+  # refill. A refill also needs a plan nothing blocks, but for the hold
+  # "stock_only" of a product taken in for its stock alone (owner,
+  # 2026-12-24, #51; ProductPlan::Plan#refills?): that hold keeps everything
+  # else of the product back, and nothing here writes it. Lowering and the
   # owner's own units need neither: the import is the authority for the
   # stock (owner, 2026-12-08). A lowering for a listing that sold out, closed
   # or is gone rests on the last reading, and reads nothing (owner,
   # 2026-12-11, confirmed 2026-12-13: closed and gone are like sold out). It
   # works from the shop's variants, so it reaches an excluded product too:
   # one whose listing is gone is excluded (supplier_delisted).
+  #
+  # A stock a person gave back (Imports::Decisions#give_stock_back) follows
+  # no rule: the run undoes what the import changed, once, and the stock is
+  # the shop's again. It needs neither the supplier nor a plan.
   #
   # Told `values: false`, it sends the stock and nothing else: no price,
   # cost, warehouse location or discount is asked for, and the note
@@ -51,7 +58,7 @@ module Shopify
     # the shop accepted the write.
     ENTRY_REASONS = {
       "own_goods" => "own_goods", "refill" => "refill", "cut_back" => "cut_back", "nothing_to_offer" => "cut_back", "sold_out" => "sold_out",
-      "listing_closed" => "listing_closed"
+      "listing_closed" => "listing_closed", "put_back" => "put_back"
     }.freeze
     # The shop's answer when the number changed after it was read.
     STALE = "CHANGE_FROM_QUANTITY_STALE".freeze
@@ -96,13 +103,13 @@ module Shopify
       @shop_status = state&.status
       return refuse_alone("shop_product_missing", "The shop no longer has #{link.shopify_product_id}: nothing is written, and nothing is created again.") if state.nil?
 
-      ready = plan.refills?
-      note("plan_blocked", plan_blocked(plan, link)) unless ready
+      ready, refills = !plan.blocked?, plan.refills?
+      note("plan_blocked", plan_blocked(plan, link)) unless refills
       pairs = plan.variants.any? ? Completion.call(plan, state, references: references).variants : {}
       # Taken in for its stock alone (#51): a person said which variant is which, and one they left to the shop stays there.
       Stock::Mapping.from_reading!(@prepared, plan, state, pairs) if pairs.any? && !@prepared.stock_only?
 
-      intents = stock_intents(link.reload, location, ready) + (@values ? value_intents(link, plan, state, pairs, ready) : [])
+      intents = stock_intents(link.reload, location, refills) + (@values ? value_intents(link, plan, state, pairs, ready) : [])
       note("values_left", VALUES_LEFT) unless @values
       instalment_note(state)
       unless @write
@@ -123,7 +130,7 @@ module Shopify
     # discount does not wait for its plan (#discount_moves?).
     # What was not read of the shop is told in full: nothing else says it.
     def plan_blocked(plan, link)
-      codes = plan.blockers.map(&:code).uniq.join(", ")
+      codes = (plan.blockers.map(&:code).uniq - [ ProductPlan::STOCK_ONLY ]).join(", ")
       unread = plan.blockers.select { |problem| %w[shop_not_read skus_not_read].include?(problem.code) }.map(&:detail)
       [ what_waits(codes, link), *unread ].join(" ")
     end
@@ -149,7 +156,8 @@ module Shopify
 
     # --- the stock --------------------------------------------------------------
 
-    def stock_intents(link, location, ready)
+    # refills: whether the plan lets a refill be written (Plan#refills?).
+    def stock_intents(link, location, refills)
       variants = link.shop_variants.includes(:prepared_variant).to_a
       managed, observed = variants.partition(&:managed?)
       note("stock_not_taken_over", "The shop had this product: its stock is the shop's until a person takes it over.") if link.existing? && managed.empty?
@@ -159,17 +167,19 @@ module Shopify
       # The numbers of the variants whose stock is the shop's are read too:
       # a person takes their stock over on such a reading.
       levels = read_levels(managed + observed, location)
+      # What the reading just showed as put back already is the shop's.
+      managed = managed.select(&:managed?)
       return [] if managed.empty?
 
-      decisions = decide(managed, levels, ready)
+      decisions = decide(managed, levels, refills)
       waiting = decisions.select { |_, (decision, _)| decision.reason == "refill_waits" }.keys
-      if ready && waiting.any?
+      if refills && waiting.any?
         read_listings(waiting)
-        decisions = decide(managed, levels, ready)
+        decisions = decide(managed, levels, refills)
       end
       decisions.filter_map do |variant, (decision, supplier)|
         available = levels[variant.inventory_item_id]&.available
-        explain(variant, decision, supplier, available, ready)
+        explain(variant, decision, supplier, available, refills)
         stock_intent(variant, decision, available, location) if decision.write?(available)
       end
     end
@@ -189,16 +199,13 @@ module Shopify
     end
 
     # { variant => [ Stock::Policy::Decision, Stock::SupplierState ] }
-    def decide(variants, levels, ready)
+    def decide(variants, levels, refills)
       now = @now.call
       supply = Stock::Supply.new(now: now).for(variants.map(&:prepared_variant))
       age = FeedSettings.stock_refill_reading_minutes.minutes
       variants.to_h do |variant|
         supplier = supply.fetch(variant.prepared_variant_id)
-        decision = Stock::Policy.call(
-          purchased: variant.purchased, offered: variant.offered, available: levels[variant.inventory_item_id]&.available,
-          supplier: supplier, may_refill: ready && supplier.fresh?(now, age)
-        )
+        decision = variant.decision(supplier, available: levels[variant.inventory_item_id]&.available, may_refill: refills && supplier.fresh?(now, age))
         [ variant, [ decision, supplier ] ]
       end
     end
@@ -211,10 +218,10 @@ module Shopify
       EventLog.error("stock.listing_read_failed", prepared_product: @prepared.id, error: e.class.name)
     end
 
-    def explain(variant, decision, supplier, available, ready)
+    def explain(variant, decision, supplier, available, refills)
       case decision.reason
       when "refill_waits"
-        reason = ready ? "the listing could not be read just now (#{supplier.detail})" : "something blocks the plan"
+        reason = refills ? "the listing could not be read just now (#{supplier.detail})" : "something blocks the plan"
         note("refill_waits", "#{label(variant)}: a refill is due, and #{reason}: none is written.")
       when "successor_proposed"
         note("successor_proposed", "#{label(variant)}: #{supplier.detail} Nothing is lowered or refilled until the proposal is decided.")

@@ -56,21 +56,31 @@ module Stock
     end
 
     # The listings this run reads, in the order they are due: those behind
-    # managed variants first.
+    # managed variants first, and among them those of products the import
+    # created, then those of taken-over ones with a unit on offer, then of
+    # those with none (#51: with many take-overs the batch does not reach all
+    # of them in a day, and a unit on offer is what can be sold wrongly).
+    # Within each, the one read longest ago first.
     def due
-      managed = self.class.managed_listings
+      created, on_offer, managed = self.class.managed_ranked
       prepared = PreparedProduct.prepared_for_shop.where.not(state: "excluded")
       others = (PreparedProductSource.joins(:prepared_product).merge(prepared).distinct.pluck(:product_id) +
                 PreparedVariantSource.joins(:product_variant, prepared_variant: :prepared_product).merge(prepared)
                                      .distinct.pluck("product_variants.product_id")).uniq - managed
-      first = waiting(managed).limit(@batch_size).to_a
+      first = [ created, on_offer - created, managed - on_offer - created ].reduce([]) { |found, ids| found + waiting(ids).limit(@batch_size - found.size).to_a }
       (first + waiting(others).limit(@batch_size - first.size).to_a).first(@batch_size)
     end
 
     # The listings behind variants whose stock the import manages.
-    def self.managed_listings
-      PreparedVariantSource.joins(:product_variant, prepared_variant: :shop_variant).merge(ShopVariant.managed).distinct.pluck("product_variants.product_id")
+    def self.managed_listings = behind(ShopVariant.managed)
+
+    # [ those behind variants the import created, those behind a variant with a unit on offer, all of them ]
+    def self.managed_ranked = [ behind(ShopVariant.managed.where(basis: "created")), behind(ShopVariant.managed.where("shop_available > 0")), managed_listings ]
+
+    def self.behind(variants)
+      PreparedVariantSource.joins(:product_variant, prepared_variant: :shop_variant).merge(variants).distinct.pluck("product_variants.product_id")
     end
+    private_class_method :behind
 
     private
 
