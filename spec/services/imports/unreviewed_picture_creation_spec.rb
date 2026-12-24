@@ -121,6 +121,23 @@ RSpec.describe "Creating a product while its content review is due again" do
       expect(push.action).to eq("complete")
       expect(push.problems.map { |problem| problem["code"] }).not_to include("preparation_due")
     end
+
+    it "sends no image to a product the shop has without one while the review is due, and sends them once it looked again" do
+      prepared = ready_product("found")
+      open_shop
+      write(prepared)
+      shop.product["media"] = []
+      expect(dry_run(prepared).steps.map { |step| step["name"] }).to include("images")
+      prepared.supplier_product.images.first.update!(content_hash: "another")
+      shop.mutations.clear
+
+      expect(write(prepared)).to have_attributes(status: "blocked", action: "complete")
+      expect(blockers(dry_run(prepared)).fetch("preparation_due")).to match(/step "image_review"/)
+      expect(shop.mutations).to be_empty
+
+      prepare(PreparedProduct.find(prepared.id))
+      expect(dry_run(prepared).steps.map { |step| step["name"] }).to include("images")
+    end
   end
 
   describe Imports::Automation::DraftCheck do

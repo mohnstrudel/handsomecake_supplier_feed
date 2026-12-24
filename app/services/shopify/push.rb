@@ -177,7 +177,8 @@ module Shopify
       target = plan.target ? plan : plan.with(target: { "id" => NEW_PRODUCT, "origin" => "created", "basis" => nil, "title" => plan.product["title"] })
       completion = Completion.call(target, state_of(plan), references: references, own_skus: own_skus(plan))
       @problems.concat(completion.problems)
-      return finish("blocked", plan) if completion.blocked?
+      check_images_reviewed(plan, completion)
+      return finish("blocked", plan) if completion.blocked? || blocked?
 
       apply(completion)
       finish(@write ? verified : "planned", plan)
@@ -326,14 +327,28 @@ module Shopify
           "be what the listing says. Prepare the product again (\"Prepare again\"), then read the shop again."
         )
       elsif plan.target.nil? && (due = pipeline.due_for_creation)
-        about =
-          if due == Imports::Pipeline::REVIEW
-            "a picture of the listing is not the file that was reviewed, or the listing's images changed, and no image is sent that the content review has to look at again."
-          else
-            "what it writes is sent with the write that creates the product, and nothing adds it afterwards."
-          end
-        blocker("preparation_due", "The preparation is due (step \"#{due}\"): #{about} Prepare the product again (\"Prepare again\"), then read the shop again.")
+        due == Imports::Pipeline::REVIEW ? review_due : step_due(due, "what it writes is sent with the write that creates the product, and nothing adds it afterwards.")
       end
+    end
+
+    # A product the shop has without an image gets the images from a push:
+    # none that the content review has to look at again (#120). Where the
+    # shop has images none is sent, and the push goes on.
+    def check_images_reviewed(plan, completion)
+      return if plan.target.nil? || completion.additions.none? { |addition| addition.field == "media" }
+
+      review_due if Imports::Pipeline.new(@prepared, now: @now.call).due?(Imports::Pipeline::REVIEW)
+    end
+
+    def review_due
+      step_due(
+        Imports::Pipeline::REVIEW,
+        "a picture of the listing is not the file that was reviewed, or the listing's images changed, and no image is sent that the content review has to look at again."
+      )
+    end
+
+    def step_due(name, about)
+      blocker("preparation_due", "The preparation is due (step \"#{name}\"): #{about} Prepare the product again (\"Prepare again\"), then read the shop again.")
     end
 
     # A write the app has no scope for would be refused halfway.
