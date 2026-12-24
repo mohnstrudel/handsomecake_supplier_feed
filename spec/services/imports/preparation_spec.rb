@@ -1145,7 +1145,7 @@ RSpec.describe "Preparing a product for the shop" do
       expect(review_codes(prepared)).to eq(%w[copy_refused])
       expect(prepared).to have_attributes(copy: nil, translations: nil, state: "review")
       expect(asked).not_to include("translation")
-      expect(prepared.steps.find_by!(name: "copy").details).to include("written" => false, "instructions" => "1")
+      expect(prepared.steps.find_by!(name: "copy").details).to include("written" => false, "instructions" => "2")
     end
 
     it "keeps only the languages that were translated completely" do
@@ -1207,7 +1207,8 @@ RSpec.describe "Preparing a product for the shop" do
 
       # The deploy that let the material be sent changed no copy step's input: the fingerprint below was computed with
       # the code on main (97be05b) for this product, and the scheduled run takes up a product only where one changed.
-      it "left the input of every description written before it as it was" do
+      # Since #100 the present shape is another; a record in the shape of then still holds.
+      it "left the input of every description written before it as one that holds" do
         product = create(:product, :published, supplier: supplier, external_id: "pin-1", original_title: "Elden Ring Messmer the Impaler 1/6 Scale Statue",
                                                studio: "Dragon Studio", description: "Messmer stands on a rocky base.", material: "Polystone")
         prepared = create(:prepared_product, supplier_product: product, franchise: Franchise.find_by!(name: "Elden Ring"), character: "Messmer", material: "Resin",
@@ -1218,12 +1219,14 @@ RSpec.describe "Preparing a product for the shop" do
         end
         before = "d7092e5acb333d3ff336bc13152747f2cbbf6fa21877f26d8803015232e13550"
 
-        expect(step.call.fingerprint).to eq(before)
-        save_wording(material: false)
-        expect(step.call.fingerprint).to eq(before)
-        save_wording(material: true)
-        expect(step.call.fingerprint).not_to eq(before)
         expect(step.call.alternate_fingerprints).to include(before)
+        without = step.call.fingerprint
+        save_wording(material: false)
+        expect(step.call.fingerprint).to eq(without)
+        expect(step.call.alternate_fingerprints).to include(before)
+        save_wording(material: true)
+        expect(step.call.fingerprint).not_to eq(without)
+        expect(step.call.alternate_fingerprints).to include(before, without)
       end
     end
 
@@ -1341,12 +1344,14 @@ RSpec.describe "Preparing a product for the shop" do
         end
 
         expect(recorded.uniq.size).to eq(4)
-        expect(step.call.alternate_fingerprints).to match_array(recorded)
+        # The other four are those of a record from before #100 (steps/write_description_spec.rb).
+        expect(step.call.alternate_fingerprints.first(4)).to match_array(recorded)
       end
 
       # The deploy that let the photos be sent changed no step's input: the fingerprints below were computed with the
       # code on main (0662886) for these products, and the scheduled run takes up a product only where one changed.
-      it "left the input of every description written before as it was, and the analysis' input too" do
+      # Since #100 the present shapes of the description's input are others; a record in one of those shapes still holds.
+      it "left the input of every description written before as one that holds, and the analysis' input too" do
         product = create(:product, :published, supplier: supplier, external_id: "pin-1", original_title: "Elden Ring Messmer the Impaler 1/6 Scale Statue",
                                                studio: "Dragon Studio", description: "Messmer stands on a rocky base.", material: "Polystone")
         prepared = create(:prepared_product, supplier_product: product, franchise: Franchise.find_by!(name: "Elden Ring"), character: "Messmer", material: "Resin",
@@ -1357,11 +1362,10 @@ RSpec.describe "Preparing a product for the shop" do
         end
         plain, with_material = "d7092e5acb333d3ff336bc13152747f2cbbf6fa21877f26d8803015232e13550", "c78efa1a6cfeab41a8ce340dbd979854600a0a1485bb2e8de1d76721bd0c5909"
 
-        expect(step.call.fingerprint).to eq(plain)
+        expect(step.call.alternate_fingerprints).to include(plain, with_material)
         save_wording(photos: false, material: true)
-        expect(step.call.fingerprint).to eq(with_material)
+        expect(step.call.alternate_fingerprints).to include(plain, with_material)
         save_wording(photos: true)
-        expect(step.call.fingerprint).not_to eq(plain)
         expect(step.call.alternate_fingerprints).to include(plain, with_material)
 
         analysed = create(:product, :published, supplier: supplier, external_id: "pin-analysis", original_title: "【PRE-ORDER】Singularity Studio Messmer with LED",

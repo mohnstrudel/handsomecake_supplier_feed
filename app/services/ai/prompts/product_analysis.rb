@@ -17,8 +17,9 @@ module Ai
       PURPOSE = "product_analysis".freeze
       MAX_IMAGES = 5
       IMAGE_SIDE = 768
-      # The stored description's length in version 2 (listing_v2), and still
-      # in the description prompt and the step `copy` (#100).
+      # The stored description's length in version 2 (listing_v2), and in the
+      # input of the step `copy` until #100, whose records hold by it
+      # (Imports::Steps::WriteDescription#stored). Do not change it.
       DESCRIPTION_LIMIT = 2_500
       # The option values given, over all options: a constant, never a setting.
       MAX_OPTION_VALUES = 24

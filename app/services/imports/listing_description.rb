@@ -112,8 +112,16 @@ module Imports
     def initialize(text, boilerplate: [])
       @boilerplate = Array(boilerplate)
       @stored = text.to_s.split(/\r?\n/).map(&:squish).reject(&:empty?)
-      @lines = bounded(@stored.reject { |line| cut?(line) })
+      @kept = @stored.reject { |line| cut?(line) }
+      @lines = bounded(@kept)
     end
+
+    # The same kept lines for the description prompt (#100), which writes
+    # from the supplier's prose: a long line is not cut at LINE_LIMIT. At
+    # most MAX_LINES lines and LIMIT characters in all; the line that passes
+    # LIMIT is cut at a word and ends with "…". `lines` stays as it is: the
+    # inputs of the analysis and the variant question hold by it.
+    def long_lines = @long_lines ||= whole(@kept)
 
     def any? = lines.any?
     def size = lines.size
@@ -194,6 +202,19 @@ module Imports
         break result if result.size >= MAX_LINES || total + line.size > LIMIT
 
         total += line.size
+        result << line
+      end
+    end
+
+    def whole(kept)
+      room = LIMIT
+      kept.first(MAX_LINES).each_with_object([]) do |line, result|
+        if line.size > room
+          # No half word, unless a text without a space is all there is.
+          result << line.truncate(room, separator: " ", omission: "…") if result.empty? || line[0, room].include?(" ")
+          break result
+        end
+        room -= line.size
         result << line
       end
     end
