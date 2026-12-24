@@ -539,9 +539,9 @@ successor panel, the section "Shop", the steps and the supplier's listings
   tab panels when it shows the tabs, as it does the images of the gallery.
 * **What the letters stand for** (`_version_lines`, `#version-lines`;
   #117): under the descriptions, only for a product one of whose variants
-  holds a letter. A card with one `field` per label ("A", "B", "Combo"),
-  the label before it, the origin mark beside it (no star in part 1: no
-  line is a model's; a lock with "Unlock" at a person's line) and a line of
+  holds a letter. A card with one `field` per label ("A", "B", "Combo",
+  "Exclusive"), the label before it, the origin mark beside it (no star in
+  part 1: no line is a model's; a lock with "Unlock" at a person's line) and a line of
   muted text that says where the line is from. The fields belong to one
   form of their own ("Save lines"), which the save bar offers like the
   others; with each field goes a hidden one with what the page showed, so

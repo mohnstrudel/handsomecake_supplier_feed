@@ -60,7 +60,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `prepared_variants` | The variants the shop will offer: edition, colour, scale (with its basis), SKU, the whole price calculation with what its shipping rests on (`shipping_cost_basis`), the shipping a person entered from 1000 USD on (`manual_shipping_cost_eur`), status (`active`, `excluded`, `withdrawn`). |
 | `prepared_variant_sources` | The supplier variants a prepared variant is made from: one `base`, and any number of `addon` variants whose full price is added. |
 | `prepared_images` | Per gallery image: what the content review found (`reviewed_status`), what counts (`status`: `approved`, `manual_review` or `excluded`), the reasons, a person's decision if there is one, and the visual fingerprint of its file (`visual_hash`, see "A successor listing"). |
-| `prepared_version_lines` | What a letter of the variants stands for, one row per prepared product and label ("A", "B", "Combo"): the line's text, where it is from (`source`: `option`, `description`, `letters`; empty for a line only a person wrote), what it rests on (`details`; for a person's line the variants its label was on, `held_by`), and the origin and the lock of the text. Beside the description, never part of `copy` or `translations` (see "What the letters stand for"). |
+| `prepared_version_lines` | What a letter of the variants stands for, one row per prepared product and label ("A", "B", "Combo", "Exclusive"): the line's text, where it is from (`source`: `option`, `description`, `letters`; empty for a line only a person wrote), what it rests on (`details`; for a person's line the variants its label was on, `held_by`), and the origin and the lock of the text. Beside the description, never part of `copy` or `translations` (see "What the letters stand for"). |
 | `successor_candidates` | A new listing that may be the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued: the two prepared products and the two listings, what the rule matched and how the old listing is known (`basis`), what the photos and, under `title`, the titles say (`evidence`), the model's comparison where it was asked (`answer`), why the code did not join (`reasons`), and the outcome: `open`, `joined` (with what it rests on, `carried_by`, who and when), `refused` or `lapsed` (with why and when, `lapse_reason` and `lapsed_at`; a row that lapsed before #71 has neither; see "A successor listing", "When a proposal lapses"). |
 | `import_decisions` | The log of what a person decided about a prepared product: who, when, what. Entries are never changed. |
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
@@ -1234,12 +1234,14 @@ the lines' translations and the products the shop has are later parts.
 
 **Where a line lives.** Table `prepared_version_lines`, one row per product
 and label. A label is a letter an active variant's edition is or ends with
-("A", "Regular B"), or "Combo" where a variant holds a set beside letters.
+("A", "Regular B"), "Combo" where a variant holds a set beside letters, or
+"Exclusive" where a letter or the set stands with that tier ("Exclusive A",
+"Exclusive Combo"; below, "What an "Exclusive" adds").
 The lines are no part of `copy` or `translations`: the description a model
 wrote and a person edits stays as it is, and a line is never sent to a
 model. `PreparedProduct#version_lines_for(language)` is the one reader: the
 lines of the labels the active variants hold now, in their order (the
-letters, then the set). A row whose letter no variant holds any more stays
+letters, the set, "Exclusive"). A row whose letter no variant holds any more stays
 in the table and is not shown or sent.
 
 **A wrong line is worse than none.** Wherever something is in doubt there
@@ -1311,6 +1313,42 @@ The word between the letters is
 each language's own ("and", "und", "et"); every other line is the
 supplier's words, the same in every language, until part 3 translates
 them.
+
+**What an "Exclusive" adds** (owner, 2026-12-23, #117 on question 1 of
+#116: yes, for example "Exclusive: Extra Kim Dokja Bust"). Where two
+options are put together (#116) and one of them is an extra that is there
+or not, the edition `Exclusive A` tells a customer nothing about the extra.
+One line under the label "Exclusive", after the letters and the set, says
+the supplier's own words for it: the value of that option with the extra,
+without the filler words, whole. It holds for every `Exclusive` of the
+product, its set included; the edition's name stays as it is. By code
+(`VersionLines#extra`), and only where
+
+* the listing's two options are read together now (`Imports::VariantPair`)
+  and the tier option is an extra: where the supplier words Regular and EX
+  itself, where it offers a second extra (the rule then reads no pair; the
+  editions stay) and for one option alone there is no such line;
+* at least one `Exclusive` of the product is the one that rule gave
+  (origin `derived`): where a person set every edition, they write the
+  line where they want one;
+* every variant with an edition of that tier ("Exclusive", "Exclusive C",
+  "Exclusive Combo", "Combo (Exclusive)") is one with the extra: a person
+  who put `Exclusive` on another variant means something else by it. A
+  variant with the extra that a person gave another edition ("Deluxe B")
+  changes nothing: what the others add is as true as before;
+* the words name the extra: a word is left beside those for an extra itself
+  and the empty ones (`VersionLines::NO_EXTRA`: dlc, extra, bonus, add-on,
+  with, yes, the, and, included, include, includes, including, item, items,
+  gift, gifts, part, parts, content, contents). "Yes", "With DLC" and
+  "Bonus gift" name none; the option's name is not asked. Nor is there a
+  line where they have a word for a tier ("Bonus deluxe bust"); and the
+  checks below hold as for every line.
+
+Where one of these fails there is no line and no note: the letters are what
+needs explaining. The panel offers the field all the same. The words are part
+of the step's input (`extra`), so that a changed word, a second extra or a
+person's edition makes the step due and the line follows; a person's line is
+kept like every other.
 
 **The checks** (`VersionLines#passes?`). A text is a line only where
 
@@ -1433,11 +1471,8 @@ migration's way back deletes every record of the step, not only its own
 (docs/HEROKU_DEPLOYMENT.md, "Rolling back below the release of #117").
 
 Not built in part 1, and not to be added without its part: a line from the
-photos (part 2), a translated line (part 3), a line appended to a
-description the shop has (part 4), and a line that explains an edition
-instead of a letter ("Exclusive: …", owner, 2026-12-23, which needs the
-pairs of #116; a label is a short text and not only a letter, so that such
-a line is a row like the others).
+photos (part 2), a translated line (part 3) and a line appended to a
+description the shop has (part 4).
 
 ## Prices
 

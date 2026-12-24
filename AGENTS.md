@@ -858,9 +858,8 @@ Read `docs/IMPORT.md` first.
     a listing a variant of which
     is the shop's or holds an edition or a colour the rule did not give
     it, or while a doubt is open; a run that takes a name the rule gave
-    from a variant because the options are not read together any more; a
-    price added for the extra; or a line about what an `Exclusive` adds,
-    without the owner's word (question 1 of #116).
+    from a variant because the options are not read together any more; or
+    a price added for the extra.
 * **The first two images of a new product are chosen among the
   supplier's, and nothing else is reordered** (owner, 2026-12-15, #80: new
   products only; a person sets the order with two buttons; without a
@@ -906,6 +905,13 @@ Read `docs/IMPORT.md` first.
   words (an option value without its letter and the filler words, else a
   line of the cut description labelled with the letter), a set's line from
   its letters, and where nothing says it a note and no line; nothing waits.
+  Beside them one line says what an `Exclusive` adds that comes from an
+  extra (owner, 2026-12-23, on question 1 of #116: yes, for example
+  "Exclusive: Extra Kim Dokja Bust"; `VersionLines#extra`): the
+  supplier's words for that extra, only where the rule for two options
+  (#116) made an `Exclusive` of the product from them and every
+  `Exclusive` is a variant with the extra, else no line and no note. The
+  edition keeps its name.
   A wrong line is worse than none: in doubt there is no line. A line
   passes the checks of `VersionLines#passes?` (its length, a word that
   says something, no shop talk, address, quantity, scale or supplier's
@@ -933,6 +939,12 @@ Read `docs/IMPORT.md` first.
     letters and the set, or a word in the rule's closed lists (`FORMS`,
     `BARE_SET`, `EMPTY`, `OPEN`, `NO_VERSION`) without an example in the
     spec;
+  * a line about an `Exclusive` that the supplier words itself, whose
+    extra has no words of its own ("Yes", "With DLC"), of which there are
+    several, or that a person put on a variant without the extra; words
+    for the extra from the option's name or the description; a note or a
+    wait where there is none; or a word in `NO_EXTRA` without an example
+    in the spec;
   * a person's line sent for other variants than it was written for, or
     deleted or overwritten because its letter moved;
   * a step in `Imports::Pipeline::CREATED_WITH` whose result is not part
