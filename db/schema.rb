@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_25_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_170000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -679,15 +679,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_130000) do
     t.text "review_note"
     t.jsonb "acknowledged_reasons", default: [], null: false
     t.datetime "run_requested_at"
-    t.datetime "listing_sold_out_at"
-    t.string "listing_sold_out_by"
     t.string "first_image_sha256", limit: 64
     t.string "second_image_sha256", limit: 64
     t.string "standing"
     t.index ["franchise_id"], name: "index_prepared_products_on_franchise_id"
     t.index ["import_key"], name: "index_prepared_products_on_import_key", unique: true
     t.index ["state"], name: "index_prepared_products_on_state"
-    t.check_constraint "(listing_sold_out_at IS NULL) = (listing_sold_out_by IS NULL)", name: "prepared_products_sold_out_says_who"
     t.check_constraint "eligibility::text = ANY (ARRAY['undecided'::character varying::text, 'eligible'::character varying::text, 'manual_review'::character varying::text, 'excluded'::character varying::text])", name: "prepared_products_eligibility_known"
     t.check_constraint "first_image_sha256 IS NULL OR first_image_sha256::text ~ '^[0-9a-f]{64}$'::text", name: "prepared_products_first_image_is_a_file"
     t.check_constraint "first_image_sha256 IS NULL OR second_image_sha256 IS NULL OR first_image_sha256::text <> second_image_sha256::text", name: "prepared_products_image_places_differ"

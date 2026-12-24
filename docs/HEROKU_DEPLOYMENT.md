@@ -1629,12 +1629,6 @@ scheduled run writes these within the hour: enter the purchases before it
 is switched on. A deleted listing counts as gone on about the third morning;
 until then its stock stays.
 
-The two columns of the person's word that such a listing is sold out
-(`prepared_products.listing_sold_out_at`, `listing_sold_out_by`) are no
-longer read: the model ignores them, so that the code still serving
-requests during the release phase never misses them. A later release drops
-them.
-
 ## Costs to expect
 
 A web dyno plan, Heroku Postgres Essential-0 and the one-off dyno time of the
