@@ -124,6 +124,7 @@ module Shopify
     STOCK_BUTTON = "the button \"Check stock and prices (dry run)\"".freeze
     CHECK_BUTTON = "the button \"Check the draft for activation (dry run)\"".freeze
     READ = "Read the shop (#{BUTTON}): where that dry run finds nothing in the way, \"Push & activate\" is offered again from it.".freeze
+    RELEASE = "Once pushes from the admin interface are released again, read the shop (#{BUTTON}).".freeze
     LOOK = "Look at the product in the shop, then read the shop yourself with #{BUTTON}: " \
            "once that dry run read the shop to the end and found nothing in the way, \"Push & activate\" is offered again.".freeze
     IMAGE_NEXT = "Remove or replace the image in the shop, then read the shop (#{BUTTON}).".freeze
@@ -283,7 +284,8 @@ module Shopify
         # product back either.
         created = prepared.shop_pushes.written.where(action: "create", shopify_product_id: link.shopify_product_id).order(:id).last
         lost = created ? stock_notes(created) : []
-        return nil if created && lost.empty? && read_back?(created)
+        found = created && read_back?(created) && codes(created.notes).exclude?("variant_not_in_shop")
+        return nil if found && lost.empty?
 
         rows = Stock::Status.rows(link.shop_variants, now: now)
         open = rows.reject { |row| in_place?(row, created&.read_at || link.created_at) }
@@ -308,17 +310,22 @@ module Shopify
       # the product was created, and the stock rule would write no other
       # (Stock::Status). Where the rule leaves the number alone (the
       # supplier's state is not known, a successor is proposed), the number
-      # is in place once it is what the import put there: nothing was sold
-      # of a draft. For a variant whose starting stock the import does not
-      # know (it is not managed, and the rule says nothing), any unit is.
+      # is in place once it is what the import last put there: nothing was
+      # sold of a draft, and a starting stock that was lost and written again
+      # counts once (not ShopVariant#offered, the sum of both). For a variant
+      # whose starting stock the import does not know (it is not managed, and
+      # the rule says nothing), any unit is.
       def in_place?(row, since)
         stated = row.variant.shop_read_at
         return false if row.available.nil? || stated.nil? || stated < since || row.due?
 
         return row.available.positive? if row.decision.nil?
 
-        !row.decision.leaves? || row.available >= row.variant.offered
+        !row.decision.leaves? || row.available >= put_there(row.variant)
       end
+
+      # The number the import last put on the variant, by the ledger.
+      def put_there(variant) = variant.stock_entries.max_by(&:id)&.quantity_after.to_i
 
       # What to do about the stock now. Only a stock dry run tells whether
       # the app would write it: without one as the push shown, that dry run
@@ -339,7 +346,7 @@ module Shopify
         end
 
         what = open.map do |row|
-          "#{row.sku} (the shop states #{row.available.nil? ? 'no number' : row.available} at its location#{", the import put #{row.variant.offered} there" if row.managed?})"
+          "#{row.sku} (the shop states #{row.available.nil? ? 'no number' : row.available} at its location#{", the import put #{put_there(row.variant)} there" if row.managed?})"
         end
         "The app writes no stock for #{what.to_sentence} now, and the stock dry run below notes why. " \
           "Set the number in Shopify, in the variant's inventory at the shop's location, then read the stock again (#{STOCK_BUTTON})."
@@ -600,7 +607,7 @@ module Shopify
       def activation_written(last)
         status = sent(last).include?(Push::ACTIVATE)
         if last.blocked?
-          "The draft was not activated: the run was stopped before it sent the status. #{last.blockers.first&.dig('detail')} #{READ}"
+          "The draft was not activated: the run was stopped before it sent the status. #{last.blockers.first&.dig('detail')} #{activation_next(last)}"
         elsif last.failed?
           failed_activation(last, status)
         elsif last.done?
@@ -610,6 +617,19 @@ module Shopify
         else
           "The draft was not activated: its status was not sent. #{READ}"
         end
+      end
+
+      # What brings the button back after an activation that read the draft
+      # once more and stopped: for a draft that differs its own check alone
+      # (.differs), for a product that is no draft the status first
+      # (NOT_A_DRAFT), else a dry run of the push.
+      def activation_next(last)
+        blockers = codes(last.blockers)
+        return "Once that is settled, #{CHECK}" if blockers.include?("draft_differs")
+        return "To activate it from here, set it back to a draft in the shop, then read the shop (#{BUTTON})." if blockers.include?("not_a_draft")
+        return RELEASE if blockers.include?("push_not_released")
+
+        READ
       end
 
       # An activation that failed, by what its steps say was sent.
@@ -907,7 +927,7 @@ module Shopify
     # (from the row of its push), and what to do.
     def stop(code, reason)
       done = self.class.wrote(@pushed)
-      record(code, "#{reason} #{done ? "#{done} and is not activated" : 'Nothing was sent'}. #{READ}")
+      record(code, "#{reason} #{done ? "#{done} and is not activated" : 'Nothing was sent'}. #{code == 'push_not_released' ? RELEASE : READ}")
     end
 
     def record(code, detail)
