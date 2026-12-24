@@ -10,15 +10,27 @@ module Imports
     #   check.candidates                  # the ready products without a product in the shop whose latest dry run would create
     #   check.refusal(prepared, preview)  # => Refusal or nil; preview: the product's latest push
     #   check.summary                     # => { "would_create" => n, "waiting" => { code => n }, "first" => [ids] }
+    #   check.turn(prepared)              # => the Refusal of a side product that waits for its turn, for its page
     class DraftCheck
       Refusal = Data.define(:code, :detail)
 
       # The refusals, in the order they are asked; the first that holds is
       # the reason.
+      # The last two are the distance of side products (#121; Spacing):
+      # they are asked after everything else, so that every other reason is
+      # named first, and a product waits for its turn only where nothing
+      # else holds it.
       CODES = %w[
         not_ready old_at_first_sight in_shop attempted person_at person_write_failed successor_open variant_values_from_model
-        no_dry_run dry_run_blocked not_a_creation step_not_planned draft_would_lack
+        no_dry_run dry_run_blocked not_a_creation step_not_planned draft_would_lack side_waited_out side_distance
       ].freeze
+      # A side product that waited out its 14 days: the run creates it no
+      # more, and a person decides (owner, 2026-12-24: "Und aus der
+      # Stau-Liste nichts veröffentlichen, das entscheide ich dann manuell").
+      WAITED_OUT = "side_waited_out".freeze
+      # A side product whose turn has not come: the run passes it over.
+      DISTANCE = "side_distance".freeze
+      TURN = [ WAITED_OUT, DISTANCE ].freeze
       # What #candidates leaves out, never counted as waiting and no filter.
       # They are asked again under the lock: the run's own dry run may read
       # the listing again, which may date its first picture (#114).
@@ -28,7 +40,8 @@ module Imports
         "would_create" => "would be created", "in_shop" => "the shop has it", "attempted" => "attempted before",
         "person_at" => "a person is at it", "person_write_failed" => "a person's write failed", "successor_open" => "a successor is proposed",
         "variant_values_from_model" => "a model named a variant's value", "no_dry_run" => "no dry run", "dry_run_blocked" => "its dry run is blocked",
-        "not_a_creation" => "its dry run would not create", "step_not_planned" => "a step could not be planned", "draft_would_lack" => "the draft would lack something"
+        "not_a_creation" => "its dry run would not create", "step_not_planned" => "a step could not be planned", "draft_would_lack" => "the draft would lack something",
+        WAITED_OUT => "side product that waited #{Spacing::WAIT_LIMIT.in_days.to_i} days, yours to decide", DISTANCE => "side product, its turn has not come"
       }.freeze
       # Only for the writer: the dry run is not the run's own and fresh.
       NOT_OWN = "not_own_dry_run".freeze
@@ -83,7 +96,9 @@ module Imports
       # Why the scheduled run does not create the product now, or nil.
       # preview: the product's latest push, which the run's own dry run
       # replaces where it is not the run's and fresh (#write_refusal).
-      def refusal(prepared, preview)
+      # gate: the distance of side products as a walk over the candidates
+      # has it by now (#verdicts); without one it is read from the database.
+      def refusal(prepared, preview, gate: nil)
         return refuse("not_ready", "The product is not ready, is held, or is not eligible.") if !prepared.ready? || prepared.held? || prepared.eligibility != "eligible"
         return refuse("old_at_first_sight", "Its listing was old when the app first saw it: creating it is a person's push.") if prepared.supplier_product&.old_at_first_sight?
         return refuse("in_shop", "The shop has the product: completing it is a person's push.") if prepared.shop_product
@@ -94,13 +109,26 @@ module Imports
         return refuse("variant_values_from_model", "A model named an edition or a colour of a variant (IMPORT_AUTOMATION_MODEL_VARIANTS is off).") if model_values?(prepared)
         return refuse("no_dry_run", "It has no dry run.") unless preview&.dry_run?
 
-        dry_run_refusal(preview)
+        dry_run_refusal(preview) || turn_refusal(prepared, gate)
       end
 
       # The same, for the write itself: and its dry run is the run's own
-      # and at most Drafts::FRESH old.
+      # and at most Drafts::FRESH old. The distance stays the last reason.
       def write_refusal(prepared, preview)
-        refusal(prepared, preview) || (refuse(NOT_OWN, "The dry run is not the scheduled run's own, or is older than #{Drafts::FRESH.in_minutes.to_i} minutes.") unless own?(preview))
+        found = refusal(prepared, preview)
+        return found if found && TURN.exclude?(found.code)
+
+        (refuse(NOT_OWN, "The dry run is not the scheduled run's own, or is older than #{Drafts::FRESH.in_minutes.to_i} minutes.") unless own?(preview)) || found
+      end
+
+      # Why a product waits for its turn as a side product, as the walk over
+      # the candidates has it, for its page; nil where it does not, or where
+      # another reason holds it. A product that is no candidate is not
+      # walked for.
+      def turn(prepared)
+        return nil unless prepared.ready? && prepared.shop_product.nil?
+
+        verdicts.to_h[prepared.id]&.then { |found| found if TURN.include?(found.code) }
       end
 
       # What the page of the scheduled runs, ops:check and the daily report
@@ -126,12 +154,22 @@ module Imports
       # The candidates nothing holds back now, in the order the run takes them.
       def qualifying = verdicts.filter_map { |id, found| id if found.nil? }
 
-      # [[candidate ID, its refusal or nil]], in the order of the candidates.
+      # [[candidate ID, its refusal or nil]], in the order of the candidates,
+      # which is the order the run takes them in. The walk counts each
+      # product it lets through as created (Spacing::Gate#pass): of several
+      # side products in line one would be created and the others wait, and
+      # a side product behind three main ones would follow them.
       def verdicts
         ids = candidates.pluck(:id)
-        loaded = PreparedProduct.where(id: ids).includes(:shop_product, :variants, :supplier_product).index_by(&:id)
+        loaded = PreparedProduct.where(id: ids).includes(:shop_product, :variants, :supplier_product, :franchise, :draft_wait).index_by(&:id)
         latest = ShopPush.latest_of(ShopPush.where(prepared_product_id: ids)).index_by(&:prepared_product_id)
-        ids.filter_map { |id| [ id, refusal(loaded[id], latest[id]) ] if loaded[id] }
+        gate = Spacing.new(now: now).gate
+        ids.filter_map do |id|
+          prepared = loaded[id] or next
+          found = refusal(prepared, latest[id], gate: gate)
+          gate.pass(Imports::Standing.of(prepared)) if found.nil?
+          [ id, found ]
+        end
       end
 
       private
@@ -171,6 +209,55 @@ module Imports
         lacking = preview.notes.map { |problem| problem["code"] }.uniq - NOTES_THAT_PASS
         refuse("draft_would_lack", "Its dry run notes #{lacking.join(', ')}: a person looks first.") if lacking.any?
       end
+
+      # The distance of side products (#121), after every other reason. A
+      # main product is never held. A side product that waited out its days
+      # is a person's, whatever the distance says, also while no franchise
+      # is main; otherwise it waits while the gate is closed.
+      def turn_refusal(prepared, gate)
+        standing = Imports::Standing.of(prepared)
+        return nil if standing.main?
+
+        wait = prepared.draft_wait
+        return refuse(WAITED_OUT, waited_out(wait, prepared, standing)) if wait&.over?(now)
+
+        gate ||= Spacing.new(now: now).gate
+        refuse(DISTANCE, distance(gate, prepared, standing)) unless gate.open?
+      end
+
+      # What is the matter, then what to do (#118).
+      def waited_out(wait, prepared, standing)
+        since = wait.waiting_since.in_time_zone(FeedSettings.business_time_zone).strftime("%-d %B")
+        "Waited #{Spacing::WAIT_LIMIT.in_days.to_i} days for its turn, since #{since}. The scheduled run no longer creates it. " \
+          "Push it yourself, exclude it, or mark it as a main product.#{unsaid(prepared, standing)}"
+      end
+
+      def distance(gate, prepared, standing)
+        rule = "after #{Spacing::MAINS_BETWEEN} main products, or a day after the last side one"
+        matter = if gate.ahead?
+          "It is a side product, and another side product is ahead of it in line: the scheduled run creates that one first, and this one #{rule}."
+        else
+          "It is a side product, and the last side product went out #{ago(gate.last_side_at)} and #{counted(gate.mains_since, 'main product')} ago. The scheduled run creates it #{rule}."
+        end
+        "Waits its turn. #{matter} Push it yourself to send it now.#{unsaid(prepared, standing)}"
+      end
+
+      # Where nobody said that the product is a side product, the sentence
+      # says why it counts as one, and where that is settled.
+      def unsaid(prepared, standing)
+        case standing.basis
+        when "not_sorted" then " It counts as a side product because nobody sorted its franchise \"#{prepared.franchise.name}\" yet: sort it on the page \"Franchises\"."
+        when "no_franchise" then " It counts as a side product because it has no franchise: choose one on its page."
+        else ""
+        end
+      end
+
+      def ago(time)
+        minutes = [ ((now - time) / 60).floor, 1 ].max
+        minutes < 60 ? counted(minutes, "minute") : counted(minutes / 60, "hour")
+      end
+
+      def counted(number, word) = "#{number} #{number == 1 ? word : word.pluralize}"
 
       def own?(preview) = Automation.scheduled?(preview) && preview.created_at >= now - Drafts::FRESH
       def now = @now.respond_to?(:call) ? @now.call : @now

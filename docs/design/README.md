@@ -392,8 +392,9 @@ names itself (`data-cell`). The stylesheet chooses:
 3. a grid of cards where `<html>` carries `data-list="grid"`: two columns on
    a phone, as many of at least 200 px as fit elsewhere. A card shows the
    picture, the reason (Shop import) or what needs attention (catalog), the
-   name in two lines with the whole as its `title`, studio and franchise,
-   the price, the state, and one action; key, SKUs, the shop and the time
+   name in two lines with the whole as its `title`, studio and franchise
+   (and, in Shop import while a franchise is main, "main product" or "side
+   product", #121), the price, the state, and one action; key, SKUs, the shop and the time
    are on the product's page (`cards:hidden`). The order of a card is the
    stylesheet's (`cards:-order-*`): the keyboard reaches the name before the
    reason.
@@ -694,7 +695,11 @@ sight in the blocks, not out of reach.
   “Confirm”": its two radio buttons stand in the form of "Confirm". The
   spec finds them by `data-standing`, `data-sorting-form`,
   `data-not-sorted`, `data-proposal`, `data-sorted-by` and
-  `data-confirm-standing`.
+  `data-confirm-standing`. Above the form, one sentence says whether the
+  scheduled run keeps the distance of side products now and what to do
+  (`data-sorting-use`): no franchise is main yet; the run creates nothing
+  by itself at the moment; or the rule, with a link to the side products
+  that waited 14 days in Shop import.
 * **In the shop**: the entry's name, "No entry", "Not read", "Not linked
   yet" (the shop has the entry under a spelling of the franchise) or
   "Linked to an entry the shop no longer shows", and under it the latest

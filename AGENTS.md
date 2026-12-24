@@ -105,6 +105,7 @@ it works.
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/`, `app/services/admin/franchise_list.rb`, `app/views/admin/franchises/` | `Directory`: the shop's franchises, their spellings and characters, and the category a person files one under (#115: one of the shop's categories of the latest reading, `Shopify::References#categories`; the shop's own products come first). `Admin::FranchiseList`: what the page "Franchises" reads, from the database alone. `ShopEntry`: the one write of that page, the entry of a franchise a person confirmed (#115: a fresh and complete reading of the type under `Lock`, an entry of the name linked instead, `Similarity` for a similar one, `metaobjectCreate` once, the read-back); `app/jobs/franchise_push_job.rb`, the fourth place that builds a writing client, and its ledger, table `franchise_pushes` (`app/models/franchise_push.rb`); the row's words in `app/helpers/admin/franchises_helper.rb`. |
 | `app/services/imports/standing.rb`, `Franchises::Directory#sort`, `Imports::Decisions#set_standing` | Main or side (#121): `Imports::Standing`, the one reader of whether a prepared product is a main or a side product and whose word that is (the product's, its franchise's, or nobody's: not sorted and no franchise count as side); the sorting of the page "Franchises" (`franchises.standing`, with who and when; one form for the whole table) and the exception per product (`prepared_products.standing`, a decision). |
+| `app/services/imports/automation/spacing.rb`, `app/models/draft_wait.rb` | The distance of side products in the scheduled run (#121): `Spacing` (whether a side product may go now: after 3 main products, or a day after the last side one; from the database alone), and since when a side product waits for its turn (table `draft_waits`, written by `Drafts` alone, never changed). `DraftCheck` asks both last (`side_distance`, `side_waited_out`). |
 | `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
 | `app/services/stock/`, `app/services/stock/storemate/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `storemate_upload.rb`, `storemate_purchase.rb`, `storemate_warehouse.rb`, `app/controllers/admin/storemate_uploads_controller.rb`, `storemate_warehouses_controller.rb`, `app/views/admin/storemate_uploads/`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `NotFoundCheck` (a listing that was not found, read again once an answer counts), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`); StoreMate's purchases export as a person uploads it (`Storemate::Export`, `Units`, `UnlinkedSales`, `Table`, `Intake`, `Lock`: read in the request, kept without a customer's data; `Storemate::Holdings`: the free units per variant, for the page "Purchases" and the proposal at a take-over; tables `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
@@ -1011,6 +1012,39 @@ Read `docs/IMPORT.md` first.
   * a second reader of what a product counts as, or a save of the sorting
     that runs a step, queues a job, changes a product's state or sends a
     request.
+* **A side product goes out with a distance, and what waited is a
+  person's** (#121; owner, 2026-12-24: "Und aus der Stau-Liste nichts
+  veröffentlichen, das entscheide ich dann manuell"; the numbers are
+  proposals he did not object to; `docs/IMPORT.md`, "The distance of side
+  products"). Once a person sorted a franchise as main, the scheduled run
+  creates a side product only where 3 main products were created after the
+  last side one, or no side product went out in the last 24 hours
+  (`Imports::Automation::Spacing`, over `shop_products` with the origin
+  `created`, the run's and people's, main or side read now through
+  `Imports::Standing`). `DraftCheck` asks it last (`side_distance`), and
+  `Drafts` passes such a product over and goes on. The first run that
+  passes a product over for the distance alone writes its row of
+  `draft_waits`; from 14 days after it the run creates the product no more
+  while it is side (`side_waited_out`), whatever the distance says. A
+  person's push is never held back. Do not add
+  * a product the shop had before counted, or an attempt without a known
+    outcome counted as a main product (as a side product it counts);
+  * the distance at the activation, or an activation held back for it,
+    without the owner's word;
+  * a draft the run creates because of the rule: it only holds back,
+    within the limits and every check of the drafts;
+  * a dry run, a reading of a listing, an attempt's row or a count against
+    a limit by `Drafts` for a product the distance holds back;
+  * a writer of `draft_waits` beside `Drafts`, a row changed, deleted or
+    opened again, or a wait written while another reason holds the product;
+  * a way back into the line for a product that waited out, other than a
+    person's push or a standing of main, or a product that waited out
+    created by the run because the rule does not hold at the moment;
+  * a person's push delayed, reordered or refused for the distance;
+  * a number that means "no distance" or "no end", or the numbers as
+    settings, without the owner's word;
+  * another reason asked after the two, or a sentence of them that does not
+    end in what to do.
 * **In the stage `activate` the scheduled run activates the drafts it
   created itself, once they have waited and are what was planned, and
   writes nothing else of them** (owner, 2026-12-17, #29: the fourth stage;

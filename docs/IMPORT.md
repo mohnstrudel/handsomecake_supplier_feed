@@ -68,6 +68,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `shop_references` | What a product in the shop refers to, as last read from the shop: location, sales channels, languages, metafield definitions and their entries ([`SHOPIFY.md`](SHOPIFY.md)). |
 | `shop_pushes` | What the import did, or in a dry run would do, to the shop for a prepared product: every step with what was sent and what the shop answered ([`SHOPIFY.md`](SHOPIFY.md), "The push"). |
 | `shop_products` | Which product of the shop a prepared product is: one the shop already had (`existing`) or one the import created (`created`), how it was recognised and who said so. It is what keeps a product from being created twice; a prepared product that has one cannot be deleted. |
+| `draft_waits` | Since when a side product waits for its turn in the scheduled run (#121): one row per prepared product, written by the run the first time it passes the product over, with that run and the moment. Never changed, never deleted; it goes with its prepared product. See "The distance of side products". |
 | `exchange_rates` | ECB reference rates with their day and source. |
 
 Enumerations are check constraints in the database, not only validations.
@@ -1915,8 +1916,8 @@ category.
 
 Each franchise is a main franchise of the shop or a side one, and a person
 says which (#121; owner, 2026-12-24: "Ja, so eine Einstellung pro Franchise
-finde ich gut."). The scheduled run does not read it yet: this part only
-keeps the person's word.
+finde ich gut."). The scheduled run reads it for one thing, the distance
+it keeps between side products ("The distance of side products").
 
 * **A franchise** has `standing`: `main`, `side`, or nothing, with who said
   it and when (`standing_set_by`, `standing_set_at`). Nothing means "not
@@ -2214,6 +2215,8 @@ a person:
 | `not_a_creation` | Its dry run would not create it. |
 | `step_not_planned` | A step of its dry run could not be planned: Seal without exactly one rule of the name, a group this app cannot fill, or Seal could not be asked. |
 | `draft_would_lack` | Its dry run noted something other than `selling_plan_through_seal` and `other_statue_in_shop` (`DraftCheck::NOTES_THAT_PASS`, an allow-list): a missing translation, metafield, type or warehouse location, an instalment plan a person adds, a missing scope, a studio the shop lacks (decision E), a new listing that is sold out, or any note added later. |
+| `side_waited_out` | It is a side product that waited 14 days for its turn: the run no longer creates it, and a person decides ("The distance of side products"). |
+| `side_distance` | It is a side product whose turn has not come: the run passes it over, and creates it once three main products went out or a day passed ("The distance of side products"). |
 
 The write rests on a dry run of this run: the product's latest push where
 this run made it, at most 10 minutes ago (`Drafts::FRESH`), never one of an
@@ -2290,6 +2293,81 @@ is a completion: a person's (decision D).
 **Who it contacts.** The shop, with queries for the dry run and the
 mutations of the creation; Seal, to append a pre-order to its rule, as a
 person's push does. Not the supplier, in the write.
+
+### The distance of side products
+
+Side products are not created several in a row (#121; the setting per
+franchise and the list a person decides: owner, 2026-12-24: "Ja, so eine
+Einstellung pro Franchise finde ich gut. Und aus der Stau-Liste nichts
+veröffentlichen, das entscheide ich dann manuell"). Whether a product is
+main or side is `Imports::Standing` ("Main and side");
+`Imports::Automation::Spacing` says whether a side product may go now, from
+the database alone. The rule only holds back: it never makes the run create
+anything, and every check and limit of "The drafts" stays.
+
+**The rule.** It holds once a person sorted at least one franchise as main;
+until then the run creates as before. Then the run creates a side product
+only where
+
+* no side product went out in the last 24 hours, or
+* at least 3 main products went out after the last side one.
+
+A main product is never held. The numbers are constants of the rule
+(`Spacing::MAINS_BETWEEN`, `SIDE_EVERY`, `WAIT_LIMIT`), not settings.
+
+**What went out.** The products the import created (`shop_products` with
+the origin `created`, by the time of creation and then the ID): the
+scheduled run's and a person's alike, so a side product a person pushes
+closes the turn for the next. A product the shop had before does not count.
+Main or side is read now, so a franchise a person sorts anew counts as what
+it is. An attempt of the run whose outcome is not known (`scheduled_drafts`
+open, `failed` or `unknown`, without a link) counts as a side product that
+went out where it was one, and does not count as a main product: in doubt,
+more distance. A day is 24 hours, not a calendar day.
+
+**What the run does.** It takes the candidates newest listing first, as
+before. A side product whose turn has not come is passed over
+(`side_distance`): no dry run of the drafts, no reading of its listing, no
+attempt, nothing against a limit, and the run goes on with the next
+candidate, so main products behind it are created. The run counts what it
+passed over (`drafts_spaced`) and says so in a note. Both reasons are asked
+last, after every other reason of the product, and again before the
+attempt's row.
+
+**The wait.** The first time the run passes a product over, it writes since
+when it waits (`draft_waits`, one row per product; `Drafts` is its only
+writer, and no row is ever changed or deleted). From 14 days after that
+moment the product is `side_waited_out`: the run creates it no more,
+whatever the distance says, also while no franchise is main. What ends
+that:
+
+| A person | Then |
+| --- | --- |
+| pushes the product | It is created like any product; a person's push is never held back. |
+| pauses or excludes it | It is no candidate any more. |
+| marks it as a main product, or sorts its franchise as main | The run creates it at its next turn, like any main product. |
+
+There is no button that puts a product back in line, and no time limit
+moves: a product that is side again after its 14 days is a person's again.
+The 14 days count from the first pass-over whatever happened in between (a
+pause, a reason that held the product for a while).
+
+**What the pages count.** `DraftCheck#verdicts` walks the candidates in the
+run's order and counts each product it lets through as created: of four
+side products in line, one is "would be created" and three wait; a side
+product behind three main ones is "would be created" with them. The page of
+the scheduled runs, the filters of Shop import ("side product, its turn has
+not come", "side product that waited 14 days, yours to decide") and the
+daily report read that. A product's page says the sentence beside "Main or
+side" where the run passes the product over, in a stage that creates
+drafts; a row of Shop import names "main product" or "side product" while
+the rule holds; the page "Franchises" says whether the run keeps the
+distance now.
+
+**What it leaves alone.** The activation (`Imports::Automation::Activations`)
+knows no main or side: a draft is activated as before. The dry runs, the
+preparation and the stock are untouched. Nothing is sent to the shop for it,
+no model is asked, and the supplier is not contacted.
 
 ### The activations
 
@@ -2590,7 +2668,8 @@ run, model calls; dry runs that would create, complete, were blocked, had
 nothing to send, were left to a person or wait; listings its dry runs asked
 the supplier for again (`listings_read`, a refused or failed reading
 included); in the stages `drafts` and `activate`, drafts created, incomplete, failed and
-blocked, left to a person and waiting; in the stage `activate`, activations
+blocked, left to a person and waiting, and side products passed over because
+their turn had not come (`drafts_spaced`); in the stage `activate`, activations
 done, incomplete, failed and blocked, drafts with nothing to send, left and
 waiting; where the stock is released
 (`keeps_stock`), stock writes done, incomplete, failed and blocked, products

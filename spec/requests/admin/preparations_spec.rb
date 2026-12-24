@@ -153,6 +153,58 @@ RSpec.describe "Admin prepared product", type: :request do
         expect(line).to eq("Counts as a side product: it has no franchise. Choose its franchise above, or set this product apart here.")
       end
 
+      # Where the scheduled run passes the product over (#121), the page says why and what to do.
+      describe "a side product whose turn has not come" do
+        let(:drafts) { { "IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_SINCE" => "2000-01-01" } }
+
+        def turn = page.at_css("#field-franchise [data-turn-line]")&.text&.squish
+
+        before do
+          # Another franchise is main, a side product went out an hour ago, and this product has the run's dry run.
+          Franchises::Directory.new.set_standing(create(:franchise, name: "Main Saga"), "main", by: admin.email)
+          other = create(:prepared_product, standing: "side")
+          ShopProduct.create!(prepared_product: other, shopify_product_id: "gid://shopify/Product/9001", origin: "created", linked_by: admin.email, created_at: 1.hour.ago)
+          expect(prepared.state).to eq("ready")
+          prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "create", started_by: Imports::Automation::BY, finished_at: Time.current,
+                                       steps: [ { "name" => "create_product", "status" => "planned" } ])
+        end
+
+        it "says that it waits its turn, why it counts as side, and what to do" do
+          with_env(drafts) { get tab(product) }
+
+          expect(turn).to eq(
+            "Waits its turn. It is a side product, and the last side product went out 1 hour and 0 main products ago. " \
+            "The scheduled run creates it after 3 main products, or a day after the last side one. Push it yourself to send it now. " \
+            "It counts as a side product because nobody sorted its franchise \"Elden Ring\" yet: sort it on the page \"Franchises\"."
+          )
+        end
+
+        it "says that it is a person's to decide once it waited 14 days" do
+          run = ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: 15.days.ago, finished_at: 15.days.ago, batch_limit: 1)
+          DraftWait.create!(prepared_product: prepared, import_run: run, waiting_since: 14.days.ago)
+
+          with_env(drafts) { get tab(product) }
+
+          expect(turn).to start_with("Waited 14 days for its turn, since ")
+          expect(turn).to include("The scheduled run no longer creates it. Push it yourself, exclude it, or mark it as a main product.")
+        end
+
+        it "says nothing where the scheduled run creates no drafts, where the product is main, or where another reason holds it" do
+          get tab(product)
+          expect(turn).to be_nil
+          with_env(drafts.merge("IMPORT_AUTOMATION" => "dry_run")) { get tab(product) }
+          expect(turn).to be_nil
+
+          prepared.update_columns(standing: "main")
+          with_env(drafts) { get tab(product) }
+          expect(turn).to be_nil
+
+          prepared.update_columns(standing: nil, hold: "paused")
+          with_env(drafts) { get tab(product) }
+          expect(turn).to be_nil
+        end
+      end
+
       it "sets the product apart, logs who did, and queues nothing" do
         sort_franchise("main")
         prepared

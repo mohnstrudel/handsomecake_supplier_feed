@@ -153,6 +153,28 @@ RSpec.describe "Admin franchises", type: :request do
       expect(shop_requests).to be_empty
     end
 
+    # What the sorting is used for (Imports::Automation::Spacing): true in each of the three situations.
+    it "says whether the scheduled run keeps the distance now, and what to do" do
+      def use = page.at_css("#sorting [data-sorting-use]").text.squish
+      rule = "a side product after 3 main products, or a day after the last side one"
+
+      get admin_franchises_path
+      expect(use).to eq("No franchise is main yet, so the scheduled run keeps no distance between products. Mark at least one franchise as main and save: from then on it creates #{rule}.")
+
+      Franchises::Directory.new.set_standing(elden, "main", by: admin.email)
+      get admin_franchises_path
+      expect(use).to eq("The scheduled run creates no products by itself at the moment, so the sorting changes nothing yet. Once it does, it creates #{rule}.")
+      with_env("IMPORT_AUTOMATION" => "dry_run") { get admin_franchises_path }
+      expect(use).to start_with("The scheduled run creates no products by itself at the moment")
+
+      FeedSettings::IMPORT_AUTOMATION_DRAFT_STAGES.each do |stage|
+        with_env("IMPORT_AUTOMATION" => stage) { get admin_franchises_path }
+        expect(use).to eq("The scheduled run uses the sorting: it creates #{rule}. A side product that waited 14 days is no longer created by itself: " \
+                          "open these products in Shop import and push, exclude or mark each as main.")
+        expect(page.at_css("#sorting [data-sorting-use] a")["href"]).to eq(admin_imports_path(draft: "side_waited_out"))
+      end
+    end
+
     it "preselects a proposal for a franchise nobody sorted, from the shop's number of products, and says that it is a hint" do
       counted(elden, 5)
       counted(death, 4)

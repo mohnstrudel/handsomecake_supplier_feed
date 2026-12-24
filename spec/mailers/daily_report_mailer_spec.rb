@@ -244,6 +244,23 @@ RSpec.describe DailyReportMailer do
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each { |body| expect(body).not_to match(/scheduled drafts/i) }
   end
 
+  # #121: the line that was there, in the words Shop import filters by.
+  it "says in words why products wait for the scheduled run's drafts, a side product whose turn has not come among them" do
+    report = with_env("IMPORT_AUTOMATION" => "drafts") { stored_report }
+    waiting = { "would_create" => 2, "by_reason" => { "draft_would_lack" => 1, "side_waited_out" => 2, "side_distance" => 3, "a_code_of_later" => 1 }, "next" => { "items" => [], "total" => 0 } }
+    stored = DailyReport.create!(day: Date.new(2026, 12, 14), period_start: now, period_end: now + 1.day,
+                                 content: report.content.merge("scheduled_drafts" => report.content["scheduled_drafts"].merge("waiting" => waiting)))
+    mail = mail_of(DailyReport.find(stored.id)).message
+
+    [ mail.text_part.body.to_s, CGI.unescapeHTML(mail.html_part.body.to_s) ].each do |body|
+      expect(body.squish).to include(
+        "Would be created now: 2. Waiting: the draft would lack something: 1; side product that waited 14 days, yours to decide: 2; " \
+        "side product, its turn has not come: 3; a code of later: 1."
+      )
+    end
+    expect(mail_of(report).message.text_part.body.to_s).to include("Would be created now: 0.\n")
+  end
+
   # #30.
   it "tells the stock the scheduled run keeps in both parts, and renders a stored report of version 6, which has none" do
     prepared = create(:prepared_product, title: "Messmer", state: "ready", supplier_product: create(:product, :published))

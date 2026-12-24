@@ -190,6 +190,16 @@ module Admin
       end
     end
 
+    # Why the scheduled run does not create this side product now, in a
+    # sentence that ends in what to do, or nil: only in a stage that creates
+    # drafts, and only where nothing else holds the product
+    # (Imports::Automation::DraftCheck#turn, from the database alone).
+    def turn_line(prepared)
+      return nil unless FeedSettings.import_automation_creates_drafts?
+
+      Imports::Automation::DraftCheck.new.turn(prepared)&.detail
+    end
+
     # The choices of the product's own "Main or side": as its franchise
     # (what that is now), or set apart.
     def standing_choices(prepared)

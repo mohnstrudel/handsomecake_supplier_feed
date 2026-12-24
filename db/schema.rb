@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_200000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_200100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -271,6 +271,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_200000) do
     t.check_constraint "amount_eur > 0::numeric", name: "discounts_amount_positive"
     t.check_constraint "closed_run_id IS NULL OR closed_at IS NOT NULL", name: "discounts_closed_by_a_run_is_closed"
     t.check_constraint "sale_price_eur IS NULL OR sale_price_eur > 0::numeric AND sale_price_eur < regular_price_eur", name: "discounts_sale_below_regular"
+  end
+
+  create_table "draft_waits", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.bigint "import_run_id", null: false
+    t.datetime "waiting_since", null: false
+    t.datetime "created_at", null: false
+    t.index ["import_run_id"], name: "index_draft_waits_on_import_run_id"
+    t.index ["prepared_product_id"], name: "index_draft_waits_on_prepared_product_id", unique: true
   end
 
   create_table "exchange_rates", force: :cascade do |t|
@@ -1415,6 +1424,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_200000) do
   add_foreign_key "catalog_walks", "suppliers"
   add_foreign_key "description_instructions", "description_instructions", column: "reused_from_id"
   add_foreign_key "discounts", "shop_variants", on_delete: :restrict
+  add_foreign_key "draft_waits", "import_runs", on_delete: :restrict
+  add_foreign_key "draft_waits", "prepared_products", on_delete: :cascade
   add_foreign_key "franchise_aliases", "franchises", on_delete: :cascade
   add_foreign_key "franchise_characters", "franchises", on_delete: :cascade
   add_foreign_key "franchise_pushes", "franchises", on_delete: :nullify

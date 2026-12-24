@@ -19,6 +19,8 @@ module Admin
       @open = ShopLinks.open_among(ids)
       @verdicts = ShopLinks.dry_run_verdicts(ids)
       @step_notes = @list.step_notes(ids)
+      # Main or side is named on a row only while the rule holds (#121): until a franchise is main, it says nothing.
+      @standing_named = Imports::Standing.any_main?
       # A search, a select or a page link reloads the frame alone: the list, its tabs and its chips,
       # without the bar's readers.
       return render(partial: "list") if turbo_frame_request_id == "prepared"

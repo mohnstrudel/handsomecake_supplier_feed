@@ -14,6 +14,13 @@ module Imports
     # as which shop. Imports::Automation::Run calls it and nothing else does:
     # in the task's process, under the run's lock, one product after the other.
     #
+    # A side product keeps a distance (#121; Spacing): where its turn has
+    # not come, the run passes it over, without a dry run and without an
+    # attempt, and goes on with the next candidate. The first time it does,
+    # it writes the product's wait (DraftWait: this class is its only
+    # writer); 14 days later the product is a person's to decide. The rule
+    # only holds back, within the limits and every check below.
+    #
     # Each product is checked under its lock (DraftCheck): ready, not held,
     # not in the shop, nobody at it, no open successor proposal, no value a
     # model named while IMPORT_AUTOMATION_MODEL_VARIANTS is off, never set
@@ -80,6 +87,7 @@ module Imports
         end
         gate if ids.empty?
         waiting
+        note_spaced
         @run.save!
         Result.new(stop: @stop, out_of_time: @out_of_time == true, closed_unknown: @closed_unknown == true)
       end
@@ -156,11 +164,19 @@ module Imports
 
           prepared.reload
           # A product that waits for a person is skipped without a request:
-          # the page and the report count it (DraftCheck#summary).
-          next if @check.refusal(prepared, prepared.shop_pushes.order(:id).last)
+          # the page and the report count it (DraftCheck#summary). So is a
+          # side product whose turn has not come (#121): no dry run, no
+          # reading of its listing, no attempt, nothing against a limit.
+          found = @check.refusal(prepared, prepared.shop_pushes.order(:id).last)
+          next spaced(prepared, found) if found
 
           preview = own_dry_run(prepared)
-          next left(prepared) if preview.nil? || !this_run?(preview) || @check.write_refusal(prepared.reload, preview)
+          next left(prepared) if preview.nil? || !this_run?(preview)
+
+          # Asked again before the attempt's row, from the database: a
+          # person may have pushed a side product while the dry run was made.
+          found = @check.write_refusal(prepared.reload, preview)
+          next spaced(prepared, found) || left(prepared) if found
           next if gate
 
           write_once(prepared, preview)
@@ -244,6 +260,30 @@ module Imports
       def left(prepared)
         @left << prepared.id
         @run.bump(:drafts_left)
+      end
+
+      # A side product the run passes over for the distance and for nothing
+      # else (#121): counted, and the first time its wait is written, the
+      # one row the 14 days count from. nil for every other refusal.
+      def spaced(prepared, found)
+        return nil unless found.code == DraftCheck::DISTANCE
+
+        @run.bump(:drafts_spaced)
+        return true if DraftWait.exists?(prepared_product_id: prepared.id)
+
+        DraftWait.create!(prepared_product: prepared, import_run: @run, waiting_since: @now.call)
+        EventLog.info("import.automation_draft_waits", run: @run.id, prepared_product: prepared.id)
+        true
+      end
+
+      # What the run says of the side products it passed over.
+      def note_spaced
+        passed = @run.number(:drafts_spaced)
+        return unless passed.positive?
+
+        @run.note(DraftCheck::DISTANCE, "#{passed} side #{passed == 1 ? 'product was passed over: its' : 'products were passed over: their'} turn has not come. " \
+                                        "The scheduled run creates a side product after #{Spacing::MAINS_BETWEEN} main products, or a day after the last side one. " \
+                                        "Nothing is wrong. Push one yourself to send it now.")
       end
 
       # What the run would create and did not reach (the limits, the time,

@@ -29,6 +29,7 @@
           <%= submit_tag "Save", class: "btn btn-secondary" %>
         <% end %>
         <p class="mt-1 text-xs text-muted" data-standing-line><%= standing_line(prepared) %></p>
+        <% if (turn = turn_line(prepared)) %><p class="mt-1 text-xs text-ink" data-turn-line><%= turn %></p><% end %>
       </div>
       <div class="scroll-mt-4" id="field-character">
         <%= heading.call(form.label(:character, "Character", class: label), "character") %>
