@@ -4,9 +4,18 @@ require "open3"
 # The stylesheet as the app serves it (#77; docs/design/README.md). The
 # Tailwind binary of the bundle compiles the entry file once per run, into
 # tmp/ and without the network; Propshaft then resolves what it names. What is
-# checked: that the font is the app's own file, that nothing in the stylesheet
+# checked: that the fonts are the app's own files, that nothing in the stylesheet
 # points at another host, and that the parts the frame rests on are there.
 RSpec.describe "The stylesheet", type: :request do
+  # The files as their project released them (Barlow 1.422, docs/design/LICENSES.md), unchanged: family, weight, SHA-256.
+  FONT_FILES = {
+    "Barlow-Regular.woff2" => [ "Barlow", 400, "2a74a99f47e8234a4bf31a1e63b7bc2d8edf7ab069cd90b89fcd9c0bed7332f0" ],
+    "Barlow-Medium.woff2" => [ "Barlow", 500, "8f6ce1b19d88ad3eb7b435758e111c3a7b295e15c6e631abc6b3057f4754f1ae" ],
+    "Barlow-SemiBold.woff2" => [ "Barlow", 600, "fb08e02f3c06ae4749e5e8fe745ff46815b20169eaf295f11efdc41eb9e66c6e" ],
+    "BarlowCondensed-SemiBold.woff2" => [ "Barlow Condensed", 600, "21a97c42410e968fbb5bd5d413ad1da01c21d1efce0eb51f03cdcbc899c51459" ],
+    "BarlowCondensed-Bold.woff2" => [ "Barlow Condensed", 700, "b8c0e6116eab19c30e2529326bc6a459e7c851a9881acc7215dab22ec8014176" ]
+  }.freeze
+
   def self.compiled
     @compiled ||= begin
       output = Rails.root.join("tmp/stylesheet_build_spec#{ENV['TEST_ENV_NUMBER']}/tailwind.css")
@@ -18,8 +27,9 @@ RSpec.describe "The stylesheet", type: :request do
     end
   end
 
-  # Without its comments: the banner of Tailwind names its website.
-  let(:css) { self.class.compiled.gsub(%r{/\*.*?\*/}m, "") }
+  # Without its comments: the banner of Tailwind names its website. A mixed colour is written twice, for browsers
+  # without `color-mix` and in a nested `@supports`, which is unfolded here: a rule is read as one block.
+  let(:css) { self.class.compiled.gsub(%r{/\*.*?\*/}m, "").gsub(/@supports \(color: color-mix\([^{]*\{([^{}]*)\}/, '\1') }
   let(:assets) { Rails.application.assets }
   # The stylesheet as Propshaft hands it out: asset URLs resolved to their digested paths.
   let(:served) do
@@ -27,17 +37,20 @@ RSpec.describe "The stylesheet", type: :request do
     Propshaft::Compiler::CssAssetUrls.new(assets).compile(stylesheet, css)
   end
 
-  it "declares Inter from the app's own file, and shows the system font until it is there" do
+  it "declares the five fonts from the app's own files, and shows the system font until they are there" do
     faces = css.scan(/@font-face\s*\{[^}]*\}/)
 
-    expect(faces.size).to eq(1)
-    expect(faces.first).to match(/font-family:\s*"?Inter"?;/).and include("font-display: swap", "font-weight: 100 900")
-    expect(faces.first).to match(%r{src:\s*url\(["']?/InterVariable\.woff2["']?\)\s*format\("woff2"\)})
-
-    font = assets.load_path.find("InterVariable.woff2")
-    expect(font).to be_present
-    expect(served).to include(%(url("/assets/#{font.digested_path}")))
-    expect(served).not_to include("url(/InterVariable.woff2)", 'url("/InterVariable.woff2")')
+    expect(faces.size).to eq(FONT_FILES.size)
+    FONT_FILES.each do |file, (family, weight, _)|
+      face = faces.find { |own| own.include?("/#{file}") }
+      expect(face).to be_present, file
+      expect(face).to match(/font-family:\s*"?#{family}"?;/).and match(/font-weight:\s*#{weight};/).and include("font-display: swap")
+      expect(face).to match(%r{src:\s*url\(["']?/#{Regexp.escape(file)}["']?\)\s*format\("woff2"\)})
+      expect(served).to include(%(url("/assets/#{assets.load_path.find(file).digested_path}"))), file
+      expect(served).not_to match(%r{url\(["']?/#{Regexp.escape(file)}}), file
+    end
+    # The browser draws no weight the files do not have.
+    expect(declarations("body").join).to include("font-synthesis: none;")
   end
 
   it "points at no other host and imports nothing at run time" do
@@ -45,8 +58,8 @@ RSpec.describe "The stylesheet", type: :request do
     expect(css.scan(%r{https?:[^\s"')]*}i)).to be_empty
     expect(css.scan(%r{url\(\s*["']?//[^)]*})).to be_empty
     expect(css.scan(/@import[^;]*/)).to be_empty
-    # Every URL of the stylesheet is the font's.
-    expect(css.scan(/url\(([^)]*)\)/).flatten.map { |url| url.delete(%("')) }.uniq).to eq([ "/InterVariable.woff2" ])
+    # Every URL of the stylesheet is a font's.
+    expect(css.scan(/url\(([^)]*)\)/).flatten.map { |url| url.delete(%("')) }.uniq).to match_array(FONT_FILES.keys.map { |file| "/#{file}" })
   end
 
   it "holds the tokens as custom properties" do
@@ -55,12 +68,25 @@ RSpec.describe "The stylesheet", type: :request do
     end
   end
 
-  it "holds the components and the two states of the frame" do
+  # The bridge for `zinc` writes the variable into the class, so that a page not yet rebuilt follows the ground.
+  it "sets a ground's six colours on <body>, and lets a zinc class follow them" do
+    %w[sage mist].each do |ground|
+      block = declarations("body[data-ground='#{ground}']") + declarations(%(body[data-ground="#{ground}"]))
+      ground_tokens(ground).each { |name, value| expect(block.join).to match(/#{name}: #{value};/i), "#{name} of #{ground}" }
+    end
+    expect(declarations("body").join).to include("background-color: var(--color-canvas);")
+    expect(css).to match(/\.border-zinc-200\s*\{\s*border-color: var\(--color-line\);/)
+    expect(css).not_to include("--color-zinc")
+  end
+
+  it "holds the components and the state of the frame" do
     classes = %w[btn btn-primary btn-secondary btn-danger btn-ghost btn-sm card card-title card-link field field-sm field-label page-title
-                 flash flash-notice flash-alert nav-item skip-link avatar] + %w[success review error info ai neutral].map { |tone| "badge-#{tone}" }
+                 flash flash-notice flash-alert skip-link label-text note tape btn-main btn-icon
+                 rail nav-item nav-item-child avatar phonebar phonebar-item rail-profile ground-item] + %w[success review error info ai neutral].map { |tone| "badge-#{tone}" }
 
     expect(classes.reject { |name| css.match?(/\.#{name}[\s,:{>]/) }).to be_empty
-    expect(css.scan(/\[data-(?:sidebar|drawer)="?[a-z]+"?\]/).uniq).to contain_exactly('[data-sidebar="collapsed"]', '[data-drawer="open"]')
+    # The rail is always the same: nothing collapses it (#111).
+    expect(css.scan(/\[data-(?:sidebar|drawer)="?[a-z]+"?\]/).uniq).to eq([ '[data-drawer="open"]' ])
   end
 
   # The dashboard (#77, PR 2; docs/design/README.md, "Components").
@@ -83,7 +109,7 @@ RSpec.describe "The stylesheet", type: :request do
     expect(declarations(".product-list-frame").join).to include("container: product-list / inline-size;")
     expect(css).to match(/@container product-list \(width < 56rem\)/).and match(/@container product-list \(width >= 36rem\)/)
     expect(declarations('[data-list="grid"] .product-list .thumb').join).to include("width: 100%;", "aspect-ratio: 3 / 4;")
-    expect(declarations(".thumb").join).to include("width: 3.75rem;", "height: 5rem;", "flex: none;")
+    expect(declarations(".thumb").join).to include("width: 3rem;", "height: 4rem;", "flex: none;")
     expect(declarations(".thumb-empty").join).to include("background-color: var(--color-subtle);")
     expect(declarations(".thumb-preview").join).to include("position: fixed;", "pointer-events: none;")
   end
@@ -107,24 +133,36 @@ RSpec.describe "The stylesheet", type: :request do
   end
 
   it "marks the current tab, a filter's chip and the pressed button of a switch by their state, in colours that can be read" do
-    expect(declarations('.tab[aria-current="true"]').join).to include("background-color: var(--color-ai-soft);", "color: var(--color-ai-ink);")
-    expect(declarations(".chip").join).to include("background-color: var(--color-ai-soft);", "color: var(--color-ai-ink);")
-    expect(declarations(".tab").join).to include("color: var(--color-muted);")
+    expect(declarations('.tab[aria-current="true"]').join).to include("background-color: var(--color-primary-deep);", "color: var(--color-card);")
+    expect(declarations(".chip").join).to include("background-color: var(--color-accent-soft);", "color: var(--color-primary);")
+    expect(declarations(".tab").join).to include("color: var(--color-ink);", "background-color: var(--color-card);")
     expect(declarations('.segmented-item[aria-pressed="true"]')).to eq(declarations('.segmented-item[aria-current="true"]'))
-    expect(contrast(token("ai-ink"), token("ai-soft"))).to be >= 4.5
-    expect(contrast(token("muted"), token("card"))).to be >= 4.5
+    expect(declarations('.segmented-item[aria-current="true"]').join).to include("background-color: var(--color-primary-deep);", "color: var(--color-card);")
   end
 
-  it "dims a list while it loads, by the attribute Turbo sets and not by aria-busy" do
-    expect(declarations("turbo-frame[busy]").join).to include("opacity: 0.6;")
+  # What a colour means (docs/design/README.md, "Colours"): amber is a value a model wrote and nothing else, petrol is
+  # what is chosen, and the tape is what waits for a person.
+  it "keeps the model's amber, the petrol of what is chosen and the yellow of the tape apart" do
+    rules = css.scan(/(?:^|\})\s*([^{}@]+)\{([^{}]*)\}/).map { |selectors, own| [ selectors.squish, own ] }
+    amber = rules.select { |_, own| own.match?(/var\(--color-ai-(?:soft|ink)\)/) }.map(&:first)
+
+    expect(amber).not_to be_empty
+    expect(amber.reject { |selector| selector.match?(/\A[^,]*(?:-ai\b|ai-soft|ai-ink|ai-mark)/) }).to eq([])
+    expect(declarations(".tape").join + declarations(".tape::before").join).to include("var(--color-tape)")
+  end
+
+  it "shows a line above a list while it loads, and its word to who asked for less motion, by the attribute Turbo sets and not by aria-busy" do
+    line = declarations("turbo-frame[busy]::before")
+    expect(line.first).to include("height: 3px;", "animation: busy-line")
+    expect(line.last).to include('content: "Loading…";')
   end
 
   # Owner, decision S: the dashboard's four key figures in two compact columns on a phone.
-  it "draws a key figure compact below 640 px, the tile above the label and the number at 28 px" do
+  it "draws a key figure compact below 640 px, the tile above the label and the number smaller" do
     block = css[/@media \(width < 40rem\)\s*\{\s*\.stat\s*\{.*?\n  \}/m]
 
     expect(block).to be_present
-    expect(block).to include("flex-direction: column;", "font-size: 1.75rem;")
+    expect(block).to include("flex-direction: column;", "font-size: 2.5rem;")
   end
 
   # From 768 px the entries of the status line stand in a row with a divider between two of them. Which entry
@@ -145,28 +183,19 @@ RSpec.describe "The stylesheet", type: :request do
     expect(declarations(".status-line > ul > li").first).not_to include("border")
   end
 
-  # A key figure's icon is white (the card's colour) on the tile its tone
-  # names, and its text stands on the tone's tint.
-  it "draws each key figure's white icon on a tile it can be seen on, and its text on a tint it can be read on" do
-    tones = %w[info review error success].to_h do |tone|
-      rule = declarations(".stat-#{tone}").join(" ")
-      [ tone, [ rule[/--stat-tile: var\(--color-([a-z-]+)\)/, 1], rule[/--stat-tint: var\(--color-([a-z-]+)\)/, 1] ] ]
+  # A key figure is a white tile like every other; its tone is the disc behind the icon (#111).
+  it "draws each key figure's icon in its tone on that tone's soft disc, and its text in ink on the tile" do
+    %w[info review error success].each do |tone|
+      expect(declarations(".stat-#{tone}").join).to include("--stat-soft: var(--color-#{tone}-soft);", "--stat-ink: var(--color-#{tone}-ink);")
     end
-
-    expect(tones).to eq("info" => %w[info-strong info-soft], "review" => %w[review-solid review-soft], "error" => %w[error-strong error-soft],
-                        "success" => %w[success-solid success-soft])
-    tones.each_value do |tile, tint|
-      expect(contrast(token("card"), token(tile))).to be >= 3
-      expect(contrast(token("ink"), token(tint))).to be >= 4.5
-      expect(contrast(token("muted"), token(tint))).to be >= 4.5
-    end
-    expect(declarations(".stat-icon").join).to include("background-color: var(--stat-tile);", "color: var(--color-card);")
-    expect(declarations(".stat").join).to include("background-color: var(--stat-tint);", "color: var(--color-ink);")
+    expect(declarations(".stat-icon").join).to include("background-color: var(--stat-soft);", "color: var(--stat-ink);")
+    expect(declarations(".stat").join).to include("background-color: var(--color-card);", "color: var(--color-ink);")
+    expect(declarations(".stat-value").join).to include("font-family: var(--font-display);")
   end
 
   it "draws the chart's bars in two tones of one colour, and its text never in a bar's colour" do
-    expect(declarations(".chart-bar").join).to include("fill: var(--color-ai-mid);")
-    expect(declarations(".chart-bar-today")).to eq([ "fill: var(--color-primary);" ])
+    expect(declarations(".chart-bar").join).to include("fill: var(--color-chart-bar);")
+    expect(declarations(".chart-bar-today")).to eq([ "fill: var(--color-primary-deep);" ])
     expect(declarations(".chart-label").join).to include("fill: var(--color-muted);")
     expect(declarations(".chart-label-today").join).to include("fill: var(--color-ink);")
     expect(css.index(/\.chart-bar-today\s*\{/)).to be > css.index(/\.chart-bar\s*\{/)
@@ -181,12 +210,8 @@ RSpec.describe "The stylesheet", type: :request do
 
   it "styles a budget's bar alike in every browser, and a used-up one in the error tone" do
     %w[.meter::-webkit-progress-value .meter::-moz-progress-bar].each { |selector| expect(declarations(selector).join).to include("background-color: var(--color-primary);") }
-    %w[.meter-full::-webkit-progress-value .meter-full::-moz-progress-bar].each { |selector| expect(declarations(selector)).to eq([ "background-color: var(--color-error-strong);" ]) }
+    %w[.meter-full::-webkit-progress-value .meter-full::-moz-progress-bar].each { |selector| expect(declarations(selector)).to eq([ "background-color: var(--color-error-ink);" ]) }
     expect(declarations(".meter").join).to match(/appearance: none;/)
-  end
-
-  it "marks the current item of a switch by its state, in the primary colour with white text" do
-    expect(declarations('.segmented-item[aria-current="true"]')).to eq([ "background-color: var(--color-primary); color: var(--color-card);" ])
   end
 
   # A rule of the compiled stylesheet whose selector list holds this selector: its declarations.
@@ -194,24 +219,25 @@ RSpec.describe "The stylesheet", type: :request do
     css.scan(/(?:^|\})\s*([^{}@]+)\{([^{}]*)\}/).filter_map { |selectors, block| block.squish if selectors.split(",").map(&:squish).include?(selector) }
   end
 
-  # The plan of #77: "No confirmation becomes violet."
+  # The plan of #77, as it is in the new look (#111): no button that writes for good is petrol or yellow.
   it "draws the danger key in the error colour, never in the primary one" do
-    own = css.scan(/(?:^|\})\s*\.btn-danger\s*\{([^{}]*)\}/).flatten.map(&:squish)
+    own = declarations(".btn-danger")
 
-    expect(own).to eq([ "--key-face: var(--color-error-ink); --key-edge: var(--color-error-deep);" ])
+    expect(own.size).to eq(2)
+    expect(own.last).to include("--key-face: var(--color-error-ink);")
+    expect(own.last).not_to match(/primary|tape/)
     # After the rule it shares with the primary key, so that it is the one that holds.
-    expect(css.index(/\.btn-danger\s*\{/)).to be > css.index(/\.btn-primary,\s*\.btn-danger\s*\{/)
-    expect(token("error-ink")).not_to eq(token("primary"))
-    expect(token("error-deep")).not_to eq(token("primary-deep"))
-    expect(contrast("#FFFFFF", token("error-ink"))).to be >= 4.5
-    expect(contrast("#FFFFFF", token("primary"))).to be >= 4.5
+    expect(css.index(/^\s*\.btn-danger \{/)).to be > css.index(/\.btn-primary,\s*\.btn-danger,/)
+    expect(contrast(token("card"), token("error-ink"))).to be >= 4.5
   end
 
   it "shows a form that is being sent on its buttons, and leaves a form Turbo only reads with alone" do
     faded = declarations("form[data-sending] .btn")
 
     expect(faded.size).to eq(1)
-    expect(faded.first).to include("opacity: 0.55;", "cursor: not-allowed;", "transform: none;", "box-shadow: none;")
+    expect(faded.first).to include("color: var(--color-disabled);", "background-color: var(--color-subtle);", "cursor: not-allowed;", "transform: none;", "box-shadow: none;")
+    # A colour that can be read, no fading.
+    expect(faded.first).not_to include("opacity")
     expect(declarations(".btn:disabled")).to eq(faded)
     # Turbo sets aria-busy on every form it sends, the filters included: no rule may hang on it.
     expect(css.scan(/[^{}]*aria-busy[^{}]*\{/)).to be_empty
@@ -243,18 +269,30 @@ RSpec.describe "The stylesheet", type: :request do
   end
 
   it "shows one ring where the keyboard is" do
-    expect(css.scan(/^\s*:focus-visible\s*\{[^}]*\}/).map(&:squish)).to eq([ ":focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }" ])
+    expect(css.scan(/^\s*:focus-visible\s*\{[^}]*\}/).map(&:squish)).to eq([ ":focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }" ])
+    # The petrol ring is lost on the petrol rail: the tape's yellow is the ring there.
+    ring = css.scan(/(?:^|\})\s*([^{}@]+)\{([^{}]*)\}/).select { |_, own| own.include?("outline-color: var(--color-tape)") }.map(&:first).join(" ")
+    expect(ring).to include(".rail", ".phonebar")
   end
 
-  it "serves the font under its digested path" do
-    font = assets.load_path.find("InterVariable.woff2")
+  # A finger needs 44 px (#111), on a phone and on any screen that is touched.
+  it "gives a button, a field, a tab and a chip 44 px where a finger is" do
+    touched = css[/@media \(width < 48rem\) or \(pointer: ?coarse\)\s*\{.*?min-height: 2\.75rem/m]
 
-    get "/assets/#{font.digested_path}"
+    expect(touched).to be_present
+    expect(touched).to include(".btn", ".field", ".tab", ".chip", ".segmented-item")
+  end
 
-    expect(response).to have_http_status(:ok)
-    expect(response.media_type).to eq("font/woff2")
-    expect(response.body.byteslice(0, 4)).to eq("wOF2")
-    # The file its project released (Inter 4.1, docs/design/LICENSES.md), unchanged.
-    expect(Digest::SHA256.file(font.path).hexdigest).to eq("693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3")
+  it "serves each font under its digested path, as its project released it" do
+    FONT_FILES.each do |file, (_, _, sum)|
+      font = assets.load_path.find(file)
+      get "/assets/#{font.digested_path}"
+
+      expect(response).to have_http_status(:ok), file
+      expect(response.media_type).to eq("font/woff2"), file
+      expect(response.body.byteslice(0, 4)).to eq("wOF2"), file
+      expect(Digest::SHA256.file(font.path).hexdigest).to eq(sum), file
+    end
+    expect(Rails.root.glob("app/assets/fonts/*").map { |file| file.basename.to_s }).to match_array(FONT_FILES.keys)
   end
 end

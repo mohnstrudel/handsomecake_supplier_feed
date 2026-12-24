@@ -6,19 +6,27 @@ run time.
 
 | What | Where it lives | From | Licence |
 | --- | --- | --- | --- |
-| The font Inter, one file | `app/assets/fonts/InterVariable.woff2` | Inter 4.1, <https://github.com/rsms/inter/releases/tag/v4.1> (`web/InterVariable.woff2` of `Inter-4.1.zip`), committed unchanged. SHA-256 of the file: `693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3` (`spec/assets/stylesheet_build_spec.rb` holds it). | SIL Open Font License 1.1 |
+| The fonts Barlow and Barlow Condensed, five files | `app/assets/fonts/` | Barlow 1.422, <https://github.com/jpt/barlow/tree/1.422/fonts/woff2>, committed unchanged. The files and their SHA-256 are below (`spec/assets/stylesheet_build_spec.rb` holds them). | SIL Open Font License 1.1 |
 | The icons, as path data | `Admin::IconHelper::ICONS` (`app/helpers/admin/icon_helper.rb`) | Lucide 1.94.0, <https://github.com/lucide-icons/lucide/tree/1.94.0/icons>, the inner shapes of each icon's SVG file, copied under the name Lucide gives the icon in that version, unchanged but for one attribute (below). | ISC; MIT for the icons derived from Feather |
 
 The logo (`app/assets/images/logo.svg`) is the application's own drawing.
 
-To update either: take the new release, replace the file (or the entries of
-`ICONS`), change the version and the checksum here and in the spec, and read
+| Font file | SHA-256 |
+| --- | --- |
+| `Barlow-Regular.woff2` | `2a74a99f47e8234a4bf31a1e63b7bc2d8edf7ab069cd90b89fcd9c0bed7332f0` |
+| `Barlow-Medium.woff2` | `8f6ce1b19d88ad3eb7b435758e111c3a7b295e15c6e631abc6b3057f4754f1ae` |
+| `Barlow-SemiBold.woff2` | `fb08e02f3c06ae4749e5e8fe745ff46815b20169eaf295f11efdc41eb9e66c6e` |
+| `BarlowCondensed-SemiBold.woff2` | `21a97c42410e968fbb5bd5d413ad1da01c21d1efce0eb51f03cdcbc899c51459` |
+| `BarlowCondensed-Bold.woff2` | `b8c0e6116eab19c30e2529326bc6a459e7c851a9881acc7215dab22ec8014176` |
+
+To update either: take the new release, replace the files (or the entries of
+`ICONS`), change the version and the checksums here and in the spec, and read
 the licence of the release again.
 
-## Inter: SIL Open Font License 1.1
+## Barlow: SIL Open Font License 1.1
 
 ```text
-Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
@@ -115,7 +123,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 ## Lucide: ISC License, and the MIT License for the icons derived from Feather
 
 Of the icons in `Admin::IconHelper::ICONS`, these are derived from Feather:
-`arrow-left`, `arrow-right`, `calendar`, `check`, `chevron-down`,
+`arrow-down`, `arrow-left`, `arrow-right`, `arrow-up`, `calendar`, `check`,
+`chevron-down`,
 `chevron-left`, `chevron-right`, `ellipsis`, `external-link`, `info`,
 `lock`, `log-out`, `plus`, `search`, `shopping-bag`, `x`, `zoom-in`.
 
@@ -133,6 +142,12 @@ to products"), `cpu` (the card "AI usage"), `lock` (a locked field),
 (the menu "More") and `play` (the main action). Four of them are derived
 from Feather: `arrow-left`, `lock`, `zoom-in`, and `ellipsis`, which is
 Feather's `more-horizontal` under Lucide's name.
+
+The foundation of the new look (#111) added five, unchanged: `arrow-up` and
+`arrow-down` (a sorted column), `ruler` (a value a rule worked out), `truck`
+(the supplier's value, and "Purchases" in the bar of a narrow screen) and
+`user-round` (a person's value). `arrow-up` and `arrow-down` are derived from
+Feather.
 
 One change to a copied shape: the small circle of `tag` carries
 `fill="currentColor"` in Lucide's file. The attribute is left out here,

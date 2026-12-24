@@ -68,47 +68,43 @@
     border-radius: 9999px;
   }
 
-  .status-dot-good { background-color: var(--color-success-solid); }
-  .status-dot-warn { background-color: var(--color-review-solid); }
+  .status-dot-good { background-color: var(--color-success-ink); }
+  .status-dot-warn { background-color: var(--color-review-ink); }
   .status-dot-bad { background-color: var(--color-error-ink); }
 
   /* --------------------------------------------------------- key figure */
 
   /*
-   * A key figure of the dashboard: a tinted card that is a link, with an icon
-   * tile, a label and a number. It lifts on hover like a card that is a link.
+   * A key figure of the dashboard: a tile that is a link, with an icon in
+   * its tone, a label and a number. It lifts under the pointer.
    */
   .stat {
     display: flex;
     align-items: center;
     gap: 1rem;
     height: 100%;
-    padding: 1.25rem;
-    border: 1px solid var(--stat-edge);
+    padding: 0.875rem 1.125rem;
     border-radius: var(--radius-card);
-    background-color: var(--stat-tint);
+    background-color: var(--color-card);
     box-shadow: var(--shadow-card);
     color: var(--color-ink);
-    transition: transform 160ms ease, box-shadow 160ms ease;
+    transition: transform 100ms ease;
   }
 
   .stat:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 3px 6px color-mix(in srgb, var(--color-ink) 5%, transparent), 0 12px 28px color-mix(in srgb, var(--color-ink) 7%, transparent);
+    transform: translateY(-2px);
   }
 
-  /* The tint is the tone's `-soft`; the tile behind the white icon holds 3:1 with it. */
-  .stat-info { --stat-tint: var(--color-info-soft); --stat-tile: var(--color-info-strong); }
-  .stat-review { --stat-tint: var(--color-review-soft); --stat-tile: var(--color-review-solid); }
-  .stat-error { --stat-tint: var(--color-error-soft); --stat-tile: var(--color-error-strong); }
-  .stat-success { --stat-tint: var(--color-success-soft); --stat-tile: var(--color-success-solid); }
-
-  .stat-info,
-  .stat-review,
-  .stat-error,
-  .stat-success {
-    --stat-edge: color-mix(in srgb, var(--stat-tile) 22%, var(--stat-tint));
+  .stat:hover .stat-label {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
+
+  /* The tone is the icon's alone; the label says what the number is. */
+  .stat-info { --stat-soft: var(--color-info-soft); --stat-ink: var(--color-info-ink); }
+  .stat-review { --stat-soft: var(--color-review-soft); --stat-ink: var(--color-review-ink); }
+  .stat-error { --stat-soft: var(--color-error-soft); --stat-ink: var(--color-error-ink); }
+  .stat-success { --stat-soft: var(--color-success-soft); --stat-ink: var(--color-success-ink); }
 
   .stat-icon {
     display: inline-flex;
@@ -118,8 +114,8 @@
     width: 3rem;
     height: 3rem;
     border-radius: 0.875rem;
-    background-color: var(--stat-tile);
-    color: var(--color-card);
+    background-color: var(--stat-soft);
+    color: var(--stat-ink);
   }
 
   .stat-icon > svg {
@@ -129,27 +125,28 @@
 
   .stat-label {
     display: block;
-    font-size: 0.9375rem;
+    font-family: var(--font-display);
+    font-size: 1.1875rem;
     font-weight: 600;
-    line-height: 1.25rem;
+    line-height: 1.1;
   }
 
   .stat-value {
     display: block;
-    font-size: 2.25rem;
-    font-weight: 800;
-    line-height: 1.1;
-    letter-spacing: -0.02em;
+    font-family: var(--font-display);
+    font-size: 3.25rem;
+    font-weight: 700;
+    line-height: 0.95;
     font-variant-numeric: tabular-nums;
   }
 
-  /* Below 640 px two stand side by side (owner, decision S): the tile above the label, the number at 28 px. */
+  /* Below 640 px two stand side by side (owner, decision S): the tile above the label, the number at 40 px. */
   @media (width < 40rem) {
     .stat {
       flex-direction: column;
       align-items: flex-start;
       gap: 0.625rem;
-      padding: 1rem;
+      padding: 0.875rem;
     }
 
     .stat-icon {
@@ -164,7 +161,7 @@
     }
 
     .stat-value {
-      font-size: 1.75rem;
+      font-size: 2.5rem;
     }
   }
 
@@ -200,13 +197,13 @@
   /* Text of the chart is never in a bar's colour. */
   .chart-label {
     fill: var(--color-muted);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-variant-numeric: tabular-nums;
   }
 
   .chart-label-today {
     fill: var(--color-ink);
-    font-weight: 700;
+    font-weight: 600;
   }
 
   /* A label for which only a wide chart has room (Admin::ChartHelper#narrow_label?). The chart's own width
@@ -220,11 +217,11 @@
   .chart-bar {
     x: calc(50% - min(35%, 1.25rem));
     width: min(70%, 2.5rem);
-    fill: var(--color-ai-mid);
+    fill: var(--color-chart-bar);
   }
 
   .chart-bar-today {
-    fill: var(--color-primary);
+    fill: var(--color-primary-deep);
   }
 
   /* A day without a record: a short dash at the baseline. */

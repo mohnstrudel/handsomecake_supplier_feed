@@ -14,12 +14,24 @@ module DesignHelpers
 
   def components_code = COMPONENTS.map { |name| stylesheet_code(name) }.join("\n")
 
-  # { "--color-ink" => "#22243A", … }: every custom property tokens.css defines.
-  def design_tokens
-    @design_tokens ||= stylesheet_code("tokens.css").scan(/(--[a-z0-9-]+):\s*([^;]+);/).to_h { |name, value| [ name, value.strip ] }
+  # The grounds a person chooses among (AdminUser::GROUNDS); Cream is the one of @theme itself.
+  GROUNDS = %w[cream sage mist].freeze
+
+  # A block of tokens.css as { "--color-ink" => "#1E1A14", … }, by how it begins.
+  def token_block(head)
+    stylesheet_code("tokens.css")[/#{Regexp.escape(head)}\s*\{([^}]*)\}/, 1].scan(/(--[a-z0-9-]+):\s*([^;]+);/).to_h { |name, value| [ name, value.strip ] }
   end
 
-  def token(name) = design_tokens.fetch("--color-#{name}")
+  # Every token, with the colours of Cream; then what Sage or Mist sets again; and the bridge for `zinc`.
+  def design_tokens = @design_tokens ||= token_block("@theme static")
+  def ground_tokens(ground) = token_block(%(body[data-ground="#{ground}"]))
+  def zinc_bridge = @zinc_bridge ||= token_block("@theme inline")
+
+  # A colour as it is on a ground.
+  def token(name, ground = "cream")
+    @grounds ||= GROUNDS.to_h { |own| [ own, own == "cream" ? design_tokens : design_tokens.merge(ground_tokens(own)) ] }
+    @grounds.fetch(ground).fetch("--color-#{name}")
+  end
 
   def luminance(hex)
     red, green, blue = hex.delete_prefix("#").scan(/../).map do |pair|

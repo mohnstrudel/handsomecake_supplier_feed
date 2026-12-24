@@ -1,39 +1,85 @@
 /*
- * The font, the defaults of every page, the one focus ring and the rule for
- * people who asked for less motion. Colours come from tokens.css: no colour
- * is written here (spec/assets/design_tokens_spec.rb).
+ * The fonts, the defaults of every page, the one focus ring, and the rules
+ * for people who asked for less motion, for more contrast or for their own
+ * colours. Colours come from tokens.css: no colour is written here
+ * (spec/assets/design_tokens_spec.rb).
  */
 
 /*
- * Inter, served by the app: Propshaft turns the absolute URL into the digested
- * path of app/assets/fonts/InterVariable.woff2. No host is added to the
- * Content Security Policy for it. Until the file is there the system font
- * shows (`swap`).
+ * Barlow and Barlow Condensed, served by the app: Propshaft turns each
+ * absolute URL into the digested path of the file in app/assets/fonts. No
+ * host is added to the Content Security Policy for them. Until a file is
+ * there the system font shows (`swap`). One file per weight: Barlow's
+ * releases have no variable font (docs/design/LICENSES.md).
  */
 @font-face {
-  font-family: "Inter";
+  font-family: "Barlow";
   font-style: normal;
-  font-weight: 100 900;
+  font-weight: 400;
   font-display: swap;
-  src: url("/InterVariable.woff2") format("woff2");
+  src: url("/Barlow-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/Barlow-Medium.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/Barlow-SemiBold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/BarlowCondensed-SemiBold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/BarlowCondensed-Bold.woff2") format("woff2");
 }
 
 @layer base {
   html {
-    background-color: var(--color-canvas);
-    color: var(--color-ink);
     /* The page does not jump sideways when a scrollbar comes or goes. */
     scrollbar-gutter: stable;
   }
 
+  /*
+   * The ground is on <body>, which carries the person's choice (data-ground);
+   * <html> has no colour of its own, so the browser draws <body>'s over the
+   * whole window.
+   */
   body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
     font-size: 0.9375rem;
     line-height: 1.5;
+    /* No browser draws a bold or a slant the files do not have. */
+    font-synthesis: none;
+  }
+
+  h1,
+  h2 {
+    font-family: var(--font-display);
   }
 
   /* One visible ring for the keyboard, everywhere. */
   :focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 3px solid var(--color-primary);
     outline-offset: 2px;
   }
 
@@ -49,6 +95,31 @@
   /* Figures stand under each other: prices, times, costs and counts in a table. */
   table {
     font-variant-numeric: tabular-nums;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"],
+  progress {
+    accent-color: var(--color-primary);
+  }
+}
+
+/* A field the keyboard jumps to is never behind the bar at the foot of a narrow screen. */
+@media (width < 64rem) {
+  html {
+    scroll-padding-bottom: calc(var(--spacing-phonebar) + 2rem);
+  }
+}
+
+/*
+ * More contrast, where the system asks for it: a hairline becomes a line,
+ * secondary text becomes ink. The tiles get a border (components/base.css).
+ */
+@media (prefers-contrast: more) {
+  body,
+  body[data-ground] {
+    --color-line: var(--color-line-strong);
+    --color-muted: var(--color-ink);
   }
 }
 

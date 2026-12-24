@@ -1,29 +1,30 @@
 /*
- * The frame of every admin page: the message at the top, the sidebar, the drawer.
+ * The frame of every admin page: the message at the top, the rail at the
+ * left, and on a narrow screen the bar at the foot and the drawer.
  */
 
-/*
- * The two states of the frame, set on <html> by sidebar_controller.js, as
- * variants: `rail:` while the sidebar is collapsed to its icons, `drawer:`
- * while it is open over the page on a narrow screen.
- */
-@custom-variant rail (&:where([data-sidebar="collapsed"] *));
+/* While the drawer is open over the page on a narrow screen (set on <html> by sidebar_controller.js). */
 @custom-variant drawer (&:where([data-drawer="open"] *));
 
 @layer components {
   /* -------------------------------------------------------------- flash */
 
-  /* A notice or an alert at the top of the page. It stays until it is dismissed. */
+  /* A notice or an alert at the top of the page: a tile with a green or a red edge. It stays until it is dismissed. */
   .flash {
+    --flash-tone: var(--color-success-ink);
     display: flex;
     align-items: flex-start;
     gap: 0.75rem;
-    margin-bottom: 1rem;
-    padding: 0.75rem 0.75rem 0.75rem 1rem;
-    border-radius: var(--radius-control);
-    font-size: 0.875rem;
-    line-height: 1.5rem;
+    margin-bottom: 1.25rem;
+    padding: 0.75rem 0.75rem 0.75rem 0.875rem;
+    border-inline-start: 6px solid var(--flash-tone);
+    border-radius: var(--radius-card);
+    background-color: var(--color-card);
+    box-shadow: var(--shadow-card);
+    color: var(--color-ink);
+    font-size: 0.9375rem;
     font-weight: 500;
+    line-height: 1.5rem;
   }
 
   .flash > svg {
@@ -31,26 +32,28 @@
     height: 1.25rem;
     flex: none;
     margin-top: 0.125rem;
+    color: var(--flash-tone);
   }
 
-  .flash-notice { background-color: var(--color-success-soft); color: var(--color-success-ink); }
-  .flash-alert { background-color: var(--color-error-soft); color: var(--color-error-ink); }
+  .flash-notice { --flash-tone: var(--color-success-ink); }
+  .flash-alert { --flash-tone: var(--color-error-ink); }
 
   .flash-dismiss {
     display: inline-flex;
     flex: none;
     align-items: center;
     justify-content: center;
-    width: 1.5rem;
-    height: 1.5rem;
+    width: 1.75rem;
+    height: 1.75rem;
+    margin-block: -0.125rem;
     margin-left: auto;
-    border-radius: 0.375rem;
+    border-radius: 0.5rem;
     color: inherit;
     cursor: pointer;
   }
 
   .flash-dismiss:hover {
-    background-color: color-mix(in srgb, currentColor 12%, transparent);
+    background-color: var(--color-canvas-deep);
   }
 
   .flash-dismiss > svg {
@@ -58,7 +61,7 @@
     height: 1rem;
   }
 
-  /* -------------------------------------------------------------- frame */
+  /* --------------------------------------------------------------- page */
 
   /* Shown only while it has the keyboard's focus. */
   .skip-link {
@@ -66,11 +69,10 @@
     top: 0.5rem;
     left: 0.5rem;
     z-index: 60;
-    padding: 0.5rem 0.75rem;
+    padding: 0.6875rem 0.75rem;
     border-radius: var(--radius-control);
     background-color: var(--color-card);
     color: var(--color-ink);
-    font-size: 0.875rem;
     font-weight: 600;
     box-shadow: var(--shadow-card);
     transform: translateY(-200%);
@@ -80,21 +82,67 @@
     transform: none;
   }
 
-  /* A row of the sidebar: an entry, the collapse button, the profile. */
+  /* What stands beside the rail, or above the bar of a narrow screen. */
+  .page {
+    padding: 1.25rem 0.875rem calc(var(--spacing-phonebar) + 2.5rem + env(safe-area-inset-bottom));
+  }
+
+  @media (width >= 40rem) {
+    .page {
+      padding-inline: 1.5rem;
+    }
+  }
+
+  @media (width >= 64rem) {
+    .page {
+      padding: 1.625rem 2rem 4rem calc(var(--spacing-rail) + 2.25rem);
+    }
+  }
+
+  /* --------------------------------------------------------------- rail */
+
+  /*
+   * 1024 px and wider: a petrol rail, 10 px from the window's edges, with
+   * every entry and the views under it. Below that the same element is a
+   * drawer that slides in over the page. Closed, the drawer is invisible as
+   * well as moved out, so that nothing in it takes the focus; it becomes
+   * visible at once when it opens and stays visible until it has slid out.
+   */
+  .rail {
+    position: fixed;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    border-radius: 1.125rem;
+    background-color: var(--color-primary-deep);
+    color: var(--color-rail-text);
+  }
+
+  /* On petrol the ring is the tape's yellow, and inside the row, so that the list, which scrolls, does not cut it off. */
+  .rail > a:focus-visible,
+  .rail > nav :focus-visible,
+  .rail-profile > summary:focus-visible,
+  .phonebar :focus-visible {
+    outline-color: var(--color-tape);
+    outline-offset: -3px;
+  }
+
+  .rail-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
   .nav-item {
-    position: relative;
     display: flex;
     align-items: center;
-    gap: 0.75rem;
     width: 100%;
-    min-height: 2.75rem;
-    padding: 0.5rem 0.75rem;
     border-radius: 0.75rem;
-    color: var(--color-ink);
-    font-size: 0.9375rem;
-    font-weight: 500;
-    line-height: 1.25rem;
-    text-align: left;
+    color: var(--color-rail-text);
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: 0.03em;
     cursor: pointer;
   }
 
@@ -102,45 +150,27 @@
     width: 1.375rem;
     height: 1.375rem;
     flex: none;
-    color: var(--color-muted);
   }
 
   .nav-item:hover {
-    background-color: var(--color-subtle);
+    background-color: color-mix(in srgb, var(--color-white) 10%, transparent);
+    color: var(--color-white);
   }
 
-  /* Inside the row, so that the list, which scrolls, does not cut the ring off. */
-  .nav-item:focus-visible {
-    outline-offset: -2px;
-  }
-
-  /* The page that is open: lavender, a violet icon, bold. */
+  /* The page that is open: a tile of its own. */
   .nav-item[aria-current="page"] {
-    background-color: var(--color-ai-soft);
-    color: var(--color-ai-ink);
-    font-weight: 700;
-  }
-
-  /* An entry whose child is the open page is drawn as open, without the mark. */
-  .nav-item[aria-current="page"] > svg,
-  .nav-item[data-open="true"] > svg {
-    color: var(--color-primary);
-  }
-
-  .nav-item[data-open="true"] {
-    font-weight: 700;
-  }
-
-  /* A view under an entry: no icon, its text in line with the entry's. */
-  .nav-item-child {
-    min-height: 2.25rem;
-    padding-left: 2.875rem;
-    font-size: 0.875rem;
-    color: var(--color-muted);
-  }
-
-  .nav-item-child:hover {
+    background-color: var(--color-card);
     color: var(--color-ink);
+    box-shadow: 0 2px 0 color-mix(in srgb, var(--color-ink) 45%, transparent);
+  }
+
+  .nav-item[aria-current="page"]:focus-visible {
+    outline-color: var(--color-primary);
+  }
+
+  /* An entry whose view is the open page: bright, without the mark. */
+  .nav-item[data-open="true"] {
+    color: var(--color-white);
   }
 
   /* The initials of the signed-in administrator. */
@@ -151,61 +181,248 @@
     justify-content: center;
     width: 2.25rem;
     height: 2.25rem;
+    border: 2px solid var(--color-rail-text);
     border-radius: 9999px;
-    background-color: var(--color-primary);
     color: var(--color-white);
-    font-size: 0.8125rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
+    font-family: var(--font-display);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.03em;
   }
 
-  /*
-   * The rail (1024 px and wider, collapsed): a row is its icon, and its name,
-   * which stays in the markup for screen readers, shows beside it while the
-   * pointer is over it or the keyboard is on it.
-   */
+  /* The profile, a <details>: its panel is a tile with the address, the ground and "Sign out". */
+  .rail-profile {
+    position: relative;
+  }
+
+  .rail-profile > summary {
+    list-style: none;
+  }
+
+  .rail-profile > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .rail-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.875rem;
+    border-radius: var(--radius-card);
+    background-color: var(--color-card);
+    color: var(--color-ink);
+  }
+
   @media (width >= 64rem) {
-    :where([data-sidebar="collapsed"]) .nav-item {
+    .rail {
+      inset: 0.625rem auto 0.625rem 0.625rem;
+      width: var(--spacing-rail);
+      padding: 0.75rem 0.375rem 0.625rem;
+      box-shadow: var(--shadow-card);
+    }
+
+    .rail .nav-item {
+      flex-direction: column;
       justify-content: center;
-      padding-inline: 0;
+      gap: 0.1875rem;
+      padding: 0.5rem 0.125rem 0.4375rem;
+      font-size: 0.9375rem;
+      line-height: 1.05;
+      text-align: center;
     }
 
-    /* The views under an entry are not shown in the rail: the entry carries their mark. */
-    :where([data-sidebar="collapsed"]) .nav-item[data-open="true"] {
-      background-color: var(--color-ai-soft);
+    /* A view under an entry: a short line, no icon. */
+    .rail .nav-item-child {
+      padding: 0.3125rem 0.125rem 0.25rem;
+      border-radius: 0.5rem;
+      font-size: 0.90625rem;
+      letter-spacing: 0.02em;
     }
 
-    :where([data-sidebar="collapsed"]) .nav-item[data-tip]::after {
-      content: attr(data-tip);
+    .rail-profile > .rail-panel {
       position: absolute;
-      top: 50%;
-      left: calc(100% + 0.75rem);
-      z-index: 10;
-      padding: 0.25rem 0.5rem;
-      border-radius: 0.375rem;
-      background-color: var(--color-ink);
-      color: var(--color-white);
-      font-size: 0.75rem;
-      font-weight: 500;
-      line-height: 1.25rem;
-      white-space: nowrap;
-      transform: translateY(-50%);
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
-    }
-
-    :where([data-sidebar="collapsed"]) .nav-item[data-tip]:hover::after,
-    :where([data-sidebar="collapsed"]) .nav-item[data-tip]:focus-visible::after {
-      opacity: 1;
-      visibility: visible;
+      bottom: 0;
+      left: calc(100% + 1rem);
+      width: 17.5rem;
+      box-shadow: 0 0 0 2px var(--color-ink), 0 14px 30px -10px color-mix(in srgb, var(--color-ink) 50%, transparent);
     }
   }
 
-  /* While the drawer is open the page behind it does not scroll. */
   @media (width < 64rem) {
+    .rail {
+      inset: 0.5rem auto 0.5rem 0.5rem;
+      width: min(20rem, calc(100vw - 3.5rem));
+      padding: 0.875rem 0.625rem 0.625rem;
+      visibility: hidden;
+      translate: calc(-100% - 1rem);
+      transition: translate 150ms ease, visibility 150ms ease;
+    }
+
+    :where([data-drawer="open"]) .rail {
+      visibility: visible;
+      translate: none;
+      transition: translate 150ms ease;
+    }
+
+    .rail .nav-item {
+      gap: 0.75rem;
+      min-height: 2.75rem;
+      padding: 0.25rem 0.75rem;
+      font-size: 1.125rem;
+      line-height: 1.25rem;
+      text-align: start;
+    }
+
+    .rail .nav-item-child {
+      padding-inline-start: 2.875rem;
+      font-size: 1.0625rem;
+    }
+
+    .rail-profile[open] > .rail-panel {
+      margin-top: 0.5rem;
+    }
+
+    /* While the drawer is open the page behind it does not scroll. */
     :where([data-drawer="open"]) body {
       overflow: hidden;
+    }
+  }
+
+  /* ------------------------------------------------------------- ground */
+
+  /* The choice of the ground: three buttons, each a disc of its colour and its name; the one in use is pressed. */
+  .ground-choice {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+
+  .ground-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.25rem 0.375rem;
+    border: 2px solid var(--color-line);
+    border-radius: var(--radius-control);
+    color: var(--color-ink);
+    font-family: var(--font-display);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.125rem;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+  }
+
+  .ground-item:hover {
+    border-color: var(--color-line-strong);
+    background-color: var(--color-subtle);
+  }
+
+  .ground-item[aria-pressed="true"] {
+    border-color: var(--color-primary-deep);
+    background-color: var(--color-accent-soft);
+  }
+
+  .ground-sample {
+    width: 1.75rem;
+    height: 1.75rem;
+    border: 1.5px solid var(--color-line-strong);
+    border-radius: 9999px;
+  }
+
+  .ground-sample-cream { background-color: var(--color-ground-cream); }
+  .ground-sample-sage { background-color: var(--color-ground-sage); }
+  .ground-sample-mist { background-color: var(--color-ground-mist); }
+
+  /* ------------------------------------------------- bar of the phone */
+
+  /* Below 1024 px: the four pages used most and "Menu", at the foot of the window, where a thumb reaches them. */
+  .phonebar {
+    position: fixed;
+    inset: auto 0.5rem calc(0.5rem + env(safe-area-inset-bottom));
+    z-index: 30;
+    display: flex;
+    gap: 0.125rem;
+    height: var(--spacing-phonebar);
+    max-width: 36rem;
+    margin-inline: auto;
+    padding: 0.3125rem;
+    border-radius: 1.125rem;
+    background-color: var(--color-primary-deep);
+    box-shadow: 0 8px 22px -6px color-mix(in srgb, var(--color-ink) 55%, transparent);
+  }
+
+  @media (width >= 64rem) {
+    .phonebar {
+      display: none;
+    }
+  }
+
+  .phonebar-item {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.1875rem;
+    min-width: 0;
+    border-radius: 0.8125rem;
+    color: var(--color-rail-text);
+    font-family: var(--font-display);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+  }
+
+  .phonebar-item > svg {
+    width: 1.375rem;
+    height: 1.375rem;
+    flex: none;
+  }
+
+  .phonebar-item:hover {
+    color: var(--color-white);
+  }
+
+  .phonebar-item[aria-current] {
+    background-color: var(--color-card);
+    color: var(--color-ink);
+  }
+
+  .phonebar .phonebar-item[aria-current]:focus-visible {
+    outline-color: var(--color-primary);
+  }
+
+  /* ------------------------------------------- a finger, more contrast */
+
+  @media (width < 48rem) or (pointer: coarse) {
+    .flash-dismiss {
+      width: 2.75rem;
+      height: 2.75rem;
+      margin-block: -0.625rem;
+    }
+
+    .rail .nav-item-child {
+      min-height: 2.75rem;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .rail,
+    .phonebar,
+    .rail-panel {
+      border: 1px solid;
+    }
+
+    .nav-item[aria-current="page"],
+    .phonebar-item[aria-current],
+    .ground-item[aria-pressed="true"] {
+      border: 3px solid;
     }
   }
 }
