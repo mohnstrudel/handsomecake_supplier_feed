@@ -41,7 +41,7 @@ RSpec.describe Imports::VersionLineEvidence do
   end
 
   it "counts the lettered products, those with a line for every letter, and of both those the shop has" do
-    expect(described_class.new.counts).to eq(described_class::Counts.new(lettered: 9, explained: 5, in_shop: 2, in_shop_explained: 1, translate: 0, in_shop_translate: 0))
+    expect(described_class.new.counts).to eq(described_class::Counts.new(lettered: 9, explained: 5, in_shop: 2, in_shop_explained: 1, translate: 0))
   end
 
   # The one thing that costs: the products a model is asked about again (#117, the plan's part 3).
@@ -49,22 +49,28 @@ RSpec.describe Imports::VersionLineEvidence do
     described = PreparedProduct.joins(supplier_product: :variants).where("products.description LIKE 'A: Girl%'").distinct.sole
     copy = { "heading" => "Pair", "paragraph" => "A pair.", "features" => [] }
     PreparedProduct.find_each { |row| row.update!(copy: copy, character: "Tokomaki & Sufolaki") unless row == described }
-    counts = -> { described_class.new.counts.then { |found| [ found.translate, found.in_shop_translate ] } }
+    counts = -> { described_class.new.counts.translate }
 
     # "Girl", four times a person's; every other line is a name, and of the one that moved nothing is sent.
-    expect(counts.call).to eq([ 2, 0 ])
+    expect(counts.call).to eq(2)
     described.update!(copy: copy)
-    expect(counts.call).to eq([ 3, 0 ])
+    expect(counts.call).to eq(3)
 
-    in_shop(described, 7103)
-    expect(counts.call).to eq([ 3, 1 ])
+    # The shop's product gets no line, and is asked about none.
+    shop = in_shop(described, 7103)
+    expect(counts.call).to eq(2)
+    shop.destroy!
+    expect(counts.call).to eq(3)
     { "A" => "Girl in the red kimono", "B" => "Boy with the wooden sword" }.each do |label, text|
       row = described.version_lines.create!(label: label, text: text, source: "description")
       row.update!(translations: %w[de fr].index_with { |language| { "text" => "#{language} #{label}", "of" => text } })
     end
-    expect(counts.call).to eq([ 2, 0 ])
+    expect(counts.call).to eq(2)
     described.version_lines.first.update!(translations: { "de" => { "text" => "Mädchen", "of" => "Girl in the red kimono" } })
-    expect(counts.call).to eq([ 3, 1 ])
+    expect(counts.call).to eq(3)
+    # A person's empty line in a language is theirs.
+    described.version_lines.first.update!(locked_fields: %w[translation_fr])
+    expect(counts.call).to eq(2)
   end
 
   it "reads only: no row is written, no step is recorded, no job is queued and nothing is sent" do
@@ -94,7 +100,7 @@ RSpec.describe Imports::VersionLineEvidence do
         Prepared products with a lettered variant: 9 (in the shop: 2).
           a line for every letter: 5 (in the shop: 1)
           a letter without a line: 4 (in the shop: 1)
-          a line to translate with the description, one question to a model each: 0 (in the shop: 0)
+          a line to translate with the description, one question to a model each: 0 (only products the shop does not have)
       TEXT
     ensure
       $stdout = original

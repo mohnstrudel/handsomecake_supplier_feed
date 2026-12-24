@@ -61,6 +61,10 @@ class PreparedVersionLine < ApplicationRecord
     entry["text"] if entry && text.present? && entry["of"] == text
   end
 
+  # Whether the line has no words in that language, a person's word aside: a
+  # person's text of an earlier English line, or their empty one, is theirs.
+  def needs_translation?(language) = translation(language).nil? && !locked?(self.class.field_of(language))
+
   # A person's text in that language that is of another English line than
   # there is now: kept, noted and not sent.
   def translation_outdated?(language)

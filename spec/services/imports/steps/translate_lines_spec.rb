@@ -38,6 +38,17 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
   def due(prepared) = Imports::Pipeline.new(PreparedProduct.find(prepared.id), ai_blocker: nil).due_step
   def input(prepared) = described_class.new(Imports::Context.new(prepared: PreparedProduct.find(prepared.id), product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)).input
 
+  def plain_digest(prepared, locked: false) = Imports::Fingerprint.digest({ "copy" => prepared.reload.copy, "locked" => locked })
+  def broken(changes = { "with cape" => { "de" => "mit Umhang für 99 €" } }) = pipeline(->(body) { openai_translation(body, words.deep_merge(changes)) })
+  def reasons(prepared) = prepared.reload.review_reasons.select { |entry| entry["code"] == "translation_incomplete" }
+  # The description as a run before the lines left it: the lines are what is asked about.
+  def without_lines(prepared)
+    record(prepared).update!(input_fingerprint: plain_digest(prepared), result: { "details" => { "translated" => %w[de fr] }, "review" => [], "exclusion" => [], "notes" => [] })
+    prepared.version_lines.each { |row| row.update!(translations: nil, field_origins: { "text" => "supplier" }) }
+    AiResult.where(purpose: "translation").delete_all
+    Imports::State.refresh!(prepared.reload)
+  end
+
   it "translates the lines with the description, in one call, and stores them with their lines" do
     prepared = run(worded)
 
@@ -49,7 +60,7 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
     row = prepared.version_lines.first
     expect(row.translations).to eq("de" => { "text" => "mit Umhang", "of" => "with cape" }, "fr" => { "text" => "avec cape", "of" => "with cape" })
     expect(%w[text translation_de translation_fr].map { |field| row.origin_of(field) }).to eq(%w[supplier model model])
-    expect(record(prepared).details).to eq("translated" => %w[de fr], "lines" => %w[A B])
+    expect(record(prepared).details).to eq("translated" => %w[de fr], "lines" => %w[A B], "description" => { "of" => plain_digest(prepared), "translated" => %w[de fr], "review" => [] })
     expect(prepared.translations).to eq(AiHelpers::SAMPLE_TRANSLATION)
     expect(prepared.state).to eq("ready")
     expect(due(prepared)).to be_nil
@@ -95,9 +106,7 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
     it "is a lettered product with a line that is words: one question, once" do
       prepared = run(worded)
       # As it was prepared before the lines were translated.
-      record(prepared).update!(input_fingerprint: Imports::Fingerprint.digest({ "copy" => prepared.copy, "locked" => false }), result: { "details" => { "translated" => %w[de fr] }, "review" => [], "exclusion" => [], "notes" => [] })
-      prepared.version_lines.each { |row| row.update!(translations: nil, field_origins: { "text" => "supplier" }) }
-      AiResult.where(purpose: "translation").delete_all
+      without_lines(prepared)
       expect(due(prepared)).to eq("translation")
 
       expect { expect(prepare(prepared.reload).ran).to eq(%w[translation]) }.to change { asked.size }.by(1)
@@ -158,7 +167,7 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
       expect(prepared.version_lines_for("fr").to_h["A"]).to eq("avec cape")
       expect(reason(prepared)).to include(
         "step" => "translation",
-        "detail" => "What A and B stand for has no usable German translation: the English words stand there. Write them under \"What the letters stand for\", or accept the finding."
+        "detail" => "What A (\"with cape\") and B (\"with broken mask\") stand for has no usable German translation: the English words stand there. Write them under \"What the letters stand for\", or accept the finding."
       )
       expect(prepared.state).to eq("review")
       expect(asked.size).to eq(1)
@@ -171,15 +180,71 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
       pipeline(->(body) { openai_translation(body, words.deep_merge("with cape" => { "de" => "mit Umhang für 99 €" })) })
       prepared = run(worded)
 
-      decisions(prepared).correct_version_lines({}, "de" => { "A" => "mit Umhang" })
-      prepare(prepared.reload)
-      expect(reason(prepared)["detail"]).to include("German")
-      decisions(prepared).correct_version_lines({}, "de" => { "B" => "mit zerbrochener Maske" })
+      said = reason(prepared)["detail"]
+      decisions(prepared).correct_version_lines({}, { "de" => { "A" => "mit Umhang" } })
+      # The same finding, in the same words, until the last one is there.
+      expect(reason(prepared)["detail"]).to eq(said)
+      decisions(prepared).correct_version_lines({}, { "de" => { "B" => "mit zerbrochener Maske" } })
 
+      # At once, with no run in between.
+      expect(reason(prepared)).to be_nil
       expect { prepare(prepared.reload) }.not_to change { asked.size }
       expect(reason(prepared)).to be_nil
       expect(prepared.reload).to have_attributes(state: "ready")
       expect(prepared.version_lines_for("de")).to eq([ [ "A", "mit Umhang" ], [ "B", "mit zerbrochener Maske" ] ])
+    end
+
+    # An accepted finding is about the words it quotes (review of 2026-12-24, N4).
+    it "asks a person again where the words are others than the ones they accepted" do
+      broken
+      product = worded
+      prepared = run(product)
+      decisions(prepared).finish_review
+      expect(prepared.reload.state).to eq("ready")
+
+      product.variants.find_by!(variant_key: "v0").update!(options: { "Version" => "A: with wings" })
+      broken("with wings" => { "de" => "mit Flügeln für 99 €", "fr" => "avec ailes" })
+      prepare(prepared.reload)
+
+      expect(reasons(prepared).sole["detail"]).to include("A (\"with wings\")")
+      expect(prepared.reload.state).to eq("review")
+    end
+
+    it "keeps an accepted language apart from another that fails later" do
+      broken
+      prepared = run(worded)
+      decisions(prepared).finish_review
+      broken("with cape" => { "de" => "mit Umhang für 99 €", "fr" => "avec cape 99 €" })
+      AiResult.where(purpose: "translation").delete_all
+      prepared.version_lines.each { |row| row.update!(translations: nil) }
+      prepare(prepared.reload, force: %w[translation])
+
+      open = reasons(prepared).reject { |entry| entry["acknowledged"] }
+      expect(open.sole["detail"]).to include("no usable French translation")
+    end
+
+    # Review of 2026-12-24, N3.
+    it "keeps the translation there is of the same English line, and asks for the others alone" do
+      product = worded
+      prepared = run(product)
+      product.variants.find_by!(variant_key: "v0").update!(options: { "Version" => "A: with wings" })
+      broken("with wings" => { "de" => "mit Flügeln für 99 €", "fr" => "avec ailes" })
+      prepare(prepared.reload)
+
+      expect(prepared.reload.version_lines_for("de")).to eq([ [ "A", "with wings" ], [ "B", "mit zerbrochener Maske" ] ])
+      expect(prepared.version_lines_for("fr").to_h["A"]).to eq("avec ailes")
+      expect(reasons(prepared).sole["detail"]).to start_with("What A (\"with wings\") stands for has no usable German translation")
+
+      # Asked again for the same lines: what is there stays, and nothing is reported.
+      pipeline
+      words["with wings"] = { "de" => "mit Flügeln", "fr" => "avec ailes" }
+      AiResult.where(purpose: "translation").delete_all
+      prepare(prepared, force: %w[translation])
+      broken("with wings" => { "de" => "9 €" })
+      AiResult.where(purpose: "translation").delete_all
+      prepare(prepared.reload, force: %w[translation])
+      expect(prepared.reload.version_lines_for("de").to_h["A"]).to eq("mit Flügeln")
+      expect(reasons(prepared)).to be_empty
     end
 
     it "asks for the description without the lines where the answer with them is refused: the lines cost it nothing" do
@@ -189,15 +254,15 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
       expect(asked.map { |body| translation_lines(body).size }).to eq([ 2, 0 ])
       expect(prepared.translations).to eq(AiHelpers::SAMPLE_TRANSLATION)
       expect(prepared.version_lines_for("de").to_h["A"]).to eq("with cape")
-      expect(reason(prepared)["detail"]).to start_with("What A and B stand for has no usable German and French translation")
-      expect(prepared.review_reasons.map { |entry| entry["code"] }).to eq(%w[translation_incomplete])
+      expect(reasons(prepared).map { |entry| entry["detail"][/\AWhat A .* no usable (\w+) translation/, 1] }).to eq(%w[German French])
+      expect(prepared.review_reasons.map { |entry| entry["code"] }.uniq).to eq(%w[translation_incomplete])
     end
 
     it "does the same where the answer with them lacks a part of the description, and keeps its lines" do
       pipeline(lambda do |body|
         next openai_translation(body) if translation_lines(body).empty?
 
-        answer = AiHelpers::SAMPLE_TRANSLATION.to_h { |language, text| [ language, text.merge("features" => [], "lines" => translation_lines(body).map { |line| words.dig(line, language) }) ] }
+        answer = AiHelpers::SAMPLE_TRANSLATION.to_h { |language, text| [ language, text.merge("features" => [], "lines" => translation_labels(body).map { |label, line| { "label" => label, "text" => words.dig(line, language) } }) ] }
         openai_http(openai_answer(answer))
       end)
       prepared = run(worded)
@@ -229,7 +294,7 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
   describe "a person's words" do
     it "are kept in the language they are for, locked alone; the other language goes on" do
       prepared = run(worded)
-      decisions(prepared).correct_version_lines({}, "de" => { "A" => "mit rotem Umhang" })
+      decisions(prepared).correct_version_lines({}, { "de" => { "A" => "mit rotem Umhang" } })
       words["with cape"]["fr"] = "avec une cape"
       AiResult.where(purpose: "translation").delete_all
       prepare(prepared.reload, force: %w[translation])
@@ -248,7 +313,7 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
 
       expect(prepared.reload.translations).to eq(mine)
       expect(prepared.version_lines_for("de").to_h["A"]).to eq("mit Umhang")
-      expect(record(prepared).details).to eq("locked" => true, "lines" => %w[A B])
+      expect(record(prepared).details).to eq("locked" => true, "lines" => %w[A B], "description" => { "of" => plain_digest(prepared, locked: true), "locked" => true, "review" => [] })
       expect(prepared.review_reasons).to be_empty
     end
 
@@ -262,7 +327,7 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
 
     it "for an English line are translated too, and one in another language stays with the English line it is of" do
       prepared = run(worded)
-      decisions(prepared).correct_version_lines({}, "de" => { "A" => "mit rotem Umhang" })
+      decisions(prepared).correct_version_lines({}, { "de" => { "A" => "mit rotem Umhang" } })
       words["with a red cape and hood"] = { "de" => "mit rotem Umhang und Kapuze", "fr" => "avec cape rouge et capuche" }
       decisions(prepared).correct_version_lines("A" => "with a red cape and hood")
       prepare(prepared.reload)
@@ -275,7 +340,7 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
       )
       expect(prepared.review_reasons).to be_empty
 
-      decisions(prepared).correct_version_lines({}, "de" => { "A" => "mit rotem Umhang" })
+      decisions(prepared).correct_version_lines({}, { "de" => { "A" => "mit rotem Umhang" } })
       prepare(prepared.reload)
       expect(prepared.reload.version_lines_for("de").to_h["A"]).to eq("mit rotem Umhang")
       expect(prepared.notes.map { |entry| entry["code"] }).not_to include("version_lines_outdated")
@@ -283,12 +348,152 @@ RSpec.describe Imports::Steps::TranslateDescription, "with the lines of the vers
 
     it "go with the lock, and the model's come back from the cache" do
       prepared = run(worded)
-      decisions(prepared).correct_version_lines({}, "de" => { "A" => "mit rotem Umhang" })
+      decisions(prepared).correct_version_lines({}, { "de" => { "A" => "mit rotem Umhang" } })
       decisions(prepared).unlock_version_line("A", language: "de")
 
       expect(prepared.reload.version_lines_for("de").to_h["A"]).to eq("with cape")
       expect { prepare(prepared) }.not_to change { asked.size }
       expect(prepared.reload.version_lines_for("de").to_h["A"]).to eq("mit Umhang")
+    end
+  end
+
+  # The description is settled by its own words: a line costs it nothing.
+  describe "a description that is translated already" do
+    it "stays as it is when its lines are asked about, and is not asked about a second time" do
+      prepared = run(worded)
+      without_lines(prepared)
+      kept = prepared.translations
+      pipeline(->(_body) { openai_http(openai_refusal) })
+      prepare(prepared)
+
+      expect(asked.size).to eq(2)
+      expect(prepared.reload.translations).to eq(kept)
+      expect(reasons(prepared).size).to eq(2)
+      expect(prepared.review_reasons.map { |entry| entry["code"] }.uniq).to eq(%w[translation_incomplete])
+      expect(record(prepared).details).to include("translated" => %w[de fr], "lines" => %w[A B])
+    end
+
+    it "keeps its own finding, in the words a person may have accepted" do
+      incomplete = AiHelpers::SAMPLE_TRANSLATION.deep_merge("fr" => { "features" => [] })
+      pipeline(lambda do |body|
+        asked_for = translation_labels(body)
+        openai_http(openai_answer(incomplete.to_h { |language, text| [ language, asked_for.any? ? text.merge("lines" => asked_for.map { |label, line| { "label" => label, "text" => words.dig(line, language) } }) : text ] }))
+      end)
+      product = worded
+      prepared = run(product)
+      expect(reasons(prepared).map { |entry| entry["detail"] }).to eq([ "Incomplete: fr." ])
+      decisions(prepared).finish_review
+
+      product.variants.find_by!(variant_key: "v0").update!(options: { "Version" => "A: with wings" })
+      words["with wings"] = { "de" => "mit Flügeln", "fr" => "avec ailes" }
+      prepare(prepared.reload)
+      expect(prepared.reload.version_lines_for("de").to_h["A"]).to eq("mit Flügeln")
+      expect(prepared.translations.keys).to eq(%w[de])
+      expect(reasons(prepared).map { |entry| entry.values_at("detail", "acknowledged").first }).to eq([ "Incomplete: fr." ])
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "is translated again where its own words are others" do
+      prepared = run(worded)
+      prepared.prepare("model", copy: prepared.copy.merge("paragraph" => "Another paragraph."))
+      prepared.save!
+
+      expect { prepare(prepared.reload) }.to change { asked.size }.by(1)
+      expect(record(prepared).details["description"]["of"]).to eq(plain_digest(prepared))
+    end
+
+    it "is translated again when a person asks for the step" do
+      prepared = run(worded)
+      AiResult.where(purpose: "translation").delete_all
+      pipeline(->(body) { openai_http(openai_answer(JSON.parse(openai_translation(body, words)[:body]).then { AiHelpers::SAMPLE_TRANSLATION.to_h { |language, text| [ language, text.merge("heading" => "Neu", "lines" => translation_labels(body).map { |label, line| { "label" => label, "text" => words.dig(line, language) } }) ] } })) })
+      prepare(prepared, force: %w[translation])
+
+      expect(prepared.reload.translations.dig("de", "heading")).to eq("Neu")
+    end
+
+    # Review of 2026-12-24, N5: also with model work off.
+    it "waits for its lines while no model is asked, until a person wrote every open one" do
+      prepared = run(worded)
+      without_lines(prepared)
+      prepare(prepared, model: false)
+      expect(prepared.reload.state).to eq("waiting")
+
+      decisions(prepared).correct_version_lines({}, { "de" => { "A" => "mit Umhang", "B" => "mit Maske" }, "fr" => { "A" => "avec cape" } })
+      prepare(prepared.reload, model: false)
+      expect(prepared.reload.state).to eq("waiting")
+      decisions(prepared).correct_version_lines({}, { "fr" => { "B" => "avec masque" } })
+      prepare(prepared.reload, model: false)
+
+      expect(prepared.reload).to have_attributes(state: "ready", review_reasons: [])
+      expect(record(prepared)).to have_attributes(status: "succeeded")
+      expect(asked.size).to eq(1)
+    end
+
+    it "needs no model with a person's description either, once every line is written" do
+      prepared = run(worded)
+      decisions(prepared).correct("translations" => prepared.translations.deep_merge("de" => { "paragraph" => "Von Hand." }))
+      prepare(prepared.reload, model: false)
+
+      expect(prepared.reload.state).to eq("ready")
+      expect(asked.size).to eq(1)
+    end
+  end
+
+  # Before the shop's own part (#117, the plan's part 4) no line reaches a
+  # product the shop has (review of 2026-12-24, S2).
+  describe "a product of the shop" do
+    def in_shop(prepared) = prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7001", origin: "created", linked_by: "owner@example.com")
+
+    # Whether this step is: another may look at a product of the shop anew.
+    def due(prepared) = Imports::Pipeline.new(PreparedProduct.find(prepared.id), ai_blocker: nil).due?("translation")
+
+    it "is asked about its description alone, whatever its lines are" do
+      prepared = run(worded)
+      without_lines(prepared)
+      in_shop(prepared)
+
+      expect(input(prepared)).to eq("copy" => prepared.copy, "locked" => false)
+      expect(due(prepared.reload)).to be(false)
+      prepared.prepare("model", copy: prepared.copy.merge("paragraph" => "Another paragraph."))
+      prepared.save!
+      prepare(prepared.reload)
+      expect(translation_lines(asked.last)).to be_empty
+    end
+
+    it "keeps the record it came into the shop with, also where a line is another since, and nothing waits with model work off" do
+      prepared = run(worded)
+      in_shop(prepared)
+      expect(due(prepared.reload)).to be(false)
+
+      decisions(prepared).correct_version_lines("A" => "with wings")
+      prepare(prepared.reload, model: false)
+      expect(prepared.reload.version_lines_for.to_h["A"]).to eq("with wings")
+      expect(prepared.state).to eq("ready")
+      expect(due(prepared)).to be(false)
+      expect(asked.size).to eq(1)
+    end
+
+    it "is due as before where its description is another, or its translation failed" do
+      prepared = run(worded)
+      in_shop(prepared)
+      record(prepared).update!(status: "failed")
+      expect(described_class.new(Imports::Context.new(prepared: PreparedProduct.find(prepared.id), product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)).alternate_fingerprints).to be_empty
+      record(prepared).update!(status: "succeeded")
+      prepared.update!(copy: prepared.copy.merge("paragraph" => "Another paragraph."))
+      expect(due(prepared.reload)).to be(true)
+    end
+
+    it "has no open finding about a line, and a line handed back asks nobody" do
+      broken
+      prepared = run(worded)
+      expect(prepared.state).to eq("review")
+      in_shop(prepared)
+      Imports::State.refresh!(prepared.reload)
+      expect(prepared.reload).to have_attributes(state: "ready", review_reasons: [])
+
+      decisions(prepared).correct_version_lines({}, { "de" => { "A" => "mit Umhang" } })
+      decisions(prepared).unlock_version_line("A", language: "de")
+      expect(due(prepared)).to be(false)
     end
   end
 

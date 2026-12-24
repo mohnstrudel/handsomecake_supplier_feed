@@ -7,19 +7,19 @@ module Imports
   # counts a product whose step has not run yet as the step would find it.
   #
   #   Imports::VersionLineEvidence.new.counts
-  #   # => Counts(lettered: 9, explained: 3, in_shop: 6, in_shop_explained: 1, translate: 2, in_shop_translate: 1)
+  #   # => Counts(lettered: 9, explained: 3, in_shop: 6, in_shop_explained: 1, translate: 2)
   #
   # It also counts the products whose description is asked for again in the
   # other languages because of these lines (Steps::TranslateDescription):
-  # one question to a model each.
+  # one question to a model each, only for products the shop does not have.
   class VersionLineEvidence
     # lettered: prepared products with a listing and an active variant that
     # holds a letter; explained: of them, those where every letter has a
     # line, the rule's or a person's; in_shop, in_shop_explained: the same
-    # two among the products the shop has. translate, in_shop_translate:
-    # those with a description and a line that is words and no name and
+    # two among the products the shop has. translate: those the shop does
+    # not have, with a description and a line that is words and no name and
     # lacks a translation.
-    Counts = Data.define(:lettered, :explained, :in_shop, :in_shop_explained, :translate, :in_shop_translate)
+    Counts = Data.define(:lettered, :explained, :in_shop, :in_shop_explained, :translate)
     # As the migration finds them (RecordVersionLinesBefore::LETTERED): the
     # rule itself decides, this only narrows what is loaded.
     LETTERED = "^(.*[^[:space:]][[:space:]]+)?[A-Z]$".freeze
@@ -33,7 +33,7 @@ module Imports
       in_shop = found.select(&:first)
       Counts.new(
         lettered: found.size, explained: found.count(&:second), in_shop: in_shop.size, in_shop_explained: in_shop.count(&:second),
-        translate: found.count(&:last), in_shop_translate: in_shop.count(&:last)
+        translate: found.count(&:last)
       )
     end
 
@@ -47,16 +47,16 @@ module Imports
     # The lines as the step would write them, with what the rows hold of
     # their translations; a person's stand for the rule's.
     def translate?(prepared, rule, values)
-      return false if prepared.copy.blank?
+      return false if prepared.copy.blank? || prepared.shop_product
 
       rows = prepared.version_lines.index_by(&:label)
       lines = rule.lines.reject { |line| rows[line.label]&.locked?("text") }.map do |line|
-        PreparedVersionLine.new(label: line.label, text: line.text, source: line.source, details: line.details, translations: rows[line.label]&.translations)
+        PreparedVersionLine.new(label: line.label, text: line.text, source: line.source, details: line.details, translations: rows[line.label]&.translations, locked_fields: rows[line.label]&.locked_fields || [])
       end
       lines += rows.values.select { |row| row.locked?("text") }
       by_label = lines.index_by(&:label)
       VersionLines.translatable(lines, prepared.active_variants.to_a, LineNames.for(prepared, values: values)).any? do |label, _text|
-        PreparedVersionLine::LANGUAGES.keys.any? { |language| by_label[label].translation(language).nil? }
+        PreparedVersionLine::LANGUAGES.keys.any? { |language| by_label[label].needs_translation?(language) }
       end
     end
 
