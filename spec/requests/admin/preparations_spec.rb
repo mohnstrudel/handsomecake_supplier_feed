@@ -77,7 +77,7 @@ RSpec.describe "Admin prepared product", type: :request do
       expect(prepared.variants.sole.price_eur).to be_present
       expect(openai_requests).to be_empty
       get tab(product)
-      expect(page_text).to include("No model is asked at the moment: model work is switched off (IMPORT_AI_ENABLED)", "609.00 USD at the supplier")
+      expect(page_text).to include("No AI at the moment: the AI is switched off in the settings (IMPORT_AI_ENABLED)", "609.00 USD at the supplier")
     end
 
     it "does not prepare twice" do
@@ -117,7 +117,7 @@ RSpec.describe "Admin prepared product", type: :request do
       expect(page.at_css("textarea[name='prepared[copy][paragraph]']").text.strip).to start_with("word word")
       expect(page.at_css("input[name='prepared[translations][de][heading]']")["value"]).to eq("Messmer der Pfähler")
       expect(page.at_css("input[name='variant[sku]']")["value"]).to eq(prepared.variants.first.sku)
-      expect(page_text).to include("model_concerns", "The base looks unfinished.", "A doubt: \"Finish review\" accepts it.", "Finish review", "2 of 2 approved")
+      expect(page_text).to include("model_concerns", "The base looks unfinished.", "If nothing is wrong, press \"Finish review\".", "Finish review", "2 of 2 approved")
       expect(page_text).to include("eligibility", "translation", "succeeded")
     end
 
@@ -250,7 +250,7 @@ RSpec.describe "Admin prepared product", type: :request do
 
             with_env(drafts) { get tab(product) }
 
-            expect(turn).to end_with("#{waited} Something else is open too: Its dry run found something in the way: stock_undecided.")
+            expect(turn).to end_with("#{waited} Something else is open too: Something is in the way: Starting stock not known. Look under \"Shop\".")
           end
         end
 
@@ -277,7 +277,7 @@ RSpec.describe "Admin prepared product", type: :request do
         expect { patch standing_admin_product_preparation_path(product), params: { standing: "side" } }.not_to have_enqueued_job
 
         expect(response).to redirect_to(admin_product_preparation_path(product, anchor: "field-franchise"))
-        expect(flash[:notice]).to eq("This product now counts as a side product, whatever its franchise is. A dry run you made before must be made again before you push.")
+        expect(flash[:notice]).to eq("This product now counts as a side product, whatever its franchise is. If you want to push it, read the shop again first.")
         expect(prepared.reload).to have_attributes(standing: "side", run_requested_at: nil)
         expect(prepared.decisions.order(:id).last).to have_attributes(action: "set_standing", decided_by: admin.email, details: { "standing" => "side", "was" => "as its franchise" })
 
@@ -291,7 +291,7 @@ RSpec.describe "Admin prepared product", type: :request do
         Imports::Decisions.new(prepared, by: admin.email).set_standing("side")
 
         patch standing_admin_product_preparation_path(product), params: { standing: "" }
-        expect(flash[:notice]).to eq("This product follows its franchise again: it counts as a main product. A dry run you made before must be made again before you push.")
+        expect(flash[:notice]).to eq("This product follows its franchise again: it counts as a main product. If you want to push it, read the shop again first.")
         expect(prepared.reload.standing).to be_nil
 
         patch standing_admin_product_preparation_path(product)
@@ -456,8 +456,8 @@ RSpec.describe "Admin prepared product", type: :request do
         expect(page.at_css("label[for='variant-#{big.id}-shipping']").text).to eq("Shipping EUR")
         expect(shipping_field(small)).to be_nil
         expect(page_text).to include(
-          "shipping_cost_required", "Enter the shipping cost of the variant below, next to its price.",
-          "manual_price_required", "Set the price of the variant below.",
+          "shipping_cost_required", "Enter \"Shipping EUR\" of the variant under \"Variants & pricing\".",
+          "manual_price_required", "Enter \"Price EUR\" of the variant under \"Variants & pricing\".",
           "The supplier's page states for shipping to each region, in its words (not converted, not counted): United States: $40/40-65USD EU · 1/4: $50/50-75USD"
         )
         expect(page_text.scan("The supplier's page states for shipping").size).to eq(1)
@@ -497,7 +497,7 @@ RSpec.describe "Admin prepared product", type: :request do
 
         patch variant_admin_product_preparation_path(product, small), params: { variant: { manual_shipping_cost_eur: "400" } }
         follow_redirect!
-        expect(alert_text).to eq("Deluxe / 1:6: 609.0 USD at the supplier, and for that the price rules name the shipping. A person enters the shipping cost only from 1000 USD on.")
+        expect(alert_text).to eq("Deluxe / 1:6: 609.0 USD at the supplier. The app works out the shipping for this price by itself. You enter it only from 1000 USD on.")
 
         expect([ big.reload.locked_fields, small.reload.locked_fields ]).to eq([ [], [] ])
         expect(prepared.decisions.where(action: "correct_variant")).to be_empty
@@ -526,7 +526,7 @@ RSpec.describe "Admin prepared product", type: :request do
 
         expect { patch unlock_admin_product_preparation_path(product, field: "manual_shipping_cost_eur", variant_id: big.id) }.to have_enqueued_job(ProductPreparationJob)
         follow_redirect!
-        expect(notice_text).to eq("Shipping cost handed back: from the next run on it no longer counts.")
+        expect(notice_text).to eq("The shipping cost you entered no longer counts, from the next preparation on.")
 
         run_queued
         expect(big.reload).to have_attributes(manual_shipping_cost_eur: nil, cost_per_item_eur: nil, locked_fields: %w[price_eur])
@@ -661,7 +661,7 @@ RSpec.describe "Admin prepared product", type: :request do
 
         post references_admin_product_preparation_path(product)
         follow_redirect!
-        expect(alert_text).to eq("Shopify is not configured: the shop's entries cannot be read. See docs/SHOPIFY.md.")
+        expect(alert_text).to eq("The app is not connected to the shop yet (docs/SHOPIFY.md), so it cannot read the shop's entries.")
         expect(enqueued_jobs).to be_empty
 
         with_env(configured) do
@@ -715,8 +715,8 @@ RSpec.describe "Admin prepared product", type: :request do
       patch review_admin_product_preparation_path(product)
       follow_redirect!
 
-      expect(alert_text).to eq("Still open: franchise unconfirmed. These go away when their cause is settled.")
-      expect(page_text).to include("Accepted by #{admin.email}", "Confirm the franchise under Franchises, or choose another one below.")
+      expect(alert_text).to eq("Still open: Franchise not confirmed. These cannot be accepted. See \"What was found\" for what to do.")
+      expect(page_text).to include("Accepted by #{admin.email}", "Confirm it on the page \"Franchises\", or choose another one in the field \"Franchise\".")
       expect(prepared.reload.state).to eq("review")
 
       prepared.franchise.update!(status: "confirmed")
@@ -748,7 +748,7 @@ RSpec.describe "Admin prepared product", type: :request do
           follow_redirect!
         end
 
-        expect(notice_text).to eq("Review finished. The shop is being read for a dry run: nothing is written.")
+        expect(notice_text).to eq("Review finished. The app now reads the shop. This is a dry run: nothing is written.")
         expect(prepared.reload.state).to eq("ready")
         expect(prepared.shop_push_requests.sole).to have_attributes(dry_run: true, activate: false, maintain: false, requested_by: admin.email, started_at: nil)
         expect(a_request(:any, /myshopify/)).not_to have_been_made
@@ -776,7 +776,7 @@ RSpec.describe "Admin prepared product", type: :request do
           expect { patch hold_admin_product_preparation_path(product), params: { state: "pause" } }.not_to have_enqueued_job(ShopPreviewJob)
           expect { patch hold_admin_product_preparation_path(product), params: { state: "release" } }.to have_enqueued_job(ShopPreviewJob).exactly(:once)
           follow_redirect!
-          expect(notice_text).to eq("Released. The shop is being read for a dry run: nothing is written.")
+          expect(notice_text).to eq("Released. The app now reads the shop. This is a dry run: nothing is written.")
           expect { patch hold_admin_product_preparation_path(product), params: { state: "exclude" } }.not_to have_enqueued_job(ShopPreviewJob)
         end
       end
@@ -882,7 +882,7 @@ RSpec.describe "Admin prepared product", type: :request do
       expect(shown - approved.product_image.attributes.values_at("thumbnail_url", "source_url", "original_url").compact).to be_empty
       expect(response.body).not_to include("src=\"#{undecided.product_image.original_url}\"")
       expect(page.css("#images a").map { |link| link["href"] }).to eq([ undecided.product_image.original_url ])
-      expect(page_text).to include("1 of 2 approved", "censored genitals – Hard to say.", "Decide about the images below")
+      expect(page_text).to include("1 of 2 approved", "censored genitals – Hard to say.", "1 of 2 images needs your decision.")
       expect(page.css("#images form").map { |form| form["action"][/decision=(\w+)/, 1] }).to eq(%w[exclude approve exclude])
 
       patch image_admin_product_preparation_path(product, undecided, decision: "approve")
@@ -904,7 +904,7 @@ RSpec.describe "Admin prepared product", type: :request do
 
       patch image_admin_product_preparation_path(product, image, decision: "approve")
       follow_redirect!
-      expect(alert_text).to eq("This image may show a minor in a sexualised way; it can only be left out.")
+      expect(alert_text).to eq("This image may show a minor in a sexualised way. It can only be left out.")
       expect(image.reload.status).to eq("manual_review")
       expect(prepared.reload.state).to eq("review")
 
@@ -924,7 +924,7 @@ RSpec.describe "Admin prepared product", type: :request do
 
       patch image_admin_product_preparation_path(product, excluded, decision: "approve")
       follow_redirect!
-      expect(alert_text).to eq("The content review excluded this image; it cannot be approved.")
+      expect(alert_text).to eq("The image check excluded this image, so it cannot be approved.")
       expect(excluded.reload.status).to eq("excluded")
 
       patch image_admin_product_preparation_path(product, excluded, decision: "bless")
@@ -939,8 +939,8 @@ RSpec.describe "Admin prepared product", type: :request do
       get tab(product)
 
       expect(page_text).to include(
-        "few_images_left (image_review) The content review excluded 1 of 2 images; 1 is approved. " \
-        "Look at the images, then accept the finding or exclude the product. A doubt: \"Finish review\" accepts it.",
+        "The image check left out 1 of 2 images. 1 can be used. Look at the \"Gallery\". If the images that are left are enough, press \"Finish review\".",
+        "few_images_left (image_review) The content review excluded 1 of 2 images; 1 is approved. Look at the images, then accept the finding or exclude the product.",
         "1 of 2 approved",
         "If the review excluded an image and fewer than half of the images, or only one, are approved, the product waits for \"Finish review\"; " \
         "leaving out another one makes it wait again."

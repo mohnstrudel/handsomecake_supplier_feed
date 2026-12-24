@@ -71,7 +71,7 @@ RSpec.describe Imports::Decisions, "version lines" do
   it "refuses a label no active variant holds" do
     variants[2].update!(status: "withdrawn")
 
-    expect { decisions.correct_version_lines("B" => "Sufolaki") }.to raise_error(Imports::Error, "No variant of the product holds \"B\": there is no line to write.")
+    expect { decisions.correct_version_lines("B" => "Sufolaki") }.to raise_error(Imports::Error, "No variant of the product holds \"B\", so there is no line to write.")
     variants[1].update!(status: "withdrawn")
     expect { decisions.correct_version_lines("Exclusive" => "Extra bust") }.to raise_error(Imports::Error, /No variant of the product holds "Exclusive"/)
     expect { decisions.correct_version_lines({}, "de" => { "Exclusive" => "Extra-Büste" }) }.to raise_error(Imports::Error, /No variant of the product holds "Exclusive"/)
@@ -166,7 +166,7 @@ RSpec.describe Imports::Decisions, "version lines" do
     it "refuses one that is too long, of no English line, or in no language of the shop, and saves nothing of the form" do
       {
         { "de" => { "A" => "T" * 81 } } => "Line A (German): at most 80 characters (it has 81).",
-        { "fr" => { "B" => "Sufolaki" } } => "Line B (French): there is no English line it could be the translation of. Write that first.",
+        { "fr" => { "B" => "Sufolaki" } } => "Line B (French): there is no English line yet. Write that first.",
         { "it" => { "A" => "Il Tokomaki" } } => "Unknown language."
       }.each do |translations, message|
         expect { decisions.correct_version_lines({ "Combo" => "Both of them" }, translations) }.to raise_error(Imports::Error, message)
@@ -179,7 +179,7 @@ RSpec.describe Imports::Decisions, "version lines" do
     # The race: the line changed between the reading of the form and the lock.
     it "refuses one written for another English line than there is, and saves nothing" do
       expect { decisions.correct_version_lines({ "Combo" => "Both of them" }, { "de" => { "A" => "Der Alte" } }, { "A" => "The elder" }) }
-        .to raise_error(Imports::Error, "Line A: the English line changed meanwhile. Load the page again and check the German one.")
+        .to raise_error(Imports::Error, "Line A: the English line changed in the meantime. Load the page again and check the German line.")
       expect(rows).to eq("A" => [ "Tokomaki", "supplier", false ])
 
       expect(decisions.correct_version_lines({ "A" => "The elder" }, { "de" => { "A" => "Der Alte" } }, { "A" => "The elder" })).to be(true)

@@ -86,6 +86,8 @@ RSpec.describe Imports::Automation::DraftCheck do
       dry_run(prepared, at: now - 2.minutes)
       make.call(prepared)
       expect(refusal(prepared)).to eq(code), "#{code}: #{refusal(prepared).inspect}"
+      # What a person reads names no code (#118); a setting is named as the settings page names it.
+      expect(detail(prepared)).to end_with(".").and(satisfy { |text| !text.match?(/\b[a-z]+_[a-z_]+\b|\bdigest\b|\bthe plan\b/) }), "#{code}: #{detail(prepared)}"
     end
   end
 
@@ -510,11 +512,11 @@ RSpec.describe Imports::Automation::DraftCheck do
           expect(check.candidates.pluck(:id)).to eq([])
 
           expect(refusal(prepared)).to eq("side_waited_out")
-          expect(detail(prepared)).to eq("#{sentence('30 November')} Something else is open too: Its dry run found something in the way: stock_undecided.")
+          expect(detail(prepared)).to eq("#{sentence('30 November')} Something else is open too: Something is in the way: Starting stock not known. Look under \"Shop\".")
           expect(verdicts).to eq(prepared.id => "side_waited_out")
           expect(check.summary).to eq("would_create" => 0, "waiting" => { "side_waited_out" => 1 }, "first" => [])
           expect(check.ids_with("side_waited_out")).to eq([ prepared.id ])
-          expect(check.turn(prepared.reload).detail).to end_with("Something else is open too: Its dry run found something in the way: stock_undecided.")
+          expect(check.turn(prepared.reload).detail).to end_with("Something else is open too: Something is in the way: Starting stock not known. Look under \"Shop\".")
         end
 
         it "names every other reason the same way, and comes after the candidates in the list" do
@@ -529,8 +531,8 @@ RSpec.describe Imports::Automation::DraftCheck do
           busy.update_columns(run_requested_at: now - 1.minute)
           of_main = candidate(main, 4)
 
-          expect(detail(lacking)).to end_with("Something else is open too: Its dry run notes translation_missing: a person looks first.")
-          expect(detail(busy)).to end_with("Something else is open too: A person is at the product.")
+          expect(detail(lacking)).to end_with("Something else is open too: The draft would not be complete: Translation missing. Look at it and push it yourself.")
+          expect(detail(busy)).to end_with("Something else is open too: Somebody is working on this product. The scheduled run waits until they are done.")
           # The candidates in the run's order, then the product that is none any more.
           expect(verdicts.to_a).to eq([ [ lacking.id, "side_waited_out" ], [ busy.id, "side_waited_out" ], [ of_main.id, nil ], [ closed.id, "side_waited_out" ] ])
         end

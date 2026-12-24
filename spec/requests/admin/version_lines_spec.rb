@@ -293,7 +293,7 @@ RSpec.describe "Admin version lines", type: :request do
 
       expect { patch unlock_version_line_admin_product_preparation_path(product, label: "A") }.to have_enqueued_job(ProductPreparationJob)
       follow_redirect!
-      expect(notice_text).to eq("Line A is prepared automatically again.")
+      expect(notice_text).to eq("Line A is written by the app again.")
       run_queued
 
       expect(lines(prepared)["A"]).to eq([ "Tokomaki", false ])
@@ -376,7 +376,7 @@ RSpec.describe "Admin version lines", type: :request do
 
       expect { patch unlock_version_line_admin_product_preparation_path(product, label: "A", language: "de") }.to have_enqueued_job(ProductPreparationJob)
       follow_redirect!
-      expect(notice_text).to eq("Line A (German) is prepared automatically again.")
+      expect(notice_text).to eq("Line A (German) is written by the app again.")
       run_queued
       expect(in_german["A"]).to eq("mit Umhang")
 
@@ -443,8 +443,8 @@ RSpec.describe "Admin version lines", type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(alert_text).to eq(
-        "Not saved: lines A (German) and A (French). The English line changed after the page was loaded. " \
-        "Your words are still in the field: check them against the English line there is now, then save again."
+        "Not saved: lines A (German) and A (French). The English line changed after you opened the page. " \
+        "Your words are still in the field. Compare them with the new English line, then save again."
       )
       expect(notice_text).to eq("Saved and locked: line B. The product is prepared again with the next save.")
       expect(german["value"]).to eq("mit rotem Umhang")

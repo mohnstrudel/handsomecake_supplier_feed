@@ -70,7 +70,7 @@ RSpec.describe "Admin description instructions", type: :request do
       "tick copy under \"Steps\" and click \"Run selected steps again\". The German and French translations are written again after it.",
       "A description a person corrected is locked and stays as it is, also when the step runs again",
       "a paid call to the model, and the translation after it is another; both count against the daily, monthly and per-product budgets",
-      "At the moment no model is asked: model work is switched off (IMPORT_AI_ENABLED)."
+      "At the moment no model is asked: the AI is switched off in the settings (IMPORT_AI_ENABLED)."
     )
     expect(page.at_css("#cost-so-far")).to be_nil
   end

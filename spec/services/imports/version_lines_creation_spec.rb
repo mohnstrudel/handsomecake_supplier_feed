@@ -177,7 +177,7 @@ RSpec.describe "Creating a product while its version lines are due" do
 
       expect(check.refusal(lettered.reload, preview)).to have_attributes(
         code: "preparation_due",
-        detail: "The step \"version_lines\" of its preparation is due: the run prepares it first, and creates no product without what the step writes."
+        detail: "It has to be prepared again first (what the letters stand for). The scheduled run does that by itself."
       )
       expect(check.write_refusal(lettered, preview).code).to eq("preparation_due")
       expect(check.summary).to include("would_create" => 0, "waiting" => { "preparation_due" => 1 })
@@ -196,7 +196,7 @@ RSpec.describe "Creating a product while its version lines are due" do
     end
 
     it "names the reason on the pages that count them, and asks it last but for a side product's turn" do
-      expect(described_class::LABELS.fetch("preparation_due")).to eq("its preparation is due")
+      expect(described_class::LABELS.fetch("preparation_due")).to eq("has to be prepared again")
       expect(described_class::CODES.last(2)).to eq(%w[preparation_due side_distance])
       expect(described_class.filters).to include("preparation_due")
       # Another reason comes first: the step's input is read only for a product nothing else holds back.

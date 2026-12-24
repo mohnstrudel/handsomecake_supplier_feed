@@ -36,7 +36,7 @@ RSpec.describe Admin::ProductHelper, type: :helper do
     it "names a step that failed, as an error, at the steps" do
       steps = model_steps.map { |candidate| candidate.name == "analysis" ? step("analysis", "failed") : candidate }
 
-      expect(card(prepared(state: "failed", reviews: [ entry("studio_missing") ]), steps: steps)).to have_attributes(line: "Step \u201canalysis\u201d failed.", tone: :error, path: "#steps")
+      expect(card(prepared(state: "failed", reviews: [ entry("studio_missing") ]), steps: steps)).to have_attributes(line: "Failed at the AI's look at the product.", tone: :error, path: "#steps")
     end
 
     it "names the main open reason with the number of the others, at the reason's section" do
@@ -53,7 +53,7 @@ RSpec.describe Admin::ProductHelper, type: :helper do
     it "says what a blocked step waits for, or that a run is pending" do
       steps = model_steps.map { |candidate| candidate.name == "copy" ? step("copy", "blocked", blocked_reason: "ai_disabled") : candidate }
 
-      expect(card(prepared(state: "waiting"), steps: steps)).to have_attributes(line: "Pending: model work is switched off (IMPORT_AI_ENABLED).", tone: :info, path: tab)
+      expect(card(prepared(state: "waiting"), steps: steps)).to have_attributes(line: "Pending: the AI is switched off in the settings (IMPORT_AI_ENABLED).", tone: :info, path: tab)
       expect(card(prepared(state: "waiting", run_requested_at: 1.minute.ago), steps: model_steps)).to have_attributes(line: "Pending: being prepared\u2026", tone: :info)
       expect(card(prepared(state: "waiting", notes: [ entry("image_order_kept") ]), steps: steps).path).to eq("#open-points")
     end
@@ -92,7 +92,7 @@ RSpec.describe Admin::ProductHelper, type: :helper do
     it "says Not run before an image was reviewed, and Pending while the review waits" do
       expect(helper.image_review_card(head(prepared, images: []))).to have_attributes(label: "Image review", line: "Not run.", tone: :neutral, path: "#images")
       waiting = helper.image_review_card(head(prepared, images: [], steps: [ step("image_review", "blocked", blocked_reason: "ai_budget") ]))
-      expect(waiting).to have_attributes(line: "Pending: the model budget is used up.", tone: :info)
+      expect(waiting).to have_attributes(line: "Pending: the AI budget is used up.", tone: :info)
       expect(helper.image_review_card(head)).to have_attributes(line: "Not run.")
     end
 
@@ -448,12 +448,12 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       expect(found.excluded.map(&:code)).to eq(%w[not_a_statue])
       expect(found.to_settle.map(&:code)).to eq(%w[studio_missing few_images_left])
       expect(found.findings.map(&:code)).to eq(%w[model_concerns])
-      expect(found.findings.first).to have_attributes(lines: [ "Base looks cropped", "Two figures" ], step: "analysis", action: "Read findings")
+      expect(found.findings.first).to have_attributes(lines: [ "Base looks cropped", "Two figures" ], steps: [ "analysis" ], action: "Read findings")
       expect(found.errors.map(&:name)).to eq(%w[copy])
       expect(found.accepted.map { |point| [ point.code, point.accepted_by ] }).to eq([ [ "franchise_uncertain", "anna@example.com" ] ])
       expect(found.notes.map(&:code)).to eq(%w[image_order_kept])
-      expect(found.to_settle.first).to have_attributes(words: "Studio missing", hint: "Enter the studio below.", action: "Enter studio")
-      expect(found.to_settle.last.hint).to eq("A doubt: \"Finish review\" accepts it.")
+      expect(found.to_settle.first).to have_attributes(words: "Studio missing", sayings: [ [ [ "The supplier names no studio." ], "Enter it in the field \"Studio / manufacturer\" and save." ] ], action: "Enter studio")
+      expect(found.to_settle.last.sayings.flatten.last).to include("press \"Finish review\"")
       expect(found).to be_open
       expect(helper.open_points(prepared, [ step("analysis") ])).not_to be_any
     end

@@ -50,7 +50,7 @@ RSpec.describe Imports::Decisions do
       decisions(prepared).record_purchase(variant, quantity: 3, purchased_on: Date.current, reference: "PO-1")
 
       expect(decisions(prepared).record_purchase(variant, quantity: 3, purchased_on: Date.current, reference: "PO-1")).to be(false)
-      expect { decisions(prepared).record_purchase(variant, quantity: 4, purchased_on: Date.current, reference: "PO-1") }.to raise_error(Imports::Error, /void that purchase first/)
+      expect { decisions(prepared).record_purchase(variant, quantity: 4, purchased_on: Date.current, reference: "PO-1") }.to raise_error(Imports::Error, /Void that purchase first/)
       expect(variant.purchases.count).to eq(1)
     end
 
@@ -71,7 +71,7 @@ RSpec.describe Imports::Decisions do
       }.each do |now, today|
         travel_to(now) do
           expect(decisions(prepared).record_purchase(variant, quantity: 1, purchased_on: today.iso8601, reference: "PO-#{today}")).to be(true)
-          expect { decisions(prepared).record_purchase(variant, quantity: 1, purchased_on: (today + 1).iso8601) }.to raise_error(Imports::Error, "A purchase is not dated in the future.")
+          expect { decisions(prepared).record_purchase(variant, quantity: 1, purchased_on: (today + 1).iso8601) }.to raise_error(Imports::Error, "The date of a purchase cannot be in the future.")
         end
       end
       expect(variant.purchases.order(:id).pluck(:purchased_on)).to eq([ Date.new(2026, 12, 11), Date.new(2027, 7, 11), Date.new(2026, 12, 10) ])
@@ -181,7 +181,7 @@ RSpec.describe Imports::Decisions do
 
     it "rests on the reading the person saw, of every variant, not older than 30 minutes" do
       shop_stated(variants.first, 2)
-      expect { decisions(prepared).take_over_stock({ variants.first.id => 1, variants.last.id => 0 }, seen: seen) }.to raise_error(Imports::Error, /was not read/)
+      expect { decisions(prepared).take_over_stock({ variants.first.id => 1, variants.last.id => 0 }, seen: seen) }.to raise_error(Imports::Error, /is not known yet/)
 
       shop_stated(variants.last, 1, at: 31.minutes.ago)
       expect { decisions(prepared).take_over_stock({ variants.first.id => 1, variants.last.id => 0 }, seen: seen) }.to raise_error(Imports::Error, /more than 30 minutes ago/)
@@ -189,7 +189,7 @@ RSpec.describe Imports::Decisions do
       shop_stated(variants.last, 1)
       looked = seen
       shop_stated(variants.first, 1, at: 1.second.from_now)
-      expect { decisions(prepared).take_over_stock({ variants.first.id => 1, variants.last.id => 0 }, seen: looked) }.to raise_error(Imports::Error, /after you looked/)
+      expect { decisions(prepared).take_over_stock({ variants.first.id => 1, variants.last.id => 0 }, seen: looked) }.to raise_error(Imports::Error, /after you opened the page/)
       expect { decisions(prepared).take_over_stock({ variants.first.id => 1 }, seen: seen) }.to raise_error(Imports::Error, /how many units/)
       expect { decisions(prepared).take_over_stock({ variants.first.id => "-1", variants.last.id => 0 }, seen: seen) }.to raise_error(Imports::Error, /whole number/)
 
@@ -199,7 +199,7 @@ RSpec.describe Imports::Decisions do
 
     it "is for a product the shop had: one the import created is the import's from the start" do
       created = stocked_product(origin: "created", managed: true)
-      expect { decisions(created).take_over_stock({}, seen: {}) }.to raise_error(Imports::Error, /from the start/)
+      expect { decisions(created).take_over_stock({}, seen: {}) }.to raise_error(Imports::Error, /keeps the stock already/)
     end
 
     it "keeps the link from then on" do

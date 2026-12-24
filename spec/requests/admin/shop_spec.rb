@@ -65,15 +65,15 @@ RSpec.describe "Admin shop section", type: :request do
 
     get tab(prepared)
 
-    expect(html.at_css("#scheduled-draft").text.squish).to include("Scheduled run set out to create it as a draft", "unknown",
-                                                                   "Its process stopped during the write. Look in the shop for it before anything is pushed.")
+    expect(html.at_css("#scheduled-draft").text.squish).to include("Scheduled run tried to create it as a draft", "unknown",
+                                                                   "It stopped in the middle. Look in the shop whether the product is there before you push it.")
   end
 
   it "reads the shop in a job, and the page shows what the job recorded" do
     prepared = prepared_in
 
     get tab(prepared)
-    expect(page_text).to include("Not linked to a product of the shop: a push would create a new draft.", "The shop has not been read for this product yet.")
+    expect(page_text).to include("Not in the shop yet, as far as the app knows. A push creates a new draft.", "The shop has not been read for this product yet.")
 
     expect { post shop_path(prepared, "preview") }.to have_enqueued_job(ShopPreviewJob)
     expect(response).to redirect_to("#{tab(prepared)}#shop")
@@ -89,7 +89,7 @@ RSpec.describe "Admin shop section", type: :request do
 
     expect(ShopPush.sole).to have_attributes(dry_run: true, status: "planned", started_by: "anna@example.com", matches: [])
     expect(ShopPushRequest.sole).to have_attributes(shop_push: ShopPush.sole, finished_at: be_present)
-    expect(page_text).to include("The shop had nothing like this product", "Dry run", "create a draft", "create product: planned")
+    expect(page_text).to include("The shop has nothing like this product", "Dry run", "create a draft", "create product: planned")
     expect(html.at_css("[data-controller='refresh']")).to be_nil
     expect(operations_sent).to eq(%w[query])
   end
@@ -108,11 +108,11 @@ RSpec.describe "Admin shop section", type: :request do
     end
 
     get tab(prepared)
-    expect(page_text).to include("A dry run sends queries only, and reads the supplier's listing again where its last reading is older than 72 hours.")
+    expect(page_text).to include("A dry run only looks: it changes nothing in the shop. It also reads the supplier's listing again if the last reading is older than 72 hours.")
 
     post shop_path(prepared, "preview")
     follow_redirect!
-    expect(flash_text).to eq("Reading the shop, and the supplier's listing where its last reading is too old for the starting stock… Nothing is written: this is a dry run.")
+    expect(flash_text).to eq("Reading the shop, and the supplier's listing if needed… This is a dry run: nothing is written.")
     expect(read).to be_empty
 
     read_shop
@@ -136,7 +136,7 @@ RSpec.describe "Admin shop section", type: :request do
 
       post shop_path(prepared, "preview")
       follow_redirect!
-      expect(flash_text).to eq("Reading the shop, and the supplier's listing where its last reading is too old for the starting stock… Nothing is written: this is a dry run.")
+      expect(flash_text).to eq("Reading the shop, and the supplier's listing if needed… This is a dry run: nothing is written.")
       read_shop
       get tab(prepared)
 
@@ -177,7 +177,7 @@ RSpec.describe "Admin shop section", type: :request do
     post shop_path(prepared, "preview")
     follow_redirect!
 
-    expect(flash_text).to eq("The shop is being read or written for this product already. Wait for it to finish.")
+    expect(flash_text).to eq("The app is already reading or writing the shop for this product. Wait until that is done.")
     expect(ShopPushRequest.count).to eq(1)
 
     with_env("SHOPIFY_ADMIN_TOKEN" => "") do
@@ -196,7 +196,7 @@ RSpec.describe "Admin shop section", type: :request do
     travel(ShopPushRequest::WAIT + 1.minute) do
       get tab(prepared)
 
-      expect(page_text).to include("A reading asked for", "by anna@example.com was not taken up within ten minutes: are the background jobs running?")
+      expect(page_text).to include("A reading asked for", "by anna@example.com has not started after ten minutes. The background jobs of the app may not be running.")
       expect(page_text).to include("A reading started", "and never finished. Nothing was written by it.")
       expect(html.at_css("[data-controller='refresh']")).to be_nil
       expect { post shop_path(prepared, "preview") }.to have_enqueued_job(ShopPreviewJob)
@@ -257,10 +257,10 @@ RSpec.describe "Admin shop section", type: :request do
       expect { post shop_path(prepared, "link"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID } }.to have_enqueued_job(ShopPreviewJob).exactly(:once)
       follow_redirect!
 
-      expect(flash_text).to eq("Linked to #{ShopifyHelpers::SHOP_PRODUCT_ID} \"#{title}\". The shop is being read again to see what it lacks.")
+      expect(flash_text).to eq("Linked to #{ShopifyHelpers::SHOP_PRODUCT_ID} \"#{title}\". The app reads the shop again to see what is missing there.")
       expect(prepared.reload.shop_product).to have_attributes(shopify_product_id: ShopifyHelpers::SHOP_PRODUCT_ID, origin: "existing", basis: "title", linked_by: "anna@example.com")
       expect(prepared.decisions.sole).to have_attributes(action: "link_shop_product", decided_by: "anna@example.com")
-      expect(page_text).to include("the shop had it", "this product", "reading the shop…")
+      expect(page_text).to include("the shop had it before", "this product", "reading the shop…")
       expect(shopify_requests).to be_empty
       expect(prepared.shop_push_requests.order(:id).last).to have_attributes(dry_run: true, activate: false, requested_by: "anna@example.com", started_at: nil)
 
@@ -378,7 +378,7 @@ RSpec.describe "Admin shop section", type: :request do
       expect(html.css("button[form='main-action-form']").map { |button| button.text.squish }).to eq([ "Check stock and prices" ])
     end
 
-    SCHEDULED_WORDS = "The scheduled run made this dry run: read the shop yourself before a write.".freeze
+    SCHEDULED_WORDS = "The scheduled run made this dry run, not you. Make one yourself first.".freeze
 
     it "starts nothing where the switch is off, nothing was read, the page is out of date, or it named another shop" do
       prepared = prepared_in
@@ -406,8 +406,8 @@ RSpec.describe "Admin shop section", type: :request do
       refused.call(good.merge(basis_id: first.id), Shopify::PushAndActivate::NOT_LATEST)
       refused.call(good.except(:basis_id), Shopify::PushAndActivate::NOT_LATEST)
       refused.call(good.merge(digest: "another"), Shopify::PushAndActivate::PLAN_CHANGED)
-      refused.call(good.merge(shop: "another-shop.myshopify.com"), "The page named another shop than the one configured now (#{ShopifyHelpers::SHOP}). Look at it again.")
-      refused.call(good.except(:shop), "The page named another shop than the one configured now (#{ShopifyHelpers::SHOP}). Look at it again.")
+      refused.call(good.merge(shop: "another-shop.myshopify.com"), "The app is connected to another shop now (#{ShopifyHelpers::SHOP}). Check this page again.")
+      refused.call(good.except(:shop), "The app is connected to another shop now (#{ShopifyHelpers::SHOP}). Check this page again.")
 
       with_environment("SHOPIFY_ADMIN_TOKEN" => nil) { refused.call(good, Admin::ShopController::NOT_CONFIGURED) }
 
@@ -469,7 +469,7 @@ RSpec.describe "Admin shop section", type: :request do
       expect { post shop_path(prepared, "push_and_activate"), params: params }.not_to have_enqueued_job
       follow_redirect!
 
-      expect(flash_text).to eq("Not started. This push was confirmed with a click already, and one click is one run: the page shows how far it is.")
+      expect(flash_text).to eq("It is running already from the first click. This page shows how far it is.")
       expect(prepared.shop_push_requests.count).to eq(1)
     end
 
@@ -483,7 +483,7 @@ RSpec.describe "Admin shop section", type: :request do
         get tab(prepared)
         expect(form).to be_nil
         expect(main_action).to be_nil
-        expect(page_text).to include("was not taken up within ten minutes: are the background jobs running? If it is taken up later, it sends nothing. Read the shop")
+        expect(page_text).to include("has not started after ten minutes. The background jobs of the app may not be running. If it starts later, it sends nothing. Read the shop")
         expect(page_text).not_to include("goes ahead only while its dry run still holds")
         expect(html.at_css("#push-and-activate-refusal").text.squish).to eq("“Push & activate” is not offered. #{Shopify::PushAndActivate::CONFIRMED}")
         expect(html.css("button[form='main-action-form']").map { |button| [ button.text.squish, button["disabled"] ] }).to eq([ [ "Read the shop (dry run)", nil ] ])
@@ -519,7 +519,7 @@ RSpec.describe "Admin shop section", type: :request do
       expect(shop.mutations).to be_empty
       # A write without the scope would be refused: the button is not offered for it, and the sentence says what it waits for, once.
       expect(outcome).to eq(
-        "Nothing was written: reading the shop again noted something the page had not shown (scopes_missing). The shop has not granted the app write_publications: " \
+        "Nothing was written: reading the shop again noted something the page had not shown (The app lacks a permission). The shop has not granted the app write_publications: " \
         "release a version of the app with these scopes and approve them in the shop. A write would be refused. Once the shop granted them, read the shop (the button \"Read the shop (dry run)\")."
       )
       expect(form).to be_nil
@@ -705,7 +705,7 @@ RSpec.describe "Admin shop section", type: :request do
         expect { post shop_path(prepared, "other_statue"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID } }.to have_enqueued_job(ShopPreviewJob).exactly(:once)
       }.not_to have_enqueued_job(ProductPreparationJob)
       follow_redirect!
-      expect(flash_text).to end_with("is another statue: it no longer stands in the way. The shop is being read again.")
+      expect(flash_text).to end_with("is another statue and no longer in the way. The shop is being read again.")
 
       read_shop
       expect(ShopPush.recent.first).to have_attributes(dry_run: true, status: "planned", action: "create", started_by: "anna@example.com")
@@ -715,7 +715,7 @@ RSpec.describe "Admin shop section", type: :request do
       prepared = prepared_in(products: [ shop_product ])
       preview(prepared)
 
-      blocker = html.css("#shop p").detect { |line| line.text.include?("title_in_shop") }
+      blocker = html.at_css("#latest-push [data-problem='title_in_shop']")
       expect(blocker.at_css("a[href='#shop-has']").text.squish).to eq("Decide what the shop has")
       expect(html.at_css("#shop-has")).to be_present
       expect(html.at_css("header a.btn-primary[href='#shop-has'], a.btn-primary[href='#shop-has']").text.squish).to eq("Decide what the shop has")
@@ -813,7 +813,7 @@ RSpec.describe "Admin shop section", type: :request do
         expect { confirm(prepared, dry_run, shop: "another-shop.myshopify.com") }.not_to have_enqueued_job(ShopPushJob)
         expect(response).to redirect_to(confirmation_path(prepared, dry_run))
         follow_redirect!
-        expect(flash_text).to eq("Not pushed. The confirmation named another shop than the one configured now (#{ShopifyHelpers::SHOP}). Look at it again.")
+        expect(flash_text).to eq("Nothing was sent. The app is connected to another shop now (#{ShopifyHelpers::SHOP}). Check this page again.")
         expect { post shop_path(prepared, "push"), params: { preview_id: dry_run.id } }.not_to have_enqueued_job(ShopPushJob)
 
         expect { confirm(prepared, dry_run) }.to have_enqueued_job(ShopPushJob)
@@ -826,7 +826,7 @@ RSpec.describe "Admin shop section", type: :request do
 
         expect(shop.sent("CreateProduct").sole.dig("input", "status")).to eq("DRAFT")
         expect(ShopPush.recent.first).to have_attributes(dry_run: false, started_by: "anna@example.com", status: "incomplete", action: "create")
-        expect(page_text).to include("created by the import", "Write", "create product: ok")
+        expect(page_text).to include("created by the app", "Write", "create product: ok")
         expect(html.at_css("a[href^='#{shop_path(prepared, 'push')}']")).to be_nil
       end
     end
@@ -866,7 +866,7 @@ RSpec.describe "Admin shop section", type: :request do
 
         expect { post shop_path(prepared, "other_statue"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID } }.to have_enqueued_job(ProductPreparationJob)
         follow_redirect!
-        expect(flash_text).to eq("\"#{title}\" is another statue. It has this product's title: the product is prepared again and gets a number.")
+        expect(flash_text).to eq("\"#{title}\" is another statue. It has the same title, so this product is prepared again and gets a number.")
 
         perform_enqueued_jobs(only: ProductPreparationJob)
         expect(prepared.reload.title).to eq("Elden Ring - Messmer 2.0 | 1:6 Resin Statue | by Dragon Studio")
@@ -925,14 +925,14 @@ RSpec.describe "Admin shop section", type: :request do
         end
         confirm(prepared, dry_run)
         follow_redirect!
-        expect(flash_text).to eq("Not pushed. This dry run was confirmed already: one dry run, one write.")
+        expect(flash_text).to eq("Nothing was sent again. This dry run was used already. Read the shop again for a new one.")
 
         expect(writes.count).to eq(1)
         perform_enqueued_jobs(only: ShopPushJob)
 
         confirm(prepared, dry_run)
         follow_redirect!
-        expect(flash_text).to eq("Not pushed. The product was read or pushed again after this preview: use the latest one.")
+        expect(flash_text).to eq("Not pushed. There is a newer dry run or push of this product. Use the latest one.")
 
         expect(shop.sent("CreateProduct").size).to eq(1)
         expect(ShopPush.written.count).to eq(1)
@@ -944,7 +944,7 @@ RSpec.describe "Admin shop section", type: :request do
         prepared = prepared_in(products: [ shop_product ])
         preview(prepared)
 
-        expect(page_text).to include("A push, or an activation, is offered from the latest dry run. The preview found something in the way: settle it and read the shop again.")
+        expect(page_text).to include("A push, or an activation, is offered from the latest dry run. The dry run found something in the way. Do what stands under \"Pushes\", then make the dry run again.")
         expect { confirm(prepared, ShopPush.sole) }.not_to have_enqueued_job(ShopPushJob)
       end
     end
@@ -957,10 +957,10 @@ RSpec.describe "Admin shop section", type: :request do
 
         travel(Shopify::Preview::MAX_AGE + 1.minute) do
           get tab(prepared)
-          expect(page_text).to include("A push, or an activation, is offered from the latest dry run. The preview is older than 30 minutes: read the shop again.")
+          expect(page_text).to include("A push, or an activation, is offered from the latest dry run. The dry run is older than 30 minutes. Make the dry run again.")
           confirm(prepared, dry_run)
           follow_redirect!
-          expect(flash_text).to eq("Not pushed. The preview is older than 30 minutes: read the shop again.")
+          expect(flash_text).to eq("Not pushed. The dry run is older than 30 minutes. Make the dry run again.")
         end
 
         prepared.variants.first.update_columns(price_eur: prepared.variants.first.price_eur + 10)
@@ -969,7 +969,7 @@ RSpec.describe "Admin shop section", type: :request do
 
         Imports::Decisions.new(prepared, by: "anna@example.com").flag("Look at the box first.")
         get tab(prepared)
-        expect(page_text).to include("A decision about the product was made after the preview: read the shop again.")
+        expect(page_text).to include("Somebody changed something on this page after the dry run. Make the dry run again.")
 
         expect(writes).to be_empty
       end
@@ -1017,7 +1017,7 @@ RSpec.describe "Admin shop section", type: :request do
 
         expect { post shop_path(prepared, "preview"), params: { activate: "1" } }.to have_enqueued_job(ShopPreviewJob)
         follow_redirect!
-        expect(flash_text).to eq("Reading the shop to see whether the draft can be activated… Nothing is written: this is a dry run.")
+        expect(flash_text).to eq("Reading the shop to see whether the draft can be activated… This is a dry run: nothing is written.")
         expect(ShopPushRequest.recent.first).to have_attributes(dry_run: true, activate: true, requested_by: "anna@example.com")
         expect(shopify_requests).to be_empty
 
@@ -1038,7 +1038,7 @@ RSpec.describe "Admin shop section", type: :request do
 
         expect { confirm(prepared, dry_run) }.to have_enqueued_job(ShopPushJob)
         follow_redirect!
-        expect(flash_text).to eq("Activating the draft in #{ShopifyHelpers::SHOP}… The page shows what came of it once the job is done.")
+        expect(flash_text).to eq("Activating the draft in #{ShopifyHelpers::SHOP}… This page shows the result when it is done.")
         expect(shop.product["status"]).to eq("DRAFT")
 
         perform_enqueued_jobs(only: ShopPushJob)
@@ -1058,7 +1058,7 @@ RSpec.describe "Admin shop section", type: :request do
         check_activation(prepared)
 
         expect(latest).to have_attributes(action: "activate", status: "blocked", steps: [])
-        expect(page_text).to include("draft_incomplete The draft still lacks selling_plan: push it first.", "The preview found something in the way")
+        expect(page_text).to include("draft_incomplete The draft still lacks selling_plan: push it first.", "The dry run found something in the way")
         expect(html.at_css("a[href^='#{shop_path(prepared, 'push')}']")).to be_nil
 
         expect { confirm(prepared, latest) }.not_to have_enqueued_job(ShopPushJob)
@@ -1093,7 +1093,7 @@ RSpec.describe "Admin shop section", type: :request do
       shop.products[ShopifyHelpers::SHOP_PRODUCT_ID] = shop_product(status: "DRAFT")
       Imports::Decisions.new(prepared, by: "anna@example.com").link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID, basis: "title")
       get tab(prepared)
-      expect(page_text).to include("the shop had it")
+      expect(page_text).to include("the shop had it before")
       expect(activation_form).to be_nil
       expect { post shop_path(prepared, "preview"), params: { activate: "1" } }.not_to have_enqueued_job(ShopPreviewJob)
       expect(ShopPushRequest.count).to eq(0)
@@ -1154,7 +1154,7 @@ RSpec.describe "Admin shop section", type: :request do
       released do
         expect { post shop_path(prepared, "preview"), params: { maintain: "1" } }.to have_enqueued_job(ShopPreviewJob)
         follow_redirect!
-        expect(flash_text).to eq("Reading the shop's stock and prices, and the supplier's listing where a refill is due… Nothing is written: this is a dry run.")
+        expect(flash_text).to eq("Reading the shop's stock and prices… This is a dry run: nothing is written.")
         expect(ShopPushRequest.recent.first).to have_attributes(dry_run: true, maintain: true, activate: false, requested_by: "anna@example.com")
         expect(shopify_requests).to be_empty
 
@@ -1175,7 +1175,7 @@ RSpec.describe "Admin shop section", type: :request do
 
         expect { confirm(prepared, dry_run) }.to have_enqueued_job(ShopPushJob)
         follow_redirect!
-        expect(flash_text).to eq("Writing the stock and prices to #{ShopifyHelpers::SHOP}… The page shows what came of it once the job is done.")
+        expect(flash_text).to eq("Writing the stock and prices to #{ShopifyHelpers::SHOP}… This page shows the result when it is done.")
         expect(shop.mutations).to be_empty
 
         perform_enqueued_jobs(only: ShopPushJob)
@@ -1223,7 +1223,7 @@ RSpec.describe "Admin shop section", type: :request do
       post shop_path(prepared, "purchases"), params: { shop_variant: variant.id, quantity: "3", purchased_on: Date.current.iso8601, reference: "PO-7" }
       follow_redirect!
 
-      expect(flash_text).to eq("The purchase was recorded. A dry run of keeping the stock shows what it changes.")
+      expect(flash_text).to eq("Purchase saved. Press \"Check stock and prices (dry run)\" to see what it changes in the shop.")
       purchase = variant.purchases.sole
       expect(purchase).to have_attributes(quantity: 3, reference: "PO-7", source: "manual", entered_by: "anna@example.com")
       expect(page_text).to include("PO-7", "3 units")
@@ -1232,7 +1232,7 @@ RSpec.describe "Admin shop section", type: :request do
       delete "#{shop_path(prepared, 'purchases')}/#{purchase.id}"
       follow_redirect!
 
-      expect(flash_text).to eq("The purchase was voided: it is kept and no longer counts.")
+      expect(flash_text).to eq("The purchase no longer counts. It stays in the list.")
       expect(purchase.reload).to be_voided
       expect(prepared.decisions.order(:id).map(&:action)).to eq(%w[record_purchase void_purchase])
       expect(shopify_requests).to be_empty
@@ -1250,11 +1250,11 @@ RSpec.describe "Admin shop section", type: :request do
 
         post shop_path(prepared, "purchases"), params: { shop_variant: variant.id, quantity: "1", purchased_on: "2026-12-12", reference: "PO-8" }
         follow_redirect!
-        expect(flash_text).to eq("A purchase is not dated in the future.")
+        expect(flash_text).to eq("The date of a purchase cannot be in the future.")
 
         post shop_path(prepared, "purchases"), params: { shop_variant: variant.id, quantity: "1", purchased_on: "2026-12-11", reference: "PO-8" }
         follow_redirect!
-        expect(flash_text).to eq("The purchase was recorded. A dry run of keeping the stock shows what it changes.")
+        expect(flash_text).to eq("Purchase saved. Press \"Check stock and prices (dry run)\" to see what it changes in the shop.")
       end
       expect(variant.purchases.sole).to have_attributes(purchased_on: Date.new(2026, 12, 11), reference: "PO-8")
     end
@@ -1265,15 +1265,15 @@ RSpec.describe "Admin shop section", type: :request do
 
       post shop_path(prepared, "purchases"), params: { shop_variant: other.id, quantity: "3", purchased_on: Date.current.iso8601 }
       follow_redirect!
-      expect(flash_text).to eq("That is not a variant of this product's shop product.")
+      expect(flash_text).to eq("That variant does not belong to this product. Load the page again.")
 
       post shop_path(prepared, "purchases"), params: { shop_variant: ShopVariant.where(shop_product: prepared.shop_product).sole.id, quantity: "-1", purchased_on: Date.current.iso8601 }
       follow_redirect!
-      expect(flash_text).to eq("A purchase is a whole number of units above 0.")
+      expect(flash_text).to eq("Enter how many units you bought: a whole number, 1 or more.")
 
       delete "#{shop_path(prepared, 'purchases')}/#{create_purchase(other).id}"
       follow_redirect!
-      expect(flash_text).to eq("That purchase is not one of this product's.")
+      expect(flash_text).to eq("That purchase does not belong to this product. Load the page again.")
       expect(Purchase.standing.count).to eq(1)
     end
 
@@ -1293,7 +1293,7 @@ RSpec.describe "Admin shop section", type: :request do
       it "is the shop's until a person takes it over, on a dry run's reading of the shop" do
         prepared = linked
         get tab(prepared)
-        expect(page_text).to include("No variant of the shop's product is paired with one of this product yet. Check the stock (dry run) to read the shop.")
+        expect(page_text).to include("The app does not know the shop's variants of this product yet. Press \"Check stock and prices (dry run)\" to read them.")
         expect(take_over_form(prepared)).to be_nil
 
         check_stock(prepared)
@@ -1307,7 +1307,7 @@ RSpec.describe "Admin shop section", type: :request do
         post shop_path(prepared, "take_over"), params: { units: { variant.id => "1" }, seen: { variant.id => seen } }
         follow_redirect!
 
-        expect(flash_text).to eq("The stock is the import's now. A dry run of keeping the stock shows what the rule wants.")
+        expect(flash_text).to eq("The app keeps the stock from now on. Press \"Check stock and prices (dry run)\" to see what it would change.")
         expect(variant.reload).to have_attributes(managed_by: "anna@example.com", location_id: StockHelpers::STOCK_LOCATION)
         expect([ variant.offered, variant.purchased ]).to eq([ 5, 1 ])
         expect(take_over_form(prepared)).to be_nil
@@ -1392,7 +1392,7 @@ RSpec.describe "Admin shop section", type: :request do
         post shop_path(prepared, "take_over"), params: { units: { variant.id => "1" }, seen: { variant.id => 1.minute.ago.utc.iso8601(6) } }
         follow_redirect!
 
-        expect(flash_text).to eq("The shop's stock of #{sku} was read again after you looked: look at it again.")
+        expect(flash_text).to eq("The shop's stock of #{sku} changed after you opened the page. Check the numbers again.")
         expect(variant.reload).not_to be_managed
       end
     end
@@ -1468,18 +1468,18 @@ RSpec.describe "Admin shop section", type: :request do
         last_day = FeedSettings.business_day + 10
         expect { post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: "49,90", ends_on: last_day.iso8601 } }.not_to have_enqueued_job
         follow_redirect!
-        expect(flash_text).to eq("The discount was saved. A dry run of keeping the stock and prices shows what the shop would get.")
+        expect(flash_text).to eq("Discount saved. It is not in the shop yet: press \"Check stock and prices (dry run)\".")
         expect(variant.discounts.sole).to have_attributes(amount_eur: BigDecimal("49.90"), ends_on: last_day, entered_by: "anna@example.com")
         expect(discount_row(variant)).to include("49.90 EUR off, #{money(regular - BigDecimal('49.90'))} EUR, last day #{last_day.iso8601}", "waiting for a run", "a run is due", "entered by anna@example.com")
         expect(discount_form(prepared, variant).at_css("input[name='amount']")["value"]).to eq("49.90")
 
         post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: "49.90", ends_on: last_day.iso8601 }
         follow_redirect!
-        expect(flash_text).to eq("The discount was saved like this already.")
+        expect(flash_text).to eq("Nothing was changed.")
 
         expect { delete shop_path(prepared, "discount"), params: { shop_variant: variant.id } }.not_to have_enqueued_job
         follow_redirect!
-        expect(flash_text).to eq("The discount was ended: no run had written it, so the shop has nothing of it.")
+        expect(flash_text).to eq("Discount ended. It was never in the shop.")
         expect(variant.discounts.sole).to be_closed
         expect(discount_row(variant)).to include("no discount")
         expect(page_text).to include("Closed", "49.90 EUR off, entered by anna@example.com, taken back by anna@example.com", "no run wrote it")
@@ -1516,7 +1516,7 @@ RSpec.describe "Admin shop section", type: :request do
 
         delete shop_path(prepared, "discount"), params: { shop_variant: variant.id }
         follow_redirect!
-        expect(flash_text).to eq("The discount was ended. A dry run of keeping the stock and prices puts the regular price back.")
+        expect(flash_text).to eq("Discount ended. The shop still shows it: press \"Check stock and prices (dry run)\" to put the regular price back.")
         expect(discount_row(variant)).to include("over, still in the shop", "a run is due", "taken back by anna@example.com")
 
         released do
@@ -1553,13 +1553,13 @@ RSpec.describe "Admin shop section", type: :request do
 
         post shop_path(prepared, "discount"), params: { shop_variant: other.id, amount: "10" }
         follow_redirect!
-        expect(flash_text).to eq("That is not a variant of this product's shop product.")
+        expect(flash_text).to eq("That variant does not belong to this product. Load the page again.")
 
         delete shop_path(prepared, "discount"), params: { shop_variant: other.id }
         follow_redirect!
-        expect(flash_text).to eq("That is not a variant of this product's shop product.")
+        expect(flash_text).to eq("That variant does not belong to this product. Load the page again.")
 
-        { "0" => "A discount is an amount in EUR above 0.", "ten" => "A discount is an amount in EUR such as 50 or 49,90.", "" => "A discount is an amount in EUR such as 50 or 49,90." }.each do |amount, message|
+        { "0" => "The discount must be more than 0 EUR.", "ten" => "Enter the discount in EUR, for example 50 or 49,90.", "" => "Enter the discount in EUR, for example 50 or 49,90." }.each do |amount, message|
           post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: amount }
           follow_redirect!
           expect(flash_text).to eq(message)
@@ -1567,7 +1567,7 @@ RSpec.describe "Admin shop section", type: :request do
 
         post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: "10", ends_on: (FeedSettings.business_day - 1).iso8601 }
         follow_redirect!
-        expect(flash_text).to eq("The last day of a discount is today or later.")
+        expect(flash_text).to eq("The last day of a discount must be today or later.")
 
         delete shop_path(prepared, "discount"), params: { shop_variant: variant.id }
         follow_redirect!

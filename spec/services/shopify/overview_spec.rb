@@ -139,7 +139,7 @@ RSpec.describe Shopify::Overview do
       ended = run(request)
 
       sentence, row = overview.chain_outcome
-      expect(sentence).to start_with("Nothing was written: reading the shop again noted something the page had not shown (scopes_missing).")
+      expect(sentence).to start_with("Nothing was written: reading the shop again noted something the page had not shown (The app lacks a permission).")
       # It ends in why the button is not offered by now, so that the page says that once.
       expect(sentence).to end_with(overview.chain.refusal)
       expect(row).to eq(ended)
