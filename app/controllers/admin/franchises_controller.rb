@@ -181,13 +181,13 @@ module Admin
       done("#{message}. A product gets it where the shop's own products of the franchise do not say another; a dry run shows it.", @franchise)
     end
 
-    # What a save of the sorting says: how the directory stands now, and
-    # what is left to sort.
     # { "12" => "main" }: the values of a form field that carries one per franchise.
     def numbered(name)
       params[name].is_a?(ActionController::Parameters) ? params[name].to_unsafe_h.select { |id, value| id.to_s.match?(/\A\d+\z/) && value.is_a?(String) } : {}
     end
 
+    # What a save of the sorting says: how the directory stands now, and
+    # what is left to sort.
     def sorted_message(sorting)
       counts = Franchise.group(:standing).count
       stands = "#{pluralize_franchises(counts['main'].to_i)} main, #{counts['side'].to_i} side"
