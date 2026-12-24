@@ -941,6 +941,15 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
       expect(shop.product["status"]).to eq("DRAFT")
     end
 
+    it "leads from a stock dry run to its write, as the main action and in the section" do
+      prepared = drafted
+      shop.stock!(prepared.variants.sole.sku, 5)
+      press(prepared, CHECK_STOCK)
+
+      expect(shown(prepared)).to have_attributes(refusal: end_with(Shopify::PushAndActivate::OTHER_KIND), main: nil)
+      expect(Nokogiri::HTML(response.body).css("a").map { |link| link.text.squish }.count(WRITE_STOCK)).to eq(2)
+    end
+
     it "says after a push step by step that Seal has the product and the shop does not show the plan, and only then" do
       prepared = drafted
       lose = lambda do
