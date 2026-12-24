@@ -69,6 +69,7 @@ module Imports
         selling_plan_group_missing selling_plan_by_hand scopes_missing studio_to_create starting_stock_zero
         variant_not_in_shop own_sku_replaced assumption_not_added image_failed images_processing
         still_missing differs_after_write stock_not_recorded already_active channels_pending similar_beside_link
+        version_lines_in_shop version_lines_not_added version_lines_removed version_lines_release_outdated version_lines_not_confirmed description_rewritten
       ].freeze
 
       # Why the scheduled run creates no product by itself now, whatever the

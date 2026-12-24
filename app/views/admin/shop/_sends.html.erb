@@ -7,6 +7,7 @@
       <li><span class="font-semibold text-ink"><%= step["name"].tr("_", " ") %></span>
         <% if step["status"] != "planned" %><%= badge step["status"] %><% end %>
         <span class="wrap-anywhere text-muted"><%= [ step["operation"], Shopify::PushReport.summary(step) ].compact.join(": ") %></span>
+        <%= render "admin/shop/released_texts", step: step, unfolded: local_assigns[:unfolded] %>
         <% Array(step["errors"]).each do |error| %><span class="block text-review-ink"><%= error["message"] %></span><% end %></li>
     <% end %>
   </ul>

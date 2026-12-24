@@ -1,0 +1,35 @@
+<%# The lines of a product the shop has (#117; docs/IMPORT.md, "Products the shop has"): exactly the text that would be added to each language, the release of it, its withdrawal, and the one paid question about its photos. It reads the database: the whole text with the shop's own in front is what the dry run lists. %>
+<div class="mt-5 border-t border-line pt-4" id="version-lines-release">
+  <h3 class="part-title">The description in the shop</h3>
+  <p class="mt-1 text-sm text-ink"><%= version_lines_release_state(release, prepared) %></p>
+  <% if release.refusal %>
+    <p class="mt-1 text-sm text-muted">These lines cannot be released yet. <%= release.refusal %></p>
+  <% else %>
+    <% unless release.holds? && (release.complete? || release.unseen? || release.found["problems"].present?) %>
+      <p class="mt-1 text-sm text-muted">This is added at the end of the description, in each language the shop has it in. Nothing there is replaced. If the shop's text lists versions already, it stays as it is: change it in Shopify.</p>
+    <% end %>
+    <div class="mt-3 grid gap-4 sm:grid-cols-3">
+      <% release.lines.each do |language, lines| %>
+        <div class="min-w-0" lang="<%= language %>">
+          <p class="field-label" lang="en"><%= line_language(language) %></p>
+          <p class="mt-1 text-sm font-semibold text-ink"><%= Imports::DescriptionHtml.versions_heading(language) %></p>
+          <ul class="text-sm text-ink">
+            <% Imports::DescriptionHtml.version_texts(lines).each do |line| %><li class="wrap-anywhere"><%= line %></li><% end %>
+          </ul>
+        </div>
+      <% end %>
+    </div>
+  <% end %>
+  <div class="mt-3 flex flex-wrap items-center gap-3">
+    <% if release.refusal.nil? && !release.holds? %>
+      <%= button_to "Release these lines", release_version_lines_admin_product_preparation_path(@product), method: :patch, params: { shown: release.digest }, class: "btn btn-secondary", disabled: busy %>
+    <% end %>
+    <% if release.released? %>
+      <%= button_to "Take the release back", withdraw_version_lines_admin_product_preparation_path(@product), method: :patch, class: "btn btn-secondary", disabled: busy %>
+    <% end %>
+    <% if !@ai_blocker && Imports::Steps::ExplainVersions.askable?(prepared) %>
+      <%= button_to "Ask the photos", ask_version_photos_admin_product_preparation_path(@product), method: :patch, class: "btn btn-secondary", disabled: busy || prepared.version_photos_asked_at.present? %>
+      <span class="text-xs text-muted">One question to a model about the photos, for the letters without a line. It costs money, within your budgets.</span>
+    <% end %>
+  </div>
+</div>

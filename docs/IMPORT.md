@@ -572,6 +572,8 @@ runs inside a decision and no model is asked.
 | `place_image` | Sets the first or the second image of a new product in the shop (`first`, `second`) to an approved image and locks that place; the step `image_order` keeps it and chooses the other around it (see "The image order"). Refused for an image that is not approved and for a product the shop has. Where the other place holds the same image, that place is freed: the newer word wins. `correct` refuses the two fields. |
 | `correct_version_lines` | Sets what a letter of the variants stands for, for the labels the form names (see "What the letters stand for"): each line that differs is set and locked alone, the log entry names their labels. A line of more than 80 characters, or a label no active variant holds, refuses the whole form. An emptied line is a person's too: the description gets none for that letter, and no note asks for it. A line in another language is set and locked alone too, by label and language (the log's `translations`), with the English line it is of; it needs one, an emptied one gives that language the English words, and one typed or confirmed beside an English line that is another by now is refused. Each line keeps the variants its label was on (`details.held_by`); a line given again as it is counts only where its label has moved to other variants since, and confirms it. |
 | `unlock_version_line` | Hands one line back: the step `version_lines` writes it again on the next run, also when its input is what it was before. The text stays until then, but for a line whose label is on other variants than when it was written: that one is emptied at once. With a language it hands back the line in that language alone: its text goes at once, and the step `translation` writes it again where the line is one it translates. |
+| `release_version_lines`, `withdraw_version_lines` | Releases exactly the lines the page showed for the description of a product the shop has, or takes that back (see "Products the shop has"). It sends nothing: only a push a person confirms adds them. Refused while a letter or a language has no line, or the product is on hold. |
+| `ask_version_photos` | Wants the photos of a product the shop has asked about an open letter: one paid question, by the next run of the step `version_lines`. |
 | `link_shop_product`, `unlink_shop_product` | Says which product of the shop this one is, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Products the shop already has"). One product of the shop belongs to one prepared product. The link of a product the import created cannot be removed. A product said to be another statue is not linked until that is taken back. A link of a new listing lapses its open successor proposals (`listing_in_shop`), an unlink of a product of the shop its own (`product_unlinked`). |
 | `declare_other_statue`, `withdraw_other_statue` | Says that a product the shop has is another statue than this one, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Another statue"). One row of `other_statues` per pair, with who said it, what the shop's product was called, what it was found by and the SKUs of this product it has. Not for the product this one is linked to. It can be taken back only while this product has no link. |
 | `record_purchase`, `void_purchase` | Records a purchase of the owner's own units for a variant of the shop, with units, date, reference and source (`manual`, or `file` from `bin/rails stock:purchases`), or voids one; a purchase is never deleted ([`SHOPIFY.md`](SHOPIFY.md), "Purchases"). |
@@ -752,7 +754,8 @@ a list), open while an administrator's stop is in force; and "Stock in the
 shop" with "Read the shop's stock". Then the list: a search, the states as
 tabs whose numbers are what a click lists within the other filters, and in
 "More filters" the hold (`joined` included), whether a successor is
-proposed, and whether the product is in the shop or what its latest dry run
+proposed, whether the letters are not explained in the shop (see "Products
+the shop has"), and whether the product is in the shop or what its latest dry run
 says (see [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"); every
 filter that is set is a chip that removes it. The filters, the counts and
 the chips come from one reader, `Admin::ImportList`. A row shows the one
@@ -1641,10 +1644,11 @@ of no other. The question, the six checks of code and the cost are in
 * **The scheduled run** does not create a product with such a line while
   `IMPORT_AUTOMATION_MODEL_VARIANTS` is off (`version_lines_from_model`); a
   person's push does.
-* **A product of the shop** is not asked about and waits for nothing: its
-  line would go nowhere before part 4. One that came into the shop with lines
-  from the photos keeps them, and its record holds, while the letters are on
-  the same values of the same listing.
+* **A product of the shop** is asked about only where a person presses "Ask
+  the photos" on its page, once (see "Products the shop has"), and waits for
+  nothing. One that came into the shop with lines from the photos keeps them,
+  and its record holds, while the letters are on the same values of the same
+  listing.
 
 **The languages of a line** (#117, the plan's part 3). The labels ("A",
 "Combo", "Exclusive") are the same in every language, and code joins the
@@ -1728,7 +1732,7 @@ a line: it is asked about its description alone, as before there were lines;
 the record it came into the shop with holds whatever becomes of its lines; no
 line is among its reasons; and its state, its pushes, its activation and its
 maintenance run are what they were
-(`spec/services/imports/version_lines_deploy_spec.rb`). Until part 4, a
+(`spec/services/imports/version_lines_deploy_spec.rb`). A
 product of the shop that has no description there gets the prepared one from
 a person's push with the lines as they stand: translated where they were
 before, else in English.
@@ -1770,8 +1774,61 @@ creates it, a person's or the scheduled run's alike, and they are part of
 the plan's digest: a dry run older than a changed line is no basis for a
 write. A product the shop has keeps the description it has there: the
 completion adds a description only where the shop has none (then the
-prepared one, with its lines, on a person's push), and never appends to a
-text of the shop's (part 4 of #117 will, after a person's release).
+prepared one, with its lines, on a person's push). To a text of the shop's
+the lines are added only after a person released them (below).
+
+**Products the shop has** (owner, 2026-12-23, #117: "the app shows the
+finished text per product, and a person releases it. Nothing in the shop
+changes by itself."; the rest as built). The panel shows, per language,
+exactly the heading and the lines that would be added.
+
+1. **"Release these lines"** (`release_version_lines`) writes the word down:
+   who, when, the shop's product and the lines themselves
+   (`prepared_products.version_lines_release`). The form carries a digest of
+   what the page showed; other lines by now are not released. The shop is
+   read next, by queries, where a dry run can be made.
+2. **The dry run** lists the whole text of every language as it would be, the
+   shop's own in front. The page that confirms the write shows it unfolded.
+3. **The confirmed push** writes that text, or nothing
+   ([`SHOPIFY.md`](SHOPIFY.md), "The lines of the letters in a description
+   the shop has").
+
+A release is of a text (`Imports::VersionLineRelease`): once a line, a line
+in one language or the linked product is another, it holds no longer, and the
+page asks for a new one. It cannot be given while a letter has no line, the
+step has not written them, the product is on hold (`stock_only` too), or a
+line that is words has no German or French one: the app translates no line of
+a product the shop has, so a person writes it. "Take the release back"
+(`withdraw_version_lines`) ends it; what the shop has by then stays there.
+A release allows one addition per language, and keeps what became of it
+beside the lines: the panel says whether the shop has them, or why a push does
+not add them. The scheduled run, the maintenance run and the task
+`shopify:push` write none of this, and a product nobody released is not even asked for its
+description.
+
+*The photos of such a product* are asked about only by the button "Ask the
+photos" (`ask_version_photos`), which is offered for an open letter with
+approved photos that were not asked for it yet, while model work is on. It is
+one question to a model, within the budgets, and costs money; the button says
+so. The next run of the step asks and empties the wish
+(`version_photos_asked_at`). Nothing waits for it: where model work is off, a
+budget is used up or the question failed in whatever way, the product stays as
+it was, the note says why, and the button
+is offered again. The lines it gives need a person's German and French words,
+and a release, like every other.
+
+*Shop import's filter "Letters not explained in the shop"*
+(`letters=unexplained`, `Admin::UnexplainedLetters`, the one reader of the
+rows and of the tabs' numbers): products of the shop with a lettered variant
+whose description there does not say what every letter stands for, as far as
+the app knows: from the last reading of a product somebody released once, in
+every language the shop has the description in (also after the release was
+taken back or given anew, for the same product of the shop), else from the last description the app sent
+(one whose answer was lost counts where the shop was read afterwards, and one
+the shop did not show does not). A text that only names a letter somehow
+explains nothing: the product stays in the list. The shop is not asked for it,
+so a description a person wrote in Shopify counts as not explaining the
+letters until a dry run after a release has read it.
 
 **No creation while the lines are due.** Nothing adds the lines to a
 product once the shop has it, so no product is created while the step
@@ -1850,9 +1907,10 @@ also where the answer is no line. It becomes `waiting` only once a run takes
 it while model work is off or the day's or the month's budget is used up,
 and `failed` where the provider failed; the run that asks later ends both.
 
-Not built, and not to be added without its part: a line appended to a
-description the shop has, and with it the photos of a product the shop has
-(part 4).
+The deploy of part 4 has a migration that adds two empty columns to
+`prepared_products`. It makes no step due, asks no model and changes no plan's
+digest: nothing is released, and so nothing of any product of the shop is
+written until a person releases its lines and confirms the push.
 
 ## Prices
 

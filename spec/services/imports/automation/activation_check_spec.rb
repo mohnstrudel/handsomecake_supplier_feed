@@ -254,6 +254,9 @@ RSpec.describe Imports::Automation::ActivationCheck do
   it "knows every note a dry run can carry" do
     sources = %w[product_plan push completion].map { |name| File.read(Rails.root.join("app/services/shopify/#{name}.rb")) }
     codes = sources.flat_map { |source| source.scan(/\bnote\(\s*"([a-z_]+)"/).flatten }.uniq
+    # What Shopify::ReleasedLines notes of released lines, and what a push adds to it (#117).
+    lines = File.read(Rails.root.join("app/services/shopify/released_lines.rb")) + sources[1]
+    codes |= lines.scan(/"(version_lines_[a-z_]+)"/).flatten - [ Shopify::ReleasedLines::TRANSLATIONS_STEP ]
 
     expect(codes.size).to be > 20
     expect(codes - described_class::NOTES_THAT_PASS - described_class::NOTES_THAT_WAIT).to eq([])

@@ -78,6 +78,12 @@ Rails.application.routes.draw do
         # lines, and one handed back (label=A).
         patch :version_lines
         patch "version_lines/unlock", action: :unlock_version_line, as: :unlock_version_line
+        # For a product the shop has (docs/IMPORT.md, "Products the shop
+        # has"): the lines released for the shop's description or taken back,
+        # and its photos asked about an open letter (one paid question).
+        patch "version_lines/release", action: :release_version_lines, as: :release_version_lines
+        patch "version_lines/withdraw", action: :withdraw_version_lines, as: :withdraw_version_lines
+        patch "version_lines/photos", action: :ask_version_photos, as: :ask_version_photos
         patch "variants/:variant_id", action: :variant, as: :variant
         patch "images/:image_id", action: :image, as: :image
         # The first or the second image of a new product in the shop (#80;

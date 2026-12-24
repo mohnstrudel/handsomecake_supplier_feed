@@ -10,8 +10,12 @@ module Imports
     # stop:      reasons the preparation ends here until a person decided
     #            (Steps::CompareSuccessor); they count as review reasons that
     #            cannot be accepted, and the steps after it are skipped
-    Outcome = Data.define(:details, :review, :exclusion, :notes, :stop) do
-      def initialize(details: {}, review: [], exclusion: [], notes: [], stop: []) = super
+    #
+    # refused: the supplier refused access while the step worked, and the
+    # step has a result all the same (ExplainVersions): the run ends after it
+    # (AGENTS.md, rule 7). It is not stored.
+    Outcome = Data.define(:details, :review, :exclusion, :notes, :stop, :refused) do
+      def initialize(details: {}, review: [], exclusion: [], notes: [], stop: [], refused: false) = super
 
       def to_h
         result = { "details" => details, "review" => review.map(&:to_h), "exclusion" => exclusion.map(&:to_h), "notes" => notes.map(&:to_h) }

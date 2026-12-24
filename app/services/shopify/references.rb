@@ -176,6 +176,8 @@ module Shopify
     def primary_locale = of("locale").detect { |row| row.data["primary"] }&.handle
 
     # The published languages a product is translated into: [ "de", "fr" ].
+    # Every language but the main one, published or not.
+    def other_locales = of("locale").reject { |row| row.data["primary"] }.map(&:handle)
     def translation_locales
       of("locale").select { |row| row.data["published"] && !row.data["primary"] }.map(&:handle)
     end

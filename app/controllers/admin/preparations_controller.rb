@@ -22,7 +22,8 @@ module Admin
     rescue_from Imports::Busy, Imports::Error, ActiveRecord::RecordInvalid do |error|
       message = error.is_a?(ActiveRecord::RecordInvalid) ? error.record.errors.full_messages.to_sentence : error.message
       # A refused image decision or place returns to the images, a refused line to the lines.
-      anchor = { "image" => "images", "place_image" => "images", "version_lines" => "version-lines", "unlock_version_line" => "version-lines" }[action_name]
+      anchor = { "image" => "images", "place_image" => "images", "version_lines" => "version-lines", "unlock_version_line" => "version-lines",
+                 "release_version_lines" => "version-lines", "withdraw_version_lines" => "version-lines", "ask_version_photos" => "version-lines" }[action_name]
       redirect_to admin_product_preparation_path(@product, anchor: anchor), alert: message
     end
 
@@ -156,6 +157,32 @@ module Admin
       queue(@prepared)
       named = language ? " (#{PreparedVersionLine::LANGUAGES.fetch(language)})" : ""
       redirect_to lines_path, notice: "Line #{label.truncate(PreparedVersionLine::LABEL_LIMIT)}#{named} is written by the app again."
+    end
+
+    # The lines of a product the shop has, as the page showed them, released
+    # for the description there (docs/IMPORT.md, "Products the shop has").
+    # The shop is read next, by queries, so that the page shows the whole
+    # text; only the confirmed push writes it.
+    def release_version_lines
+      return redirect_to(lines_path, notice: "Nothing was changed.") unless decisions.release_version_lines(shown: text_param(:shown))
+
+      reading = read_shop
+      redirect_to lines_path, notice: "The lines are released. #{reading ? READING_SHOP : 'Nothing was sent: press "Read the shop (dry run)" to see the whole text, then push it.'}"
+    end
+
+    def withdraw_version_lines
+      changed = decisions.withdraw_version_lines
+      redirect_to lines_path, notice: changed ? "The release is taken back. Nothing in the shop was changed." : "Nothing was changed."
+    end
+
+    # One paid question to a model about the photos of this product, asked in the job.
+    def ask_version_photos
+      blocker = Imports::Pipeline.ai_blocker
+      return redirect_to(lines_path, alert: "Model work is not switched on, so the photos cannot be asked.") if blocker
+      return redirect_to(lines_path, notice: "The photos are being asked already.") unless decisions.ask_version_photos
+
+      queue(@prepared)
+      redirect_to lines_path, notice: "Asking the photos…"
     end
 
     def run

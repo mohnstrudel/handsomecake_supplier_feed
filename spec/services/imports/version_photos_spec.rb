@@ -362,6 +362,101 @@ RSpec.describe "What the photos say a letter stands for" do
       expect(note(prepared)["detail"]).not_to include("photos")
     end
 
+    # As built: a product of the shop is asked about only by a person's
+    # button, once, and nothing waits for the answer.
+    describe "whose photos a person wants asked" do
+      def askable?(prepared) = Imports::Steps::ExplainVersions.askable?(PreparedProduct.find(prepared.id))
+
+      let(:lettered) do
+        prepared = run(bare)
+        in_shop(prepared)
+        PreparedVersionLine.where(prepared_product: prepared).delete_all
+        record(prepared).update!(result: record(prepared).result.merge("details" => {}), input_fingerprint: "a" * 64)
+        AiResult.where(purpose: "version_lines").delete_all
+        prepare(prepared.reload, force: %w[version_lines])
+        openai_requests.clear
+        prepared.reload
+      end
+
+      it "is asked once, on the next run, and its lines are the photos'" do
+        expect(prepare(lettered).ran).not_to include("version_lines")
+        expect(questions).to eq(0)
+        expect(askable?(lettered)).to be(true)
+
+        expect(decisions(lettered).ask_version_photos).to be(true)
+        expect(due(lettered)).to eq("version_lines")
+        prepare(lettered.reload)
+
+        expect(questions).to eq(1)
+        expect(rows(lettered)).to eq(from_photos)
+        expect(lettered.reload).to have_attributes(state: "ready", version_photos_asked_at: nil)
+        expect([ due(lettered), askable?(lettered) ]).to eq([ nil, false ])
+        prepare(lettered.reload, force: %w[version_lines])
+        expect(rows(lettered)).to eq(from_photos)
+        expect(questions).to eq(1)
+        expect { decisions(lettered).ask_version_photos }.to raise_error(Imports::Error, /open letter/)
+      end
+
+      it "waits for nothing where the model cannot be asked: noted, and the button may be pressed again" do
+        decisions(lettered).ask_version_photos
+        prepare(lettered.reload, model: false)
+
+        expect(record(lettered).status).to eq("succeeded")
+        expect(lettered.reload).to have_attributes(state: "ready", version_photos_asked_at: nil)
+        expect(note(lettered)["detail"]).to include("model work is switched off")
+        expect([ due(lettered), askable?(lettered), questions ]).to eq([ nil, true, 0 ])
+
+        decisions(lettered).ask_version_photos
+        prepare(lettered.reload)
+        expect(questions).to eq(1)
+        expect(rows(lettered)).to eq(from_photos)
+      end
+
+      it "waits for nothing where the question fails or a budget is used up" do
+        budget = "the budget for model work is used up"
+        { Ai::ProviderError.new("no") => "the question failed", Ai::BudgetExceededError.allocate.tap { |error| allow(error).to receive_messages(message: "no", limit: :day) } => budget, Http::RequestFailedError.new("no") => "the question failed" }.each do |error, why|
+          allow_any_instance_of(Ai::Tasks::DescribeVersions).to receive(:call).and_raise(error)
+          decisions(lettered).ask_version_photos
+          prepare(lettered.reload)
+
+          expect(record(lettered).status).to eq("succeeded")
+          expect(lettered.reload.state).to eq("ready")
+          expect(note(lettered)["detail"]).to include("(#{why})")
+          expect([ due(lettered), askable?(lettered) ]).to eq([ nil, true ])
+        end
+      end
+
+      it "stays as it was whatever error the question meets; a supplier that refuses ends the run all the same" do
+        { ActiveRecord::StatementInvalid.new("no") => false, RuntimeError.new("no") => false, Http::BlockedError.new("no") => true }.each do |error, refused|
+          allow_any_instance_of(Ai::Tasks::DescribeVersions).to receive(:call).and_raise(error)
+          decisions(lettered).ask_version_photos
+          result = prepare(lettered.reload)
+
+          expect(result.supplier_refused).to be(refused)
+          expect(record(lettered).status).to eq("succeeded")
+          expect(lettered.reload).to have_attributes(state: "ready", version_photos_asked_at: nil)
+          expect(note(lettered)["detail"]).to include("(the question failed)")
+          expect([ due(lettered), askable?(lettered) ]).to eq([ nil, true ])
+        end
+      end
+
+      it "is not offered where the product is held, taken in for its stock, not in the shop, or a photo is undecided" do
+        expect(askable?(lettered)).to be(true)
+        %w[paused stock_only].each do |hold|
+          lettered.update_columns(hold: hold)
+          expect(askable?(lettered)).to be(false)
+          expect { decisions(lettered).ask_version_photos }.to raise_error(Imports::Error)
+        end
+        lettered.update_columns(hold: nil)
+        image = lettered.images.first
+        image.update_columns(status: "manual_review")
+        expect(askable?(lettered)).to be(false)
+        image.update_columns(status: "approved")
+        lettered.shop_product.destroy!
+        expect(askable?(lettered)).to be(false)
+      end
+    end
+
     it "runs by code alone where its record still waited for a model" do
       prepared = run(bare)
       record(prepared).update!(status: "blocked", blocked_reason: "ai_disabled")

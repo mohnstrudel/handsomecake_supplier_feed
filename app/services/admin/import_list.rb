@@ -13,8 +13,11 @@ module Admin
   class ImportList
     # The filters a chip shows and removes, in their order. The state is the
     # tabs' and has no chip.
-    FILTERS = %w[q hold successor shop draft stock activation].freeze
+    FILTERS = %w[q hold successor shop draft stock activation letters].freeze
     SUCCESSORS = %w[proposed].freeze
+    # The letters of a product of the shop its description there does not
+    # explain (#117; Admin::UnexplainedLetters).
+    LETTERS_WORDS = { "unexplained" => "Letters not explained in the shop" }.freeze
     # "In the shop" values the supplier catalog takes too (Admin::CatalogList).
     COMPATIBLE_SHOP = %w[yes no].freeze
 
@@ -33,7 +36,7 @@ module Admin
       def failed? = status == "failed"
     end
 
-    attr_reader :q, :state, :hold, :shop, :successor, :draft, :stock, :activation
+    attr_reader :q, :state, :hold, :shop, :successor, :draft, :stock, :activation, :letters
 
     def initialize(params)
       params = params.to_h.transform_keys(&:to_s)
@@ -48,6 +51,7 @@ module Admin
       @draft = known(params["draft"], Imports::Automation::DraftCheck.filters)
       @stock = known(params["stock"], Imports::Automation::MaintenanceCheck.filters)
       @activation = known(params["activation"], Imports::Automation::ActivationCheck.filters)
+      @letters = known(params["letters"], LETTERS_WORDS.keys)
     end
 
     # The prepared products the filters leave, newest change first.
@@ -122,6 +126,7 @@ module Admin
       scope = scope.where(id: draft_ids) if @draft
       scope = scope.where(id: stock_ids) if @stock
       scope = scope.where(id: activation_ids) if @activation
+      scope = scope.where(id: unexplained_ids) if @letters
       return scope unless @q
 
       pattern = "%#{PreparedProduct.sanitize_sql_like(@q)}%"
@@ -133,6 +138,7 @@ module Admin
 
     def draft_ids = @draft_ids ||= Imports::Automation::DraftCheck.new.ids_with(@draft)
     def stock_ids = @stock_ids ||= Imports::Automation::MaintenanceCheck.new.ids_with(@stock)
+    def unexplained_ids = @unexplained_ids ||= UnexplainedLetters.ids
     def activation_ids = @activation_ids ||= Imports::Automation::ActivationCheck.new.ids_with(@activation)
   end
 end
