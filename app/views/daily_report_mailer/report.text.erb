@@ -398,6 +398,9 @@ As the shop stated it last (latest reading <%= report_time(stock["read_at"], zon
 <% if (raised = counts["raised_elsewhere"].to_i).positive? %>
 <%= pluralize(raised, "variant") %> with more units in the shop than the app last wrote: an order was cancelled, or somebody else changed the number. Compare it in Shopify.
 <% end %>
+<% if (dropped = counts["dropped"].to_i).positive? %>
+<%= pluralize(dropped, "variant") %> the supplier's open listing no longer has: the stock stays as it is. Look whether the supplier still sells it.
+<% end %>
 <% due = stock["due"] %>
 <% if due && due["total"].to_i.positive? %>
 <% due["items"].each do |row| %>

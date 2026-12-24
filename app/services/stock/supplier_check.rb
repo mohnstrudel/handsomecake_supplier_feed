@@ -77,8 +77,10 @@ module Stock
     # [ those behind variants the import created, those behind a variant with a unit on offer, all of them ]
     def self.managed_ranked = [ behind(ShopVariant.managed.where(basis: "created")), behind(ShopVariant.managed.where("shop_available > 0")), managed_listings ]
 
+    # Of a variant the listing no longer has, the product's primary listing (Stock::Supply::DROPPED).
     def self.behind(variants)
-      PreparedVariantSource.joins(:product_variant, prepared_variant: :shop_variant).merge(variants).distinct.pluck("product_variants.product_id")
+      PreparedVariantSource.joins(:product_variant, prepared_variant: :shop_variant).merge(variants).distinct.pluck("product_variants.product_id") |
+        PreparedProductSource.where(role: "primary", prepared_product_id: PreparedVariant.where.not(id: PreparedVariantSource.where(role: "base").select(:prepared_variant_id)).joins(:shop_variant).merge(variants).select(:prepared_product_id)).pluck(:product_id)
     end
     private_class_method :behind
 

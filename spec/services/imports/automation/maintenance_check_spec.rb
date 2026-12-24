@@ -272,6 +272,8 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
           units, voided = 1 + random.rand(3), random.rand(3).zero?
           variant.purchases.create!(quantity: units, purchased_on: Date.current, source: "manual", entered_by: "owner@example.com", **(voided ? { voided_at: now, voided_by: "owner@example.com" } : {}))
         end
+        # The listing no longer has any of its variants (#51).
+        ProductVariant.where(product_id: prepared.supplier_product.id).destroy_all if random.rand(6).zero?
         at = now - random.rand(100).minutes
         prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: Imports::Automation::BY, created_at: at, finished_at: at) if random.rand(3).zero?
         prepared
@@ -282,7 +284,7 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
           now, random = Time.current, Random.new(seed)
           products = Array.new(70) { |index| random_product(random, index, now) }
           # A variant made of two listings, and a proposed successor that holds the stock or does not.
-          products.each_slice(9) { |one, other| one.variants.first.sources.create!(product_variant: other.variants.first.sources.first.product_variant, role: "addon") if other }
+          products.each_slice(9) { |one, other| (drawn = other&.variants&.first&.sources&.first) && one.variants.first.sources.create!(product_variant: drawn.product_variant, role: "addon") }
           products.each_slice(7) do |old, successor|
             next unless successor
 

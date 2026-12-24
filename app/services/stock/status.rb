@@ -20,6 +20,8 @@ module Stock
       # cancelled order), or a person or another program raised it. A sale
       # behind such a number is not seen.
       def raised_elsewhere? = managed? && !variant.giving_back? && !available.nil? && !last_written.nil? && available > last_written
+      # The supplier's listing is open and no longer has the variant: what the supplier has is not known, and the stock stays.
+      def dropped? = managed? && !variant.giving_back? && supplier.unknown? && supplier.detail.include?(Supply::DROPPED)
       def sku = variant.sku || variant.shopify_variant_id
     end
 
@@ -54,6 +56,7 @@ module Stock
         shop_variants.shop_available > :cap
         OR shop_variants.giving_back_since IS NOT NULL
         OR EXISTS (SELECT 1 FROM purchases WHERE purchases.shop_variant_id = shop_variants.id AND purchases.voided_at IS NULL)
+        OR NOT EXISTS (SELECT 1 FROM prepared_variant_sources WHERE prepared_variant_sources.prepared_variant_id = shop_variants.prepared_variant_id AND prepared_variant_sources.role = 'base')
         OR EXISTS (SELECT 1 FROM prepared_variant_sources
                    JOIN product_variants ON product_variants.id = prepared_variant_sources.product_variant_id
                    JOIN products ON products.id = product_variants.product_id
@@ -68,14 +71,16 @@ module Stock
 
     # The numbers the admin interface shows: variants a maintenance run
     # would write, products whose listing is closed or gone and that are
-    # still on offer, and variants with more than the import last wrote.
+    # still on offer, variants with more than the import last wrote, and
+    # variants their open listing no longer has.
     def self.counts(rows = self.rows)
       managed = rows.select(&:managed?)
       {
         "variants" => rows.size, "managed" => managed.size, "not_at_target" => managed.count(&:due?),
         "not_read" => managed.count { |row| row.available.nil? },
         "listings_closed" => managed.select(&:listing_closed?).map { |row| row.variant.shop_product_id }.uniq.size,
-        "raised_elsewhere" => managed.count(&:raised_elsewhere?)
+        "raised_elsewhere" => managed.count(&:raised_elsewhere?),
+        "dropped" => managed.count(&:dropped?)
       }
     end
 
