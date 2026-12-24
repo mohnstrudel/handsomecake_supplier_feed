@@ -652,7 +652,10 @@ RSpec.describe Reports::Daily::Content do
     let(:main) { create(:franchise, name: "Main Saga") }
     let(:side) { create(:franchise, name: "Side Story") }
     let(:old_run) { ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: now - 30.days, finished_at: now - 30.days, batch_limit: 1) }
-    let(:drafts) { { "IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_SINCE" => "2000-01-01" } }
+    # A stage that creates drafts, the shop named and a start date: the run creates products.
+    let(:drafts) do
+      { "IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_SINCE" => "2000-01-01", "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP }
+    end
 
     def candidate(title, franchise, **attributes)
       prepared = prepare(listing(first_seen_at: now - 1.day), title: title, franchise: franchise, state: "ready", eligibility: "eligible", **attributes)
@@ -680,7 +683,7 @@ RSpec.describe Reports::Daily::Content do
       report = with_env(drafts) { content }
 
       expect(report["side_products"]).to eq(
-        "in_force" => true, "creates" => true, "rule" => { "mains_between" => 3, "side_every_hours" => 24, "wait_days" => 14 }, "waiting" => 3,
+        "in_force" => true, "resting" => nil, "rule" => { "mains_between" => 3, "side_every_hours" => 24, "wait_days" => 14 }, "waiting" => 3,
         "waited_out" => { "total" => 0, "since_last_report" => { "items" => [], "total" => 0 } }, "franchises_not_sorted" => 0
       )
       expect(report["scheduled_drafts"]["waiting"]).to include("would_create" => 1, "by_reason" => { "side_distance" => 3 })
@@ -722,10 +725,28 @@ RSpec.describe Reports::Daily::Content do
       expect([ earlier["total"], later["total"] ]).to eq([ 0, 1 ])
     end
 
-    it "say whether the run's stage creates drafts at all" do
-      expect(side_products["creates"]).to be(true)
-      expect(with_env("IMPORT_AUTOMATION" => "dry_run") { content["side_products"] }["creates"]).to be(false)
-      expect(content["side_products"]["creates"]).to be(false)
+    # Named at most once: the days of a product a person had paused, or that was in review, ended without a report naming it.
+    it "count a product that was paused or in review when its days ended once it is back, and do not name it" do
+      paused = candidate("Paused", side, hold: "paused")
+      review = candidate("In review", side, state: "review")
+      [ paused, review ].each { |prepared| waited_out(prepared, 30.hours) }
+      earlier = with_env(drafts) { content(from: now - 48.hours, to: now - 24.hours) }["side_products"]["waited_out"]
+      expect(earlier).to eq("total" => 0, "since_last_report" => { "items" => [], "total" => 0 })
+
+      paused.update!(hold: nil)
+      review.update!(state: "ready")
+
+      expect(side_products["waited_out"]).to eq("total" => 2, "since_last_report" => { "items" => [], "total" => 0 })
+    end
+
+    it "say why the run creates no product by itself now, as the page \"Franchises\" does, and nothing where it does" do
+      expect(side_products["resting"]).to be_nil
+      expect(content["side_products"]["resting"]).to eq("stage")
+      expect(with_env(drafts.merge("IMPORT_AUTOMATION" => "dry_run")) { content["side_products"] }["resting"]).to eq("stage")
+      expect(with_env(drafts.except("IMPORT_AUTOMATION_SHOP")) { content["side_products"] }["resting"]).to eq("shop_not_named")
+      expect(with_env(drafts.except("IMPORT_AUTOMATION_SINCE")) { content["side_products"] }["resting"]).to eq("no_start_date")
+      AutomationStop.stop!(by: "owner@example.com")
+      expect(side_products["resting"]).to eq("stopped")
     end
 
     it "cap the names and say how many there are" do

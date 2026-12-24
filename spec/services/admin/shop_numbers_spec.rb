@@ -104,6 +104,12 @@ RSpec.describe Admin::ShopNumbers do
         expect(described_class.new.main_franchise?).to be(true)
       end
 
+      it "knows whether there is any franchise, whatever its sorting" do
+        expect(described_class.new.franchises?).to be(false)
+        directory.set_standing(side, "side", by: "owner@example.com")
+        expect(described_class.new.franchises?).to be(true)
+      end
+
       it "counts the franchises nobody sorted as the page \"Franchises\" does" do
         directory.set_standing(side, "side", by: "owner@example.com")
         create_list(:franchise, 2)

@@ -104,6 +104,19 @@ RSpec.describe Admin::FranchiseList do
       expect(loaded.first).to include(%("franchises"."standing" IS NULL))
     end
 
+    # The slow part of a row: every franchise without an entry against every entry of the shop.
+    it "counts them without a search for similar names, and the same where the shop has such names" do
+      near = create(:franchise, name: "Elden Rings", status: "confirmed")
+      confirm = create(:franchise, name: "Elden Ringe", status: "proposed", origin: "model")
+      with_rows = described_class.new.tap(&:rows)
+      expect([ near, confirm ].map { |franchise| with_rows.find(franchise).similar.map { |entry| entry["name"] } }).to all(include("Elden Ring"))
+      number = with_rows.unsorted
+
+      expect(Franchises::Similarity).not_to receive(:read)
+      expect(Franchises::Similarity).not_to receive(:similar?)
+      expect(described_class.new.unsorted).to eq(number).and be_positive
+    end
+
     it "lists proposals first, then franchises without an entry, then those nobody sorted, then the rest, each by name" do
       sorted("Elden Ring", "main")
       sorted("Deathnote", "side")

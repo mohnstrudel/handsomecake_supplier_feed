@@ -233,27 +233,37 @@ RSpec.describe "Admin dashboard", type: :request do
         get "/admin"
 
         expect(attention_rows).to eq([])
-        expect(idle.text.squish).to eq("Side products are not spaced out: no franchise is marked as a main franchise yet. Sort the franchises to change that.")
+        expect(idle.text.squish).to eq("Side products are not spaced out: no franchise is marked as a main franchise yet. Mark your main franchises to change that.")
         expect(idle.at_css("a")["href"]).to eq("/admin/franchises#sorting")
         # The sentence stands in for "Nothing needs attention.": something does.
         expect(section("needs-attention").text.squish).to start_with("Needs attention Side products")
         expect(idle["class"]).not_to include("border-t")
 
-        directory.set_standing(Franchise.first, "side", by: "owner@example.com")
+        # Sorting them all as side changes nothing: the sentence stays until one is main.
+        Franchise.find_each { |franchise| directory.set_standing(franchise, "side", by: "owner@example.com") }
         get "/admin"
         expect(idle).to be_present
         expect(attention_rows).to eq([])
-      end
 
-      it "says nothing of the sorting where there is no franchise to sort" do
+        directory.set_standing(Franchise.first, "main", by: "owner@example.com")
         get "/admin"
         expect(idle).to be_nil
         expect(section("needs-attention").text.squish).to eq("Needs attention Nothing needs attention.")
+      end
 
-        directory.set_standing(side, "side", by: "owner@example.com")
+      it "says it also where only proposed franchises are left, which their \"Confirm\" sorts" do
+        create(:franchise, name: "Proposed One", status: "proposed", origin: "model")
+
+        get "/admin"
+
+        expect(idle).to be_present
+        expect(attention_rows).to eq([ [ "Franchises to confirm", 1, "/admin/franchises" ] ])
+      end
+
+      it "says nothing of the sorting where there is no franchise" do
         get "/admin"
         expect(idle).to be_nil
-        expect(attention_rows).to eq([])
+        expect(section("needs-attention").text.squish).to eq("Needs attention Nothing needs attention.")
       end
 
       it "counts the side products that waited 14 days and are a person's, and links to the list that shows exactly them" do

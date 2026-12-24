@@ -24,7 +24,7 @@
   <% if sorting_idle %>
     <p class="<%= rows.any? ? "border-t border-line px-4 pb-2 pt-3 text-sm text-muted" : "px-4 pb-2 text-sm text-muted" %>" data-sorting-idle>
       Side products are not spaced out: no franchise is marked as a main franchise yet.
-      <%= link_to "Sort the franchises", admin_franchises_path(anchor: "sorting"), class: "rounded underline decoration-line-strong hover:text-ink" %> to change that.
+      <%= link_to "Mark your main franchises", admin_franchises_path(anchor: "sorting"), class: "rounded underline decoration-line-strong hover:text-ink" %> to change that.
     </p>
   <% end %>
 </section>

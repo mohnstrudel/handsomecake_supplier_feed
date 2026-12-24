@@ -188,7 +188,7 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
     let(:catalog) { instance_double(Admin::CatalogNumbers, needs_review: 48, unknown_price: 1, missing_images: 2, failed: 3) }
     let(:shop) do
       instance_double(Admin::ShopNumbers, failed: 5, review: 33, successors_proposed: 4, franchises_to_confirm: 6, something_open: 7,
-                                          side_waited_out: 8, main_franchise?: true, franchises_not_sorted: 9)
+                                          side_waited_out: 8, main_franchise?: true, franchises?: true, franchises_not_sorted: 9)
     end
 
     it "gives the eleven rows in their order, each with its number, the list that shows it, an icon and a tone" do
@@ -225,6 +225,11 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
       expect(nothing).to eq([])
     end
 
+    it "names the days of the rule (Spacing::WAIT_LIMIT), not days of its own" do
+      stub_const("Imports::Automation::Spacing::WAIT_LIMIT", 10.days)
+      expect(helper.attention_rows(catalog, shop).map(&:label)).to include("Side products that waited 10 days")
+    end
+
     # Main or side (#121): while no franchise is main, the scheduled run keeps no distance, and "not sorted" is a number that means nothing.
     describe "while no franchise is sorted as main" do
       before { allow(shop).to receive_messages(main_franchise?: false) }
@@ -238,11 +243,14 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
         expect(helper.attention_rows(catalog, shop).map(&:label)).to include("Side products that waited 14 days")
       end
 
-      it "says so in a sentence where there are franchises to sort, and not where there are none or one is main" do
+      it "says so in a sentence while there are franchises, sorted or not, and not where there are none or one is main" do
         expect(helper.sorting_idle?(shop)).to be(true)
+        # Every franchise is sorted as side, or gets its sorting with "Confirm": still no distance.
         allow(shop).to receive_messages(franchises_not_sorted: 0)
+        expect(helper.sorting_idle?(shop)).to be(true)
+        allow(shop).to receive_messages(franchises?: false)
         expect(helper.sorting_idle?(shop)).to be(false)
-        allow(shop).to receive_messages(franchises_not_sorted: 9, main_franchise?: true)
+        allow(shop).to receive_messages(franchises?: true, main_franchise?: true)
         expect(helper.sorting_idle?(shop)).to be(false)
       end
     end

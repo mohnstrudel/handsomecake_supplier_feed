@@ -77,7 +77,7 @@ module Admin
       [
         [ "Failed preparations", shop.failed, admin_imports_path(state: "failed"), "triangle-exclamation-point", :bad ],
         [ "Shop import reviews", shop.review, admin_imports_path(state: "review"), "search", :warn ],
-        [ "Side products that waited 14 days", shop.side_waited_out, admin_imports_path(draft: Imports::Automation::DraftCheck::WAITED_OUT), "calendar", :warn ],
+        [ "Side products that waited #{Imports::Automation::Spacing::WAIT_LIMIT.in_days.to_i} days", shop.side_waited_out, admin_imports_path(draft: Imports::Automation::DraftCheck::WAITED_OUT), "calendar", :warn ],
         [ "Successor listings to decide", shop.successors_proposed, admin_imports_path(successor: "proposed"), "git-merge", :ai ],
         [ "Franchises to confirm", shop.franchises_to_confirm, admin_franchises_path, "store", :info ],
         [ "Franchises not sorted", sorting_in_use?(shop) ? shop.franchises_not_sorted : 0, admin_franchises_path(anchor: "sorting"), "sliders-horizontal", :info ],
@@ -95,9 +95,11 @@ module Admin
     # the card says that in a sentence (#sorting_idle?).
     def sorting_in_use?(shop) = shop.main_franchise?
 
-    # No franchise is main, and there are franchises to sort: the sentence
-    # of "Needs attention" that stands in for the number.
-    def sorting_idle?(shop) = !shop.main_franchise? && shop.franchises_not_sorted.positive?
+    # No franchise is main, though there are franchises: the sentence of
+    # "Needs attention" that stands in for the number. It stays until one is
+    # main, also where every franchise is sorted as side, or only proposed
+    # ones are left (their "Confirm" sorts them): no distance is kept then.
+    def sorting_idle?(shop) = !shop.main_franchise? && shop.franchises?
 
     # Where a budget stands, decided once for the dashboard's card and Shop
     # import's line: :none for a limit of 0, :used_up from the limit on,

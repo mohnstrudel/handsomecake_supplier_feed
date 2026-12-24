@@ -274,6 +274,10 @@
 <% end %>
 <% if (side = @content["side_products"]) && report_side_products?(side) %>
   <h2>Side products</h2>
+  <% if (resting = report_side_resting(side)) %>
+    <% page, address = report_side_resting_link(side) %>
+    <p><%= resting %> <%= link_to "Open “#{page}”", address %></p>
+  <% end %>
   <% if (turn = report_side_waiting(side)) %>
     <p><%= turn %><% unless side["in_force"] %> <%= link_to "Open “Franchises”", report_sorting_url %><% end %></p>
   <% end %>

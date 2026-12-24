@@ -492,9 +492,12 @@ module Reports
       # person's (DraftCheck#waited), and of those the ones whose days ended
       # in the period, named; and how many franchises nobody sorted
       # (Admin::ShopNumbers), which says something only while the rule
-      # holds: without a main franchise it is not read. "creates" is whether
-      # the run's stage creates drafts at all: where it does not, nothing
-      # waits for a turn, and the mail says only what waited out.
+      # holds: without a main franchise it is not read. "resting" is why the
+      # run creates no product by itself now, as the page "Franchises" says
+      # it (DraftCheck.resting), or nil: no side product goes out then,
+      # whatever the distance says. A product is named at most once: one
+      # that was no person's to decide at the end of its days (paused, in
+      # review) is in the total once it is back, and is not named.
       def side_products
         spacing = Imports::Automation::Spacing
         numbers = Admin::ShopNumbers.new
@@ -503,7 +506,7 @@ module Reports
         ended = waited.joins(:draft_wait).merge(DraftWait.over_within(@period)).order("draft_waits.waiting_since", :id).pluck(:id, "draft_waits.waiting_since")
         {
           "in_force" => in_force,
-          "creates" => FeedSettings.import_automation_creates_drafts?,
+          "resting" => Imports::Automation::DraftCheck.resting,
           "rule" => { "mains_between" => spacing::MAINS_BETWEEN, "side_every_hours" => spacing::SIDE_EVERY.in_hours.to_i, "wait_days" => spacing::WAIT_LIMIT.in_days.to_i },
           "waiting" => draft_summary["waiting"].fetch(Imports::Automation::DraftCheck::DISTANCE, 0),
           "waited_out" => {

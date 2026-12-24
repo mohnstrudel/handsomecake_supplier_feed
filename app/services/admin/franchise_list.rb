@@ -80,8 +80,9 @@ module Admin
     # and whether a franchise is main.
     # The dashboard and the daily report take this number too
     # (Admin::ShopNumbers#franchises_not_sorted): for it alone, only the
-    # franchises nobody sorted are read.
-    def unsorted = (@rows || built(Franchise.where(standing: nil))).count(&:to_sort?)
+    # franchises nobody sorted are read, and no similar name is looked for,
+    # which is the slow part of a row and plays no part in Row#to_sort?.
+    def unsorted = (@rows || built(Franchise.where(standing: nil), similar: false)).count(&:to_sort?)
     def sorted_with_confirm = rows.count { |row| row.confirms? && !row.sorted? }
     def any_main? = rows.any? { |row| row.franchise.standing == Imports::Standing::MAIN }
     def pending? = rows.any?(&:pending?)
@@ -96,20 +97,21 @@ module Admin
 
     private
 
-    # A row for each franchise of the scope, in no order.
-    def built(scope)
+    # A row for each franchise of the scope, in no order. similar: false
+    # leaves the similar names out, for a count that does not need them.
+    def built(scope, similar: true)
       franchises = scope.includes(:aliases, :characters).to_a
       products = PreparedProduct.where(franchise_id: franchises.map(&:id)).group(:franchise_id).count
       pushes = FranchisePush.latest_by_franchise(franchises.map(&:id))
-      franchises.map { |franchise| row(franchise, products[franchise.id].to_i, pushes[franchise.id]) }
+      franchises.map { |franchise| row(franchise, products[franchise.id].to_i, pushes[franchise.id], similar: similar) }
     end
 
-    def row(franchise, products, push)
+    def row(franchise, products, push, similar:)
       entry = @references.franchise_entry(franchise)
       linked = franchise.shopify_metaobject_id.present?
       in_shop = linked || entry.present?
       spelled = in_shop ? [] : spelled_as(franchise)
-      similar = in_shop ? [] : similar_to(franchise, push).reject { |found| spelled.any? { |known| known["id"] == found["id"] } }
+      similar = in_shop || !similar ? [] : similar_to(franchise, push).reject { |found| spelled.any? { |known| known["id"] == found["id"] } }
       Row.new(franchise: franchise, products: products, entry: entry, shop_category: entry&.data&.dig("category").presence,
               spelled: spelled, similar: similar, gone: linked && entry.nil? && read?, push: push, shop_products: shop_products(entry))
     end

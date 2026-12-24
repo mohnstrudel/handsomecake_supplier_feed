@@ -302,20 +302,30 @@ module Ops
     # dashboard and the daily report read them (Admin::ShopNumbers,
     # DraftCheck). While no franchise is sorted as main the run keeps no
     # distance, and the line says that: a number of it would mean nothing.
-    # What waited out is a person's either way.
+    # Nor does anything wait for a turn where the run creates no products
+    # (DraftCheck.resting, as the page "Franchises" says it): the line says
+    # why. What waited out is a person's either way; its list has no filter
+    # to choose on Shop import and is opened from the dashboard.
     def side_products
       spacing = Imports::Automation::Spacing
       numbers = Admin::ShopNumbers.new
       waited = numbers.side_waited_out
       days = spacing::WAIT_LIMIT.in_days.to_i
-      decide = "#{waited} waited #{days} days and #{waited == 1 ? 'is' : 'are'} a person's to decide (Shop import, filter \"#{Imports::Automation::DraftCheck::LABELS.fetch(Imports::Automation::DraftCheck::WAITED_OUT)}\")"
+      decide = if waited.zero? then "none waited #{days} days"
+      else "#{waited} waited #{days} days and #{waited == 1 ? 'is' : 'are'} a person's to decide (open the list from the dashboard, \"Side products that waited #{days} days\")"
+      end
       unless numbers.main_franchise?
         return optional("Side products", "no distance is kept: no franchise is sorted as main (page \"Franchises\")#{"; #{decide}" if waited.positive?}")
       end
 
-      waiting = Imports::Automation::DraftCheck.new(now: @now).summary["waiting"].fetch(Imports::Automation::DraftCheck::DISTANCE, 0)
+      check = Imports::Automation::DraftCheck
+      if (resting = check.resting) then turn = "the scheduled run creates no products by itself now: #{check::RESTING.fetch(resting)}"
+      else
+        waiting = check.new(now: @now).summary["waiting"].fetch(check::DISTANCE, 0)
+        turn = "#{waiting} waiting for #{waiting == 1 ? 'its' : 'their'} turn"
+      end
       open = numbers.franchises_not_sorted
-      ok("Side products", "one after #{spacing::MAINS_BETWEEN} main products, or a day after the last side one; #{waiting} waiting for #{waiting == 1 ? 'its' : 'their'} turn; " \
+      ok("Side products", "one after #{spacing::MAINS_BETWEEN} main products, or a day after the last side one; #{turn}; " \
                           "#{decide}; #{open} #{open == 1 ? 'franchise' : 'franchises'} not sorted (page \"Franchises\")")
     end
 

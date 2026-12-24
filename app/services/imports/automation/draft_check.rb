@@ -11,6 +11,7 @@ module Imports
     #   check.refusal(prepared, preview)  # => Refusal or nil; preview: the product's latest push
     #   check.summary                     # => { "would_create" => n, "waiting" => { code => n }, "first" => [ids] }
     #   check.turn(prepared)              # => the Refusal of a side product that waits for its turn or waited out, for its page
+    #   DraftCheck.resting                # => why the run creates no product at all now ("stopped"), or nil
     class DraftCheck
       Refusal = Data.define(:code, :detail)
 
@@ -70,6 +71,13 @@ module Imports
         still_missing differs_after_write stock_not_recorded already_active channels_pending similar_beside_link
       ].freeze
 
+      # Why the scheduled run creates no product by itself now, whatever the
+      # product (.resting), as a page or the daily report says it.
+      RESTING = {
+        "stage" => "its stage creates none", "shop_not_named" => "no shop is named for its writes", "stopped" => "an administrator stopped its writes",
+        "no_start_date" => "the first day of new listings is not set"
+      }.freeze
+
       # What the walk over many products knows of all of them at once, so
       # that no question costs a query per product: the IDs with an attempt,
       # with a failed write of a person and with an open successor proposal,
@@ -81,6 +89,21 @@ module Imports
       def self.waited_out(now)
         PreparedProduct.where(id: DraftWait.over(now).select(:prepared_product_id)).where("prepared_products.standing IS DISTINCT FROM ?", Imports::Standing::MAIN)
                        .where.not(id: ShopProduct.select(:prepared_product_id))
+      end
+
+      # The code of RESTING that holds now, or nil where the run creates
+      # products: the stage, the shop and the stop as the writer asks them
+      # (Drafts#gate_code), and the start date without which there is no
+      # candidate (#candidates). For the page "Franchises", the daily report
+      # and ops:check; the run itself does not ask it. Not part of it: what
+      # ends the writes for a while (a limit, a write that failed today),
+      # which the page of the runs and the report say by themselves.
+      def self.resting
+        if !FeedSettings.import_automation_creates_drafts? then "stage"
+        elsif !FeedSettings.import_automation_shop_named? then "shop_not_named"
+        elsif AutomationStop.active then "stopped"
+        elsif FeedSettings.import_automation_since.nil? then "no_start_date"
+        end
       end
 
       # now: a time, or what tells it (the run's clock: a run takes minutes).

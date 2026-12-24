@@ -49,6 +49,9 @@ module Admin
       @main_franchise = Imports::Standing.any_main?
     end
 
+    # Whether the app knows any franchise: without one there is none to mark.
+    def franchises? = Franchise.exists?
+
     # Franchises nobody sorted into main or side that the page "Franchises"
     # asks to sort: its own number (Admin::FranchiseList#unsorted).
     def franchises_not_sorted = @franchises_not_sorted ||= FranchiseList.new.unsorted
