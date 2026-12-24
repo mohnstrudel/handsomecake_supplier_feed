@@ -131,7 +131,7 @@ it works.
 | `app/views/layouts/admin.html.erb`, `admin_login.html.erb`, `app/views/admin/shared/`, `app/helpers/admin/navigation_helper.rb`, `icon_helper.rb`, `app/javascript/controllers/sidebar_controller.js`, `flash_controller.js`, `submit_controller.js` | The frame of every admin page: the rail (`_sidebar`, `_profile` with the choice of the ground, `_logo`), the bar at the foot of a narrow screen and its drawer (`_phonebar`), the flash, the page header and the pagination; `Admin::NavigationHelper` (the entries and which page marks which), `Admin::IconHelper` (the icons, inline SVG from a constant); the three controllers of the frame. |
 | `app/controllers/admin/grounds_controller.rb`, `AdminUser::GROUNDS` | The ground of the admin interface (Cream, Sage or Mist), a person's own choice in the profile panel, on their row of `admin_users`. |
 | `docs/design/` | The preview of the look (`docket.html`, made-up data, opened from the disk), the owner's two earlier mockups, the tokens and components (`README.md`), and the licences of the font and the icons (`LICENSES.md`). |
-| `app/services/admin/` | What the lists and the dashboard of the admin interface read, from the database alone: `ImportList` and `CatalogList` (a list's filters in one object, which gives its rows, the numbers of its tabs within the other filters, its chips and the values its addresses carry), `ShopLinks` (whether a listing or a prepared product is in the shop, as a lookup for a page and as a filter, and whether the import excluded it, for the size of its picture), `ShopNumbers` (the dashboard's numbers of the shop and the import: in the shop, the states, what waits for a person, the time of the stock's last reading), `CatalogNumbers` (its numbers of the supplier's listings), `StatusLine` (the last synchronisation, scheduled run and reading of the shop's stock, and whether each is out of date by the rule of `Ops::Check.too_old_after`; the daily report names its out-of-date feeds through it). They take the status by the rules of the section "Shop" (`ShopPush.latest_states`, `#status_of`); `Product` gets no association to the import layer, and nothing here reaches the API, the feeds or the MCP endpoint. |
+| `app/services/admin/` | What the lists and the dashboard of the admin interface read, from the database alone: `ImportList` and `CatalogList` (a list's filters in one object, which gives its rows, the numbers of its tabs within the other filters, its chips and the values its addresses carry), `ShopLinks` (whether a listing or a prepared product is in the shop, as a lookup for a page and as a filter, and whether the import excluded it, for the size of its picture), `ShopNumbers` (the dashboard's numbers of the shop and the import: in the shop, the states, what waits for a person, the time of the stock's last reading), `CatalogNumbers` (its numbers of the supplier's listings), `AttentionNames` (the first three names behind each reason of "Waits for a person", from the reason's own list), `AutomationNumbers` (how much of the scheduled run's limits of the business day is used, for the dashboard and the page of the scheduled runs), `StatusLine` (the last synchronisation, scheduled run and reading of the shop's stock, and whether each is out of date by the rule of `Ops::Check.too_old_after`; the daily report names its out-of-date feeds through it). They take the status by the rules of the section "Shop" (`ShopPush.latest_states`, `#status_of`); `Product` gets no association to the import layer, and nothing here reaches the API, the feeds or the MCP endpoint. |
 | `app/controllers/feeds_controller.rb`, `app/services/feeds/` | RSS and JSON Feed. |
 | `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
 | `app/mailers/`, `config/initializers/mail.rb` | Outgoing mail (SMTP settings from `FeedSettings`; the credentials from the environment). |
@@ -2357,8 +2357,7 @@ Read `docs/design/README.md` first.
   respected. A page has exactly one `<h1>`.
 * **Yellow means "your turn", petrol means "where you are"** (owner's choice
   of the look, #111). Tape stands on three titles only, while something is in
-  them that waits for a person: "Waits for a person" ("Needs attention" until
-  step 2 of #111), "On offer, though the supplier no longer delivers" and
+  them that waits for a person: "Waits for a person", "On offer, though the supplier no longer delivers" and
   "Open points" ("What was found" until step 4); the server decides it. Do
   not add tape to a list, a fourth title, a notice or a decoration, and do
   not use yellow for a state.
@@ -2382,7 +2381,7 @@ Read `docs/design/README.md` first.
 * **A number on the dashboard has one reader and leads to its list.** The
   dashboard reads the database only, through `Admin::ShopNumbers`,
   `Admin::CatalogNumbers`, `Admin::StatusLine`, `Ai::Budget`,
-  `Imports::Automation::Mode`, with step 2 of #111
+  `Imports::Automation::Mode`,
   `Admin::AutomationNumbers`, `Admin::AttentionNames` and
   `Imports::Automation::MaintenanceCheck`, and `Admin::ShopLinks` (which tab of a
   product's page its latest products open; owner, decision AC of #77); its

@@ -2975,12 +2975,13 @@ readings), `.open_among` (one query, the filter "open"), and
 product that is not linked has no status, whatever a push read.
 
 **The dashboard** (`/admin`) counts the shop from the database and without
-asking the shop (`Admin::ShopNumbers`). Its section "Shop" shows:
+asking the shop (`Admin::ShopNumbers`). Under "More numbers" its strip "Shop"
+shows:
 
 | Number | What it counts | Leads to |
 | --- | --- | --- |
 | In the shop | Prepared products with a link, and how many of them the import created or the shop had | `/admin/imports?shop=yes`, `created`, `existing` |
-| … with something open | Of these, those whose latest push, a dry run or a write, was `incomplete`, `blocked` or `failed` | `/admin/imports?shop=open` |
+| Something open | Of these, those whose latest push, a dry run or a write, was `incomplete`, `blocked` or `failed` | `/admin/imports?shop=open` |
 | Status when last read | Of these, how many the latest reading found active, a draft or otherwise, how many no push has read, and the time of the oldest of these readings | no list |
 | Prepared | Every prepared product, with how many are `ready` and how many `excluded` | `/admin/imports`, `?state=ready`, `?state=excluded` |
 | Supplier listings | The listings that are not delisted, excluded ones included | no list |
@@ -2990,15 +2991,16 @@ Further up on the page, the same reader gives (#77; `docs/design/README.md`,
 
 | Number | Where | What it counts | Leads to |
 | --- | --- | --- | --- |
-| Ready · Not in shop (`ready_not_in_shop`) | key figure | `ready` and without a link; an excluded product is never `ready` | `/admin/imports?state=ready&shop=no` |
-| Needs review (`review`) | key figure; "Needs attention" | Prepared products in the state `review` | `/admin/imports?state=review` |
-| Preparation failed (`failed`) | key figure; "Needs attention" | Prepared products in the state `failed` | `/admin/imports?state=failed` |
-| Successor listings to decide (`successors_proposed`) | "Needs attention" | Prepared products with an open proposal of a successor listing, on either side | `/admin/imports?successor=proposed` |
-| Franchises to confirm (`franchises_to_confirm`) | "Needs attention" | Franchises a model proposed that no person confirmed | `/admin/franchises` |
-| Side products that waited 14 days (`side_waited_out`) | "Needs attention" | Side products that waited 14 days for their turn in the scheduled run and are a person's to decide (#121; `Imports::Automation::DraftCheck#waited`) | `/admin/imports?draft=side_waited_out` |
-| Franchises not sorted (`franchises_not_sorted`) | "Needs attention", only once a franchise is sorted as main; until then, where there is any franchise, a sentence says that side products are not spaced out | Franchises nobody sorted into main or side that the page "Franchises" asks to sort (`Admin::FranchiseList#unsorted`) | `/admin/franchises#sorting`, which says the same number |
-| In the shop, something open | "Needs attention" | As above | `/admin/imports?shop=open` |
-| Shop stock read (`stock_read_at`) | status line | The time of the latest reading of the shop's stock levels the app recorded (`shop_variants.shop_read_at`); out of date after two days and a quarter of an hour (`Admin::StatusLine`) | no list |
+| ready, not in the shop (`ready_not_in_shop`) | the strip | `ready` and without a link; an excluded product is never `ready` | `/admin/imports?state=ready&shop=no` |
+| Prepared products to review (`review`) | the strip, "wait for you"; "Waits for a person", "Shop import reviews" | Prepared products in the state `review` | `/admin/imports?state=review` |
+| Preparation failed (`failed`) | the strip; "Waits for a person" | Prepared products in the state `failed` | `/admin/imports?state=failed` |
+| Successor listings to decide (`successors_proposed`) | "Waits for a person" | Prepared products with an open proposal of a successor listing, on either side | `/admin/imports?successor=proposed` |
+| Franchises to confirm (`franchises_to_confirm`) | "Waits for a person" | Franchises a model proposed that no person confirmed | `/admin/franchises` |
+| Side products that waited 14 days (`side_waited_out`) | "Waits for a person" | Side products that waited 14 days for their turn in the scheduled run and are a person's to decide (#121; `Imports::Automation::DraftCheck#waited`) | `/admin/imports?draft=side_waited_out` |
+| Franchises not sorted (`franchises_not_sorted`) | "Waits for a person", only once a franchise is sorted as main; until then, where there is any franchise, a sentence says that side products are not spaced out | Franchises nobody sorted into main or side that the page "Franchises" asks to sort (`Admin::FranchiseList#unsorted`) | `/admin/franchises#sorting`, which says the same number |
+| In the shop, something open | "Waits for a person" | As above | `/admin/imports?shop=open` |
+| On offer, though the supplier no longer delivers (`Imports::Automation::MaintenanceCheck#to_zero`) | a tile of its own | Products whose stock the app keeps, with units on offer of a variant the supplier sold out or whose listing closed, where the stock rule therefore wants 0. Not among them: a variant the owner has units of, one whose successor is proposed, one the supplier says nothing certain of, a product whose stock the shop keeps itself, and a cut because the supplier states fewer. It says what is so, whether the scheduled run takes the product or not | `/admin/imports?stock=to_zero` |
+| The shop's stock was read (`stock_read_at`) | the tile "Automation" | The time of the latest reading of the shop's stock levels the app recorded (`shop_variants.shop_read_at`); out of date after two days and a quarter of an hour (`Admin::StatusLine`) | no list |
 
 `review`, `failed`, `ready` and `excluded` come from one grouped query
 (`states`), which the page "Shop import" shows state by state.
