@@ -343,6 +343,17 @@
     font-weight: 600;
   }
 
+  /* A name longer than its place breaks, at any letter where it has no space. */
+  .dash-tile {
+    overflow-wrap: break-word;
+  }
+
+  .dash-name,
+  .names-link,
+  .latest-table [data-cell="product"] {
+    overflow-wrap: anywhere;
+  }
+
   .dash-name:hover {
     text-decoration: underline;
     text-underline-offset: 3px;
@@ -381,6 +392,24 @@
   .dash-ok { color: var(--color-success-ink); }
   .dash-review { color: var(--color-review-ink); }
   .dash-warn { color: var(--color-error-ink); }
+
+  /* What came of one thing that happens by itself: a line for each tone. */
+  .dash-results {
+    display: inline-grid;
+    gap: 0.125rem;
+    border-radius: 0.25rem;
+  }
+
+  /* All of it in one line, over what the scheduled run writes. */
+  .dash-verdict {
+    padding: 0 1rem 0.25rem;
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+
+  .dash-verdict > .dash-result > svg {
+    margin-top: 0.28125rem;
+  }
 
   .dash-result,
   .dash-warn {
@@ -484,6 +513,20 @@
       min-height: 2.75rem;
     }
 
+    .dash-table.feeds-table > tbody > tr {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    a.dash-results {
+      align-content: center;
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+    }
+
+    .dash-table.feeds-table [data-cell="result"] {
+      grid-column: 1 / -1;
+    }
+
     .dash-table.latest-table > tbody > tr {
       grid-template-columns: 3rem minmax(0, 1fr) auto;
       align-items: start;
@@ -494,6 +537,16 @@
     .dash-table.latest-table [data-cell="picture"] { grid-row: 1 / span 2; }
     .dash-table.latest-table [data-cell="product"] { grid-column: 2 / -1; }
     .dash-table.latest-table [data-cell="seen"] { display: none; }
+
+    /* A narrow phone has no room for the state and the price beside each other. */
+    @media (width < 24rem) {
+      .dash-table.latest-table [data-cell="picture"] { grid-row: 1 / span 3; }
+      .dash-table.latest-table [data-cell="state"],
+      .dash-table.latest-table [data-cell="price"] {
+        grid-column: 2 / -1;
+        text-align: start;
+      }
+    }
 
     /* The whole row is the target of its name's link. */
     .dash-table.latest-table > tbody > tr { position: relative; }
@@ -508,7 +561,6 @@
 
     .dash-more-link,
     .dash-head-links > .dash-link,
-    a.dash-result,
     .dash-limit {
       display: inline-flex;
       align-items: center;

@@ -265,21 +265,106 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
   end
 
   describe "#next_for_stock" do
-    let(:numbers) { instance_double(Admin::AutomationNumbers, stock_ended?: false) }
-
-    def mode(*released, held: nil) = Imports::Automation::Mode.new(stage: "dry_run", unknown: nil, released:, held:)
-
-    it "gives the reason it waits in the check's words, before anything else" do
-      expect(helper.next_for_stock(Data.define(:detail).new("Paused by a person."), mode(:stock), numbers)).to eq("Paused by a person.")
+    def mode(*releases, held: nil) = Imports::Automation::Mode.new(stage: "dry_run", unknown: nil, released: releases, held: held)
+    def numbers(ended = false) = instance_double(Admin::AutomationNumbers, stock_ended?: ended)
+    def said(mode, ended: false, turn: :next, refusal: nil)
+      check = instance_double(Imports::Automation::MaintenanceCheck, to_zero_refusal: refusal, to_zero_turn: turn)
+      helper.next_for_stock(check, :prepared, :entry, mode, numbers(ended))
     end
 
-    it "says what the scheduled run does, or what a person presses where it writes no stock now" do
-      expect(helper.next_for_stock(nil, mode(:stock), numbers)).to eq("The next scheduled run sets it to 0.")
+    it "gives the reason it waits in the check's words, before anything else" do
+      expect(said(mode(:stock), refusal: Imports::Automation::MaintenanceCheck::Refusal.new(code: "person_at", detail: "Paused by a person."))).to eq("Paused by a person.")
+    end
+
+    it "says what the scheduled run does and when, as the check says its turn" do
+      expect(said(mode(:stock))).to eq("The next scheduled run sets it to 0.")
+      expect(said(mode(:stock), turn: :coming)).to eq("A coming scheduled run sets it to 0 (at most 10 products a run).")
+      with_environment("IMPORT_AUTOMATION_STOCK_PER_RUN" => "1") { expect(said(mode(:stock), turn: :coming)).to eq("A coming scheduled run sets it to 0 (at most 1 product a run).") }
+      expect(said(mode(:stock), turn: :tomorrow)).to eq("Today's limit of stock writes is used up. A scheduled run sets it to 0 from tomorrow on.")
+      expect(said(mode(:stock), ended: true)).to end_with("goes on tomorrow.")
+    end
+
+    it "says what a person presses where the scheduled run writes no stock now" do
       [ mode, mode(:draft), mode(:stock, held: :stopped) ].each do |silent|
-        expect(helper.next_for_stock(nil, silent, numbers)).to eq('Press "Check stock and prices (dry run)" on its page.')
+        expect(said(silent)).to eq('Press "Check stock and prices (dry run)" on its page.')
       end
-      allow(numbers).to receive(:stock_ended?).and_return(true)
-      expect(helper.next_for_stock(nil, mode(:stock), numbers)).to end_with("goes on tomorrow.")
+    end
+  end
+
+  # What came of the last scheduled run, from every count it keeps: what went wrong or waits is said, and never with a check.
+  describe "a scheduled run's counts" do
+    def run(status = "done", **counts) = ImportRun.new(stage: "dry_run", status: status, started_at: now - 20.minutes, counts: ImportRun::COUNTS.index_with(0).merge(counts.stringify_keys))
+    def feed(run, state = "ok") = helper.feeds(status(run, state)).second
+    def status(run, state)
+      ok = ->(at_run = nil) { Admin::StatusLine::Entry.new(state: "ok", at: now, run: at_run) }
+      instance_double(Admin::StatusLine, sync: ok.call, run: Admin::StatusLine::Entry.new(state: state, at: now, run: run), shop: ok.call)
+    end
+    def parts(run, state = "ok") = feed(run, state).parts.map { |part| [ part.words, part.tone ] }
+
+    it "words every count there is, but for three that say how much work another one was" do
+      expect(described_class::RUN_COUNTS.keys).to match_array(ImportRun::COUNTS)
+      expect(described_class::RUN_COUNTS.select { |_, (kind, *)| kind == :silent }.keys).to eq(%w[steps_run ai_requests listings_read])
+      expect(described_class::RUN_COUNTS.values.map(&:first).uniq - described_class::RUN_KINDS.keys).to contain_exactly(:done, :wrong, :silent)
+    end
+
+    # By their names: a new column that fails, breaks off, is blocked, waits or is left has to be on the right side.
+    ImportRun::COUNTS.each do |name|
+      kind = case name
+      when /_(failed|incomplete)\z/ then [ :bad, "dash-warn" ]
+      when /_(blocked|waiting|left|spaced)\z/ then [ :warn, "dash-review" ]
+      when "steps_run", "ai_requests", "listings_read" then next
+      else [ :good, "dash-ok" ]
+      end
+
+      it "says #{name}, #{kind.first == :good ? "with a check" : "in #{kind.first == :bad ? "red" : "amber"} with the triangle and without a check, also beside what went well"}" do
+        shown = parts(run(name => 3)).sole
+        expect(shown.first).to match(/\b3\b/)
+        expect(shown.second).to eq(kind.first)
+        beside = feed(run(name => 3, "listings_new" => 5))
+        html = helper.safe_join(beside.parts.map { |part| helper.feed_part(part) })
+        expect(node(html).at_css(".#{kind.second} svg").to_html).to include(node(helper.icon(kind.first == :good ? "check" : "triangle-exclamation-point")).at_css("path")["d"])
+        next if kind.first == :good
+
+        expect(beside.tone).to eq(kind.first)
+        expect(node(html).css(".dash-ok")).to be_empty
+        expect(beside.words).to include("5 prepared")
+      end
+    end
+
+    it "puts what went wrong first, then what is blocked, waits or was left, and adds up what says the same" do
+      expect(parts(run(listings_new: 2, products_again: 1, dry_runs_create: 4, dry_runs_nothing: 1, stock_written: 1, stock_incomplete: 1, stock_failed: 2, dry_runs_blocked: 1, listings_waiting: 12, drafts_spaced: 1, stock_left: 1))).to eq([
+        [ "2 stock writes failed, 1 stock write did not end as planned", :bad ], [ "Blocked: 1 dry run", :warn ],
+        [ "Waiting: 12 new listings, 1 side product until its turn", :warn ], [ "Left for now: 1 stock", :warn ], [ "3 prepared, 5 dry runs, 1 stock write", nil ]
+      ])
+    end
+
+    it "says that nothing was due only of a run that counted nothing and ended well" do
+      expect(parts(run)).to eq([ [ "nothing was due", :good ] ])
+      expect(parts(run(dry_runs_create: 2))).to eq([ [ "2 dry runs", :good ] ])
+      expect(parts(run("time_box"), "partial")).to eq([ [ "ran out of time", :warn ] ])
+      expect(parts(run("running"))).to eq([ [ "running now", nil ] ])
+      expect(parts(run("blocked", stock_failed: 1), "failed")).to eq([ [ "blocked", :bad ], [ "1 stock write failed", :bad ] ])
+      expect(parts(run(stock_waiting: 2), "stale")).to eq([ [ "out of date", :warn ], [ "Waiting: 2 stocks", :warn ] ])
+      # Off: told, and no alarm; and no check either.
+      expect(parts(run(stock_failed: 1, stock_written: 1), "off")).to eq([ [ "1 stock write failed", nil ], [ "1 stock write", nil ] ])
+    end
+
+    describe "the line over them" do
+      def verdict(run, state = "ok") = helper.overall_verdict(helper.feeds(status(run, state))).then { |part| [ part.words, part.tone ] }
+
+      it "is that everything is up to date, also where a run left something for the next one" do
+        expect(verdict(run)).to eq([ "Everything up to date.", :good ])
+        expect(verdict(run(listings_waiting: 3))).to eq([ "Everything up to date.", :good ])
+        expect(verdict(run("failed"), "off")).to eq([ "Everything up to date.", :good ])
+      end
+
+      it "names what is not, and is no check then" do
+        expect(verdict(run(stock_incomplete: 1))).to eq([ "Something went wrong in the last scheduled run.", :bad ])
+        expect(verdict(run("time_box"), "partial")).to eq([ "The last scheduled run ran out of time.", :warn ])
+        expect(verdict(run("interrupted"), "failed")).to eq([ "The last scheduled run was interrupted.", :bad ])
+        expect(verdict(run, "stale")).to eq([ "The scheduled run is out of date.", :warn ])
+        expect(verdict(nil, "unknown")).to eq([ "The scheduled run never ran.", :warn ])
+      end
     end
   end
 

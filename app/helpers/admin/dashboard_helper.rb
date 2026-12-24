@@ -10,9 +10,64 @@ module Admin
     # A row of "Waits for a person": a number above 0, the list that shows
     # exactly that number, and the reason's name in Admin::AttentionNames.
     AttentionRow = Data.define(:reason, :label, :number, :path)
-    # What the tile "Automation" says of one thing that happens by itself.
-    # tone: :good, :warn, :bad or nil; path: the run it is read from.
-    Feed = Data.define(:name, :at, :words, :tone, :path)
+    # What the tile "Automation" says of one thing that happens by itself:
+    # parts, what came of it, each a FeedPart in words with its tone (:good,
+    # :warn, :bad or nil); verdict, what the tile's first line says of it
+    # where it is not up to date (#overall_verdict); path, the run it is read from.
+    FeedPart = Data.define(:words, :tone)
+    Feed = Data.define(:name, :at, :parts, :verdict, :path) do
+      def words = parts.map(&:words).join(", ")
+      # The worst of its parts': nothing is good beside something that is not.
+      def tone = %i[bad warn good].detect { |tone| parts.any? { |part| part.tone == tone } }
+    end
+
+    # What each count of a scheduled run (ImportRun::COUNTS) says beside the
+    # time of the run: its kind, and the thing counted, for one and for more;
+    # counts that say the same are added up.
+    # done: it did that; wrong: it went wrong, in red; held: something stood
+    # in the way, waits: it is left for a later run, left: a person or another
+    # process had it, all three in amber; silent: work behind another count,
+    # which says nothing went wrong and nothing waits. A new count of
+    # ImportRun needs its line here: a spec compares the two.
+    RUN_COUNTS = {
+      "listings_new" => [ :done, "prepared", "prepared" ],
+      "products_again" => [ :done, "prepared", "prepared" ],
+      "dry_runs_create" => [ :done, "dry run", "dry runs" ],
+      "dry_runs_complete" => [ :done, "dry run", "dry runs" ],
+      "dry_runs_nothing" => [ :done, "dry run", "dry runs" ],
+      "drafts_created" => [ :done, "draft created", "drafts created" ],
+      "activations_done" => [ :done, "activated", "activated" ],
+      "activations_nothing" => [ :done, "active already", "active already" ],
+      "stock_written" => [ :done, "stock write", "stock writes" ],
+      "stock_nothing" => [ :done, "stock check without a change", "stock checks without a change" ],
+      "products_failed" => [ :wrong, "product not prepared because of an error", "products not prepared because of an error" ],
+      "drafts_failed" => [ :wrong, "draft failed", "drafts failed" ],
+      "drafts_incomplete" => [ :wrong, "draft incomplete", "drafts incomplete" ],
+      "stock_failed" => [ :wrong, "stock write failed", "stock writes failed" ],
+      "stock_incomplete" => [ :wrong, "stock write did not end as planned", "stock writes did not end as planned" ],
+      "activations_failed" => [ :wrong, "activation failed", "activations failed" ],
+      "activations_incomplete" => [ :wrong, "activation did not end as planned", "activations did not end as planned" ],
+      "dry_runs_blocked" => [ :held, "dry run", "dry runs" ],
+      "drafts_blocked" => [ :held, "draft", "drafts" ],
+      "stock_blocked" => [ :held, "stock write", "stock writes" ],
+      "activations_blocked" => [ :held, "activation", "activations" ],
+      "listings_waiting" => [ :waits, "new listing", "new listings" ],
+      "products_waiting" => [ :waits, "product to prepare again", "products to prepare again" ],
+      "dry_runs_waiting" => [ :waits, "dry run", "dry runs" ],
+      "drafts_waiting" => [ :waits, "draft", "drafts" ],
+      "drafts_spaced" => [ :waits, "side product until its turn", "side products until their turn" ],
+      "stock_waiting" => [ :waits, "stock", "stocks" ],
+      "activations_waiting" => [ :waits, "activation", "activations" ],
+      "products_left" => [ :left, "product to prepare", "products to prepare" ],
+      "dry_runs_left" => [ :left, "dry run", "dry runs" ],
+      "drafts_left" => [ :left, "draft", "drafts" ],
+      "stock_left" => [ :left, "stock", "stocks" ],
+      "activations_left" => [ :left, "activation", "activations" ],
+      "steps_run" => [ :silent ], "ai_requests" => [ :silent ], "listings_read" => [ :silent ]
+    }.freeze
+    FEED_TONES = { good: "dash-ok", warn: "dash-review", bad: "dash-warn", nil => "text-muted" }.freeze
+    # How the counts of a kind that is no doing are put together.
+    RUN_KINDS = { held: "Blocked", waits: "Waiting", left: "Left for now" }.freeze
 
     # The stages of the scheduled run on the ladder, in their order.
     STAGE_NAMES = { "off" => "Off", "dry_run" => "Dry runs", "drafts" => "Drafts", "activate" => "Activate" }.freeze
@@ -111,14 +166,20 @@ module Admin
     def at_the_supplier(entry) = AT_THE_SUPPLIER.values_at(*entry.kinds).join(", ").capitalize
 
     # What happens to its stock next: the reason it waits, in the check's own
-    # words; else what the scheduled run does; or, where that writes no
-    # stock, what a person presses.
-    def next_for_stock(refusal, mode, numbers)
+    # words; else what the scheduled run does, and when, as the order and the
+    # limits it takes say (MaintenanceCheck#to_zero_turn); or, where that
+    # writes no stock, what a person presses.
+    def next_for_stock(check, prepared, entry, mode, numbers)
+      refusal = check.to_zero_refusal(prepared, entry)
       return refusal.detail if refusal
       return "Press #{PlainWords::READ_STOCK} on its page." unless mode.writes.include?(:stock)
       return "Too many stock writes of today were left in doubt: the scheduled run goes on tomorrow." if numbers.stock_ended?
 
-      "The next scheduled run sets it to 0."
+      case check.to_zero_turn(prepared, entry)
+      when :next then "The next scheduled run sets it to 0."
+      when :tomorrow then "Today's limit of stock writes is used up. A scheduled run sets it to 0 from tomorrow on."
+      else "A coming scheduled run sets it to 0 (at most #{pluralize(FeedSettings.import_automation_stock_per_run, "product")} a run)."
+      end
     end
 
     # Main or side (#121): whether "Franchises not sorted" says anything.
@@ -213,6 +274,25 @@ module Admin
     # three entries of Admin::StatusLine as rows of a table.
     def feeds(status) = [ sync_feed(status.sync), run_feed(status.run), shop_feed(status.shop) ]
 
+    # A part in its tone, with the icon that supports the words: the check
+    # only for what is good, the triangle for what went wrong or waits.
+    def feed_part(part)
+      symbol = { good: "check", warn: "triangle-exclamation-point", bad: "triangle-exclamation-point" }[part.tone]
+      tag.span(safe_join([ (icon(symbol) if symbol), tag.span(part.words) ].compact), class: "dash-result #{FEED_TONES.fetch(part.tone)}")
+    end
+
+    # The first line of the tile, in one sentence with its tone: that all
+    # three are up to date, or which are not and why. What a run left waiting
+    # is said beside the run and takes nothing from this line: the run did
+    # its work. With the scheduled run off, or no shop connected, that part
+    # is no news.
+    def overall_verdict(feeds)
+      behind = feeds.select(&:verdict)
+      return FeedPart.new(words: "Everything up to date.", tone: :good) if behind.empty?
+
+      FeedPart.new(words: "#{behind.map(&:verdict).to_sentence.upcase_first}.", tone: behind.any? { |feed| feed.tone == :bad } ? :bad : :warn)
+    end
+
     # Where the page of the scheduled runs says how a limit is counted, or
     # nil while that page has no such part (ImportRunsController#index).
     def limit_path(limit, mode)
@@ -241,50 +321,69 @@ module Admin
 
     def sync_feed(entry)
       path = admin_sync_run_path(entry.run) if entry.run
-      words, tone = case entry.state
-      when "unknown" then [ "never read", :warn ]
+      words, tone, verdict = case entry.state
+      when "unknown" then [ "never read", :warn, "the supplier's listings were never read" ]
       # The time beside it is the last that ended well.
-      when "failed" then [ entry.run.status == "blocked" ? "latest run: supplier refused" : SYNC_FAILURES.fetch(entry.run.status), :bad ]
-      when "partial" then [ "partly successful", :warn ]
-      when "stale" then [ "out of date", :warn ]
+      when "failed"
+        refused = entry.run.status == "blocked"
+        [ refused ? "latest run: supplier refused" : SYNC_FAILURES.fetch(entry.run.status), :bad,
+          refused ? "the supplier refused the latest synchronisation" : "the latest synchronisation #{entry.run.status == "failed" ? "failed" : "was interrupted"}" ]
+      when "partial" then [ "partly successful", :warn, "the latest synchronisation was only partly successful" ]
+      when "stale" then [ "out of date", :warn, "the supplier's listings are out of date" ]
       else [ "read, #{number_with_delimiter(entry.run&.products_created.to_i)} new", :good ]
       end
-      Feed.new(name: "Supplier listings", at: entry.at, words: words, tone: tone, path: path)
+      Feed.new(name: "Supplier listings", at: entry.at, parts: [ FeedPart.new(words: words, tone: tone) ], verdict: verdict, path: path)
     end
 
     def run_feed(entry)
-      words, tone = case entry.state
-      when "unknown" then [ "no run recorded yet", :warn ]
-      when "failed" then [ entry.run.status, :bad ]
-      when "partial" then [ "partly done: #{run_words(entry.run)}", :warn ]
-      when "stale" then [ "out of date", :warn ]
-      when "off" then [ entry.run ? (entry.run.done? ? run_words(entry.run) : entry.run.status.tr("_", " ")) : "no run recorded", nil ]
-      else [ run_words(entry.run), :good ]
+      parts = entry.run ? run_parts(entry.run) : [ FeedPart.new(words: entry.state == "unknown" ? "no run recorded yet" : "no run recorded", tone: :warn) ]
+      parts.unshift(FeedPart.new(words: "out of date", tone: :warn)) if entry.state == "stale"
+      parts = [ FeedPart.new(words: "nothing was due", tone: :good) ] if parts.empty?
+      # The stage is off: what the last run came to is told, and is no alarm.
+      parts = parts.map { |part| part.with(tone: nil) } if entry.state == "off"
+      Feed.new(name: "Scheduled run", at: entry.at, parts: parts, verdict: (run_verdict(entry, parts) unless entry.state == "off"), path: (admin_import_runs_path if entry.run))
+    end
+
+    def run_verdict(entry, parts)
+      case entry.state
+      when "unknown" then "the scheduled run never ran"
+      when "failed" then entry.run.interrupted? ? "the last scheduled run was interrupted" : "the last scheduled run #{entry.run.blocked? ? "was blocked" : "failed"}"
+      when "stale" then "the scheduled run is out of date"
+      else
+        if parts.any? { |part| part.tone == :bad } then "something went wrong in the last scheduled run"
+        elsif entry.run.time_box? then "the last scheduled run ran out of time"
+        end
       end
-      Feed.new(name: "Scheduled run", at: entry.at, words: words, tone: tone, path: (admin_import_runs_path if entry.run))
     end
 
     def shop_feed(entry)
-      words, tone = case entry.state
+      words, tone, verdict = case entry.state
       when "off" then [ "shop not connected", nil ]
-      when "unknown" then [ "never read", :warn ]
-      when "stale" then [ "out of date", :warn ]
+      when "unknown" then [ "never read", :warn, "the shop's stock was never read" ]
+      when "stale" then [ "out of date", :warn, "the shop's stock is out of date" ]
       else [ "read", :good ]
       end
-      Feed.new(name: "Shop's stock", at: (entry.at unless entry.state == "off"), words: words, tone: tone, path: nil)
+      Feed.new(name: "Shop's stock", at: (entry.at unless entry.state == "off"), parts: [ FeedPart.new(words: words, tone: tone) ], verdict: verdict, path: nil)
     end
 
-    # What a scheduled run did, from its own counts.
-    def run_words(run)
-      prepared = run.number("listings_new") + run.number("products_again")
-      done = [
-        ("#{number_with_delimiter(prepared)} prepared" if prepared.positive?),
-        (pluralize(run.number("drafts_created"), "draft") + " created" if run.number("drafts_created").positive?),
-        ("#{run.number('activations_done')} activated" if run.number("activations_done").positive?),
-        (pluralize(run.number("stock_written"), "stock write") if run.number("stock_written").positive?),
-        ("#{run.number('products_failed')} failed" if run.number("products_failed").positive?)
-      ].compact
-      done.any? ? done.join(", ") : "nothing was due"
+    # What came of a scheduled run: how it ended where it did not end well,
+    # what went wrong, what waits, and what it did, from its own counts
+    # (RUN_COUNTS). What it did is good only where nothing stands beside it.
+    def run_parts(run)
+      counted = RUN_COUNTS.keys.group_by { |name| RUN_COUNTS.fetch(name) }.transform_values { |names| names.sum { |name| run.number(name) } }
+      said = lambda do |kind|
+        counted.filter_map { |(of, one, many), number| "#{number_with_delimiter(number)} #{number == 1 ? one : many}" if of == kind && number.positive? }.join(", ").presence
+      end
+
+      parts = [
+        [ (run.status if StatusLine::FAILED_RUNS.include?(run.status)), :bad ],
+        [ said.(:wrong), :bad ],
+        [ ("ran out of time" if run.time_box?), :warn ],
+        *RUN_KINDS.map { |kind, words| [ said.(kind)&.prepend("#{words}: "), :warn ] },
+        [ ("running now" if run.running?), nil ]
+      ].select(&:first)
+      parts << [ said.(:done), (:good if parts.empty?) ] if said.(:done)
+      parts.map { |words, tone| FeedPart.new(words: words, tone: tone) }
     end
 
     # What the run writes now, as verbs. A kind of write added to

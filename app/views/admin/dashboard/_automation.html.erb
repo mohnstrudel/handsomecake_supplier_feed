@@ -3,12 +3,13 @@
     ladder, when the supplier's listings, the scheduled run and the shop's stock were last at work and what came of it
     (Admin::StatusLine), and how much of each limit of the business day is used (Admin::AutomationNumbers). It has no
     control: a stage and a switch are an owner's settings. -%>
-<% note = mode_note(mode); tones = { good: "dash-ok", warn: "dash-review", bad: "dash-warn", nil => "text-muted" } %>
+<% note = mode_note(mode); rows = feeds(status); verdict = overall_verdict(rows) %>
 <section class="card dash-tile" aria-labelledby="automation">
   <div class="dash-head">
     <h2 id="automation" class="card-title p-0">Automation</h2>
     <%= link_to admin_import_runs_path, class: "dash-more-link" do %>Scheduled runs<%= icon "arrow-right" %><% end %>
   </div>
+  <p id="status-summary" class="dash-verdict"><%= feed_part(verdict) %></p>
   <p id="mode" class="dash-lead"><%= mode_sentence(mode) %></p>
   <% if note %><p id="mode-note" class="note note-review mx-4 mt-2"><%= note %></p><% end %>
 
@@ -18,16 +19,16 @@
     <% end %>
   </ol>
 
-  <table class="table-tile mt-2" id="feeds">
-    <thead><tr><th scope="col">What</th><th scope="col">Last time</th><th scope="col">Result</th></tr></thead>
-    <tbody>
-      <% feeds(status).zip(%w[status-sync status-run status-shop]).each do |feed, id| %>
-        <% result = safe_join([ ({ good: icon("check"), warn: icon("circle-exclamation-point"), bad: icon("triangle-exclamation-point") }[feed.tone]), tag.span(feed.words) ].compact) %>
-        <tr id="<%= id %>">
-          <td class="md:whitespace-nowrap"><%= feed.name %></td>
-          <td class="text-muted"><%= feed.at ? timestamp(feed.at) : "—" %></td>
-          <td>
-            <%= feed.path ? link_to(result, feed.path, class: "dash-result #{tones.fetch(feed.tone)} hover:underline") : tag.span(result, class: "dash-result #{tones.fetch(feed.tone)}") %>
+  <table class="table-tile dash-table feeds-table mt-2" id="feeds" role="table">
+    <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">What</th><th scope="col" role="columnheader">Last time</th><th scope="col" role="columnheader">Result</th></tr></thead>
+    <tbody role="rowgroup">
+      <% rows.zip(%w[status-sync status-run status-shop]).each do |feed, id| %>
+        <% result = safe_join(feed.parts.map { |part| feed_part(part) }, " ") %>
+        <tr role="row" id="<%= id %>">
+          <td role="cell" class="md:whitespace-nowrap"><%= feed.name %></td>
+          <td role="cell" class="text-muted"><%= feed.at ? timestamp(feed.at) : "—" %></td>
+          <td role="cell" data-cell="result">
+            <%= feed.path ? link_to(result, feed.path, class: "dash-results hover:underline") : tag.span(result, class: "dash-results") %>
             <% if id == "status-sync" && status.syncing? %><span class="block text-info-ink">synchronisation running</span><% end %>
           </td>
         </tr>

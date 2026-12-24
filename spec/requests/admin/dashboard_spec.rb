@@ -362,6 +362,8 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(at("on-offer-list").text).to eq("Show all 2 in the list")
       expect(at("on-offer-list")["href"]).to eq("/admin/imports?stock=to_zero")
       expect(section("on-offer").text.squish).to include("The shop's stock was read 2026-11-20 17:00 UTC.")
+      expect(section("on-offer").text.squish).to end_with("Only products whose stock the app keeps are here. Older products the supplier no longer lists are in Shop inventory. " \
+                                                          "Two kinds are in neither: a product with a known listing whose stock nobody took over, and an older one whose listing is still there but sold out.")
       expect(listed("/admin/imports?stock=to_zero")).to eq(2)
       expect(page.css("main tbody").text).to include("Tide Warden", "Ember Knight")
       expect(page.css("main tbody").text).not_to include("Lantern Fox", "Marsh Archer")
@@ -377,6 +379,16 @@ RSpec.describe "Admin dashboard", type: :request do
       PreparedProduct.sole.update_columns(run_requested_at: now - 1.minute)
       with_environment(keeps) { get "/admin" }
       expect(cells.sole.last).to eq("Somebody is working on this product. The scheduled run waits until they are done.")
+    end
+
+    it "says of the products a run's limit leaves out that a coming run takes them, in the run's own order" do
+      3.times { |index| offered("statue-#{index}", 3 - index, availability: "out_of_stock") }
+
+      with_environment(keeps.merge("IMPORT_AUTOMATION_STOCK_PER_RUN" => "2")) do
+        get "/admin"
+        expect(cells.map(&:last)).to eq([ "The next scheduled run sets it to 0.", "The next scheduled run sets it to 0.", "A coming scheduled run sets it to 0 (at most 2 products a run)." ])
+        expect(Imports::Automation::MaintenanceCheck.new.summary["first"].size).to eq(2)
+      end
     end
 
     it "shows five products and links to all of them" do
@@ -414,6 +426,28 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(page_text).not_to include("synchronisation running")
     end
 
+    it "says in one line whether everything is up to date, or what is not" do
+      shop = { "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN, "IMPORT_AUTOMATION" => "dry_run" }
+      summary = -> do
+        with_environment(shop) { get "/admin" }
+        [ text_of("status-summary"), at("status-summary").at_css(".dash-result")["class"].split.last ]
+      end
+      fnc
+      run("succeeded")
+      last = ImportRun.create!(stage: "dry_run", status: "done", trigger: "scheduler", started_at: now - 20.minutes, finished_at: now - 10.minutes, batch_limit: 10)
+      variant = shop_stated(stocked_product(managed: true, now: now, listing: { supplier: fnc }).shop_variants.first, 2, at: now - 3.hours)
+
+      expect(summary.call).to eq([ "Everything up to date.", "dash-ok" ])
+      expect(section("automation").at_css("#feeds").css(".dash-ok").size).to eq(3)
+
+      variant.update_columns(shop_read_at: now - 3.days)
+      expect(summary.call).to eq([ "The shop's stock is out of date.", "dash-review" ])
+
+      fnc.update!(last_successful_sync_at: now - 5.hours)
+      ImportRun.where(id: last.id).update_all(counts: { "stock_failed" => 1 })
+      expect(summary.call).to eq([ "The supplier's listings are out of date, something went wrong in the last scheduled run, and the shop's stock is out of date.", "dash-warn" ])
+    end
+
     it "says of a partial synchronisation that it was partly successful, linked to the run" do
       fnc
       partial = run("partial")
@@ -421,7 +455,7 @@ RSpec.describe "Admin dashboard", type: :request do
       get "/admin"
 
       expect(text_of("status-sync")).to eq("Supplier listings 2026-11-20 17:40 UTC partly successful")
-      expect(at("status-sync").at_css("a.dash-review[href='/admin/sync_runs/#{partial.id}']")).to be_present
+      expect(at("status-sync").at_css("a[href='/admin/sync_runs/#{partial.id}'] .dash-review")).to be_present
     end
 
     it "says of a failed synchronisation that the latest run failed, linked to the run" do
@@ -433,7 +467,7 @@ RSpec.describe "Admin dashboard", type: :request do
       get "/admin"
 
       expect(text_of("status-sync")).to eq("Supplier listings 2026-11-20 17:40 UTC latest run failed")
-      expect(at("status-sync").at_css("a.dash-warn[href='/admin/sync_runs/#{failed.id}']").text).to eq("latest run failed")
+      expect(at("status-sync").at_css("a[href='/admin/sync_runs/#{failed.id}'] .dash-warn").text).to eq("latest run failed")
     end
 
     it "says of a supplier that refused that it refused" do
@@ -493,13 +527,20 @@ RSpec.describe "Admin dashboard", type: :request do
 
       scheduled.call("done", at: now - 80.minutes)
       expect(shown.call).to eq("Scheduled run 2026-11-20 16:40 UTC nothing was due")
-      expect(at("status-run").at_css("a.dash-ok[href='/admin/import_runs']")).to be_present
+      expect(at("status-run").at_css("a[href='/admin/import_runs'] .dash-ok")).to be_present
 
       scheduled.call("done", at: now - 60.minutes, counts: { "listings_new" => 2, "products_again" => 1, "drafts_created" => 1, "activations_done" => 2, "stock_written" => 4 })
       expect(shown.call).to eq("Scheduled run 2026-11-20 17:00 UTC 3 prepared, 1 draft created, 2 activated, 4 stock writes")
 
       scheduled.call("time_box", at: now - 50.minutes)
-      expect(shown.call).to eq("Scheduled run 2026-11-20 17:10 UTC partly done: nothing was due")
+      expect(shown.call).to eq("Scheduled run 2026-11-20 17:10 UTC ran out of time")
+
+      # A stock write that did not end as planned: never beside a check, and the line over all three says it.
+      scheduled.call("done", at: now - 40.minutes, counts: { "listings_new" => 2, "stock_incomplete" => 1, "drafts_waiting" => 3 })
+      expect(shown.call).to eq("Scheduled run 2026-11-20 17:20 UTC 1 stock write did not end as planned Waiting: 3 drafts 2 prepared")
+      expect(at("status-run").css(".dash-result").map { |part| part["class"].split.last }).to eq(%w[dash-warn dash-review text-muted])
+      expect(at("status-run").css("a.dash-results[href='/admin/import_runs']").size).to eq(1)
+      expect(text_of("status-summary")).to eq("The supplier's listings were never read and something went wrong in the last scheduled run.")
 
       scheduled.call("blocked")
       expect(shown.call).to eq("Scheduled run 2026-11-20 17:40 UTC blocked")

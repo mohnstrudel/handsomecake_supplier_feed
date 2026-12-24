@@ -53,6 +53,13 @@ RSpec.describe "The stylesheet", type: :request do
     expect(declarations("body").join).to include("font-synthesis: none;")
   end
 
+  # The dashboard on a narrow phone (320 px) and with long names (#111, step 2).
+  it "breaks a long name inside its tile, and puts what came of a run under its name and the price under the state on a phone" do
+    expect(css).to match(/\.dash-name,\s*\.names-link,\s*\.latest-table \[data-cell="product"\]\s*\{\s*overflow-wrap: anywhere;/)
+    expect(css).to match(/\.dash-table\.feeds-table \[data-cell="result"\]\s*\{\s*grid-column: 1 \/ -1;/)
+    expect(css).to match(/@media \(width < 24rem\)\s*\{[^@]*\.dash-table\.latest-table \[data-cell="price"\]\s*\{\s*grid-column: 2 \/ -1;/)
+  end
+
   it "points at no other host and imports nothing at run time" do
     # Arrays, so that a failure shows what was found and not the stylesheet.
     expect(css.scan(%r{https?:[^\s"')]*}i)).to be_empty
