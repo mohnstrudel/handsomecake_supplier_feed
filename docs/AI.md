@@ -513,13 +513,21 @@ has and everything a run can find:
    file is in hand while the listing says that it changed.** An approved
    image is looked at again whenever its file is not known to be the
    reviewed one, and where its file cannot be had the approval stands only
-   if nothing says that the file changed.
+   if nothing says that the file changed. A person's decision keeps to it
+   too: an image that is held back is not looked at while its file changes,
+   so a decision that makes it approved (an exclusion taken back, an
+   undecided image approved) makes the content review due again wherever
+   the image is not at the reviewed address with the hash the listing
+   stated then (`Imports::Decisions#decide_image`). The next run judges the
+   file that is there now, and no product is created before.
 
 The strictness, from least to most: approved; a person decides
 (`manual_review`); a person can only leave it out (`manual_review` with a
 reason of `PreparedImage::NEVER_APPROVED`); excluded; excluded with a
 reason that excludes the product (`Ai::ContentRules::PRODUCT_EXCLUSIONS`).
-A verdict counts as the product has it now: an undecided image a person
+Such a reason excludes the product in whatever status its image is, also an
+undecided one or one a person approved: it is never dropped without the
+proof, but joined to the stricter verdict. A verdict counts as the product has it now: an undecided image a person
 approved is approved, an image a person left out is excluded.
 
 A verdict **holds the image back** where it is not approved: excluded or
@@ -533,6 +541,10 @@ undecided by the review, or left out by a person.
 | The reviewed file arrives (the same bytes, or other bytes and the origin's hash the verdict keeps), at whatever address | stands. Where the present versions have not judged it, it is judged under the SHA-256 it was reviewed under, and the stricter of what the review found then and finds now is the verdict. A person's decision to leave the image out stays with the row. The row notes the address the file arrived at | the verdict of the present versions, under the SHA-256 it was reviewed under, where it is no less strict than what the review found before. A person's approval stays where the verdict still allows one (an image still undecided, and not for a possible minor). The row notes the address |
 | Other bytes arrive, and nothing is proven: the verdict or the response names no hash of the origin, or the image is at another address than the reviewed one (another rendition, other parameters), whatever the hashes | stands, and the file is not looked at | reviewed as a file nobody reviewed, under its own SHA-256; that verdict replaces the approval, a person's included |
 | Other bytes arrive at the reviewed address, and the origin states another hash than for the reviewed file | another picture: reviewed as a new one, and that verdict replaces the old one and a person's decision, also where it is milder | reviewed as a file nobody reviewed, as in the row above |
+
+A hash of the origin speaks of the file at one address. Where the reviewed
+file is seen at another address without a hash, the row keeps none: the old
+one would prove the next file there another picture.
 
 The strictest verdict the product has of a file applies to every image of
 the gallery with these bytes: an image listed a second time gets it,

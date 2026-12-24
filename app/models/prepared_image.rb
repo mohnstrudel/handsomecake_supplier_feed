@@ -80,7 +80,8 @@ class PreparedImage < ApplicationRecord
   # origin_hash: the hash the origin stated for that file, where this
   # review had a response for it (Images::ReviewedFile): the response
   # delivered the very bytes, or other bytes under the hash the row keeps.
-  # Without one the row's own stays while the file is the same.
+  # Without one the row's own stays while the file is the same and at the
+  # same address: a hash speaks of the file at one address.
   # reviewed_url, listed_hash: the address the image has now, and the hash
   # the listing states for it now (none is a statement too); without an
   # address the row's own two stay while the file is the same.
@@ -93,7 +94,7 @@ class PreparedImage < ApplicationRecord
     kept = decision if decision && same && self.class.decision_allowed?(decision, status, reasons)
     self.visual_hash = nil unless same
     reviewed_url, listed_hash = self.reviewed_url, self.listed_hash if reviewed_url.blank? && same
-    know(sha256, origin_hash: origin_hash.presence || (self.origin_hash if same), reviewed_url: reviewed_url, listed_hash: listed_hash)
+    know(sha256, origin_hash: origin_hash.presence || (stated_at(reviewed_url) if same), reviewed_url: reviewed_url, listed_hash: listed_hash)
     assign_attributes(sha256: sha256, reviewed_status: status, reasons: reasons, note: note, image_review: image_review)
     assign_attributes(decision: nil, decided_by: nil, decided_at: nil) unless kept
     self.status = effective_status
@@ -104,7 +105,7 @@ class PreparedImage < ApplicationRecord
   # address it arrived at, and the hashes stated for it there. A later
   # file at that address is told by them (Images::ReviewedFile).
   def seen_at(reviewed_url:, origin_hash:, listed_hash:)
-    know(sha256, origin_hash: origin_hash.presence || self.origin_hash, reviewed_url: reviewed_url, listed_hash: listed_hash)
+    know(sha256, origin_hash: origin_hash.presence || stated_at(reviewed_url), reviewed_url: reviewed_url, listed_hash: listed_hash)
     self
   end
 
@@ -128,6 +129,11 @@ class PreparedImage < ApplicationRecord
   end
 
   private
+
+  # The origin's hash the row keeps, where it was stated at this address.
+  # Carried to another one, it would prove the next file there another
+  # picture (Images::ReviewedFile.another?).
+  def stated_at(url) = (origin_hash if reviewed_url == url)
 
   def know(sha256, origin_hash:, reviewed_url:, listed_hash:)
     assign_attributes(origin_hash: origin_hash.presence, reviewed_url: reviewed_url.presence, listed_hash: listed_hash.presence, seen_sha256: sha256)

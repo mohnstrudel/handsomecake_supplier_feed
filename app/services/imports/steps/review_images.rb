@@ -41,8 +41,8 @@ module Imports
           rows = verdicts.each_with_index.map do |verdict, position|
             row = prepared.images.detect { |image| image.product_image_id == verdict.image.id } || prepared.images.build(product_image: verdict.image)
             row.position = position
-            # A verdict taken from another image of the gallery is no review's of this row.
-            record(row, verdict, (reviews[verdict.sha256] unless verdict.source == :sibling))
+            # A verdict joined with another one is no single review's.
+            record(row, verdict, (reviews[verdict.sha256] unless verdict.source == :joined))
             sha256, print = prints[verdict.image.id]
             row.visual_hash = print if print && sha256 == row.sha256
             row.visual_hash ||= known[row.sha256] if row.sha256

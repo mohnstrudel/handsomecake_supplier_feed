@@ -57,7 +57,7 @@ module Ai
     #   keyed by the hash moves. The address it arrived at is kept with the
     #   verdict, also where the verdict stands as it was (Verdict#placed).
     # * The strictest verdict the product has of a file applies to every
-    #   image of the gallery with these bytes (source :sibling).
+    #   image of the gallery with these bytes (source :joined).
     #
     # The model names what it sees; which status follows is decided here.
     # Only "approved" images are ever handed on. Verdicts are stored per file
@@ -246,12 +246,32 @@ module Ai
       # the new verdict allows it (PreparedImage#record_review). A verdict
       # of another file takes the row, and a person's decision goes with
       # the bytes: it is measured against the verdict as it counts now.
+      #
+      # A reason that excludes the product does so in whatever status the
+      # image is (Imports::Steps::ReviewImages#report), also where a person
+      # approved the image: it is measured by itself and never dropped, by
+      # a stricter status of the image least of all.
       def no_less_strict(verdict, stored)
         return verdict if stored.nil? || AS_IT_WAS.include?(verdict.source) || @others.include?(verdict.image.id)
 
-        before = verdict.sha256 == stored.sha256 ? stored.reviewed_status : stored.status
-        strictness(verdict.status, verdict.reasons) < strictness(before, stored.reasons) ? kept(verdict.image, stored) : verdict
+        same = verdict.sha256 == stored.sha256
+        before = same || forbidden(stored.reasons).any? ? stored.reviewed_status : stored.status
+        joined = join(verdict, before, stored.reasons, stored.note)
+        same && joined.status == stored.reviewed_status && joined.reasons == stored.reasons && joined != verdict ? kept(verdict.image, stored) : joined
       end
+
+      # The stricter of the verdict and another one, with the reasons of
+      # both that exclude the product. The verdict itself where the other
+      # adds nothing; otherwise it is no review's alone (source :joined).
+      def join(verdict, status, reasons, note)
+        stricter = strictness(verdict.status, verdict.reasons) >= strictness(status, reasons)
+        return verdict if stricter && (forbidden(reasons) - verdict.reasons).empty?
+
+        found = stricter ? { reasons: verdict.reasons | forbidden(reasons) } : { status: status, reasons: reasons | forbidden(verdict.reasons), note: note }
+        verdict.with(**found, basis: nil, decided_by: nil, source: :joined)
+      end
+
+      def forbidden(reasons) = reasons & ContentRules::PRODUCT_EXCLUSIONS
 
       # How much a verdict holds back: approved; a person decides; a person
       # can only leave it out; left out; the product is left out with it.
@@ -264,11 +284,14 @@ module Ai
       end
 
       # The strictest verdict the product has of each file, as the review
-      # found it: { SHA-256 => row }. A person's decision is about one
-      # image of the gallery and stays there.
+      # found it, with every reason any of its images has that excludes the
+      # product: { SHA-256 => [status, reasons, note] }. A person's decision
+      # is about one image of the gallery and stays there.
       def strictest_of(stored)
-        stored.select { |row| row.sha256.present? }.group_by(&:sha256)
-              .transform_values { |rows| rows.max_by { |row| strictness(row.reviewed_status, row.reasons) } }
+        stored.select { |row| row.sha256.present? }.group_by(&:sha256).transform_values do |rows|
+          row = rows.max_by { |one| strictness(one.reviewed_status, one.reasons) }
+          [ row.reviewed_status, row.reasons | rows.flat_map { |one| forbidden(one.reasons) }, row.note ]
+        end
       end
 
       # One file, one verdict in a gallery: an image whose file the product
@@ -276,10 +299,8 @@ module Ai
       # rules that approve a file do not approve it for a second image
       # while the first stays excluded.
       def as_its_siblings(verdict, strictest)
-        stricter = strictest[verdict.sha256]
-        return verdict if stricter.nil? || strictness(verdict.status, verdict.reasons) >= strictness(stricter.reviewed_status, stricter.reasons)
-
-        verdict.with(status: stricter.reviewed_status, reasons: stricter.reasons, note: stricter.note, basis: nil, decided_by: nil, source: :sibling)
+        found = strictest[verdict.sha256]
+        found ? join(verdict, *found) : verdict
       end
 
       def name_of(entry) = @names.fetch(entry.image.id, entry.sha256)

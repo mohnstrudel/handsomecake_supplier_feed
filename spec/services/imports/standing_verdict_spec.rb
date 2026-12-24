@@ -13,7 +13,8 @@ require "rails_helper"
 #    another (a file that arrived and can be read, at the address the
 #    verdict was taken at, both hashes of the origin known and different).
 # 2. Nothing is approved whose bytes were not reviewed, or of which no file
-#    is in hand while the listing says that it changed.
+#    is in hand while the listing says that it changed. A person's decision
+#    keeps to it as well: what it approves is the reviewed file.
 module StandingVerdictTable
   # One case: where the image is now, what the listing states for it, what
   # the last download of it delivered, and what the review's fetch gives.
@@ -313,7 +314,9 @@ RSpec.describe "A verdict the product has of an image" do
                       seen = arrived && found.fetch == :ok && table.reviewed_file?(found, hash)
                       says.call("the address the reviewed file arrived at is not kept: #{row.reviewed_url}") if seen && [ row.reviewed_url, row.listed_hash ] != now
                       says.call("the address moved without the file") if !seen && [ row.reviewed_url, row.listed_hash ] != [ before_row.reviewed_url, before_row.listed_hash ]
-                      says.call("the hash of the origin is gone") if before_row.origin_hash && row.origin_hash.nil?
+                      # A hash speaks of the file at one address: seen at another one without a hash, the row has none.
+                      stated = seen && (arrived.origin_hash || found.address != :same) ? arrived.origin_hash : before_row.origin_hash
+                      says.call("the hash of the origin is #{row.origin_hash.inspect}, not #{stated.inspect}") if hash && row.origin_hash != stated
                     when :judged
                       says.call("the verdict is not the model's: #{row.status} #{row.reasons.inspect}") unless [ row.reviewed_status, row.status, row.reasons, row.decision ] == [ status, status, reasons, nil ]
                       says.call("the row does not know its file") unless [ row.sha256, row.reviewed_url, row.listed_hash, row.origin_hash ] == [ arrived.sha256, *now, arrived.origin_hash ]
@@ -867,6 +870,148 @@ RSpec.describe "A verdict the product has of an image" do
       expect(row_of(prepared, four)).to have_attributes(status: "manual_review", reasons: %w[unclear_image], decision: nil)
       expect(row_of(prepared, three)).to have_attributes(status: "manual_review", reasons: %w[unclear_image])
       expect(row_of(prepared, one)).to have_attributes(status: "excluded", decision: "excluded", reviewed_status: "manual_review")
+    end
+  end
+
+  # An image that is held back is not looked at while its file changes, so
+  # a decision that lets it go is about a file that may be gone.
+  describe "a person's decision after the file changed" do
+    let(:listing) { supplier_listing(supplier: supplier, images: 2, original_title: "Elden Ring Messmer Statue", studio: "Dragon Studio") }
+    let(:image) { listing.images.first }
+
+    def decide(prepared, decision) = Imports::Decisions.new(PreparedProduct.find(prepared.id), by: admin).decide_image(row_of(prepared, image), decision)
+    def due(prepared) = Imports::Pipeline.new(PreparedProduct.find(prepared.id)).due_for_creation
+    def run(prepared, **options) = prepare(PreparedProduct.find(prepared.id), workspaces: workspaces(**options))
+
+    before do
+      store_shop_values(editions: %w[Regular])
+      image.update_columns(content_hash: "h1")
+    end
+
+    {
+      "an exclusion taken back" => { answer: "approved", first: "excluded", then: nil },
+      "an undecided image approved" => { answer: %w[uncertain unclear_image], first: nil, then: "approved" }
+    }.each do |name, history|
+      { "another hash" => { content_hash: "h2" }, "another address" => { original_url: "https://cdn.example.com/images/new.jpg" } }.each do |what, change|
+        it "makes the review due for #{name} where the listing states #{what}, creates nothing until then, and the new file is judged" do
+          model_says(history[:answer])
+          prepared = run(Imports::Intake.call(listing)).prepared
+          decide(prepared, history[:first]) if history[:first]
+          ProductImage.find(image.id).update!(change)
+          run(prepared, files: { image.id => "a new picture" })
+          expect(row_of(prepared, image).status).not_to eq("approved")
+
+          decide(prepared, history[:then])
+
+          expect(row_of(prepared, image).status).to eq("approved")
+          expect(due(prepared)).to eq("image_review")
+          expect(prepared.decisions.order(:id).last.details).to include("review_again" => true)
+
+          model_says(%w[excluded sexualised_minor])
+          run(prepared, files: { image.id => "a new picture" })
+
+          expect(row_of(prepared, image)).to have_attributes(status: "excluded", reasons: %w[sexualised_minor], sha256: sha("a new picture"), decision: nil)
+          expect(PreparedProduct.find(prepared.id).state).to eq("excluded")
+        end
+      end
+
+      it "asks for no review again for #{name} where nothing says that the file changed" do
+        model_says(history[:answer])
+        prepared = run(Imports::Intake.call(listing)).prepared
+        decide(prepared, history[:first]) if history[:first]
+
+        decide(prepared, history[:then])
+
+        expect(row_of(prepared, image).status).to eq("approved")
+        expect(due(prepared)).to be_nil
+        expect(prepared.decisions.order(:id).last.details).not_to have_key("review_again")
+      end
+    end
+
+    it "asks for no review again where the image is left out, whatever the listing says" do
+      model_says("approved")
+      prepared = run(Imports::Intake.call(listing)).prepared
+      before = prepared.steps.find_by!(name: "image_review").input_fingerprint
+      ProductImage.find(image.id).update!(content_hash: "h2")
+
+      decide(prepared, "excluded")
+
+      expect(prepared.steps.find_by!(name: "image_review").input_fingerprint).to eq(before)
+    end
+  end
+
+  # The hash of the origin speaks of the file at one address.
+  it "proves nothing by a hash that was stated at another address, where the reviewed file was seen at this one without a hash" do
+    listing = supplier_listing(supplier: supplier, images: 2, original_title: "Elden Ring Messmer Statue", studio: "Dragon Studio")
+    image = listing.images.first
+    image.update_columns(content_hash: "ha")
+    model_says(%w[excluded sexualised_minor])
+    prepared = prepare(listing, workspaces: workspaces(files: { image.id => "one picture" }, origins: { image.id => %("ha") })).prepared
+    ProductImage.find(image.id).update!(original_url: "https://cdn.example.com/images/moved.jpg")
+    prepare(PreparedProduct.find(prepared.id), workspaces: workspaces(files: { image.id => "one picture" }))
+    expect(row_of(prepared, image)).to have_attributes(reviewed_url: "https://cdn.example.com/images/moved.jpg", origin_hash: nil)
+
+    model_says("approved")
+    ProductImage.find(image.id).update!(content_hash: "hc")
+    prepare(PreparedProduct.find(prepared.id), workspaces: workspaces(files: { image.id => "the same, compressed again" }, origins: { image.id => %("hc") }))
+
+    expect(row_of(prepared, image)).to have_attributes(status: "excluded", reasons: %w[sexualised_minor], sha256: sha("one picture"))
+  end
+
+  # A reason that excludes the product does so in whatever status its image is.
+  describe "a reason that excludes the product" do
+    def judged_again(first, second, decision: nil, files: {}, **listed)
+      listing = supplier_listing(supplier: supplier, images: 2, original_title: "Elden Ring Messmer Statue", studio: "Dragon Studio")
+      image = listing.images.first
+      model_says(first)
+      prepared = prepare(listing, workspaces: workspaces).prepared
+      Imports::Decisions.new(PreparedProduct.find(prepared.id), by: admin).decide_image(row_of(prepared, image), decision) if decision
+      ProductImage.find(image.id).update!(listed) if listed.any?
+      stub_const("Ai::ContentRules::VERSION", "#{Ai::ContentRules::VERSION}-next")
+      model_says(second)
+      prepare(PreparedProduct.find(prepared.id), workspaces: workspaces(files: files.transform_keys { image.id }), force: %w[image_review])
+      [ PreparedProduct.find(prepared.id), row_of(prepared, image) ]
+    end
+
+    {
+      [ %w[uncertain sexualised_minor], %w[excluded exposed_genitals] ] => [ "excluded", %w[exposed_genitals sexualised_minor] ],
+      [ %w[uncertain tentacle_sexual_act], %w[excluded exposed_genitals] ] => [ "excluded", %w[exposed_genitals tentacle_sexual_act] ],
+      [ %w[uncertain explicit_sexual_act], %w[uncertain unclear_image] ] => [ "manual_review", %w[unclear_image explicit_sexual_act] ],
+      [ %w[uncertain explicit_sexual_act], "approved" ] => [ "manual_review", %w[explicit_sexual_act] ],
+      # And the other way round: a doubt of the new rules that excludes the product is not lost behind a stricter verdict.
+      [ %w[excluded exposed_genitals], %w[uncertain sexualised_minor] ] => [ "excluded", %w[exposed_genitals sexualised_minor] ]
+    }.each do |(first, second), (status, reasons)|
+      it "stays with the image (#{Array(first).join(' ')}, then #{Array(second).join(' ')})" do
+        prepared, row = judged_again(first, second)
+
+        expect(row).to have_attributes(status: status, reviewed_status: status)
+        expect(row.reasons).to match_array(reasons)
+        expect(prepared.state).to eq("excluded")
+      end
+    end
+
+    it "stays where a person approved the image and another file arrives that nothing proves to be another picture" do
+      prepared, row = judged_again(%w[uncertain explicit_sexual_act], "approved", decision: "approved", files: { image: "other bytes" }, original_url: "https://cdn.example.com/images/moved.jpg")
+
+      expect(row).to have_attributes(status: "manual_review", reasons: %w[explicit_sexual_act], sha256: sha("other bytes"), decision: nil)
+      expect(prepared.state).to eq("excluded")
+    end
+
+    it "goes to every image with these bytes, also from one whose verdict is not the strictest" do
+      listing = supplier_listing(supplier: supplier, images: 3, original_title: "Elden Ring Messmer Statue", studio: "Dragon Studio")
+      one, two, three = listing.images.to_a
+      same = [ one, two, three ].to_h { |image| [ image.id, "one picture" ] }
+      model_says("approved")
+      prepared = prepare(listing, workspaces: workspaces(files: same)).prepared
+      row_of(prepared, one).update_columns(status: "excluded", reviewed_status: "excluded", reasons: %w[exposed_genitals])
+      row_of(prepared, two).update_columns(status: "manual_review", reviewed_status: "manual_review", reasons: %w[explicit_sexual_act])
+
+      prepare(PreparedProduct.find(prepared.id), workspaces: workspaces(files: same), force: %w[image_review])
+
+      rows = [ one, two, three ].map { |image| row_of(prepared, image) }
+      expect(rows.map(&:status)).to eq(%w[excluded excluded excluded])
+      expect(rows.map(&:reasons)).to all(match_array(%w[exposed_genitals explicit_sexual_act]))
+      expect(PreparedProduct.find(prepared.id).state).to eq("excluded")
     end
   end
 end
