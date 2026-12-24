@@ -1,38 +1,38 @@
 <% content_for :title, "#{@app.name} registered" %>
-<h1 class="<%= page_title_class("#{@app.name} is registered") %>"><%= @app.name %> is registered</h1>
+<%= render layout: "admin/shared/page_header", locals: { title: "#{@app.name} is registered", note: "Enter these values in the app. It has no access yet: that comes with the sign-in you start there." } do %><% end %>
 
-<div class="mt-4 max-w-2xl card p-6">
+<div class="card mt-5 max-w-[46rem] p-4">
   <% if @client_secret %>
-    <p class="note note-review">
+    <p class="note note-review font-medium">
       Copy the client secret now. Only its digest is stored, so it cannot be shown again.
     </p>
   <% end %>
-  <dl class="mt-4 space-y-3 text-sm">
+  <dl class="mt-4 space-y-3">
     <div>
-      <dt class="font-medium text-zinc-900">MCP server URL</dt>
-      <dd class="mt-1 break-all rounded-md bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-800"><%= FeedMcp.resource(request) %></dd>
+      <dt class="label-text">MCP server URL</dt>
+      <dd class="code-box mt-1"><%= FeedMcp.resource(request) %></dd>
     </div>
     <div>
-      <dt class="font-medium text-zinc-900">Client ID</dt>
-      <dd class="mt-1 break-all rounded-md bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-800"><%= @app.uid %></dd>
+      <dt class="label-text">Client ID</dt>
+      <dd class="code-box mt-1"><%= @app.uid %></dd>
     </div>
     <% if @client_secret %>
       <div>
-        <dt class="font-medium text-zinc-900">Client secret</dt>
-        <dd class="mt-1 break-all rounded-md bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-800"><%= @client_secret %></dd>
+        <dt class="label-text">Client secret</dt>
+        <dd class="code-box mt-1"><%= @client_secret %></dd>
       </div>
     <% else %>
       <div>
-        <dt class="font-medium text-zinc-900">Client secret</dt>
-        <dd class="mt-1 text-zinc-600">None: this is a public client. Leave the secret empty in the app.</dd>
+        <dt class="label-text">Client secret</dt>
+        <dd class="mt-1">None: this is a public client. Leave the secret empty in the app.</dd>
       </div>
     <% end %>
   </dl>
-  <p class="mt-4 text-sm text-zinc-600">
+  <p class="mt-4 text-sm text-muted">
     Enter these values in the app, choose OAuth and start the sign-in there. You will be asked to confirm the access on a
     page of this application.
   </p>
-  <div class="mt-5">
+  <div class="mt-4">
     <%= link_to "Done", admin_connected_apps_path, class: "btn btn-primary" %>
   </div>
 </div>

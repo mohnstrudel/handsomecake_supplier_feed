@@ -1,64 +1,66 @@
 <% content_for :title, "Connected apps" %>
-
-<div class="flex items-center justify-between">
-  <h1 class="page-title">Connected apps</h1>
+<%= render layout: "admin/shared/page_header", locals: { title: "Connected apps", note: "Apps such as ChatGPT that may read your products here. They can change nothing." } do %>
   <%= link_to "Register an app", new_admin_connected_app_path, class: "btn btn-primary" %>
-</div>
+<% end %>
 
-<div class="mt-4 card p-4 text-sm text-zinc-600">
-  <p>
-    AI clients such as ChatGPT read the feed through the MCP server of this application. They sign in with OAuth: an app
-    registered here may ask for access, and an administrator confirms it once on a consent page. The access is read-only.
-  </p>
-  <dl class="mt-3 grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-[auto_1fr]">
-    <dt class="font-medium text-zinc-900">MCP server URL</dt>
-    <dd class="break-all font-mono text-xs text-zinc-800"><%= FeedMcp.resource(request) %></dd>
-    <dt class="font-medium text-zinc-900">Allowed redirect hosts</dt>
-    <dd class="font-mono text-xs text-zinc-800"><%= FeedSettings.oauth_redirect_hosts.join(", ") %></dd>
+<div class="card mt-5 p-4">
+  <dl class="facts">
+    <div><dt>MCP server URL</dt> <dd class="font-mono text-sm"><%= FeedMcp.resource(request) %></dd></div>
+    <div><dt>Allowed redirect hosts</dt> <dd class="font-mono text-sm"><%= FeedSettings.oauth_redirect_hosts.join(", ") %></dd></div>
   </dl>
+  <details class="disclosure mt-1 text-xs text-muted">
+    <summary><%= icon "chevron-right" %>How an app gets access</summary>
+    <p class="mt-1 max-w-3xl">
+      AI clients such as ChatGPT read the feed through the MCP server of this application. They sign in with OAuth: an app
+      registered here may ask for access, and an administrator confirms it once on a consent page. The access is read-only.
+    </p>
+  </details>
 </div>
 
-<div class="mt-4 overflow-x-auto card">
-  <table class="min-w-full text-sm">
-    <thead class="border-b border-ink text-left label-text">
-      <tr>
-        <th class="px-4 py-2 font-medium">App</th><th class="px-2 py-2 font-medium">Client ID</th><th class="px-2 py-2 font-medium">Redirect URI</th>
-        <th class="px-2 py-2 font-medium">Access</th><th class="px-2 py-2 font-medium">Last used</th><th class="px-4 py-2"></th>
-      </tr>
-    </thead>
-    <tbody class="divide-y divide-zinc-100">
-      <% @apps.each do |app| %>
-        <% connection = @connections[app.id] || { active: false, authorised_by: [], last_used_at: nil } %>
-        <tr class="align-top hover:bg-zinc-50">
-          <td class="px-4 py-2">
-            <div class="font-medium text-zinc-900"><%= app.name %></div>
-            <div class="text-xs text-zinc-500"><%= app.confidential ? "client secret" : "public client (PKCE only)" %> · registered <%= timestamp(app.created_at) %></div>
-          </td>
-          <td class="px-2 py-2 font-mono text-xs min-w-[14rem] break-all"><%= app.uid %></td>
-          <td class="px-2 py-2 font-mono text-xs min-w-[14rem] break-all"><%= safe_join(app.redirect_uri.to_s.split, tag.br) %></td>
-          <td class="px-2 py-2">
-            <% if connection[:active] %>
-              <%= badge "connected", :good %>
-              <div class="mt-1 text-xs text-zinc-500">authorised by <%= connection[:authorised_by].join(", ").presence || "a removed administrator" %></div>
-            <% else %>
-              <%= badge "not connected", :neutral %>
-            <% end %>
-          </td>
-          <td class="px-2 py-2 text-zinc-600"><%= timestamp(connection[:last_used_at], fallback: "never") %></td>
-          <td class="px-4 py-2">
-            <div class="flex justify-end gap-2">
-              <%= link_to "Edit", edit_admin_connected_app_path(app), class: "btn btn-secondary btn-sm" %>
-              <% if connection[:active] %>
-                <%= button_to "Revoke access", revoke_admin_connected_app_path(app), class: "btn btn-secondary btn-sm",
-                      form: { data: { turbo_confirm: "Revoke the access of #{app.name}? It stops working immediately." } } %>
-              <% end %>
-              <%= button_to "Remove", admin_connected_app_path(app), method: :delete, class: "btn btn-secondary btn-sm text-error-ink",
-                    form: { data: { turbo_confirm: "Remove #{app.name}? Its client ID and its access are deleted." } } %>
-            </div>
-          </td>
+<div class="card table-frame mt-5">
+  <% if @apps.empty? %>
+    <p class="px-4 py-10 text-center text-muted">No app is registered yet.</p>
+  <% else %>
+    <table class="table-tile table-stack table-top" role="table" aria-label="Connected apps">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col">App</th><th role="columnheader" scope="col">Client ID</th><th role="columnheader" scope="col">Redirect URI</th>
+          <th role="columnheader" scope="col">Access</th><th role="columnheader" scope="col">Last used</th><th role="columnheader" scope="col"><span class="sr-only">What you can do</span></th>
         </tr>
-      <% end %>
-      <% if @apps.empty? %><tr><td colspan="6" class="px-4 py-10 text-center text-zinc-500">No app is registered yet.</td></tr><% end %>
-    </tbody>
-  </table>
+      </thead>
+      <tbody role="rowgroup">
+        <% @apps.each do |app| %>
+          <% connection = @connections[app.id] || { active: false, authorised_by: [], last_used_at: nil } %>
+          <tr role="row">
+            <td role="cell">
+              <div class="text-base font-semibold wrap-anywhere"><%= app.name %></div>
+              <div class="text-xs text-muted"><%= app.confidential ? "client secret" : "public client (PKCE only)" %> · registered <%= timestamp(app.created_at) %></div>
+            </td>
+            <td role="cell" class="cell-wide min-w-40 font-mono text-xs wrap-anywhere" data-label="Client ID"><%= app.uid %></td>
+            <td role="cell" class="cell-wide min-w-40 font-mono text-xs wrap-anywhere" data-label="Redirect URI"><%= safe_join(app.redirect_uri.to_s.split, tag.br) %></td>
+            <td role="cell" class="cell-wide" data-label="Access">
+              <% if connection[:active] %>
+                <%= badge "connected", :good %>
+                <div class="mt-1 text-xs text-muted wrap-anywhere">authorised by <%= connection[:authorised_by].join(", ").presence || "a removed administrator" %></div>
+              <% else %>
+                <%= badge "not connected", :neutral %>
+              <% end %>
+            </td>
+            <td role="cell" class="cell-wide" data-label="Last used"><%= timestamp(connection[:last_used_at], fallback: "never") %></td>
+            <td role="cell" class="cell-wide">
+              <div class="flex flex-wrap gap-2">
+                <%= link_to "Edit", edit_admin_connected_app_path(app), class: "btn btn-secondary btn-sm", aria: { label: "Edit #{app.name}" } %>
+                <% if connection[:active] %>
+                  <%= button_to "Revoke access", revoke_admin_connected_app_path(app), class: "btn btn-secondary btn-sm",
+                        form: { data: { turbo_confirm: "Revoke the access of #{app.name}? It stops working immediately." } } %>
+                <% end %>
+                <%= button_to "Remove", admin_connected_app_path(app), method: :delete, class: "btn btn-secondary btn-sm text-error-ink",
+                      form: { data: { turbo_confirm: "Remove #{app.name}? Its client ID and its access are deleted." } } %>
+              </div>
+            </td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  <% end %>
 </div>

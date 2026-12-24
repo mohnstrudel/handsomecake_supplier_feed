@@ -1,9 +1,6 @@
 <% content_for :title, "Register an app" %>
-<h1 class="page-title">Register an app</h1>
-<p class="mt-1 max-w-2xl text-sm text-zinc-600">
-  Registering creates the client ID (and secret) you enter in the app. It grants no access yet: that happens when the app
-  starts the sign-in and you confirm the consent page.
-</p>
-<div class="mt-4 max-w-2xl card p-6">
+<%= back_link "Connected apps", admin_connected_apps_path %>
+<%= render layout: "admin/shared/page_header", locals: { title: "Register an app", note: "Registering creates the client ID (and secret) you enter in the app. It grants no access yet: that happens when the app starts the sign-in and you confirm the consent page." } do %><% end %>
+<div class="card mt-5 max-w-[46rem] p-4">
   <%= render "form", app: @app %>
 </div>
