@@ -127,6 +127,29 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(verdict(3).css("[data-card]")).to be_empty
     end
 
+    it "does not call a further reading under way that is blocked" do
+      create(:catalog_walk, :blocked, supplier: supplier, started_at: 1.hour.ago)
+      open_page
+
+      expect(text("#comparison")).to include("A further reading of the catalogue was started, but it is stopped: the supplier refused it, or it failed several times. " \
+                                             "Whoever runs the application has to look at it on the page Supplier syncs. This comparison goes on without it.")
+      expect(text("#comparison")).not_to include("under way")
+    end
+
+    it "names the complete readings that do not count, why, and what to do" do
+      walks.last.update_columns(cards_not_kept: 2)
+      open_page
+      expect(text("#comparison-basis")).to include(
+        "So far: 1 complete reading of the last 30 days (the latest 2026-12-21 15:00 UTC). 1 complete reading does not count (the latest 2026-12-23 15:00 UTC): the catalogue showed 2 listings the app could not read, " \
+        "and that may be just the one it would then call missing. Whoever runs the application has to find out why before the next reading is started, or that one will not count either."
+      )
+
+      walks.first.update_columns(stated_total: nil)
+      open_page
+      expect(text("#comparison-basis")).to include("So far: no complete reading of the last 30 days that counts. 1 complete reading does not count (the latest 2026-12-23 15:00 UTC): the catalogue showed 2 listings")
+      expect(text("#comparison-basis")).to include("1 complete reading does not count (the latest 2026-12-21 15:00 UTC): the catalogue did not say how many listings it has, so nobody can tell whether the reading reached all of them. A further reading is needed.")
+    end
+
     it "says so where no walk is complete, where one is blocked, and where the two began at different addresses" do
       CatalogWalk.where(id: walks.first.id).update_all(status: "stopped", completed_at: nil, stopped_at: now, stopped_by: "spec")
       CatalogWalk.where(id: walks.last.id).update_all(status: "blocked", completed_at: nil, blocked_at: now)
@@ -177,7 +200,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(why(1)).to eq("The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. There is nothing to do.")
       expect(why(2)).to eq("The catalogue has a listing of this studio that shares part of this product's title, but the two titles do not say the same: it may be this figure, or another version, edition or scale of it. " \
                            "Open the listing, compare, and choose.")
-      expect(why(3)).to eq("The supplier's catalogue shows listings of this studio, but in two complete readings none of them shares a word of this product's title. If you know the supplier still lists it, leave it out.")
+      expect(why(3)).to eq("The supplier's catalogue shows listings of this studio, but in two complete readings none of them has a word of the figure's name. If you know the supplier still lists it, leave it out.")
       expect(why(4)).to eq("The catalogue has never shown a listing under the studio name “Other Works”. Either the supplier removed everything of this studio, or it writes the name differently. " \
                            "If you know that the supplier no longer lists this figure, say so. If you are not sure, leave it undecided.")
     end
@@ -227,7 +250,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(shown.last.text.squish).to include("last seen on the catalogue 2026-12-21 15:00 UTC")
       expect(verdict(2).text).not_to include("fits the whole title")
       expect(verdict(4).css("[data-card]")).to be_empty
-      expect(verdict(4).text.squish).to include("The catalogue shows no listing of this studio that shares a word of the title.")
+      expect(verdict(4).text.squish).to include("The catalogue shows no listing of this studio that has a word of the figure's name.")
       expect(choices(4)).to eq("none" => "The supplier no longer lists it", "left_out" => "Leave it out: no later step touches it until I take that back", "" => "Not decided yet")
     end
 
@@ -347,6 +370,34 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(OlderProductDecision.pluck(:shopify_product_id, :kind)).to eq([ [ "gid://shopify/Product/4", "left_out" ] ])
     end
 
+    it "saves neither of two products one listing was chosen for, says so on both rows, and saves the others" do
+      ShopInventoryReading.current.update_columns(state: "replaced")
+      store_inventory(rows + [ inventory_row(5, title: "Made-up Saga - Tavi | Night | by Nimbus Studio", vendor: "Nimbus Studio", handle: "made-up-tavi-night") ], at: 7.days.ago)
+      decide({ 2 => "card:103", 5 => "card:103", 4 => "left_out" })
+      follow_redirect!
+
+      expect(flash_text).to eq("1 decision saved. 2 products were not saved, because you chose one listing for more than one of them: “Made-up Saga - Tavi | by Nimbus Studio” and " \
+                               "“Made-up Saga - Tavi | Night | by Nimbus Studio”. A listing belongs to one product only. Choose it for the right one.")
+      expect(OlderProductDecision.pluck(:shopify_product_id, :kind)).to eq([ [ "gid://shopify/Product/4", "left_out" ] ])
+      note = "Not saved: you chose the same listing for this product and for another one. A listing belongs to one product only. Choose it for the right one, and something else for the other."
+      expect([ 2, 5 ].map { |number| verdict(number).at_css("[data-cell='twice']")&.text&.squish }).to eq([ note, note ])
+      expect(choices(2)).to include("card:103" => "It is this listing")
+
+      open_page(tab: "not_clear")
+      expect(html.css("[data-cell='twice']")).to be_empty
+    end
+
+    it "names four products at most in the answer" do
+      many = (11..16).map { |number| inventory_row(number, title: "Made-up Saga - Tavi | No #{number} | by Nimbus Studio", vendor: "Nimbus Studio", handle: "made-up-#{number}") }
+      ShopInventoryReading.current.update_columns(state: "replaced")
+      store_inventory(many, at: 7.days.ago)
+      decide((11..16).to_h { |number| [ number, "card:103" ] })
+      follow_redirect!
+
+      expect(flash_text).to start_with("0 decisions saved. 6 products were not saved,").and include("No 14 | by Nimbus Studio”, and 2 more. A listing")
+      expect(html.css("[data-cell='twice']").size).to eq(6)
+    end
+
     it "refuses a choice the product's class does not offer, and anything that is not a choice" do
       open_page
       post admin_shop_inventory_decisions_path, params: { choice: { "1" => "none", "2" => "card:101", "3" => "card:101", "4" => "still_listed", "x" => "left_out", "5" => [ "left_out" ] },
@@ -378,7 +429,102 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       post admin_shop_inventory_decisions_path, params: { tab: "not_clear", choice: { "2" => "none", "4" => "card:101" }, seen: seen(2, 4) }
 
-      expect(events.select { |name, _| name.start_with?("inventory.") }).to eq([ [ "inventory.products_decided", { admin: admin.id, saved: 1, changed: 0, refused: 1 } ] ])
+      expect(events.select { |name, _| name.start_with?("inventory.") }).to eq([ [ "inventory.products_decided", { admin: admin.id, saved: 1, changed: 0, refused: 1, twice: 0 } ] ])
+    end
+  end
+
+  describe "a listing that belongs to another product" do
+    let(:tavis) { rows + [ inventory_row(5, title: "Made-up Saga - Tavi | Night | by Nimbus Studio", vendor: "Nimbus Studio", handle: "made-up-tavi-night") ] }
+
+    before do
+      ShopInventoryReading.current.update_columns(state: "replaced")
+      store_inventory(tavis, at: 7.days.ago)
+    end
+
+    it "cannot be chosen: its place says for which product it was chosen, and that that decision is taken back first" do
+      decide(2 => "card:103")
+      open_page(tab: "not_clear")
+
+      expect(choices(5).keys).to eq([ "card:102", "none", "left_out", "" ])
+      place = verdict(5).at_css("[data-card='103'] [data-cell='owner']")
+      expect(place.text.squish).to eq("This listing was chosen for “Made-up Saga - Tavi | by Nimbus Studio”. If it is the listing of the product here, open that product and take its decision back first.")
+      get place.at_css("a")["href"]
+      expect(html.css("#list tbody[data-product]").map { |body| body["data-product"] }).to eq(%w[2])
+
+      decide({ 2 => "take_back" }, tab: "still_listed")
+      open_page(tab: "not_clear")
+      expect(choices(5).keys).to include("card:103")
+    end
+
+    it "says the same where it is the one that fits, and what the import linked" do
+      catalogue_card("【PRE-ORDER】Nimbus Studio Vale Orrin", id: 107, walk: walks.last)
+      linked.sources.first.product.update!(external_id: "101")
+      open_page(tab: "not_clear")
+
+      expect(answer(1)).to eq(%w[not_clear card_taken])
+      expect(why(1)).to eq("The listing that fits this title already belongs to “Made-up Saga - Linked | by Nimbus Studio”: the import linked it. If this is a second product of the same figure, leave it out.")
+      expect(verdict(1).at_css("[data-cell='owner']").text.squish).to eq("The import has linked this listing to “Made-up Saga - Linked | by Nimbus Studio”, so it cannot be chosen here.")
+      expect(choices(1).keys).to eq([ "none", "left_out", "" ])
+    end
+
+    it "is named where a decision ends for it" do
+      decide(2 => "card:103")
+      linked.sources.first.product.update!(external_id: "103")
+      open_page(tab: "not_clear")
+      expect(answer(2)).to eq(%w[not_clear card_taken])
+      expect(why(2)).to end_with("The import has linked that listing to “Made-up Saga - Linked | by Nimbus Studio” since, so the decision no longer counts. Choose something else, or leave this product out.")
+
+      linked.sources.first.product.update!(external_id: "9999")
+      row = OlderProductDecision.sole
+      OlderProductDecision.create!(row.attributes.except("id").merge("shopify_product_id" => "gid://shopify/Product/5", "product_title" => "Made-up Saga - Tavi | Night | by Nimbus Studio"))
+      open_page(tab: "not_clear")
+      expect(why(2)).to end_with("That listing was chosen for “Made-up Saga - Tavi | Night | by Nimbus Studio” as well, and a listing belongs to one product only, so neither decision counts. Take back the one that is wrong.")
+      expect(choices(2).keys).to eq([ "card:102", "none", "left_out", "take_back", "" ])
+    end
+  end
+
+  it "says of a title that one listing fits exactly that it does, where a similar one stands beside it" do
+    catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Mira 2.0", id: 108, walk: walks.last)
+    open_page(tab: "not_clear")
+
+    expect(answer(1)).to eq(%w[not_clear near_cards])
+    expect(why(1)).to eq("One listing fits this title exactly, but the catalogue also has a similar one of this studio, another version, edition or scale perhaps. Choose the one this product is.")
+  end
+
+  it "says of a listing only its page speaks for when that could be opened" do
+    create(:product, supplier: supplier, external_id: "109", original_title: "【IN-STOCK】Nimbus Studio 1:6 Orrin", source_url: "https://supplier.example/orrin/", first_seen_at: 60.days.ago, last_seen_at: 40.days.ago, last_scraped_at: 1.day.ago)
+    open_page(tab: "not_clear")
+
+    expect(answer(3)).to eq(%w[not_clear card_missed])
+    expect(verdict(3).at_css("[data-card]").text.squish).to include("last seen on the catalogue 2026-11-14 10:00 UTC its page could still be opened 2026-12-23 10:00 UTC")
+    expect(verdict(2).text).not_to include("could still be opened")
+  end
+
+  describe "listings whose studio the app cannot read" do
+    it "are counted and named on the panel, and pointed to under “No longer listed”" do
+      open_page(tab: "no_longer_listed")
+      expect(html.at_css("#comparison-unreadable")).to be_nil
+
+      catalogue_card("【预定】米拉", id: 110, walk: walks.last)
+      open_page(tab: "no_longer_listed")
+      expect(answer(3)).to eq(%w[no_longer_listed no_card])
+      expect(text("#comparison-unreadable")).to eq(
+        "1 listing of the catalogue the app cannot read. The title begins in other letters than ours, so the app does not know the studio, and compares it with no product. " \
+        "A product under “No longer listed” may be one of these. Open the listing and look at the picture. If you find one of your products, leave that product out. 【预定】米拉"
+      )
+      expect(html.at_css("#comparison-unreadable a")["href"]).to eq("#{supplier.base_url}/card-110/")
+      expect(text("#list > p")).to end_with("1 listing the app cannot read may be among them too.")
+      expect(html.at_css("#list > p a")["href"]).to eq("#comparison-unreadable")
+      open_page(tab: "still_listed")
+      expect(text("#list > p")).not_to include("cannot read")
+    end
+
+    it "are named up to twenty" do
+      21.times { |index| catalogue_card("【预定】米拉", id: 200 + index, walk: walks.last) }
+      open_page
+
+      expect(html.css("#comparison-unreadable li").size).to eq(20)
+      expect(text("#comparison-unreadable")).to end_with("These are the first 20 of 21.")
     end
   end
 

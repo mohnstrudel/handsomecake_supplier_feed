@@ -16,18 +16,27 @@
       <p id="comparison-basis">Compared with the supplier's catalogue as it was read completely <%= timestamp(catalogue.older.completed_at) %> and again <%= timestamp(catalogue.newer.completed_at) %>,
         and with the shop as it was read <%= timestamp(list.reading.finished_at) %>.
         A reading of the catalogue counts for <%= days %> days, so this comparison is good until <%= timestamp(catalogue.holds_until) %>. After that, every product is “Not clear” until the catalogue has been read again, except those you left out and those of vendors that are not this supplier's.</p>
-      <% if catalogue.unfinished %><p class="text-muted">A further reading of the catalogue is under way. Listings it has found so far count already; one it has not reached yet is not called missing.</p><% end %>
+      <% if catalogue.unfinished&.blocked? %><p class="text-muted">A further reading of the catalogue was started, but it is stopped: the supplier refused it, or it failed several times. Whoever runs the application has to look at it on the page <%= link_to "Supplier syncs", admin_sync_runs_path, class: "underline" %>. This comparison goes on without it.</p>
+      <% elsif catalogue.unfinished %><p class="text-muted">A further reading of the catalogue is under way. Listings it has found so far count already; one it has not reached yet is not called missing.</p><% end %>
     <% elsif catalogue.supplier.nil? %>
       <p class="note note-review" id="comparison-basis">Nothing is compared: there is not exactly one active supplier, so there is no catalogue to compare the shop with.</p>
     <% else %>
-      <% complete = catalogue.complete_walks.select(&:bears_absence?) %>
+      <% complete, unusable = catalogue.complete_walks.partition(&:bears_absence?) %>
+      <% unkept, untold = unusable.partition { |walk| walk.cards_not_kept.positive? } %>
       <% unfinished = catalogue.unfinished %>
       <div class="note note-review space-y-1" id="comparison-basis">
         <p><span class="font-semibold">Nothing is compared yet.</span> Before the app can say that a product is still listed or no longer listed, the supplier's catalogue has to be read completely twice within <%= days %> days: a single reading can miss a listing.</p>
         <p>So far:
-          <% if complete.empty? %>no complete reading of the last <%= days %> days<% else %><%= pluralize(complete.size, "complete reading") %> of the last <%= days %> days (the latest <%= timestamp(complete.first.completed_at) %>)<% end %><%
+          <% if complete.empty? %>no complete reading of the last <%= days %> days<%= " that counts" if unusable.any? %><% else %><%= pluralize(complete.size, "complete reading") %> of the last <%= days %> days (the latest <%= timestamp(complete.first.completed_at) %>)<% end %><%
           if unfinished&.blocked? %>, and one that is blocked and waits for a person<% elsif unfinished %>, and one under way<% end %>.
           <% if complete.size >= 2 %>They began at different addresses of the catalogue, so they cannot be used together.<% end %></p>
+        <% if unkept.any? %>
+          <p><%= pluralize(unkept.size, "complete reading") %> <%= unkept.one? ? "does" : "do" %> not count (the latest <%= timestamp(unkept.first.completed_at) %>): the catalogue showed <%= pluralize(unkept.first.cards_not_kept, "listing") %> the app could not read,
+            and that may be just the one it would then call missing. Whoever runs the application has to find out why before the next reading is started, or that one will not count either.</p>
+        <% end %>
+        <% if untold.any? %>
+          <p><%= pluralize(untold.size, "complete reading") %> <%= untold.one? ? "does" : "do" %> not count (the latest <%= timestamp(untold.first.completed_at) %>): the catalogue did not say how many listings it has, so nobody can tell whether the reading reached all of them. A further reading is needed.</p>
+        <% end %>
         <p>What to do: a reading of the catalogue cannot be started from this page. Whoever runs the application starts it on the server
           (<span class="font-mono">bin/rails "suppliers:catalogue[<%= catalogue.supplier.slug %>]" START=yes BY=name</span>); the hourly synchronisation then reads on by itself, over several hours,
           and the page <%= link_to "Supplier syncs", admin_sync_runs_path, class: "underline" %> shows how far it is. Until two readings are complete, every older product stands under “Not clear”.
@@ -47,6 +56,16 @@
     <% if comparison.known_to_import.positive? %>
       <p class="text-muted" id="comparison-known"><%= pluralize(number_with_delimiter(comparison.known_to_import), "older product") %> <%= comparison.known_to_import == 1 ? "is" : "are" %> linked to a listing by the import already.
         <%= comparison.known_to_import == 1 ? "It is" : "They are" %> not compared here, because the app knows the listing: such a product's stock is taken over on its own page.</p>
+    <% end %>
+    <% if (unreadable = comparison.unreadable).any? %>
+      <div class="note note-review space-y-1" id="comparison-unreadable">
+        <p><span class="font-semibold"><%= pluralize(unreadable.size, "listing") %> of the catalogue the app cannot read.</span> The title begins in other letters than ours, so the app does not know the studio, and compares <%= unreadable.one? ? "it" : "them" %> with no product.
+          A product under “No longer listed” may be one of these. Open <%= unreadable.one? ? "the listing" : "them" %> and look at the picture. If you find one of your products, leave that product out.</p>
+        <ul class="list-disc pl-5">
+          <% unreadable.first(20).each do |card| %><li><%= external_link(card.title.presence || "Listing #{card.external_id}", card.url, class: "underline") %></li><% end %>
+        </ul>
+        <% if unreadable.size > 20 %><p>These are the first 20 of <%= unreadable.size %>.</p><% end %>
+      </div>
     <% end %>
     <p class="text-muted" id="comparison-decisions"><%= Admin::OlderProductsHelper::DECISIONS_STAND %></p>
     <p><%= link_to "Vendors: which are not this supplier's", admin_shop_inventory_vendors_path, class: "btn btn-secondary" %></p>

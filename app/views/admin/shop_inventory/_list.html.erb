@@ -24,6 +24,7 @@
     <% when "kept" %>Products with a variant whose stock the import keeps: the maintenance run writes its number, by the stock rule.
     <% when "without_stock" %>Products with a variant that continues selling when out of stock, or whose stock is not tracked. A number of 0 does not stop such a variant.
     <% when *Admin::InventoryList::CLASS_WORDS.keys %><%= Admin::OlderProductsHelper::CLASS_MEANS.fetch(@list.tab) %>
+      <% if @list.tab == "no_longer_listed" && @list.comparison.unreadable.any? %><%= link_to "#{pluralize(@list.comparison.unreadable.size, 'listing')} the app cannot read", "#comparison-unreadable", class: "underline" %> may be among them too.<% end %>
       <% if @list.tab == "not_suppliers" %><%= link_to "Open the vendors' page", admin_shop_inventory_vendors_path, class: "underline" %>.<% end %>
     <% else %>Every product of the shop, whatever its status.
     <% end %>
@@ -63,7 +64,7 @@
               </tr>
               <% if group.verdict %>
                 <tr class="max-sm:block" role="row">
-                  <td role="cell" colspan="6" class="px-4 pb-3 pt-1 max-sm:block" data-cell="comparison"><%= render "admin/shop_inventory/verdict", group: group, deciding: deciding %></td>
+                  <td role="cell" colspan="6" class="px-4 pb-3 pt-1 max-sm:block" data-cell="comparison"><%= render "admin/shop_inventory/verdict", group: group, deciding: deciding, twice: Array(flash[:twice]).include?(group.product_id[/\d+\z/]) %></td>
                 </tr>
               <% end %>
               <% group.items.each do |item| %>
