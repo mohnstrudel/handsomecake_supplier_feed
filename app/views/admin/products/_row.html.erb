@@ -38,7 +38,10 @@
     <div class="mt-1 whitespace-nowrap text-xs text-muted cards:hidden"><%= pluralize(product.variants_count, "variant") %> · <%= pluralize(product.images_count, "image") %></div>
   </td>
   <td role="cell" data-cell="shop" class="cards:hidden"><%= render "shop_link", product: product, entry: shop %></td>
-  <td role="cell" data-cell="time" class="text-muted cards:hidden"><%= timestamp(product.first_seen_at) %></td>
+  <td role="cell" data-cell="time" class="text-muted cards:hidden">
+    <%= timestamp(product.first_picture_at, fallback: "no date") %>
+    <div class="mt-0.5 whitespace-nowrap text-xs">found <%= timestamp(product.first_seen_at) %></div>
+  </td>
   <td role="cell" data-cell="action" class="hidden cards:block cards:mt-auto">
     <%= link_to path, data: { turbo_frame: "_top" }, class: "btn btn-secondary btn-sm w-full" do %>Open<span class="sr-only"> <%= product.title %></span><% end %>
   </td>

@@ -30,7 +30,8 @@ module Reports
       # 6: "settings", the changes of owner switches (#76).
       # 7: "scheduled_stock", the stock the scheduled run keeps by itself (#30).
       # 8: "scheduled_activations", the activations of the stage activate (#29).
-      VERSION = 8
+      # 9: "listings_old_at_first_sight", how many of "listings_first_seen" were older at the supplier (#114).
+      VERSION = 9
       # A draft that becomes due within this time after the report is named
       # with its hour, so that a person can pause it: the next report.
       NEXT_REPORT = 1.day
@@ -194,6 +195,8 @@ module Reports
         writes = ShopPush.written.where(created_at: @period).group(:action, :status).count
         {
           "listings_first_seen" => Product.where(first_seen_at: @period).count,
+          # Of these.
+          "listings_old_at_first_sight" => Product.old_at_first_sight.where(first_seen_at: @period).count,
           "listings_changed" => changes.distinct.count(:product_id),
           "changes_by_kind" => changes.group(:change_type).distinct.count(:product_id).sort.to_h,
           "prepared_taken_in" => PreparedProduct.where(created_at: @period).count,

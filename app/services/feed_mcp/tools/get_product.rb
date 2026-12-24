@@ -85,6 +85,7 @@ module FeedMcp
           extraction_warnings: { type: "array", items: { type: "object" }, description: "What could not be read reliably. The affected values are null." },
           needs_review: { type: "boolean" },
           first_seen_at: NULLABLE_TIMESTAMP,
+          first_picture_at: NULLABLE_TIMESTAMP.merge(description: Base::FIRST_PICTURE),
           published_at: NULLABLE_TIMESTAMP,
           content_changed_at: NULLABLE_TIMESTAMP,
           last_scraped_at: NULLABLE_TIMESTAMP,

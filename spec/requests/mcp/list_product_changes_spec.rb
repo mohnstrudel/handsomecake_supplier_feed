@@ -53,12 +53,29 @@ RSpec.describe "MCP tool list_product_changes", type: :request do
       expect(data["products"].first).to eq(
         "id" => older.id, "supplier" => "fnc", "external_id" => "21577", "title" => "Older", "source_url" => older.source_url,
         "availability" => "preorder", "extraction_status" => "complete", "needs_review" => false, "delisted_at" => nil,
-        "published_at" => older.published_at.utc.iso8601, "content_changed_at" => older.content_changed_at.utc.iso8601,
+        "first_picture_at" => nil, "published_at" => older.published_at.utc.iso8601, "content_changed_at" => older.content_changed_at.utc.iso8601,
         "variant_count" => 1, "image_count" => 2, "min_full_price" => "609.00", "max_full_price" => "649.50", "currency" => "USD",
         "change_types" => [ "created" ]
       )
       expect(data).to include("count" => 2, "has_more" => false, "limit" => 25, "order" => "content_changed_at asc, id asc")
       expect(data["next_cursor"]).to be_present
+    end
+
+    # #114: a client that mirrors the catalogue must learn of it, and one that announces news can tell it.
+    it "delivers a listing that was old at first sight once, as created, with the dates that say it is no news" do
+      stub_fnc_robots
+      product = create(:product, supplier: supplier, external_id: fnc_id("messmer"), source_url: fnc_url("messmer"), first_seen_at: Time.utc(2027, 1, 10, 9))
+      travel_to(Time.utc(2027, 1, 10, 10)) { Synchronization::ProductPersister.new(product, parse_fnc_product("messmer")).save! }
+
+      travel_to(Time.utc(2027, 1, 10, 11)) do
+        data = changes
+
+        expect(data["products"].sole).to include(
+          "id" => product.id, "change_types" => [ "created" ], "content_changed_at" => "2027-01-10T10:00:00Z",
+          "first_picture_at" => "2026-11-30T13:56:14Z", "published_at" => "2026-11-30T13:56:14Z"
+        )
+        expect(changes(cursor: data["next_cursor"])).to include("products" => [], "has_more" => false)
+      end
     end
 
     it "leaves out gallery and description: those come from get_product" do

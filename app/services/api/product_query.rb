@@ -34,7 +34,10 @@ module Api
       scope = scope.where("lower(products.studio) = ?", @studio.to_s.strip.downcase) if @studio.present?
       scope = scope.where("lower(products.franchise) = ?", @franchise.to_s.strip.downcase) if @franchise.present?
       scope = scope.search(@search) if @search.present?
-      # `since` means "newly discovered and available since".
+      # `since` means "published since" (for listings without details yet,
+      # "first seen since"). A listing that was old at first sight is
+      # published with the date of its first picture, so `since` does not
+      # deliver it as new.
       scope = scope.where(listing_order_column => @since..) if @since
       # Meaningful content changes only; a re-scrape that finds nothing new does not count.
       scope = scope.where(content_changed_at: @updated_since..) if @updated_since

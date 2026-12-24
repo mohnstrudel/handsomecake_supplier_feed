@@ -608,7 +608,14 @@ RSpec.describe "Admin product page", type: :request do
         retry_images_admin_product_path(product) => [ "Retry image extraction", false ]
       )
       expect(run_buttons[reparse_admin_product_path(product)]["title"]).to eq("Parses the stored snapshot again without contacting the supplier. The time of the last reading stays.")
-      expect(reading.css("dt").map { |term| term.text.squish }).to eq([ "First discovered", "Last seen in catalog", "Last scraped", "Content last changed" ])
+      expect(reading.css("dt").map { |term| term.text.squish }).to eq([ "First picture", "First discovered", "Last seen in catalog", "Last scraped", "Content last changed" ])
+      # #114: no date is said to be missing, and a date is no publication date.
+      expect(reading.css("dd").first.text.squish).to eq("no date")
+      expect(reading.text.squish).to include("The supplier states no publication date; \"First picture\" is when the listing's first picture was uploaded.")
+      product.update_columns(first_picture_at: Time.utc(2026, 6, 6, 20, 1))
+      get admin_product_path(product)
+      expect(reading.css("dd").first.at_css("time")["datetime"]).to eq("2026-06-06T20:01:00Z")
+      expect(reading.css("dd").first.text.squish).to eq("2026-06-06 20:01 UTC")
       expect(reading.text.squish).to include('No stored snapshot. "Re-run parser" becomes available after the next fetch.')
       # The review is the tab's main action: in the head, beside the name, and not in the card.
       review = page.css("main form").select { |form| form["action"].start_with?(review_admin_product_path(product)) }

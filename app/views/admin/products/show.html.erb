@@ -27,7 +27,8 @@
         <% if product.reviewed_at %><%= badge "reviewed", :good %><% end %>
         <% if busy %><%= badge "fetching…", :info %><% end %>
       </p>
-      <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-4">
+      <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3 lg:grid-cols-5">
+        <div><dt class="font-semibold text-muted">First picture</dt><dd class="mt-0.5"><%= timestamp(product.first_picture_at, fallback: "no date") %></dd></div>
         <div><dt class="font-semibold text-muted">First discovered</dt><dd class="mt-0.5"><%= timestamp(product.first_seen_at) %></dd></div>
         <div><dt class="font-semibold text-muted">Last seen in catalog</dt><dd class="mt-0.5"><%= timestamp(product.last_seen_at) %></dd></div>
         <div><dt class="font-semibold text-muted">Last scraped</dt><dd class="mt-0.5"><%= timestamp(product.last_scraped_at) %></dd></div>
@@ -35,6 +36,7 @@
           <dd class="mt-0.5"><%= timestamp(product.content_changed_at) %>
             <%= link_to "Changes: see History", history_admin_product_path(product), class: "block font-semibold text-primary hover:underline" %></dd></div>
       </dl>
+      <p class="text-xs text-muted">The supplier states no publication date; "First picture" is when the listing's first picture was uploaded.</p>
       <div class="flex flex-wrap items-center gap-2">
         <%= button_to "Re-fetch details", refetch_admin_product_path(product), class: "btn btn-secondary", disabled: busy %>
         <%= button_to "Re-run parser", reparse_admin_product_path(product), class: "btn btn-secondary", disabled: @snapshot.nil?, title: "Parses the stored snapshot again without contacting the supplier. The time of the last reading stays." %>

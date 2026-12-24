@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_22_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -694,6 +694,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_100000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "stock_quantity"
+    t.datetime "first_picture_at"
+    t.index "LEAST(first_picture_at, first_seen_at) DESC NULLS LAST, id DESC", name: "index_products_on_supplier_time_and_id"
     t.index "lower((franchise)::text)", name: "index_products_on_lower_franchise"
     t.index "lower((studio)::text)", name: "index_products_on_lower_studio"
     t.index ["availability"], name: "index_products_on_availability"

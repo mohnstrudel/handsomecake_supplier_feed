@@ -87,6 +87,7 @@ module Synchronization
         raise IdentityConflictError, "#{product.source_url} duplicates product ##{by_id.id}" if product.external_id.present?
 
         by_id.update_columns(first_seen_at: [ by_id.first_seen_at, product.first_seen_at ].min)
+        FirstPicture.note(by_id, product.first_picture_at)
         product.destroy!
         product = by_id
       end
