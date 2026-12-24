@@ -24,7 +24,7 @@ RSpec.describe Admin::ProductHelper, type: :helper do
     def card(*args, **options) = helper.ai_review_card(head(*args, **options))
 
     it "says Not run for a listing nobody prepared, and leads to the tab" do
-      expect(helper.ai_review_card(head)).to have_attributes(label: "AI review", line: "Not run.", tone: :neutral, path: tab)
+      expect(helper.ai_review_card(head)).to have_attributes(label: "Review", line: "Not run.", tone: :neutral, path: tab)
     end
 
     it "names an excluded product's first exclusion, as an error, at the open points" do
@@ -90,7 +90,7 @@ RSpec.describe Admin::ProductHelper, type: :helper do
 
   describe "#image_review_card" do
     it "says Not run before an image was reviewed, and Pending while the review waits" do
-      expect(helper.image_review_card(head(prepared, images: []))).to have_attributes(label: "Image review", line: "Not run.", tone: :neutral, path: "#images")
+      expect(helper.image_review_card(head(prepared, images: []))).to have_attributes(label: "Images", line: "Not run.", tone: :neutral, path: "#images")
       waiting = helper.image_review_card(head(prepared, images: [], steps: [ step("image_review", "blocked", blocked_reason: "ai_budget") ]))
       expect(waiting).to have_attributes(line: "Pending: the AI budget is used up.", tone: :info)
       expect(helper.image_review_card(head)).to have_attributes(line: "Not run.")
@@ -111,7 +111,7 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       create_list(:ai_request, 3, product: product, estimated_cost: BigDecimal("0.0034"))
       create(:ai_request, product: product, status: "cached")
 
-      expect(helper.ai_usage_card(head)).to have_attributes(label: "AI usage", line: "3 calls \u00b7 1 cached \u00b7 0.0102 USD", tone: :info,
+      expect(helper.ai_usage_card(head)).to have_attributes(label: "Model cost", line: "3 calls \u00b7 1 cached \u00b7 0.0102 USD", tone: :info,
                                                            path: "#{helper.history_admin_product_path(product)}#ai-calls")
     end
 

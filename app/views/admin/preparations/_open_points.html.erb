@@ -1,59 +1,56 @@
-<%# What the preparation found (#77, PR 4; docs/design/README.md, "The open points"): what excludes the product, what a person has to settle, what a model found, and the steps that failed; what a person accepted and the notes apart. Each line says what is missing and what to do (PlainWords, #118) and leads to the field or section that settles it; the code and the stored text are folded. %>
-<% points = open_points(prepared, steps) %>
+<%# What the preparation found (#77, PR 4; docs/design/README.md, "The open points"): what excludes the product, what a person has to settle, what a model found, and the steps that failed, each with a small word that says which of these it is; what a person accepted and the notes apart. Each line says what is missing and what to do (PlainWords, #118) and leads to the field or section that settles it; the code and the stored text are folded. %>
 <% if points.any? %>
-  <section class="card scroll-mt-4 p-4" id="open-points">
-    <h2 class="<%= tape_title(points.waiting?, inside: true) %>">What was found</h2>
-    <% groups = [ [ "Excluded", points.excluded, :bad ], [ "To settle", points.to_settle, :warn ], [ "AI findings", points.findings, :ai ] ] %>
-    <% groups.each do |title, entries, tone| %>
-      <% next if entries.empty? %>
-      <h3 class="mt-4 label-text"><%= title %></h3>
-      <ul class="mt-1 divide-y divide-line text-sm">
-        <% entries.each do |point| %>
-          <li class="flex flex-wrap items-start gap-3 py-2.5" data-point="<%= point.code %>">
-            <%= badge(tone == :bad ? "excluded" : (tone == :ai ? "AI" : "review"), tone, icon: (tone == :ai ? "sparkles" : nil)) %>
-            <div class="min-w-0 flex-1 basis-64">
-              <p class="font-semibold text-ink"><%= point.words %></p>
+  <section class="card scroll-mt-4 px-5 pt-4 pb-3" id="open-points">
+    <h2 class="<%= tape_title(points.waiting?, inside: true) %>">What was found<% if points.waiting? %> <span class="tape-note"><%= points.count %> open</span><% end %></h2>
+    <% if points.open? %>
+      <ul class="points">
+        <% [ [ points.excluded, :excluded ], [ points.to_settle, :settle ], [ points.findings, :finding ] ].each do |entries, kind| %>
+          <% entries.each do |point| %>
+            <li data-point="<%= point.code %>" data-kind="<%= kind %>">
+              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <h3><%= points.waiting? ? tag.span(point.words, class: "mark-wait") : point.words %></h3>
+                <% if kind == :excluded %><%= badge "excluded" %><% elsif kind == :finding %><%= badge "AI finding", :ai, icon: "sparkles" %><% else %><span class="text-xs text-muted">to settle</span><% end %>
+              </div>
               <% point.sayings.each_with_index do |(says, todo), index| %>
-                <p class="mt-0.5 text-ink" data-says><%= says.join(" ") %></p>
+                <p class="text-ink" data-says><%= says.join(" ") %></p>
                 <% if index.zero? && point.lines.any? %>
                   <ul class="mt-1 list-disc space-y-0.5 pl-5 text-ink">
                     <% point.lines.each do |line| %><li><%= line %></li><% end %>
                   </ul>
                 <% end %>
-                <% if todo %><p class="mt-0.5 text-muted" data-todo><%= todo %></p><% end %>
+                <% if todo %><p class="text-muted" data-todo><%= todo %></p><% end %>
               <% end %>
-              <%= render "admin/shared/stored", entries: point.details.map { |detail| [ point.code, detail ] }.presence || [ [ point.code, nil ] ], from: point.steps %>
-            </div>
-            <% if point.path && point.action && tone != :bad %>
-              <%= link_to point.action, point.path, class: "btn btn-secondary btn-sm shrink-0" %>
-            <% end %>
-          </li>
+              <div class="points-row">
+                <% if point.path && point.action && kind != :excluded %>
+                  <%= link_to point.action, point.path, class: "btn btn-secondary btn-sm" %>
+                <% end %>
+                <%= render "admin/shared/stored", entries: point.details.map { |detail| [ point.code, detail ] }.presence || [ [ point.code, nil ] ], from: point.steps %>
+              </div>
+            </li>
+          <% end %>
         <% end %>
-      </ul>
-    <% end %>
-    <% if points.errors.any? %>
-      <h3 class="mt-4 label-text">Technical errors</h3>
-      <ul class="mt-1 divide-y divide-line text-sm">
         <% points.errors.each do |step| %>
-          <li class="flex flex-wrap items-start gap-3 py-2.5">
-            <%= badge "failed" %>
-            <div class="min-w-0 flex-1 basis-64">
-              <p class="font-semibold text-ink">Failed at <%= PlainWords.step(step.name) %></p>
-              <p class="mt-0.5 text-ink">The preparation could not finish this part.</p>
-              <% unless prepared.held? %><p class="mt-0.5 text-muted">Press "Retry failed steps". If it fails again, tell the person who looks after the app.</p><% end %>
-              <details class="disclosure mt-1 text-xs text-muted">
+          <li data-kind="failed">
+            <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <h3><%= points.waiting? ? tag.span("Failed at #{PlainWords.step(step.name)}", class: "mark-wait") : "Failed at #{PlainWords.step(step.name)}" %></h3>
+              <%= badge "failed" %>
+            </div>
+            <p class="text-ink">The preparation could not finish this part.</p>
+            <% unless prepared.held? %><p class="text-muted">Press "Retry failed steps". If it fails again, tell the person who looks after the app.</p><% end %>
+            <div class="points-row">
+              <%= link_to "See steps", "#steps", class: "btn btn-secondary btn-sm" %>
+              <details class="disclosure text-xs text-muted">
                 <summary><%= icon "chevron-right" %>Technical details</summary>
                 <p class="mt-1 break-words text-error-ink"><%= step.name %>: <%= step.error.to_h["class"] %>: <%= step.error.to_h["message"] %></p>
               </details>
             </div>
-            <%= link_to "See steps", "#steps", class: "btn btn-secondary btn-sm shrink-0" %>
           </li>
         <% end %>
       </ul>
     <% end %>
     <% quiet = points.accepted + points.notes %>
     <% if quiet.any? %>
-      <details class="disclosure mt-4 text-sm">
+      <details class="disclosure mt-2 border-t border-line pt-1.5 text-sm">
         <summary><%= icon "chevron-right" %>Accepted and notes (<%= quiet.size %>)</summary>
         <ul class="mt-1 divide-y divide-line">
           <% points.accepted.each do |point| %>

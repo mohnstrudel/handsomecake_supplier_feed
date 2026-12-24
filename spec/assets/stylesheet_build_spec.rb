@@ -254,9 +254,9 @@ RSpec.describe "The stylesheet", type: :request do
     expect(block).to be_present
     expect(block).to match(/transition:\s*none\s*!important/).and match(/animation:\s*none\s*!important/).and match(/transform:\s*none\s*!important/)
     expect(block).to include(".btn", ".card-link", ".stat", ".ai-card")
-    # Every component that moves on hover or press is held still there (#77, PR 4a review: the cards of the product's head).
+    # Every component that moves on hover or press is held still there.
     moving = css.scan(/(?:^|\})\s*\.([\w-]+):(?:hover|active)[^{}]*\{[^{}]*transform:\s*translate/).flatten.uniq
-    expect(moving).to include("ai-card")
+    expect(moving).to include("card-link")
     # A variant (btn-primary) is held by its component's class (btn), which every element of it carries.
     held = ->(name) { name.split("-").each_index.any? { |last| block.match?(/\.#{Regexp.escape(name.split('-')[0..last].join('-'))}[\s,{]/) } }
     expect(moving.reject(&held)).to eq([])

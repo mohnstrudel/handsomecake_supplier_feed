@@ -34,7 +34,9 @@ RSpec.describe "Admin product page", type: :request do
   def page_text = page.text.squish
   def tab(product) = admin_product_preparation_path(product)
   def listing(**changes) = supplier_listing(**attributes, **changes)
-  def cards = page.css(".ai-row > a").map { |card| [ card.at_css(".ai-card-label").text, card.at_css(".ai-card-line").text.squish, card["href"] ] }
+  # The label under the name: the facts, and the cells that are links.
+  def facts = page.css("main dl.product-label > div:not(.product-label-link)").to_h { |cell| [ cell.at_css("dt").text, cell.at_css("dd").text.squish ] }
+  def cards = page.css("main dl.product-label > .product-label-link").map { |cell| [ cell.at_css("dt").text, cell.at_css("dd a").text.squish, cell.at_css("dd a")["href"] ] }
 
   # Every image with its own three addresses, so that each one can be looked for.
   def with_addresses(product)
@@ -48,7 +50,7 @@ RSpec.describe "Admin product page", type: :request do
   def addresses(image) = image.product_image.attributes.values_at("thumbnail_url", "source_url", "original_url")
 
   describe "the head" do
-    it "is the same on all three tabs: one h1 with the name, the state beside it, the meta line, three cards and the tabs" do
+    it "is the same on all three tabs: one h1 with the name, the state beside it, the label with the facts and the state of the work, and the tabs" do
       product = listing
       prepared = prepare(product).prepared
 
@@ -58,17 +60,15 @@ RSpec.describe "Admin product page", type: :request do
         expect(page.css("main h1").map(&:text)).to eq([ "Messmer" ])
         expect(page.at_css("main h1").parent.css(".pill")).to be_empty
         expect(page.at_css("main h1").parent.at_css(".badge").text).to eq(prepared.state)
-        expect(page_text).to include("Elden Ring · Dragon Studio · Key #{prepared.import_key}")
+        expect(facts).to eq("Franchise" => "Elden Ring", "Studio" => "Dragon Studio", "Scale" => "1:6", "Edition" => "—", "At the supplier" => "#{product.availability} Open supplier",
+                            "Key" => "#{prepared.import_key} Copied")
         expect(page.css("main a[href='#{product.source_url}']").map { |link| link.text.squish }).to eq([ "Open supplier" ])
-        # Below 640 px the line wraps after nearly every part: its dots are not shown there, so that none ends a line.
-        dots = page.at_css("main a[href='#{product.source_url}']").parent.css("span[aria-hidden='true']").select { |span| span.text == "·" }
-        expect(dots.size).to be >= 3
-        expect(dots.map { |dot| dot["class"].to_s.split }).to all(include("max-sm:hidden"))
         # The written-out address of the listing is gone from the head.
         expect(page.at_css("main h1").ancestors("div").find { |block| block.at_css("nav[aria-label='Product']").nil? && block.parent.at_css("nav[aria-label='Product']") }.text)
           .not_to include(product.source_url)
-        expect(cards.map(&:first)).to eq([ "AI review", "Image review", "AI usage" ])
-        expect(cards.last.last).to eq("#{history_admin_product_path(product)}#ai-calls")
+        expect(cards.map(&:first)).to eq([ "Review", "Images", "Model cost" ] + (path == tab(product) ? [ "In the shop" ] : []))
+        expect(cards[2].last).to eq("#{history_admin_product_path(product)}#ai-calls")
+        expect(cards[3]).to eq([ "In the shop", "Not in shop", "#shop" ]) if path == tab(product)
         expect(page.css("nav[aria-label='Product'] a[aria-current='page']").map { |link| link["href"] }).to eq([ path ])
         expect(page.css("[style]")).to be_empty
         expect(page.css("main script")).to be_empty
@@ -89,18 +89,18 @@ RSpec.describe "Admin product page", type: :request do
       expect(page.at_css("main h1").text).to eq(fresh.title)
       expect(page.at_css("main h1").parent.at_css(".pill").text).to eq("supplier title")
       expect(page.at_css("main h1").parent.at_css(".badge").text).to eq("not prepared")
-      expect(page_text).to include("#{supplier.name} · ID 21789")
+      expect(facts).to include("Supplier" => "#{supplier.name} · ID 21789")
       expect(cards.map { |card| card[1] }).to eq([ "Not run.", "Not run.", "No calls." ])
     end
 
-    it "leads the cards to the sections that settle them, also from the other tabs" do
+    it "leads the cells of the label to the sections that settle them, also from the other tabs" do
       stub_openai_pipeline("product_analysis" => openai_http(openai_answer(AiHelpers::SAMPLE_ANALYSIS.merge("concerns" => [ "The base looks unfinished." ]))))
       product = listing
       prepare(product)
 
       get tab(product)
-      expect(cards[0]).to eq([ "AI review", "The base looks unfinished.", "#open-points" ])
-      expect(cards[1]).to eq([ "Image review", "2 / 2 approved.", "#images" ])
+      expect(cards[0]).to eq([ "Review", "The base looks unfinished.", "#open-points" ])
+      expect(cards[1]).to eq([ "Images", "2 / 2 approved.", "#images" ])
 
       get admin_product_path(product)
       expect(cards[0].last).to eq("#{tab(product)}#open-points")
@@ -146,7 +146,7 @@ RSpec.describe "Admin product page", type: :request do
       end
       # The one address of another image on the page: "Open at the supplier" of the one waiting for a person.
       expect(gallery.css("a").map { |link| [ link.text.squish, link["href"] ] }).to eq([ [ "Open at the supplier", undecided.product_image.original_url ] ])
-      expect(panels[2].at_css(".gallery-quiet").text.squish).to eq("Not shown Open at the supplier")
+      expect(panels[2].at_css(".gallery-quiet").text.squish).to eq("Waits for your decision Open at the supplier")
       expect(panels[3].at_css(".gallery-quiet").text.squish).to eq("Not shown")
 
       # The panel's picture, the strip's small one, the large view's original; only the first picture loads at once.
@@ -159,6 +159,22 @@ RSpec.describe "Admin product page", type: :request do
       expect(gallery.css("button[data-viewer-target='opener']").size).to eq(2)
     end
 
+    # As on the lists: small, at the stored thumbnail, and no large view of it.
+    it "shows the pictures of a product the import excluded small and without a large view" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "excluded", Ai::ContentRules::PRODUCT_EXCLUSIONS.first ]))
+      product = with_addresses(listing(images: 2))
+      prepared = prepare(product).prepared
+      expect(prepared).to be_excluded
+
+      get tab(product)
+
+      expect(page.css("#images dialog, #images button[data-viewer-target='opener'], #images .gallery-step")).to be_empty
+      expect(page.css("#images .gallery-stage").map { |stage| stage["class"].split }).to all(include("gallery-stage-small"))
+      expect(page.css("#images .gallery-stage img").map { |image| image["src"] }).to eq([ prepared.images.order(:position).first.product_image.thumbnail_url ])
+      expect(page.at_css("#open-points h2")["class"]).not_to include("tape")
+      expect(page.at_css("#open-points .mark-wait")).to be_nil
+    end
+
     it "has no strip for one image, and says None approved where no image is" do
       stub_openai_pipeline("content_review" => openai_review(1 => [ "uncertain", "censored_genitals" ]))
       product = with_addresses(listing(images: 1))
@@ -167,7 +183,7 @@ RSpec.describe "Admin product page", type: :request do
       get tab(product)
 
       expect(page.css("#images [role='tablist'], #images dialog, #images img")).to be_empty
-      expect(page.at_css("#images .badge").text).to eq("None approved")
+      expect(page.at_css("#images-title").parent.at_css(".badge").text).to eq("None approved")
       expect(page.css("#images ul > li").size).to eq(1)
     end
   end
@@ -193,7 +209,7 @@ RSpec.describe "Admin product page", type: :request do
       end
       expect(page.css("h2").map { |heading| heading.text.squish }).not_to include("Locked fields", "Decisions")
       expect(page.at_css("#lock-note").text.squish).to eq("A value you change here is locked: no later run and no model overwrites it until you unlock it.")
-      expect(page.at_css("#lock-note").ancestors("section").first.at_css("h2").text.squish).to eq("Product details")
+      expect(page.at_css("#lock-note").ancestors("section").first.at_css("h2").text.squish).to eq("Prepared data")
     end
 
     it "opens every variant's fields while an open reason belongs to the variants, and shows the whole SKU and the price in EUR" do
@@ -206,11 +222,11 @@ RSpec.describe "Admin product page", type: :request do
       expect(edits.size).to eq(2)
       expect(edits.map { |edit| edit.key?("open") }).to eq([ true, true ])
       prepared.variants.each do |variant|
-        line = page.at_css("[form='variant-#{variant.id}']").ancestors("tbody").first.at_css("tr")
-        expect(line.css("td")[1].text.squish).to eq(variant.sku || "—")
-        expect(line.css("td")[1]["class"]).to include("break-all")
+        sku = page.at_css("[form='variant-#{variant.id}']").ancestors("tbody").first.at_css("td[data-cell='sku']")
+        expect(sku.text.squish).to eq(variant.sku || "—")
+        expect(sku["class"]).to include("wrap-anywhere")
       end
-      expect(page.css("#variants tbody tr:first-child td:last-child p").map(&:text)).to all(match(/\A(?:[\d,]+\.\d{2} EUR|—)\z/))
+      expect(page.css("#variants td[data-cell='price'] span:first-child").map(&:text)).to all(match(/\A(?:[\d,]+\.\d{2} EUR|—)\z/))
 
       calm = listing(studio: "Calm Studio")
       calm_prepared = prepare(calm).prepared
@@ -218,7 +234,7 @@ RSpec.describe "Admin product page", type: :request do
       get tab(calm)
       expect(page.css("#variants tbody details.disclosure[open]")).to be_empty
       expect(calm_prepared.variants.sole.sku).to be_present
-      expect(page.at_css("#variants tbody td.break-all").text.squish).to eq(calm_prepared.variants.sole.sku)
+      expect(page.at_css("#variants td[data-cell='sku']").text.squish).to eq(calm_prepared.variants.sole.sku)
     end
 
     it "shows the three descriptions as tabs with their state, German and French by the origin of the translations" do
@@ -230,7 +246,7 @@ RSpec.describe "Admin product page", type: :request do
       get tab(product)
 
       tabs = page.css("#descriptions [role='tab']")
-      expect(tabs.map { |button| button.text.squish }).to eq([ "EN English Model", "DE German Person", "FR French Person" ])
+      expect(tabs.map { |button| button.text.squish }).to eq([ "English Model", "German Person", "French Person" ])
       # Panels without script, tab panels once tabs_controller.js connects (it names them by their tabs).
       panels = page.css("#descriptions [data-tabs-target~='panel']")
       expect(panels.map { |panel| panel.at_css("h3").text }).to eq(%w[English German French])
@@ -241,6 +257,45 @@ RSpec.describe "Admin product page", type: :request do
       expect(panels.drop(1).map { |panel| panel.at_css(".origin").parent.text.squish }).to eq([ "German Person Unlock", "French Person Unlock" ])
       expect(page.at_css("#descriptions input[type='submit'][form='prepared-form']")["value"]).to eq("Save & prepare again")
       expect(page.css("#descriptions textarea").map { |area| area.parent["class"] }.uniq).to eq([ "field-grow" ])
+    end
+
+    # What is open comes before the picture in the page, so that a phone shows it first; without anything open the picture leads (#111).
+    it "writes what is open before the gallery, and the gallery first where nothing is" do
+      product = listing(studio: nil)
+      prepare(product)
+      get tab(product)
+      expect(page.css(".product-body > *").map { |part| part["class"] }).to eq(%w[product-found product-gallery product-work])
+
+      calm = listing(studio: "Calm Studio")
+      prepare(calm)
+      get tab(calm)
+      expect(page.css(".product-body > *").map { |part| part["class"] }).to eq(%w[product-gallery product-found product-work])
+      expect(page.at_css("#open-points .tape")).to be_nil
+    end
+
+    it "keeps the steps folded at the very end, and opens them where one failed or waits" do
+      product = listing
+      prepared = prepare(product).prepared
+      get tab(product)
+      expect(page.css(".product-work > *").last["id"]).to eq("steps")
+      expect(page.at_css("details#steps")).not_to be_key("open")
+
+      prepared.steps.find_by!(name: "translation").update!(status: "blocked", blocked_reason: "ai_disabled")
+      get tab(product)
+      expect(page.at_css("details#steps")).to be_key("open")
+      expect(page.at_css("#steps summary").text.squish).to eq("Steps and technical details 1 to look at")
+    end
+
+    # The heart of the page (#111): each value beside where it comes from, and the four origins explained above it.
+    it "writes a row for every value: its label, its field, its origin" do
+      product = listing
+      prepare(product)
+      get tab(product)
+
+      rows = page.css("#details tbody tr").map { |row| [ row.at_css("th").text.squish, row.at_css(".product-data-origin").text.squish ] }
+      expect(rows.to_h).to include("Title" => "Rule", "Character" => "Model", "Studio / manufacturer" => "Supplier", "Theme" => "", "Main or side" => "")
+      expect(rows.size).to eq(12)
+      expect(page.css("#details [data-origin-legend] .origin").map(&:text)).to eq(%w[Supplier Rule Model Person])
     end
 
     it "writes the save bar with a button per form, hidden until a form is changed" do
@@ -257,7 +312,7 @@ RSpec.describe "Admin product page", type: :request do
       expect(page.css("form[data-changes-target='form']").map { |form| form["id"] }).to match_array([ "prepared-form", *prepared.variants.map { |variant| "variant-#{variant.id}" } ])
     end
 
-    it "lists what was found in its groups, each concern on its own line, each with the way to the field that settles it" do
+    it "lists what was found, each point with a word for what it is, each concern on its own line, each with the way to the field that settles it" do
       stub_openai_pipeline("product_analysis" => openai_http(openai_answer(AiHelpers::SAMPLE_ANALYSIS.merge("concerns" => [ "The base looks unfinished.", "Two spears." ]))))
       product = listing(studio: nil)
       prepared = prepare(product).prepared
@@ -266,9 +321,12 @@ RSpec.describe "Admin product page", type: :request do
       get tab(product)
 
       points = page.at_css("#open-points")
-      expect(points.css("h3").map(&:text)).to eq([ "To settle", "AI findings", "Technical errors" ])
-      findings = points.css("h3").find { |heading| heading.text == "AI findings" }.next_element
-      expect(findings.css("li li").map(&:text)).to eq([ "The base looks unfinished.", "Two spears." ])
+      expect(points.at_css("h2").text.squish).to eq("What was found 4 open")
+      expect(points.css("li[data-kind]").map { |point| [ point["data-kind"], point.at_css("h3").text, point.at_css("h3").next_element.text ] }).to eq(
+        [ [ "settle", "Studio missing", "to settle" ], [ "settle", "SKU missing", "to settle" ], [ "finding", "Something to look at", "AI finding" ], [ "failed", "Failed at the description", "failed" ] ]
+      )
+      expect(points.css("h3 .mark-wait").size).to eq(4)
+      expect(points.css("li[data-kind='finding'] li").map(&:text)).to eq([ "The base looks unfinished.", "Two spears." ])
       expect(points.css("a").map { |link| [ link.text, link["href"] ] }).to include([ "Enter studio", "#field-studio" ], [ "Read findings", "#open-points" ], [ "See steps", "#steps" ])
     end
 

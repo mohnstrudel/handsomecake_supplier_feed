@@ -35,12 +35,14 @@ RSpec.describe "The controllers of the product page" do
 
   it "write no markup, no style and no class, evaluate nothing, and ask no server" do
     forbidden = /innerHTML|outerHTML|insertAdjacentHTML|document\.write|createElement|\.append\(|\.prepend\(|\beval\(|new Function|\.style\b|cssText|className|classList|
-                 textContent|innerText|\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|import\(|localStorage|indexedDB|\.cookie/x
+                 innerText|\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|import\(|localStorage|indexedDB|\.cookie/x
 
     PRODUCT_CONTROLLERS.each do |name|
       expect(code(name).scan(forbidden)).to be_empty, "#{name}_controller.js"
       expect(code(name).scan(/setAttribute\(\s*["']style/)).to be_empty, "#{name}_controller.js"
     end
+    # The one text a controller writes: the product's place in the list, two numbers (#111).
+    expect(PRODUCT_CONTROLLERS.flat_map { |name| code(name).scan(/^.*textContent.*$/).map(&:strip) }).to eq([ "this.positionTarget.textContent = `${index + 1} of ${stored.products.length}`" ])
   end
 
   it "set only the attributes their behaviour needs" do
@@ -52,8 +54,8 @@ RSpec.describe "The controllers of the product page" do
       # The mark of a form that was typed in, which its own reload looks for (#51: the filters of "Shop inventory" while a reading is under way).
       "refresh" => %w[data-changed]
     )
-    # The only property written is the one beforeunload requires.
-    expect(PRODUCT_CONTROLLERS.flat_map { |name| code(name).scan(/\b(?!this\.)\w+\.(\w+) = /).flatten }).to eq([ "returnValue" ])
+    # The only properties written are that text and the one beforeunload requires.
+    expect(PRODUCT_CONTROLLERS.flat_map { |name| code(name).scan(/\b(?!this\.)\w+\.(\w+) = /).flatten }).to eq(%w[textContent returnValue])
   end
 
   describe "context" do
@@ -102,6 +104,8 @@ RSpec.describe "The controllers of the product page" do
     it "hides the panels it does not show by the attribute, and moves the focus by the ARIA pattern" do
       expect(body("tabs", "show(index)")).to include('panel.toggleAttribute("hidden", !shown)', 'tab.setAttribute("tabindex", position === index ? "0" : "-1")')
       expect(body("tabs", "key(event)")).to include("ArrowRight", "ArrowLeft", "Home: 0", "End: tabs.length - 1", "tabs[next].focus()")
+      # "Previous image" and "Next image" (#111): round and round, and the focus on the same button of the panel that is shown now.
+      expect(body("tabs", "step(event)")).to include("(this.current + by + this.tabTargets.length) % this.tabTargets.length", "?.focus()")
       expect(body("tabs", "connect()")).to start_with("if (this.tabTargets.length === 0) return")
     end
 

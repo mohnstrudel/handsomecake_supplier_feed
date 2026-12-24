@@ -123,9 +123,9 @@ RSpec.describe "Admin prepared product", type: :request do
 
     # Main or side for this product alone (#121): a form of its own beside the franchise.
     describe "main or side" do
-      def form = page.at_css("#field-franchise form[data-standing-form]")
+      def form = page.at_css("#details form[data-standing-form]")
       def chosen = form.at_css("select[name='standing'] option[selected]")&.then { |option| [ option["value"], option.text ] }
-      def line = page.at_css("#field-franchise [data-standing-line]").text.squish
+      def line = page.at_css("#details [data-standing-line]").text.squish
       def sort_franchise(standing) = Franchises::Directory.new.set_standing(Franchise.find_by!(name: "Elden Ring"), standing, by: admin.email)
 
       # The first choice names what the franchise is, not what the product counts as now.
@@ -149,7 +149,7 @@ RSpec.describe "Admin prepared product", type: :request do
         expect(page.at_css("label[for='prepared-standing']").text).to eq("Main or side")
         expect(chosen).to eq([ "", "As its franchise (side now)" ])
         expect(line).to eq("Counts as a side product: nobody sorted its franchise “Elden Ring” into main or side yet. Sort it on the page “Franchises”, or set this product apart here.")
-        expect(page.at_css("#field-franchise [data-standing-line] a")["href"]).to eq(admin_franchises_path(anchor: "sorting"))
+        expect(page.at_css("#details [data-standing-line] a")["href"]).to eq(admin_franchises_path(anchor: "sorting"))
 
         sort_franchise("main")
         get tab(product)
@@ -168,7 +168,7 @@ RSpec.describe "Admin prepared product", type: :request do
       describe "a side product whose turn has not come" do
         let(:drafts) { { "IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_SINCE" => "2000-01-01" } }
 
-        def turn = page.at_css("#field-franchise [data-turn-line]")&.text&.squish
+        def turn = page.at_css("#details [data-turn-line]")&.text&.squish
 
         before do
           # Another franchise is main, a side product went out an hour ago, and this product has the run's dry run.
@@ -321,8 +321,8 @@ RSpec.describe "Admin prepared product", type: :request do
 
       get tab(product)
       # A locked field carries its lock and its "Unlock" (#77, PR 4: no card "Locked fields").
-      expect(%w[character edition_size release_date].map { |name| page.at_css("label[for='prepared_#{name}']").parent.text.squish })
-        .to eq([ "Character Person Unlock", "Edition size Person Unlock", "Release date Person Unlock" ])
+      expect(%w[character edition_size release_date].map { |name| page.at_css("label[for='prepared_#{name}']").ancestors("tr").first.at_css(".product-data-origin").text.squish })
+        .to eq([ "Person Unlock" ] * 3)
       expect(page.css("form[action*='unlock']").map { |form| form["action"][/field=(\w+)/, 1] }).to match_array(%w[character edition_size release_date])
     end
 
@@ -615,12 +615,13 @@ RSpec.describe "Admin prepared product", type: :request do
         expect(importmap.fetch("imports")).to include("controllers/combobox_controller")
       end
 
-      it "show the supplier's own option values under the variant's name" do
+      it "show the supplier's own option values as the variant's first cell, its name under them" do
         product.variants.sole.update!(options: { "Version" => "Battle Damaged" })
         prepared
         get tab(product)
 
-        expect(page_text).to include("At the supplier: Version: Battle Damaged")
+        cell = page.at_css("#variants tbody td")
+        expect([ cell["data-label"], cell.css("span").map { |line| line.text.squish } ]).to eq([ "Supplier's option", [ "Version: Battle Damaged", prepared.variants.sole.name ] ])
       end
 
       it "refuse a value that is not one of the shop's entries, and save nothing" do

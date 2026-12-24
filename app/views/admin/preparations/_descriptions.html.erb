@@ -1,11 +1,11 @@
-<%# The three descriptions (#77, PR 4): English, German, French, each a panel of the form "prepared-form" with today's names and labels for screen readers. Without script they stand side by side from 1024 px on; tabs_controller.js shows one, and "Compare with English" keeps the English one beside it. German and French show the one origin of the translations (owner, decision L). %>
+<%# The three descriptions (#77, PR 4): English, German, French, each a panel, in the language it is written in (lang), of the form "prepared-form" with today's names and labels for screen readers. Without script they stand side by side from 1024 px on; tabs_controller.js shows one, and "Compare with English" keeps the English one beside it. German and French show the one origin of the translations (owner, decision L). %>
 <%
-  field = Admin::ImportsHelper::FIELD_CLASS
+  field = "field field-sm block w-full"
   form_id = "prepared-form"
   texts = [ [ "en", "English", "prepared[copy]", prepared.copy.to_h, "copy" ] ]
   Ai::Prompts::Translation::LANGUAGES.each { |code, name| texts << [ code, name, "prepared[translations][#{code}]", prepared.translations.to_h[code].to_h, "translations" ] }
 %>
-<section class="card scroll-mt-4 p-4" id="descriptions" data-controller="tabs" data-tabs-key-value="copy-<%= prepared.id %>">
+<section class="card scroll-mt-4 px-5 pt-4 pb-5" id="descriptions" data-controller="tabs" data-tabs-key-value="copy-<%= prepared.id %>">
   <h2 class="card-title p-0">Descriptions</h2>
   <div class="mt-2 flex flex-wrap items-end justify-between gap-2" hidden data-tabs-target="list">
     <div class="tabline min-w-0 flex-1" role="tablist" aria-label="Languages">
@@ -18,35 +18,35 @@
         %>
         <button type="button" role="tab" id="copy-tab-<%= code %>" aria-controls="copy-panel-<%= code %>" aria-selected="<%= index.zero? %>" tabindex="<%= index.zero? ? 0 : -1 %>"
                 class="tabline-item" data-tabs-target="tab" data-action="tabs#select keydown->tabs#key">
-          <span aria-hidden="true"><%= code.upcase %></span> <span class="sr-only"><%= name %></span>
+          <%= name %>
           <% if note %><span class="tabline-note"><%= icon(note[0]) if note[0] %><%= note[1] %></span><% end %>
         </button>
       <% end %>
     </div>
     <button type="button" class="btn btn-secondary btn-sm hidden xl:inline-flex" aria-pressed="false" data-tabs-target="compare" data-action="tabs#compare">Compare with English</button>
   </div>
-  <fieldset <%= "disabled" if busy %> class="panes mt-4">
+  <fieldset <%= "disabled" if busy %> class="panes mt-3.5">
     <% texts.each do |code, name, prefix, text, origin| %>
       <div id="copy-panel-<%= code %>" class="min-w-0 space-y-3" data-tabs-target="<%= code == "en" ? "panel pinned" : "panel" %>">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <h3 class="text-sm font-bold text-ink"><%= name %></h3>
+          <h3 class="font-display text-lg leading-6 font-semibold text-ink"><%= name %></h3>
           <%# The translations are one field with one lock (owner, decision L): German and French each show it with its "Unlock", which hands back both. %>
           <%= origin_mark(prepared, origin, unlock: unlock_admin_product_preparation_path(@product, field: origin), busy: busy) %>
         </div>
         <div>
           <label for="copy-<%= code %>-heading" class="field-label">Heading</label>
-          <%= text_field_tag "#{prefix}[heading]", text["heading"], id: "copy-#{code}-heading", class: field, form: form_id, aria: { label: "#{name} heading" } %>
+          <%= text_field_tag "#{prefix}[heading]", text["heading"], id: "copy-#{code}-heading", class: field, form: form_id, lang: code, aria: { label: "#{name} heading" } %>
         </div>
         <div>
           <label for="copy-<%= code %>-paragraph" class="field-label">Text</label>
           <div class="field-grow" data-controller="autogrow">
-            <%= text_area_tag "#{prefix}[paragraph]", text["paragraph"], rows: 7, id: "copy-#{code}-paragraph", class: "field w-full", form: form_id, aria: { label: "#{name} paragraph" }, data: { autogrow_target: "area", action: "autogrow#copy" } %>
+            <%= text_area_tag "#{prefix}[paragraph]", text["paragraph"], rows: 7, id: "copy-#{code}-paragraph", class: "field field-sm w-full", form: form_id, lang: code, aria: { label: "#{name} paragraph" }, data: { autogrow_target: "area", action: "autogrow#copy" } %>
           </div>
         </div>
         <div>
           <label for="copy-<%= code %>-features" class="field-label">Additional features <span class="font-normal">(one per line)</span></label>
           <div class="field-grow" data-controller="autogrow">
-            <%= text_area_tag "#{prefix}[features]", features_text(text["features"]), rows: 4, id: "copy-#{code}-features", class: "field w-full", form: form_id, aria: { label: "#{name} features" }, data: { autogrow_target: "area", action: "autogrow#copy" } %>
+            <%= text_area_tag "#{prefix}[features]", features_text(text["features"]), rows: 4, id: "copy-#{code}-features", class: "field field-sm w-full", form: form_id, lang: code, aria: { label: "#{name} features" }, data: { autogrow_target: "area", action: "autogrow#copy" } %>
           </div>
         </div>
       </div>

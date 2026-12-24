@@ -1,0 +1,47 @@
+<%# The label under a product's name (#111): what it is and where it stands, as cells of one strip. First the facts (franchise, studio, scale, edition size, the supplier's listing, the import key), then the state of the work, where each cell is one link: the review, the images, what the models cost (Admin::ProductHelper's words, tones and targets) and, on "Prepared data", the shop. An icon only supports its line. %>
+<%
+  product = head.product
+  nothing = tag.span("—", class: "text-muted")
+  franchise, studio = head.franchise, head.studio
+%>
+<dl class="label-strip product-label">
+  <div class="product-label-wide"><dt>Franchise</dt><dd><%= franchise || nothing %></dd></div>
+  <div class="product-label-wide"><dt>Studio</dt><dd><%= studio || nothing %></dd></div>
+  <div class="product-label-small"><dt>Scale</dt><dd><%= head.scales.join(", ").presence || nothing %></dd></div>
+  <div class="product-label-small"><dt>Edition</dt><dd><%= head.edition_size ? pluralize(number_with_delimiter(head.edition_size), "piece") : nothing %></dd></div>
+  <div class="product-label-wide">
+    <dt>At the supplier</dt>
+    <dd class="flex flex-wrap items-center gap-x-2.5">
+      <span class="first-letter:uppercase"><%= product.availability.to_s.tr("_", " ") %></span>
+      <% if product.delisted? %><%= badge "delisted", :bad %><% end %>
+      <%= external_link safe_join([ "Open supplier", icon("external-link", class: "size-3.5") ]), product.source_url, class: "product-label-side" %>
+    </dd>
+  </div>
+  <div class="product-label-key">
+    <% if head.key %>
+      <dt>Key</dt>
+      <%# No gap of the wrapper: the live region is empty until "Copied" shows, and takes no room then. %>
+      <dd class="flex items-center" data-controller="copy" data-copy-text-value="<%= head.key %>">
+        <span class="min-w-0"><%= head.key %></span>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm product-label-copy" hidden data-copy-target="button" data-action="copy#copy" aria-label="Copy key" title="Copy key"><%= icon "copy" %></button>
+        <span aria-live="polite" class="font-sans text-xs text-success-ink"><span hidden data-copy-target="done">Copied</span></span>
+      </dd>
+    <% else %>
+      <dt>Supplier</dt>
+      <dd><%= [ product.supplier.name, ("ID #{product.external_id}" if product.external_id) ].compact.join(" · ") %></dd>
+    <% end %>
+  </div>
+  <% cards = [ [ ai_review_card(head, tab: tab), "sparkles" ], [ image_review_card(head, tab: tab), "image" ], [ ai_usage_card(head), "cpu" ] ] %>
+  <% cards.each do |card, glyph| %>
+    <div class="product-label-link <%= shop_words ? 'product-label-quarter' : 'product-label-third' %>">
+      <dt><%= card.label %></dt>
+      <dd><%= link_to safe_join([ icon(glyph, class: Admin::ProductHelper::CARD_TONES.fetch(card.tone)), tag.span(card.line) ]), card.path %></dd>
+    </div>
+  <% end %>
+  <% if shop_words %>
+    <div class="product-label-link product-label-quarter">
+      <dt>In the shop</dt>
+      <dd><%= link_to safe_join([ icon("store", class: "text-muted"), tag.span(shop_words.join(" · ")) ]), "#shop" %></dd>
+    </div>
+  <% end %>
+</dl>

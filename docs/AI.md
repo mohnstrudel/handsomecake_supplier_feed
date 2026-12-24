@@ -245,7 +245,7 @@ is on and why not, and the estimated cost per day as a chart and as a table
 of the same numbers. The page "Shop import" only says in one line that
 model work is off or a budget is used up, and links there. A product's own
 calls with their cost are on its tab "History" (`#ai-calls`), and their sum on
-the card "AI usage" in the head of each of its tabs (`Admin::ProductHead#usage`,
+the cell "Model cost" in the head of each of its tabs (`Admin::ProductHead#usage`,
 the same numbers, counted once). All of it reads
 `ai_requests`: the amounts are the estimates of "Cost estimate", in USD,
 `BigDecimal` to the page.

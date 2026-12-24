@@ -31,11 +31,24 @@ RSpec.describe Admin::ProductHead do
   end
 
   it "names the prepared product's franchise and studio and its key, else the supplier's words and no key" do
-    expect(described_class.new(listing)).to have_attributes(facts: [ "Elden Ring", "Dragon Studio" ], key: nil, prepared?: false, steps: [])
+    expect(described_class.new(listing)).to have_attributes(franchise: "Elden Ring", studio: "Dragon Studio", key: nil, prepared?: false, steps: [])
 
     prepared = prepared_with(franchise: create(:franchise, name: "Shadow of the Erdtree"), studio: "Dragon")
-    expect(described_class.new(listing)).to have_attributes(facts: [ "Shadow of the Erdtree", "Dragon" ], key: prepared.import_key, prepared?: true)
+    expect(described_class.new(listing)).to have_attributes(franchise: "Shadow of the Erdtree", studio: "Dragon", key: prepared.import_key, prepared?: true)
     expect(described_class.new(listing, prepared: nil)).to have_attributes(prepared?: false, key: nil)
+  end
+
+  # For the label under the name (#111): what is not stated is nil or empty, and never guessed.
+  it "names the scales the shop is offered and the edition size, else the supplier's" do
+    listing.update!(scale: "1:6", edition_size: 199)
+    expect(described_class.new(listing)).to have_attributes(scales: [ "1:6" ], edition_size: 199)
+
+    prepared = prepared_with(edition_size: nil)
+    expect(described_class.new(listing)).to have_attributes(scales: [], edition_size: nil)
+    [ "1:4", "1:6", "1:4", nil ].each_with_index { |scale, index| create(:prepared_variant, prepared_product: prepared, scale: scale, position: index) }
+    create(:prepared_variant, prepared_product: prepared, scale: "1:3", position: 9, status: "excluded")
+    prepared.update_columns(edition_size: 300)
+    expect(described_class.new(listing)).to have_attributes(scales: [ "1:4", "1:6" ], edition_size: 300)
   end
 
   it "counts the images by what counts, from the database or from the images handed in" do
@@ -80,7 +93,7 @@ RSpec.describe Admin::ProductHead do
     create_list(:ai_request, 3, product: listing)
 
     head = described_class.new(listing)
-    expect(count_queries { [ head.name, head.facts, head.key, head.steps, head.image_counts, head.usage ] }).to be <= 6
+    expect(count_queries { [ head.name, head.franchise, head.studio, head.scales, head.edition_size, head.key, head.steps, head.image_counts, head.usage ] }).to be <= 7
 
     loaded = described_class.new(listing, prepared: prepared, steps: [], images: prepared.images.to_a)
     expect(count_queries { [ loaded.name, loaded.steps, loaded.image_counts ] }).to eq(0)
@@ -91,6 +104,6 @@ RSpec.describe Admin::ProductHead do
     prepared_with(character: "Messmer")
     head = described_class.new(listing)
 
-    expect { [ head.name, head.facts, head.steps, head.image_counts, head.usage ] }.not_to change { [ PreparedProduct.maximum(:updated_at), AiRequest.count, ImportStep.count ] }
+    expect { [ head.name, head.franchise, head.studio, head.scales, head.edition_size, head.steps, head.image_counts, head.usage ] }.not_to change { [ PreparedProduct.maximum(:updated_at), AiRequest.count, ImportStep.count ] }
   end
 end

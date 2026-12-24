@@ -5,7 +5,7 @@ import { Controller } from "@hotwired/stimulus"
 // the server writes hidden, are not. Once connected it shows the tabs and
 // one panel (the hidden attribute on the others), moves between the tabs
 // with the arrow keys, Home and End (one tab in the order of the page, the
-// chosen one), and keeps the choice per key in the browser's tab
+// chosen one) or with the two step buttons of a panel, and keeps the choice per key in the browser's tab
 // (sessionStorage), so that after a decision the page comes back on the
 // same image. "Compare with English" keeps the pinned panel beside the
 // chosen one. Tabs and panels pair by their order. The server writes the
@@ -55,6 +55,16 @@ export default class extends Controller {
     this.show(next)
     this.remember(tabs[next].id)
     tabs[next].focus()
+  }
+
+  // "Previous image" and "Next image" on a panel (by: -1 or 1): the focus goes
+  // to the same button of the panel that is shown now.
+  step(event) {
+    const by = Number(event.params.by)
+    const next = (this.current + by + this.tabTargets.length) % this.tabTargets.length
+    this.show(next)
+    this.remember(this.tabTargets[next].id)
+    this.panelTargets[next]?.querySelector(`[data-tabs-by-param="${by}"]`)?.focus()
   }
 
   compare() {

@@ -718,7 +718,7 @@ RSpec.describe "Admin shop section", type: :request do
       blocker = html.at_css("#latest-push [data-problem='title_in_shop']")
       expect(blocker.at_css("a[href='#shop-has']").text.squish).to eq("Decide what the shop has")
       expect(html.at_css("#shop-has")).to be_present
-      expect(html.at_css("header a.btn-primary[href='#shop-has'], a.btn-primary[href='#shop-has']").text.squish).to eq("Decide what the shop has")
+      expect(html.at_css("a.btn-main[href='#shop-has']").text.squish).to eq("Decide what the shop has")
       # An earlier push is a record: only the latest is linked.
       preview(prepared)
       expect(html.css("#shop a[href='#shop-has']").size).to eq(1)

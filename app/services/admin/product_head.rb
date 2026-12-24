@@ -1,8 +1,9 @@
 module Admin
   # What the head of a product's page shows on every tab (#77, PR 4;
   # docs/design/README.md, "The product page"): the name and what kind of
-  # name it is, the franchise and the studio, the import key, the steps, the
-  # images by status and what the model work cost. From the database alone:
+  # name it is, the franchise and the studio, the scales and the edition size
+  # (#111), the import key, the steps, the images by status and what the model
+  # work cost. From the database alone:
   # it builds no client, writes nothing and decides nothing. The words are
   # Admin::ProductHelper's.
   class ProductHead
@@ -58,13 +59,18 @@ module Admin
 
     # The franchise and the studio: the prepared product's, else the
     # supplier's words for them.
-    def facts
-      if prepared
-        [ prepared.franchise&.name, prepared.studio ].map(&:presence).compact
-      else
-        [ product.franchise, product.studio ].map(&:presence).compact
-      end
+    def franchise = (prepared ? prepared.franchise&.name : product.franchise).presence
+    def studio = (prepared ? prepared.studio : product.studio).presence
+
+    # The scales of the variants the shop is offered, each once, in their
+    # order; of a listing nobody prepared the scale the supplier states.
+    def scales
+      @scales ||= (prepared ? prepared.active_variants.map(&:scale) : [ product.scale ]).compact_blank.uniq
     end
+
+    # How many pieces the edition has: the prepared product's number, else
+    # the supplier's; nil where neither is stated.
+    def edition_size = prepared ? prepared.edition_size : product.edition_size
 
     def key = prepared&.import_key
 

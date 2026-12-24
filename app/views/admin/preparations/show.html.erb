@@ -13,21 +13,21 @@
     <% finishing = finishing_note(prepared) if action&.label == "Finish review" %>
     <% case action&.kind %>
     <% when :button %>
-      <button type="submit" form="main-action-form" class="<%= action.primary ? 'btn btn-primary' : 'btn btn-secondary' %>" <%= "disabled" if action.disabled %> <%= tag.attributes(title: action.title, aria: { describedby: ("finishing-note" if finishing) }) %>><%= icon "play" %><%= action.label %></button>
+      <button type="submit" form="main-action-form" class="<%= action.primary ? 'btn btn-main' : 'btn btn-secondary' %>" <%= "disabled" if action.disabled %> <%= tag.attributes(title: action.title, aria: { describedby: ("finishing-note" if finishing) }) %>><%= icon "play" %><%= action.label %></button>
     <% when :confirm %>
       <%# "Push & activate" (#97): the button of the form in the section "Shop", shown a second time. It names the shop, as that one does. %>
       <button type="submit" form="<%= action.path %>" class="btn btn-danger"><%= icon "play" %><%= action.label %></button>
     <% when :link %>
-      <%= link_to safe_join([ icon(action.path.start_with?("#") ? "arrow-right" : "play"), action.label ]), action.path, class: "btn btn-primary" %>
+      <%= link_to safe_join([ icon(action.path.start_with?("#") ? "arrow-right" : "play"), action.label ]), action.path, class: "btn btn-main" %>
     <% when :badge %>
       <%= badge action.label, :info %>
     <% end %>
     <% if prepared %><%= render "menu", prepared: prepared, steps: steps, busy: busy %><% end %>
-    <% if finishing %><p class="w-0 min-w-full text-xs text-muted" id="finishing-note"><%= finishing %></p><% end %>
+    <% if finishing %><p class="product-actions-note" id="finishing-note"><%= finishing %></p><% end %>
   <% end %>
 
   <% if prepared.nil? %>
-    <section class="mt-5 card px-4 py-8 text-center">
+    <section class="mt-6 card px-4 py-8 text-center">
       <p class="text-sm text-muted">This listing has not been prepared for the shop yet.</p>
       <% if @product.published? %>
         <div class="mt-4 flex justify-center"><%= button_to "Prepare product", admin_product_preparation_path(@product), class: "btn btn-primary" %></div>
@@ -41,12 +41,11 @@
       <%# The form of the product's fields: written once and empty, its fields name it (form=), so that they stand above and below the variants and no form is nested. %>
       <%= form_with url: admin_product_preparation_path(@product), method: :patch, id: "prepared-form", data: { changes_target: "form" } do %><% end %>
 
-      <div class="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[2fr_3fr]">
-        <div class="min-w-0 lg:sticky lg:top-4 lg:self-start">
-          <%= render "gallery", prepared: prepared, images: @images, steps: steps, head: @head, busy: busy %>
-        </div>
-        <div class="min-w-0 space-y-5">
-          <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
+      <% points = open_points(prepared, steps) %>
+      <%# On a phone what is open comes before the picture, else the picture first; on a wide screen the gallery stands at the left either way (product.css). %>
+      <% found = capture do %>
+        <div class="product-found">
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
             <span class="inline-flex items-center gap-2">Import <%= badge prepared.eligibility %></span>
             <span>Prepared <%= timestamp(prepared.prepared_at, fallback: "not completely yet") %></span>
             <% if prepared.held? && prepared.hold_note %><span>Hold: <span class="text-ink"><%= prepared.hold_note %></span></span><% end %>
@@ -54,35 +53,35 @@
               <p class="w-full text-xs">No AI at the moment: <%= blocked_reason_text(@ai_blocker) %>. Variants and prices are prepared all the same.</p>
             <% end %>
           </div>
-          <%= render "open_points", prepared: prepared, steps: steps %>
+          <%= render "open_points", prepared: prepared, points: points %>
+        </div>
+      <% end %>
+      <div class="product-body">
+        <%= found if points.open? %>
+        <%= render "gallery", prepared: prepared, images: @images, steps: steps, head: @head, busy: busy %>
+        <%= found unless points.open? %>
+        <div class="product-work">
           <%= render "details", prepared: prepared, busy: busy %>
-          <%= render "variants", prepared: prepared, variants: @variants, busy: busy %>
+          <%= render "variants", prepared: prepared, variants: @variants, stock: @shop.stock_rows.index_by { |row| row.variant.prepared_variant_id }, busy: busy %>
           <%= render "descriptions", prepared: prepared, busy: busy %>
           <% if @version_labels.any? %><%= render "version_lines", prepared: prepared, labels: @version_labels, written: @version_lines_written, refused: @refused_lines.to_h, busy: busy %><% end %>
+          <div id="successors" class="scroll-mt-4 empty:hidden"><%= render "successors", successors: @successors, prepared: prepared, product: @product if @successors.any? %></div>
+          <%= render "shop", shop: @shop %>
+          <section class="card">
+            <h2 class="card-title">Supplier listings</h2>
+            <ul class="divide-y divide-line pb-1 text-sm">
+              <% prepared.sources.each do |source| %>
+                <li class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2">
+                  <%= badge source.role, (source.primary? ? :good : :neutral) %>
+                  <%= link_to "Product #{source.product_id}", admin_product_path(source.product_id), class: "flex-none font-medium text-primary hover:underline" %>
+                  <span class="min-w-0 text-xs wrap-anywhere text-muted"><%= source.source_url %></span>
+                </li>
+              <% end %>
+              <% if prepared.sources.empty? %><li class="px-4 py-3 text-muted">The supplier's listing no longer exists.</li><% end %>
+            </ul>
+          </section>
+          <%= render "steps", prepared: prepared, steps: steps, busy: busy %>
         </div>
-      </div>
-
-      <div id="successors" class="scroll-mt-4">
-        <%= render "successors", successors: @successors, prepared: prepared, product: @product %>
-      </div>
-
-      <%= render "shop", shop: @shop %>
-
-      <div class="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-[3fr_2fr]">
-        <%= render "steps", prepared: prepared, steps: steps, busy: busy %>
-        <section class="card">
-          <h2 class="card-title">Supplier listings</h2>
-          <ul class="divide-y divide-line text-sm">
-            <% prepared.sources.each do |source| %>
-              <li class="flex items-center gap-2 px-4 py-2">
-                <%= badge source.role, (source.primary? ? :good : :neutral) %>
-                <%= link_to "Product #{source.product_id}", admin_product_path(source.product_id), class: "flex-none font-medium text-primary hover:underline" %>
-                <span class="truncate text-xs text-muted"><%= source.source_url %></span>
-              </li>
-            <% end %>
-            <% if prepared.sources.empty? %><li class="px-4 py-3 text-muted">The supplier's listing no longer exists.</li><% end %>
-          </ul>
-        </section>
       </div>
 
       <%= render "savebar", variants: @variants, lines: @version_labels.any?, busy: busy %>

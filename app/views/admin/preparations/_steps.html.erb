@@ -1,20 +1,20 @@
-<%# The steps of the preparation (#77, PR 4): one form, as before. What failed or waits stands in sight; the others are folded, each with its box, status, details and time. %>
+<%# The steps of the preparation, last on the page and folded (#111): open when a step failed or waits, which is where the links to #steps lead. One form, as before. What failed or waits stands in sight; the others are folded, each with its box, status, details and time. %>
 <%
   pressing = steps.select { |step| step.failed? || step.blocked? }
   folded = steps - pressing
   succeeded = folded.count(&:succeeded?)
   disabled = busy || prepared.held?
 %>
-<section class="card scroll-mt-4 overflow-x-auto" id="steps">
-  <h2 class="card-title">Steps</h2>
+<details class="card disclosure product-steps scroll-mt-4" id="steps" <%= "open" if pressing.any? %>>
+  <summary><%= icon "chevron-right" %><h2>Steps and technical details</h2><% if pressing.any? %> <%= badge "#{pressing.size} to look at", :warn %><% end %></summary>
   <%= form_with url: run_admin_product_preparation_path(@product), method: :post do %>
     <% if pressing.any? %>
-      <table class="min-w-full text-sm"><tbody class="divide-y divide-line"><%= render partial: "step", collection: pressing, locals: { disabled: disabled } %></tbody></table>
+      <div class="overflow-x-auto"><table class="min-w-full text-sm"><tbody class="divide-y divide-line"><%= render partial: "step", collection: pressing, locals: { disabled: disabled } %></tbody></table></div>
     <% end %>
     <% if folded.any? %>
       <details class="disclosure border-t border-line py-1">
         <summary class="mx-4"><%= icon "chevron-right" %><%= succeeded == folded.size ? "#{pluralize(folded.size, 'step')} succeeded" : "#{pluralize(folded.size, 'more step')} (#{succeeded} succeeded)" %></summary>
-        <table class="mt-1 min-w-full text-sm"><tbody class="divide-y divide-line"><%= render partial: "step", collection: folded, locals: { disabled: disabled } %></tbody></table>
+        <div class="mt-1 overflow-x-auto"><table class="min-w-full text-sm"><tbody class="divide-y divide-line"><%= render partial: "step", collection: folded, locals: { disabled: disabled } %></tbody></table></div>
       </details>
     <% end %>
     <% if steps.empty? %><p class="px-4 py-6 text-center text-sm text-muted">No step has run yet.</p><% end %>
@@ -29,4 +29,4 @@
       </p>
     <% end %>
   <% end %>
-</section>
+</details>

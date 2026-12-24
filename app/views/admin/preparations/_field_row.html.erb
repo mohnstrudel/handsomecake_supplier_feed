@@ -1,0 +1,4 @@
+<%# The cells of one row of the table "Prepared data" (#111): the label, the field (the block) and where the value comes from, with its "Unlock" where a person set it. label: the <label>, or the words of a group of fields; name: the field whose origin is shown, or nil where a value has none. The row and its anchor are the table's. %>
+<th role="rowheader" scope="row"><%= label %></th>
+<td role="cell"><%= yield %></td>
+<td role="cell" class="product-data-origin"><%= origin_mark(prepared, name, unlock: unlock_admin_product_preparation_path(@product, field: name), busy: busy) if name %></td>
