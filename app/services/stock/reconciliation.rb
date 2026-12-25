@@ -18,7 +18,7 @@ module Stock
     end
 
     def call(scope = ShopVariant.all)
-      location = Shopify::References.new.stock_location&.shop_id
+      location = Shopify::References.latest.stock_location&.shop_id
       raise Shopify::Error, "The shop has not exactly one active location of its own: the stock was not read." if location.nil?
 
       variants = scope.order(:id).to_a

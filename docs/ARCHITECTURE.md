@@ -705,7 +705,10 @@ the supplier replaced with a new one).
   one complete reading with its time (`bin/rails shopify:references`). It is
   a table and not a cache because the plan, the admin interface and the later
   write all have to see the same reading, and because 1,400 entries cost a
-  dozen requests to read. `Franchises::ShopSync` takes the shop's franchises
+  dozen requests to read. `Shopify::References.latest` keeps the loaded rows
+  per process and asks the table for its version at every use (#151;
+  `docs/SHOPIFY.md`, "Rules of a reading"): no cache store, and nothing that
+  could be older than the table. `Franchises::ShopSync` takes the shop's franchises
   into the directory. The other direction is one write a person asks for:
   `Franchises::ShopEntry`, in `FranchisePushJob`, creates the shop's entry
   of a franchise confirmed on the page "Franchises" (#115; table

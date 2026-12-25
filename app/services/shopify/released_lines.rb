@@ -92,7 +92,7 @@ module Shopify
 
     class << self
       # nil where nobody released anything: the shop is then not asked.
-      def call(prepared, client:, references: References.new)
+      def call(prepared, client:, references: References.latest)
         release = Imports::VersionLineRelease.new(prepared)
         new(prepared, release, client, references).call if release.released? && prepared.shop_product
       end
@@ -234,7 +234,7 @@ module Shopify
 
     # What the shop has now, for a last look before the write and the look
     # after it: { language => Text }, nil for a language it has none in.
-    def self.now_in_shop(prepared, languages, client:, references: References.new) = new(prepared, nil, client, references).now(languages)
+    def self.now_in_shop(prepared, languages, client:, references: References.latest) = new(prepared, nil, client, references).now(languages)
 
     def now(languages)
       languages.index_with { |language| language == PRIMARY ? Text.new(value: read_description, outdated: false) : translation(language).first }

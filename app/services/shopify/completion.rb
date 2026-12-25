@@ -45,7 +45,7 @@ module Shopify
     def self.words(html) = html.to_s.gsub(/<[^>]*>/, " ").squish
     def self.empty_text?(html) = words(html).empty?
 
-    def self.call(plan, state, references: References.new, own_skus: [])
+    def self.call(plan, state, references: References.latest, own_skus: [])
       new(plan, state, references, own_skus).call
     end
 

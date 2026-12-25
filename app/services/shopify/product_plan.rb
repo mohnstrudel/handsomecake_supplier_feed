@@ -112,7 +112,7 @@ module Shopify
     # reference_reading: what became of the shop's references a push set out
     # to read again just now (Shopify::ReferenceReading::Outcome#sentence):
     # what references_missing and references_outdated say where they still are.
-    def self.call(prepared, references: References.new, existing: nil, now: Time.current, readings: {}, reference_reading: nil)
+    def self.call(prepared, references: References.latest, existing: nil, now: Time.current, readings: {}, reference_reading: nil)
       new(prepared, references, existing, now, readings, reference_reading).call
     end
 

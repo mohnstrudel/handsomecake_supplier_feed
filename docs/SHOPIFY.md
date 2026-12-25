@@ -234,6 +234,16 @@ Rules of a reading:
   (`Shopify::ProductPlan::MAX_AGE`), or none. A push that finds either reads
   them first (see [Read again by a push](#read-again-by-a-push)): the task is
   for a reading by hand.
+* **The rows are loaded once per process, and never later than they
+  changed** (#151). `Shopify::References.latest` keeps the reading it loaded
+  with a version of the table (how many rows there are, and PostgreSQL's
+  `ctid` and `xmin` of each: every write changes them, `updated_at` it would
+  not always), asks for that version at every use and loads the rows again
+  where it differs. A new reading, an entry added between two readings and a
+  write of another process are there at the next use; what a transaction has
+  not committed is seen by that transaction alone. What is kept is frozen,
+  since all threads of the process share it. No code calls
+  `References.new` without rows of its own.
 * **Names are found however they are written** (`Imports::Names.title_key`),
   and by handle where the name is not what the import calls the thing: goods
   in stock at the supplier are "Warehouse China" in the import layer and the

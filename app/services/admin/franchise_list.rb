@@ -49,7 +49,7 @@ module Admin
 
     attr_reader :categories, :domain
 
-    def initialize(references: Shopify::References.new)
+    def initialize(references: Shopify::References.latest)
       @references = references
       @categories = references.categories
       @domain = FeedSettings.shopify_shop_domain

@@ -40,7 +40,7 @@ module Imports
     NEVER = { "edition" => %w[ex] }.freeze
     SCALE = /\A1:(\d+)\z/
 
-    def initialize(references = Shopify::References.new)
+    def initialize(references = Shopify::References.latest)
       @references = references
     end
 

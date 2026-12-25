@@ -26,7 +26,7 @@ module Shopify
       Imports::Decisions.new(prepared, by: by).declare_other_statue(match.product_id, title: match.title, basis: match.basis, skus: match.skus)
     end
 
-    def initialize(existing: ExistingProducts.new, references: References.new)
+    def initialize(existing: ExistingProducts.new, references: References.latest)
       @existing = existing
       @references = references
     end

@@ -1717,6 +1717,11 @@ Read `docs/SHOPIFY.md` first.
   `Shopify::ReferenceReading`; the scheduled run makes one a run at most):
   nothing further is read or sent, and a maintenance run lowers no stock
   either, since the references name the location its stock is kept at.
+  Code asks for the stored reading by `Shopify::References.latest`, which
+  keeps the rows per process and asks the table for its version at every use
+  (#151): do not load the rows for one use, change what it hands out, use it
+  without asking for the version, or tell the version from `updated_at`,
+  which `update_all` leaves alone.
 * **The shop's entries are used, never invented.** A franchise, scale,
   edition or colour the shop has no entry for is a problem of the plan that a
   person settles. Do not create an entry to make a product pass, an edition

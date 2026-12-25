@@ -89,7 +89,7 @@ module Franchises
       franchise, changed = as_it_stands(id, name)
       return result("blocked", changed) if changed
 
-      type = Shopify::References.new.franchise_type or return result("blocked", NO_TYPE)
+      type = Shopify::References.latest.franchise_type or return result("blocked", NO_TYPE)
       missing = missing_scopes
       return result("blocked", format(NO_PERMISSION, missing.join(", "))) if missing.any?
 
