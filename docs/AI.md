@@ -869,21 +869,25 @@ An image that cannot be read is never approved: it becomes `manual_review` with
 the reason `unreadable_image`. Transparent areas are laid on white, EXIF
 rotation is applied, and what a model receives is a JPEG without metadata.
 
-**Memory** (#149). libvips reads most files in strips, but holds a progressive
-JPEG (three to six bytes a pixel) or an interlaced PNG (up to eight) as a
-whole for as long as the picture is open. `ruby-vips` closes a picture when
+**Memory** (#149). libvips reads a baseline JPEG and an ordinary PNG in
+strips, but holds a progressive JPEG, an interlaced PNG, a WebP, a GIF or an
+AVIF as a whole for as long as the picture is open. `ruby-vips` closes a picture when
 the garbage collector finds its Ruby object, and the collector does not see
 the memory behind it: left to itself, every original of a gallery stayed open,
 from contact sheets, copies and fingerprints alike. So
-`Images::Processor#thumbnail` is the one place that decodes an original. It
-calls libvips' own functions, copies the scaled picture into memory and closes
-the original at once: one original is open at a time in a run, and only small
+`Images::Processor` opens an original in two places only, `#header` for its
+size and `#thumbnail` for its pixels. Both call libvips' own functions and
+close the original at once, `#thumbnail` after it copied the scaled picture
+into memory: one original is open at a time in a run, and only small
 pictures are kept. The small ones go with a garbage collection at the end of a
 workspace that fetched something. The pixels are those of the gem's own call,
 so `Images::ContactSheet::LAYOUT` and the cached answers stay as they are.
-What remains is the one original itself: a progressive JPEG of 24 million
-pixels needs 70 to 150 MB while it is read. No limit below the 100 million
-pixels looks at that.
+What remains is the one original itself. Measured with generated pictures of
+24 million pixels (macOS, libvips 8.19, the peak above the process without a
+picture): 5 to 35 MB for a baseline JPEG, 75 to 175 MB for a progressive one
+(more without colour subsampling and for a larger copy), 95 to 110 MB for a
+WebP and about 450 MB for an AVIF (230 MB at 12 million pixels). No limit
+below the 100 million pixels looks at that.
 
 **The visual fingerprint** (`Images::Fingerprint`, made by
 `Images::Processor#fingerprint`) tells a photo the supplier saved again,

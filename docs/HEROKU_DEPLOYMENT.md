@@ -152,8 +152,8 @@ Eco, Basic and Standard-1X dynos have 512 MB of memory, Standard-2X 1 GB
 ([Dyno types](https://devcenter.heroku.com/articles/dyno-types)). The
 scheduled run does this work and more in one process. If the peak comes near
 the dyno's memory, give `imports:automate` a larger size (step 5). A
-progressive JPEG costs the most: it is held in memory as a whole while it is
-read, one at a time ([`AI.md`](AI.md), "Image processing").
+progressive JPEG, a WebP and above all an AVIF cost the most: they are held
+in memory as a whole while they are read, one at a time ([`AI.md`](AI.md), "Image processing").
 
 ### Step 5. The Scheduler entries
 

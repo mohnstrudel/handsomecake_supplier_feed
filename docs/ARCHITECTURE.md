@@ -580,9 +580,10 @@ Why an image library: a gallery of twenty images is reviewed in three requests
 on contact sheets instead of twenty, and a model needs a 768 px copy, not a
 20 MB original. The library is libvips, used through the `ruby-vips` gem
 (loaded only when an image is processed). It scales while it reads, and it is
-part of the Heroku stack image, so no buildpack is needed. Most originals are
-read in strips and cost a few megabytes of memory; a progressive JPEG or an
-interlaced PNG is held as a whole while it is open. One original is open at a
+part of the Heroku stack image, so no buildpack is needed. A baseline JPEG or
+an ordinary PNG is read in strips and costs a few megabytes of memory; a
+progressive JPEG, an interlaced PNG, a WebP, a GIF or an AVIF is held as a
+whole while it is open. One original is open at a
 time: `Images::Processor` closes it before it goes on ([`AI.md`](AI.md),
 "Image processing"), which a 512 MB dyno depends on.
 Images come from a supplier's server and are treated as untrusted: the format
