@@ -8,6 +8,8 @@
 #   other        neither of the two
 #   gone         the shop no longer has the variant
 class InventoryFileRow < ApplicationRecord
+  include OptionValues
+
   OUTCOMES = %w[as_said not_changed other gone].freeze
 
   belongs_to :file, class_name: "InventoryFile", foreign_key: :inventory_file_id, inverse_of: :rows
@@ -19,9 +21,4 @@ class InventoryFileRow < ApplicationRecord
 
   # What can be sold once the file is imported, as long as nobody orders in between.
   def available_new = on_hand_new - committed - unavailable
-
-  def option_values
-    values = options.filter_map { |option| option["value"] }
-    values.join(" / ") unless values == [ "Default Title" ] || values.empty?
-  end
 end
