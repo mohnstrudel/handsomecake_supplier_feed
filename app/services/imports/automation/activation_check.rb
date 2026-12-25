@@ -220,7 +220,7 @@ module Imports
       end
 
       def errored?(prepared)
-        ImportRun.where(started_at: ScheduledDraft.business_day(FeedSettings.business_day(now))).where("? = ANY(activation_errors)", prepared.id).exists?
+        ImportRun.where(started_at: ScheduledAttempt.business_day(FeedSettings.business_day(now))).where("? = ANY(activation_errors)", prepared.id).exists?
       end
 
       # The scheduled run's latest activation dry run of the draft, younger
