@@ -230,14 +230,14 @@ module Stock
           units: rows.sum(&:units_count), without_units: rows.count { |row| row.units_count.zero? }, decided: decided?,
           unlinked_sales: (rows.map { |row| [ row.storemate_product_id, row.storemate_variant_id ] }.uniq.sum { |product, variant| sold(product)[variant.to_s].to_i } if upload.sales_given),
           sold_without_variant: products.sum { |product| sold(product)[UnlinkedSales::NO_VARIANT].to_i },
-          sold_elsewhere: products.sum { |product| sold(product).except(UnlinkedSales::NO_VARIANT, *matched_variants).values.sum },
+          sold_elsewhere: products.sum { |product| sold(product).except(UnlinkedSales::NO_VARIANT).sum { |variant, count| matched_variants.include?(variant) ? 0 : count } },
           **tally(rows).to_h
         )
       end
 
       def sold(product) = upload.unlinked_sales.fetch(product.to_s, {})
       # StoreMate's variants whose sales some holding subtracts.
-      def matched_variants = @matched_variants ||= purchases.select { |purchase| matches[purchase].shop_variant }.map { |purchase| purchase.storemate_variant_id.to_s }.uniq
+      def matched_variants = @matched_variants ||= purchases.select { |purchase| matches[purchase].shop_variant }.to_set { |purchase| purchase.storemate_variant_id.to_s }
 
       # --- the lists --------------------------------------------------------------------
 

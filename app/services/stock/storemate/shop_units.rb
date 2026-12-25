@@ -75,7 +75,7 @@ module Stock
 
       def doubt_of(rows)
         return :sales_not_known unless @upload.sales_given
-        return :sales_unassigned if rows.map(&:storemate_product_id).uniq.any? { |product| sold(product).except(*storemate_variants).values.sum.positive? }
+        return :sales_unassigned if rows.map(&:storemate_product_id).uniq.any? { |product| sold(product).sum { |variant, count| storemate_variants.include?(variant) ? 0 : count }.positive? }
 
         :export_before if @read_at && @upload.as_of < @read_at
       end
@@ -128,7 +128,7 @@ module Stock
                                                      .transform_values { |rows| rows.map(&:storemate_variant_id).uniq }
       end
 
-      def storemate_variants = @storemate_variants ||= placed.map { |purchase, _| purchase.storemate_variant_id.to_s }.uniq
+      def storemate_variants = @storemate_variants ||= placed.to_set { |purchase, _| purchase.storemate_variant_id.to_s }
       def sold(product) = @upload.unlinked_sales.fetch(product.to_s, {})
     end
   end

@@ -82,6 +82,13 @@ RSpec.describe Stock::Storemate::Holdings do
       expect(result.for(deluxe)).to be_nil
     end
 
+    it "names a sale of the product as sold elsewhere where the shop's variant of it is not known, and not where another variant subtracts it" do
+      bought = [ storemate_row_for(regular, 1, units: storemate_units(free: 2)), storemate_row_for(deluxe, 2, units: storemate_units(free: 1), variant_id: 61), storemate_row(3, units: storemate_units(free: 1), variant_id: 62) ]
+      result = holdings(*bought, sales: [ [ 40, 61, 3 ], [ 40, 62, 4 ] ])
+
+      expect([ result.for(regular), result.for(deluxe) ]).to all(have_attributes(sold_elsewhere: 4))
+    end
+
     it "proposes nothing where StoreMate has no unit of any purchase, and says how many purchases that are" do
       expect(holdings(storemate_row_for(regular, 1, amount: 3)).for(regular)).to have_attributes(units: 0, without_units: 1, proposal: nil)
       expect(holdings(storemate_row_for(regular, 1, amount: 3), storemate_row_for(regular, 2, units: storemate_units(linked: 1))).for(regular)).to have_attributes(units: 1, without_units: 1, proposal: 0)
