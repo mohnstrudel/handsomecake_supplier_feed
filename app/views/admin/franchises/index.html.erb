@@ -60,7 +60,9 @@
       <span class="text-xs text-muted">Saves the rows you changed, and the proposal of each row that is not sorted yet. Nothing is sent to the shop.</span>
     <% end %>
   </div>
-  <table class="table-tile table-top block text-sm text-ink @5xl:table @5xl:table-fixed" role="table" aria-label="Franchises">
+  <table class="table-tile table-top block text-sm text-ink @5xl:table @5xl:table-fixed" role="table" aria-label="Franchises" data-controller="options">
+    <%# The franchises a row can be merged into, once for the page (#151): options_controller.js fills a row's select from them when a person comes to it. %>
+    <template data-options-target="template"><%= options_for_select(@list.rows.map { |row| [ row.franchise.name, row.franchise.id ] }) %></template>
     <thead class="sr-only @5xl:not-sr-only @5xl:table-header-group" role="rowgroup">
       <tr class="@5xl:table-row" role="row">
         <th class="@5xl:w-28" role="columnheader">Status</th><th class="@5xl:w-48" role="columnheader">Name and official name</th>
