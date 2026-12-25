@@ -23,6 +23,11 @@ RSpec.describe "The controller that fills a select" do
 
   it "fills a select once, and does nothing when a page is loaded or restored" do
     expect(code).to include("if (select.options.length > 1) return")
+    expect(code).to include("select.append(options)")
     expect(code).not_to match(/\bconnect\(|Connected\(|Disconnected\(|initialize\(/)
+  end
+
+  it "leaves out the option the select names: a row's own franchise" do
+    expect(code).to include("Array.from(options.children).find((option) => option.value === String(except))?.remove()")
   end
 end
