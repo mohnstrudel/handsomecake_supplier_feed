@@ -277,7 +277,7 @@ module Ai
         named.size <= 1 && contains?(title, wanted)
       end
 
-      def words(text) = Imports::Names.slug(text).split("-").map { |word| word == "grey" ? "gray" : word }
+      def words(text) = Imports::Names.colour_words(text)
       def labels(text) = words(text).select { |word| word.match?(/\A(?:[a-z]|\d+)\z/) }
 
       def contains?(haystack, needle)

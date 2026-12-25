@@ -1332,14 +1332,12 @@ module Imports
     # description labelled with its letter.
     def names_colour?(entry)
       list = values.names("color")
-      said = colour_words(entry.text)
+      said = Names.colour_words(entry.text)
       list.any? do |colour|
-        wanted = colour_words(colour)
+        wanted = Names.colour_words(colour)
         (wanted.any? && said.each_cons(wanted.size).any?(wanted)) || @description&.states_colour?(entry.text, colour, list)
       end
     end
-
-    def colour_words(text) = Names.slug(text).split("-").map { |word| word == "grey" ? "gray" : word }
 
     # The letters a value may state, for the letters that must not cross
     # them: in every form the lines of the letters read ("B with LED", "Type

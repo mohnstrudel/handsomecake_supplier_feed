@@ -101,10 +101,10 @@ module Imports
       @colour_fault ||= if scope_fault then scope_fault
       elsif @versions.any? { |version| version["colour_only"] != YES } || lightings.size > 1 then "the photos do not show that the versions differ in colour only"
       elsif shown_colours.values.any?(&:nil?) then "not every version has a colour of the shop"
-      elsif shown_colours.values.map { |colour| colour_key(colour) }.uniq.size < @versions.size then "two versions would have the same"
+      elsif shown_colours.values.map { |colour| Names.colour_words(colour) }.uniq.size < @versions.size then "two versions would have the same"
       elsif names.values.any? then "the model also names editions"
       elsif @own.any? then "the option's words name an edition"
-      elsif @colours.any? { |value, colour| colour && colour_key(colour) != colour_key(shown_colours[value]) } then "the option's words were read with another colour"
+      elsif @colours.any? { |value, colour| colour && Names.colour_words(colour) != Names.colour_words(shown_colours[value]) } then "the option's words were read with another colour"
       end
     end
 
@@ -116,9 +116,6 @@ module Imports
         [ number(version), (found unless Shopify::References.key(found) == Shopify::References.key(ShopValues::COMBO_COLOR)) ]
       end
     end
-
-    # The shop has "Gray" and "Grey": one colour.
-    def colour_key(colour) = Names.slug(colour).split("-").map { |word| word == "grey" ? "gray" : word }
 
     def unused_editions
       offered = @versions.select { |version| version["edition"] }

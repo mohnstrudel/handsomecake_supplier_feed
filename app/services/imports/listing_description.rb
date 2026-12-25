@@ -179,12 +179,12 @@ module Imports
     # "Dark red" is one colour, not also "Red". colours: the shop's.
     def states_colour?(value, colour, colours)
       letter = self.class.letter_of(value) or return false
-      wanted = colour_words(colour)
+      wanted = Names.colour_words(colour)
       return false if wanted.empty?
 
-      others = colours.map { |name| colour_words(name) }.reject { |other| other.empty? || other == wanted || contains?(wanted, other) }
+      others = colours.map { |name| Names.colour_words(name) }.reject { |other| other.empty? || other == wanted || contains?(wanted, other) }
       worded(letter).any? do |rest|
-        said = colour_words(rest.gsub(VariantReading::FILLER, " "))
+        said = Names.colour_words(rest.gsub(VariantReading::FILLER, " "))
         said.first(wanted.size) == wanted && others.none? { |other| contains?(said, other) }
       end
     end
@@ -230,7 +230,6 @@ module Imports
     end
 
     def words(text) = Names.slug(text).split("-")
-    def colour_words(text) = words(text).map { |word| word == "grey" ? "gray" : word }
 
     def contains?(haystack, needle) = haystack.each_cons(needle.size).any?(needle)
   end
