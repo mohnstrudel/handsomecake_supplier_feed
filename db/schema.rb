@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_200000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -1166,7 +1166,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
     t.string "plan_digest"
     t.string "product_status"
     t.uuid "run_id"
-    t.index ["prepared_product_id"], name: "index_shop_pushes_on_prepared_product_id"
+    t.index ["prepared_product_id", "id"], name: "index_shop_pushes_on_prepared_product_id_and_id"
     t.index ["run_id"], name: "index_shop_pushes_on_run_id", unique: true
     t.check_constraint "NOT dry_run OR (status::text = ANY (ARRAY['blocked'::character varying, 'planned'::character varying]::text[]))", name: "shop_pushes_dry_run_writes_nothing"
     t.check_constraint "status::text = ANY (ARRAY['blocked'::character varying, 'planned'::character varying, 'done'::character varying, 'incomplete'::character varying, 'failed'::character varying]::text[])", name: "shop_pushes_status_known"
