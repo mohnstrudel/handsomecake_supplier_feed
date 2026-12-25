@@ -142,10 +142,14 @@ module Imports
       # The drafts nothing holds back now, in the order the run takes them.
       def qualifying = verdicts.filter_map { |id, found| id if found.nil? }
 
-      # [[product ID, its refusal or nil, when its waiting time ends]], in the order of the candidates.
+      # [[product ID, its refusal or nil, when its waiting time ends (only
+      # where that is the refusal)]], in the order of the candidates.
       def verdicts
         Selection.in_slices(candidate_ids, :scheduled_draft) do |drafts|
-          drafts.map { |prepared| [ prepared.id, refusal(prepared), due_at(prepared) ] }
+          drafts.map do |prepared|
+            found = refusal(prepared)
+            [ prepared.id, found, (due_at(prepared) if found&.code == "waiting_time") ]
+          end
         end
       end
 

@@ -20,6 +20,12 @@ RSpec.describe Shopify::References, ".latest" do
     found
   end
 
+  # A row's address alone is used again after a VACUUM, which no example
+  # brings about reliably: the writing transaction must be part of the version.
+  it "tells a row's version by its address and its writing transaction" do
+    expect(described_class::VERSION.last).to include("ctid::text").and include("xmin::text")
+  end
+
   describe "what it loads" do
     before { %w[Regular Deluxe].each { |name| reference(name) } }
 
@@ -85,15 +91,20 @@ RSpec.describe Shopify::References, ".latest" do
       expect(editions).to eq(%w[Regular Deluxe])
     end
 
-    it "sees at the next use what was written between its two statements" do
-      written = false
-      write = ->(result) { result.tap { written ||= ShopReference.where(name: "Deluxe").update_all(name: "Second").positive? } }
-      allow(ShopReference).to receive(:pick).and_wrap_original { |original, *columns| write.call(original.call(*columns)) }
-      allow(described_class).to receive(:new).and_wrap_original { |original, *rows| write.call(original.call(*rows)) }
-      described_class.latest
+    # Whichever of its statements another session's write follows.
+    { "version" => :pick, "rows" => :new }.each do |read, statement|
+      it "sees at the next use what was written right after it read the #{read}" do
+        # Nothing kept by an earlier example: this use loads.
+        described_class.instance_variable_set(:@latest, nil)
+        written = false
+        allow(statement == :pick ? ShopReference : described_class).to receive(statement).and_wrap_original do |original, *arguments|
+          original.call(*arguments).tap { written ||= ShopReference.where(name: "Deluxe").update_all(name: "Second").positive? }
+        end
+        described_class.latest
 
-      expect(written).to be(true)
-      expect(editions).to eq(%w[Regular Second])
+        expect(written).to be(true)
+        expect(editions).to eq(%w[Regular Second])
+      end
     end
   end
 
