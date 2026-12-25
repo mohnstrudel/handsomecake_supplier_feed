@@ -15,8 +15,10 @@ module Imports
     #   "Lana's mother & Tangela" -> "lanas-mother-tangela"
     # Empty when the text has no Latin letters or digits.
     def slug(text)
-      ascii = I18n.transliterate(text.to_s.unicode_normalize(:nfkc).gsub(APOSTROPHES, ""), replacement: " ")
-      ascii.downcase.gsub(/[^a-z0-9]+/, "-").gsub(/\A-+|-+\z/, "")
+      text = text.to_s
+      # Most names are plain ASCII, which neither of the first two steps would change: the keys of a page's or a run's names are worked out by the ten thousand.
+      text = I18n.transliterate(text.unicode_normalize(:nfkc).gsub(APOSTROPHES, ""), replacement: " ") unless text.ascii_only?
+      text.delete("'`").downcase.gsub(/[^a-z0-9]+/, "-").gsub(/\A-+|-+\z/, "")
     end
 
     # The same key for the same words in any order: a person's name is
