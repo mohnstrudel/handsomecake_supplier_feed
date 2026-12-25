@@ -286,11 +286,13 @@ module OlderProducts
     # { a card => its words beyond the studio (Fit.beyond) }: the same for every product of a studio.
     def rests(keys)
       (@rests ||= {})[keys] ||= Hash.new do |rests, card|
-        # On a card of another studio nothing is the studio's: one reading of it for all of them.
-        own = keys.any? { |key| Fit.of?(card.reading, key) } ? keys : []
-        rests[card] = Fit.remember([ :rest, card.title, own ]) { Fit.beyond(card.reading, own) }
+        rests[card] = keys.any? { |key| Fit.of?(card.reading, key) } ? rest(card, keys) : of_another[card]
       end.compare_by_identity
     end
+
+    # On a card of another studio nothing is the studio's: one reading of it for all of them.
+    def of_another = @of_another ||= Hash.new { |rests, card| rests[card] = rest(card, []) }.compare_by_identity
+    def rest(card, keys) = Fit.remember([ :rest, card.title, keys ]) { Fit.beyond(card.reading, keys) }
 
     # The other products of the shop a card fits, those the import keeps or
     # knows included. A card fits products of its studio only.
