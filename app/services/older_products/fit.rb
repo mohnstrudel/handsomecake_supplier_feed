@@ -286,16 +286,19 @@ module OlderProducts
     # Whether two words or keys differ in one letter (another, one more, one less) or in the order of their letters only.
     # Their digits have to be the same: "Unit18" and "Unit19" are two.
     def one_letter?(one, other)
-      # Asked for every word of a name with every word of every card of its studio: the lengths first, they rule out most.
+      # Asked for every word of a name with every word of every card of its studio: the lengths first, they rule out most, and no copy of a word.
       return false if (one.size - other.size).abs > 1
 
-      short, long = one.size > other.size ? [ other, one ] : [ one, other ]
-      return false if short.size < ALIKE_FROM
+      one, other = other, one if one.size > other.size
+      return false if one.size < ALIKE_FROM
 
       same = 0
-      same += 1 while same < short.size && short.getbyte(same) == long.getbyte(same)
-      alike = short[(same + (short.size == long.size ? 1 : 0))..] == long[(same + 1)..] || (short.size == long.size && short.sum == long.sum && short.chars.sort == long.chars.sort)
-      alike && short.tr("a-z", "") == long.tr("a-z", "")
+      same += 1 while same < one.size && one.getbyte(same) == other.getbyte(same)
+      # The letters after the one that differs, which have to be the same.
+      after = one.size == other.size ? one.size - same - 1 : one.size - same
+      after -= 1 while after.positive? && one.getbyte(-after) == other.getbyte(-after)
+      alike = !after.positive? || (one.size == other.size && one.sum == other.sum && one.chars.sort == other.chars.sort)
+      alike && one.tr("a-z", "") == other.tr("a-z", "")
     end
 
     # The words a card may be found by, and those a product looks for: single

@@ -126,6 +126,8 @@ module Imports
         return [] if key.blank?
 
         words.each_index.each do |start|
+          next unless key.start_with?(words[start])
+
           stop = (start...words.size).find { |index| words[start..index].join.length >= key.length }
           return (start..stop).to_a if stop && words[start..stop].join == key
         end

@@ -166,6 +166,7 @@ RSpec.describe OlderProducts::Fit do
       [ "a name with two letters changed round", "Nimbus Studio 1:6 Miarbel", :name_alike ],
       [ "a name with two other letters", "Nimbus Studio 1:6 Morobel", nil ],
       [ "a name with two letters more", "Nimbus Studio 1:6 Mirobella", nil ],
+      [ "a name with one letter more beside another one", "Nimbus Studio 1:6 Miroybel", nil ],
       [ "the name under another studio", "Other Works 1:6 Mirabel", nil ],
       [ "the studio behind another word", "Licensed Nimbus Studio 1:6 Mirabel", :studio_alike ],
       [ "the studio at the end", "1:6 Mirabel by Nimbus Studio", :studio_alike ],
