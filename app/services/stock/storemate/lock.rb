@@ -10,18 +10,7 @@ module Stock
       module_function
 
       # Yields true when the lock was obtained, false when another request holds it.
-      def with_upload_lock
-        ActiveRecord::Base.connection_pool.with_connection do |connection|
-          acquired = connection.select_value("SELECT pg_try_advisory_lock(#{NAMESPACE}, #{KEY})")
-          return yield(false) unless acquired
-
-          begin
-            yield(true)
-          ensure
-            connection.select_value("SELECT pg_advisory_unlock(#{NAMESPACE}, #{KEY})")
-          end
-        end
-      end
+      def with_upload_lock(&block) = AdvisoryLock.hold(NAMESPACE, KEY, &block)
     end
   end
 end
