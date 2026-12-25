@@ -60,8 +60,7 @@ module Imports
     def ask?(prepared)
       return false if prepared.held? || prepared.eligibility == "excluded"
 
-      context = Context.new(prepared: prepared, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
-      Steps::ExplainVersions.new(context).asks_photos?
+      Steps::ExplainVersions.new(Context.reading(prepared)).asks_photos?
     end
 
     # The lines the photos gave the letters the rule leaves open.

@@ -67,12 +67,10 @@ module Imports
     end
 
     def variants_settled?(prepared, record)
-      product = prepared.supplier_product
-      return false if product.nil? || record.details.fetch("doubted", {}).values.any?(&:present?)
+      return false if prepared.supplier_product.nil? || record.details.fetch("doubted", {}).values.any?(&:present?)
       return false unless VariantCompleteness.settled?(prepared.variants.reload)
 
-      context = Context.new(prepared: prepared, product: product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
-      !Steps::ProposeVariantValues.new(context).recorded?(record)
+      !Steps::ProposeVariantValues.new(Context.reading(prepared)).recorded?(record)
     end
 
     def ruled_out(prepared)
