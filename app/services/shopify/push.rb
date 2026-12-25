@@ -386,11 +386,14 @@ module Shopify
       operation = Document.name(document)
       return step(name, "planned", operation: operation, variables: variables, about: about) && nil unless @write
 
+      @refused_unheard = false
       data = @client.query(document, variables).data[payload].to_h
       errors = Array(data["userErrors"]).map { |error| error.slice("field", "message", "code").compact }
       step(name, errors.empty? ? "ok" : "refused", operation: operation, variables: variables, errors: errors, about: about)
       data if errors.empty?
     rescue Shopify::Error => e
+      # What the shop turns down before it runs a request (a token, an access, THROTTLED): nothing was written.
+      @refused_unheard = [ AuthenticationError, AccessDeniedError, ThrottledError ].any? { |kind| e.is_a?(kind) } && !e.is_a?(RateLimitedError)
       step(name, "failed", operation: operation, variables: variables, errors: [ { "message" => e.message } ], about: about)
       nil
     end

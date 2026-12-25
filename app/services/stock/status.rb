@@ -5,15 +5,25 @@ module Stock
   # request: the admin interface, bin/rails stock:status and the
   # reconciliation show it.
   class Status
-    Row = Data.define(:variant, :supplier, :decision) do
+    # last_written: the number the import last put on the variant, or took
+    # over; nil where it did neither.
+    Row = Data.define(:variant, :supplier, :decision, :last_written) do
       def managed? = variant.managed?
       def available = variant.shop_available
       # A maintenance run would write this variant's stock.
       def due? = !decision.nil? && decision.write?(available)
+      # The shop did not answer the last write, and no reading settled it yet: nothing is written until then.
+      def unanswered? = variant.stock_unanswered?
       # The supplier's listing is closed or gone, and the shop does not state
       # 0 for the variant (units on offer, or a number not known). At 0 the
       # product leaves the count by itself: no word takes it off any more.
       def listing_closed? = managed? && supplier.closed? && (available.nil? || available.positive?)
+      # The shop states more than the import last wrote: a unit came back (a
+      # cancelled order), or a person or another program raised it. A sale
+      # behind such a number is not seen.
+      def raised_elsewhere? = managed? && !variant.giving_back? && !available.nil? && !last_written.nil? && available > last_written
+      # The listing is open, and which of its variants this one is was lost with the supplier's row: what the supplier has is not known, and the stock stays.
+      def dropped? = managed? && !variant.giving_back? && supplier.unknown? && supplier.detail.include?(Supply::DROPPED)
       def sku = variant.sku || variant.shopify_variant_id
     end
 
@@ -22,10 +32,12 @@ module Stock
     def self.rows(scope = ShopVariant.all, now: Time.current)
       variants = scope.includes(:prepared_variant).order(:id).to_a
       supply = Supply.new(now: now).for(variants.map(&:prepared_variant))
-      ledger = ShopVariant.ledger(variants.select(&:managed?).map(&:id))
+      managed = variants.select(&:managed?).map(&:id)
+      ledger = ShopVariant.ledger(managed)
+      written = StockEntry.where(shop_variant_id: managed).select("DISTINCT ON (shop_variant_id) shop_variant_id, quantity_after").order(:shop_variant_id, id: :desc).to_h { |entry| [ entry.shop_variant_id, entry.quantity_after ] }
       variants.map do |variant|
         supplier = supply.fetch(variant.prepared_variant_id)
-        Row.new(variant: variant, supplier: supplier, decision: (variant.decision(supplier, **ledger.fetch(variant.id)) if variant.managed?))
+        Row.new(variant: variant, supplier: supplier, decision: (variant.decision(supplier, **ledger.fetch(variant.id)) if variant.managed?), last_written: written[variant.id])
       end
     end
 
@@ -37,13 +49,16 @@ module Stock
     # only where there is one, and where it is over the cap, a listing behind
     # the variant sold out, closed, is gone or states too few units for all
     # who draw from it (every one counted, active or not: at least as many as
-    # the rule counts), or a purchase of the variant counts. A new way to lower a stock belongs in here too:
+    # the rule counts), a purchase of the variant counts, or it is being
+    # given back. A new way to lower a stock belongs in here too:
     # spec/services/imports/automation/maintenance_check_spec.rb compares it
     # with the rule asked about every variant.
     def self.may_lower(scope)
       scope.where("shop_variants.shop_available > 0").where(<<~SQL.squish, cap: Policy::CAP)
         shop_variants.shop_available > :cap
+        OR shop_variants.giving_back_since IS NOT NULL
         OR EXISTS (SELECT 1 FROM purchases WHERE purchases.shop_variant_id = shop_variants.id AND purchases.voided_at IS NULL)
+        OR NOT EXISTS (SELECT 1 FROM prepared_variant_sources WHERE prepared_variant_sources.prepared_variant_id = shop_variants.prepared_variant_id AND prepared_variant_sources.role = 'base')
         OR EXISTS (SELECT 1 FROM prepared_variant_sources
                    JOIN product_variants ON product_variants.id = prepared_variant_sources.product_variant_id
                    JOIN products ON products.id = product_variants.product_id
@@ -58,13 +73,18 @@ module Stock
 
     # The numbers the admin interface shows: variants a maintenance run
     # would write, products whose listing is closed or gone and that are
-    # still on offer.
+    # still on offer, variants with more than the import last wrote, those
+    # not paired with their open listing any more, and those whose last write
+    # got no answer yet.
     def self.counts(rows = self.rows)
       managed = rows.select(&:managed?)
       {
         "variants" => rows.size, "managed" => managed.size, "not_at_target" => managed.count(&:due?),
         "not_read" => managed.count { |row| row.available.nil? },
-        "listings_closed" => managed.select(&:listing_closed?).map { |row| row.variant.shop_product_id }.uniq.size
+        "listings_closed" => managed.select(&:listing_closed?).map { |row| row.variant.shop_product_id }.uniq.size,
+        "raised_elsewhere" => managed.count(&:raised_elsewhere?),
+        "dropped" => managed.count(&:dropped?),
+        "unanswered" => managed.count(&:unanswered?)
       }
     end
 

@@ -7,7 +7,8 @@ module Stock
   # The daily run (Daily::Run, job shop_stock) starts it every morning, and
   # bin/rails stock:reconcile and the admin interface (StockReconciliationJob)
   # by hand. It catches up with what webhooks did not bring, and is the only
-  # reading where no webhook was entered.
+  # reading where no webhook was entered. scope: the variants to read, all
+  # unless told otherwise.
   class Reconciliation
     Result = Data.define(:read, :recorded, :unknown, :not_stocked)
 

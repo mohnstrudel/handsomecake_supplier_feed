@@ -34,7 +34,8 @@ module Reports
       # 10: problems.not_found_held, the suppliers of which many listings behind the stock answered "not found" at once (#110).
       # 11: "side_products", the distance of side products: how many wait their turn, which waited out, the franchises not sorted (#121).
       # 12: missing_metadata.option_words, the option words the shop has no entry for that came up in a fifth listing (#99).
-      VERSION = 12
+      # 13: stock.counts.raised_elsewhere, the variants with more in the shop than the import last wrote; dropped, those not paired with their open listing any more; unanswered, those whose last write got no answer yet (#51).
+      VERSION = 13
       # From how many listings on the report names an option word.
       OPTION_WORD_LISTINGS = 5
       # A draft that becomes due within this time after the report is named

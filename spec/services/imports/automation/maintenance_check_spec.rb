@@ -261,11 +261,19 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
           started_with(variant, 2) if variant.managed? && random.rand(4).positive?
           available = pick.(nil, 0, 1, 2, 2, 3, 6)
           shop_stated(variant, available, at: now) if available
+          # Being given back (#51): put back what the shop had, whatever the supplier says.
+          if variant.managed? && random.rand(6).zero?
+            variant.stock_entries.create!(reason: "take_over", quantity_after: had = random.rand(5), change: had, location_id: StockHelpers::STOCK_LOCATION, recorded_by: "owner@example.com")
+            variant.stock_entries.create!(reason: "own_goods", quantity_before: had, quantity_after: had + 1, change: 1, location_id: StockHelpers::STOCK_LOCATION, recorded_by: "owner@example.com")
+            variant.update!(giving_back_since: now, giving_back_by: "owner@example.com")
+          end
           next unless variant.managed? && random.rand(4).zero?
 
           units, voided = 1 + random.rand(3), random.rand(3).zero?
           variant.purchases.create!(quantity: units, purchased_on: Date.current, source: "manual", entered_by: "owner@example.com", **(voided ? { voided_at: now, voided_by: "owner@example.com" } : {}))
         end
+        # The listing no longer has any of its variants (#51).
+        ProductVariant.where(product_id: prepared.supplier_product.id).destroy_all if random.rand(6).zero?
         at = now - random.rand(100).minutes
         prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: Imports::Automation::BY, created_at: at, finished_at: at) if random.rand(3).zero?
         prepared
@@ -276,7 +284,7 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
           now, random = Time.current, Random.new(seed)
           products = Array.new(70) { |index| random_product(random, index, now) }
           # A variant made of two listings, and a proposed successor that holds the stock or does not.
-          products.each_slice(9) { |one, other| one.variants.first.sources.create!(product_variant: other.variants.first.sources.first.product_variant, role: "addon") if other }
+          products.each_slice(9) { |one, other| (drawn = other&.variants&.first&.sources&.first) && one.variants.first.sources.create!(product_variant: drawn.product_variant, role: "addon") }
           products.each_slice(7) do |old, successor|
             next unless successor
 

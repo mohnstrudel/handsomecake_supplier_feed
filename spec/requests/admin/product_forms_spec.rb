@@ -142,7 +142,13 @@ RSpec.describe "The forms of a product's page", type: :request do
     [ "patch", "/admin/products/:id/preparation/version_lines/withdraw", %w[_method], nil ],
     [ "patch", "/admin/products/:id/preparation/version_lines/photos", %w[_method], nil ],
     # 43, new with #121: "Main or side" of this product alone, "Save". A form of its own beside the franchise; row 5 is as it was.
-    [ "patch", "/admin/products/:id/preparation/standing", %w[_method commit standing], nil ]
+    [ "patch", "/admin/products/:id/preparation/standing", %w[_method commit standing], nil ],
+    # 44, new with #51: "Give the stock back", the undo of a take-over.
+    [ "post", "/admin/products/:id/shop/give_back", [], "Give the stock back to the shop? The stock rule no longer applies to this product." ],
+    # 45, new with #51: "Pair", for a variant that lost its pair with the listing.
+    [ "post", "/admin/products/:id/shop/pair_again", %w[commit listed shop_variant], "Pair these two variants? From then on the stock follows this variant of the listing." ],
+    # 46, new with #51: "Release", for a pair that is wrong.
+    [ "post", "/admin/products/:id/shop/release_pair", %w[shop_variant], "Release this pair? The app then no longer knows which variant of the listing it is, until you choose one." ]
   ].freeze
 
   before do
@@ -430,6 +436,14 @@ RSpec.describe "The forms of a product's page", type: :request do
       taken_over(had)
       look_at(tab(had), had)
 
+      # A product taken in for its stock, one variant of which lost its pair with the listing (rows 45, 46).
+      taken_in = stocked_product(skus: %w[lost-pair kept-pair])
+      taken_in.update!(hold: "stock_only")
+      PreparedVariantSource.where(prepared_variant: taken_in.variants.first).delete_all
+      get tab(taken_in.supplier_product)
+      # Of this page the new forms alone: "Remove link" asks another question on this hold, which this list never had.
+      seen.concat(forms_of(taken_in.supplier_product).select { |_, path, _, _| path.end_with?("/pair_again", "/release_pair") })
+
       # A successor listing proposed, on the pages of both listings (rows 31, 32), and joined (row 33).
       old, successor, candidate = proposal
       look_at(tab(successor.supplier_product), successor.supplier_product)
@@ -531,7 +545,7 @@ RSpec.describe "The forms of a product's page", type: :request do
       expect(buttons_in("#shop", without: "#stock")).to match_array(own)
       expect(buttons_in("#stock", without: "#discounts")).to match_array(
         variant.purchases.map { |purchase| [ "Void", "delete", "#{shop_path(had, 'purchases')}/#{purchase.id}", nil ] } +
-        [ [ "Record the purchase", "post", shop_path(had, "purchases"), nil ] ]
+        [ [ "Record the purchase", "post", shop_path(had, "purchases"), nil ], [ "Give the stock back", "post", shop_path(had, "give_back"), nil ] ]
       )
       expect(buttons_in("#discounts")).to contain_exactly(
         [ "Save the discount", "post", shop_path(had, "discount"), nil ], [ "End the discount", "delete", shop_path(had, "discount"), nil ]
@@ -622,7 +636,7 @@ RSpec.describe "The forms of a product's page", type: :request do
       read_shop(had, maintain: "1")
       taken_over(had)
       before, during = while_the_shop_is_read(had, "#shop")
-      labels += [ "Void", "Record the purchase", "End the discount" ]
+      labels += [ "Void", "Record the purchase", "Give the stock back", "End the discount" ]
       expect(before).to eq(labels.index_with(false))
       expect(during).to eq(labels.index_with(true))
 

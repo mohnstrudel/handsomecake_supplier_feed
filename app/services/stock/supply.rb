@@ -37,6 +37,14 @@ module Stock
   # listings (SupplierState#stale): a run that would create the product
   # reads them again (Shopify::ListingReading).
   #
+  # The supplier can take a variant out of a listing; its row goes, and with
+  # it the base of the prepared variant, whether add-ons are left or not. Such a variant follows the
+  # product's primary listing where that is closed or gone (#51): nothing
+  # there delivers it any more. While the listing is open, or its last
+  # reading failed, what the supplier has of the variant is unknown, and the
+  # detail says why (DROPPED). A row that comes back is a new one: the pair is
+  # made again (OlderProducts::PairAgain), here nothing guesses it.
+  #
   # Stated units that several prepared variants draw from are shared out:
   # each gets the stated number divided by how many active prepared variants
   # draw from it, rounded down, so that together they never offer more than
@@ -63,14 +71,18 @@ module Stock
     # Which kinds a proposed successor marks (Stock::Policy::HELD holds them).
     PROPOSABLE = Policy::HELD
 
+    DROPPED = "The variant is not paired with the supplier's listing any more.".freeze
+
     # What is read of a listing behind a variant: these columns and no whole
     # rows, since a page asks about every variant at once and a listing's row
     # is long (description, raw data).
-    Source = Data.define(:prepared_variant_id, :variant_id, :variant_availability, :variant_quantity, :product_id, :availability, :quantity, :read_at, :last_error, :delisted_at)
+    Source = Data.define(:prepared_variant_id, :variant_id, :variant_availability, :variant_quantity, :product_id, :availability, :quantity, :read_at, :last_error, :delisted_at, :role)
     COLUMNS = %w[
       prepared_variant_sources.prepared_variant_id product_variants.id product_variants.availability product_variants.stock_quantity
-      products.id products.availability products.stock_quantity products.last_scraped_at products.last_error products.delisted_at
+      products.id products.availability products.stock_quantity products.last_scraped_at products.last_error products.delisted_at prepared_variant_sources.role
     ].freeze
+    # The same of a product's primary listing, for a variant the listing no longer has.
+    PRIMARY = "prepared_product_sources.prepared_product_id, NULL::bigint, NULL::varchar, NULL::integer, #{COLUMNS[4..-2].join(', ')}, 'base'".freeze
 
     def initialize(now: Time.current, max_age: FeedSettings.stock_supplier_max_age_hours.hours)
       @now = now
@@ -82,15 +94,26 @@ module Stock
       sources = PreparedVariantSource.where(prepared_variant_id: variants.map(&:id)).joins(product_variant: :product).order(:id).pluck(*COLUMNS).map { |values| Source.new(*values) }
       shares = sharing(sources)
       grouped = sources.group_by(&:prepared_variant_id)
+      grouped.default = []
+      primary = primary_listings(variants.reject { |variant| grouped[variant.id].any? { |source| source.role == "base" } })
       proposals = SuccessorCandidate.open.where(prepared_product_id: variants.map(&:prepared_product_id).uniq).select(:id, :prepared_product_id, :basis, :evidence).to_a
       @proposed = proposals.select(&:holds_stock?).to_set(&:prepared_product_id)
       @not_holding = proposals.reject(&:holds_stock?).to_set(&:prepared_product_id) - @proposed
-      variants.to_h { |variant| [ variant.id, combine(variant, grouped[variant.id].to_a, shares) ] }
+      variants.to_h { |variant| [ variant.id, combine(variant, grouped[variant.id] + primary.fetch(variant.id, []), shares) ] }
     end
 
     def of(variant) = self.for([ variant ]).fetch(variant.id)
 
     private
+
+    # { variant ID => [ its product's primary listing ] } of variants whose base the listing no longer has.
+    def primary_listings(variants)
+      return {} if variants.empty?
+
+      found = PreparedProductSource.where(prepared_product_id: variants.map(&:prepared_product_id).uniq, role: "primary").joins(:product)
+                                   .pluck(Arel.sql(PRIMARY)).map { |values| Source.new(*values) }.group_by(&:prepared_variant_id)
+      variants.to_h { |variant| [ variant.id, found.fetch(variant.prepared_product_id, []) ] }
+    end
 
     def combine(variant, sources, shares)
       return state(:unknown, nil, nil, "No listing of the supplier is behind the variant.") if sources.empty?
@@ -123,6 +146,7 @@ module Stock
       end
       return state(:unknown, nil, read_at, "The last reading of the listing failed.", own) if source.last_error.present?
       return state(:closed, nil, read_at, "The listing is closed.", own) if source.availability == "discontinued"
+      return state(:unknown, nil, read_at, DROPPED, own) if source.variant_id.nil?
       return state(:unknown, nil, nil, "The listing was never read.", own) if read_at.nil?
       return state(:unknown, nil, read_at, "The listing was last read on #{read_at.utc.iso8601}.", own, own) if read_at < @now - @max_age
 

@@ -395,6 +395,15 @@ STOCK
 <% counts = stock["counts"].to_h %>
 <%= counts["not_at_target"] %> variants not at the rule's number, <%= counts["listings_closed"] %> products with a closed or gone listing that are still on offer; <%= counts["managed"] %> of <%= counts["variants"] %> variants kept by the import<%= ", #{counts['not_read']} of them not read" if counts["not_read"].to_i.positive? %>.
 As the shop stated it last (latest reading <%= report_time(stock["read_at"], zone) %>).
+<% if (raised = counts["raised_elsewhere"].to_i).positive? %>
+<%= pluralize(raised, "variant") %> with more units in the shop than the app last wrote: an order was cancelled, or somebody else changed the number. Compare it in Shopify.
+<% end %>
+<% if (dropped = counts["dropped"].to_i).positive? %>
+<%= pluralize(dropped, "variant") %> not paired with the supplier's open listing any more: the stock stays as it is. Look at the product's page whether it can be paired again.
+<% end %>
+<% if (open = counts["unanswered"].to_i).positive? %>
+<%= pluralize(open, "variant") %> whose last write the shop did not answer: nothing is written until the shop's stock is read again.
+<% end %>
 <% due = stock["due"] %>
 <% if due && due["total"].to_i.positive? %>
 <% due["items"].each do |row| %>

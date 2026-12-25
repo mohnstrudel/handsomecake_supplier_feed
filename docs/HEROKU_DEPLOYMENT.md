@@ -1396,6 +1396,25 @@ shop. The page "Shop inventory" gets a button "Take in for the stock"
 * A roll-back of the migration makes the products on the new hold paused ones:
   they stay linked, and nothing is prepared for them.
 
+**After the deploy of #51, the take-over for many.** The release phase runs
+one migration: two empty columns of `shop_variants` and a further reason of
+`stock_entries`. No setting, Scheduler entry, access scope or cost. The
+deploy itself writes nothing to the shop, but **one thing changes for
+products already taken over**: one taken in for its stock is refilled from
+now on, where the scheduled run keeps the stock (`IMPORT_AUTOMATION_STOCK`).
+
+* Export StoreMate's file the same day and take it into use, so that the page
+  proposes the own units.
+* "Shop inventory", "Take in for the stock", "Take the stock over": "Read the
+  shop's numbers", then a few products first, and look at their pages after
+  the next scheduled run.
+* The shop's numbers must have one writer: no other program may write the
+  stock of a product that is taken over.
+* Above about 120 listings, raise `STOCK_CHECK_BATCH_SIZE` first; the page
+  says when.
+* A roll-back of the migration takes a stock that is being given back for one
+  the import keeps again. Let the open ones be written first.
+
 **The fingerprints of photos reviewed before the deploy.** The content
 review makes the visual fingerprint of every file it fetches from now on.
 For the photos it reviewed before, run once after the deploy, and soon,

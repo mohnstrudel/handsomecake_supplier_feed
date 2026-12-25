@@ -30,7 +30,7 @@
       <% end %>
       <% if @held %><p class="note note-review" id="held-back"><%= Admin::StockTakeInsHelper::HELD_BACK.fetch(@held) %></p><% end %>
       <p id="taken-in"><%= link_to pluralize(number_with_delimiter(@taken_in.count), "product"), admin_imports_path(hold: "stock_only"), class: "underline" %> taken in so far; for <%= number_with_delimiter(@kept) %> of them the app keeps the stock of a variant.
-        A product that is taken in keeps the shop's stock until you take it over: open the product, press “Check stock and prices (dry run)” in the section “Shop”, then “Take the stock over”.</p>
+        A product that is taken in keeps the shop's stock until you take it over: <%= link_to "Take the stock over", admin_shop_inventory_take_overs_path, class: "underline" %> does it for many at once.</p>
       <p class="text-muted" id="after-take-over"><span class="font-semibold">What happens after the take-over:</span> <%= Admin::StockTakeInsHelper::AFTER_TAKE_OVER %></p>
     <% end %>
   </div>

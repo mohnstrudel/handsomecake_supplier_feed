@@ -83,6 +83,7 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/shop_inventory
     /admin/shop_inventory/vendors
     /admin/shop_inventory/take_ins
+    /admin/shop_inventory/take_overs
     /admin/shop_inventory/files
     /admin/shop_inventory/files/units
     /admin/shop_inventory/files/:stock_file_id
@@ -141,6 +142,9 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/products/:listing_id/shop/purchases" ],
     [ :delete, "/admin/products/:listing_id/shop/purchases/:purchase_id" ],
     [ :post, "/admin/products/:listing_id/shop/take_over" ],
+    [ :post, "/admin/products/:listing_id/shop/give_back" ],
+    [ :post, "/admin/products/:listing_id/shop/pair_again" ],
+    [ :post, "/admin/products/:listing_id/shop/release_pair" ],
     [ :post, "/admin/products/:listing_id/shop/discount" ],
     [ :delete, "/admin/products/:listing_id/shop/discount" ],
     [ :post, "/admin/imports/reconcile_stock" ],
@@ -150,6 +154,8 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/shop_inventory/decisions" ],
     [ :post, "/admin/shop_inventory/take_ins/read" ],
     [ :post, "/admin/shop_inventory/take_ins/confirm" ],
+    [ :post, "/admin/shop_inventory/take_overs" ],
+    [ :post, "/admin/shop_inventory/take_overs/read" ],
     [ :post, "/admin/shop_inventory/files" ],
     [ :post, "/admin/shop_inventory/files/looked_at" ],
     [ :post, "/admin/shop_inventory/files/header" ],

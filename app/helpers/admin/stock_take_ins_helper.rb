@@ -13,7 +13,7 @@ module Admin
       "to_read" => "The app knows these listings from the supplier's catalogue only. It has to read a listing's page before it can compare the variants. Products with units on offer stand first and are read first.",
       "asked" => "The hourly synchronisation reads these pages in portions.",
       "under_way" => "The app reads these products in the shop once more and links them. That takes a few minutes. There is nothing to do.",
-      "taken_in" => "These are linked to their listings, and their stock is still the shop's. Next, open each product and take its stock over. " \
+      "taken_in" => "These are linked to their listings, and their stock is still the shop's. Next, take their stock over. " \
                     "Until then they stay in the comparison on “Shop inventory”: when the supplier no longer lists one, it is in the stock file. " \
                     "While its listing is only sold out, nothing lowers it before the take-over.",
       "not_possible" => "These cannot be taken in from here. Each says why and what you can do."
@@ -50,7 +50,7 @@ module Admin
     }.freeze
     # What the stock rule does with such a product once its stock is taken over.
     AFTER_TAKE_OVER = "While the supplier delivers and you state units of your own, the shop offers exactly these. Without own units, more than #{Stock::Policy::CAP} on offer is cut to #{Stock::Policy::CAP}, " \
-                      "or to what the supplier states if that is less. Units that are sold are not filled up again. " \
+                      "or to what the supplier states if that is less. Once all of them are sold, the app fills them up again to the same number while the supplier delivers. " \
                       "When the supplier sells out or takes the listing down, the shop offers your own units, else 0.".freeze
 
     # A variant of the shop in words: its option values, or that it is the only one.

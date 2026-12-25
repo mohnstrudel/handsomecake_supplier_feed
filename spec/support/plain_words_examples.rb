@@ -64,6 +64,7 @@ module PlainWordsExamples
   PUSHES = {
     "on_hold" => [ "A person paused the product." ],
     "not_ready" => [ "The prepared product is in state \"review\": manual_review." ],
+    "stock_only" => [ "The product was taken in for its stock alone: nothing else of it is written." ],
     "preparation_due" => [ "The supplier's listing was read again for the starting stock, and the preparation is due again (step \"identity\"): what would be created may no longer be what the listing says. Prepare the product again (\"Prepare again\"), then read the shop again." ],
     "no_variant" => [ "The prepared product has no active variant." ],
     "sku_missing" => [ "Variant \"Regular / 1:6\" has no SKU." ],

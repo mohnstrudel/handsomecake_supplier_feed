@@ -22,7 +22,10 @@ module Imports
     # 3. The shop's numbers of the variants the import keeps are read
     #    (Stock::Reconciliation, queries only), so that what is due rests on
     #    numbers minutes old.
-    # 4. Per due product, under its lock: what makes it wait
+    # 4. A product taken in for its stock whose variant lost its pair with the
+    #    supplier's listing is paired again where that is certain
+    #    (OlderProducts::PairAgain): import tables only, nothing is sent.
+    # 5. Per due product, under its lock: what makes it wait
     #    (MaintenanceCheck#refusal); its dry run (DryRuns#maintenance_for),
     #    which reads no listing for a product the rule lowers and at most the
     #    run's limit of listings for a refill; the write's own checks
@@ -90,6 +93,7 @@ module Imports
         return stop_stock("shop_stopped", "No stock was written: #{SHOP_STOPS.fetch(@dry_runs.stop, 'the shop could not be read')}.") unless @dry_runs.ready?
         return unless levels_read?
 
+        OlderProducts::PairAgain.call(by: BY, now: @now.call)
         items = @check.due
         items.each_with_index do |item, index|
           if gate(item)

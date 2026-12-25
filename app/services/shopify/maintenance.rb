@@ -27,13 +27,25 @@ module Shopify
   # A refill rests on a reading of the supplier's listing that is at most
   # STOCK_REFILL_READING_MINUTES old; an older one is read again first,
   # through the synchronisation, and a listing that cannot be read gets no
-  # refill. A refill also needs a plan nothing blocks. Lowering and the
+  # refill. A refill also needs a plan nothing blocks, but for the hold
+  # "stock_only" of a product taken in for its stock alone (owner,
+  # 2026-12-24, #51; ProductPlan::Plan#refills?): that hold keeps everything
+  # else of the product back, and nothing here writes it. Lowering and the
   # owner's own units need neither: the import is the authority for the
   # stock (owner, 2026-12-08). A lowering for a listing that sold out, closed
   # or is gone rests on the last reading, and reads nothing (owner,
   # 2026-12-11, confirmed 2026-12-13: closed and gone are like sold out). It
   # works from the shop's variants, so it reaches an excluded product too:
   # one whose listing is gone is excluded (supplier_delisted).
+  #
+  # A stock a person gave back (Imports::Decisions#give_stock_back) follows
+  # no rule: the run undoes what the import changed, once, and the stock is
+  # the shop's again. It needs neither the supplier nor a plan.
+  #
+  # A stock write is recorded on the variant before it is sent, committed on
+  # its own, and taken back once the shop answered. One without an answer
+  # is never simply sent again: a later reading settles it
+  # (ShopVariant#stock_sent!).
   #
   # Told `values: false`, it sends the stock and nothing else: no price,
   # cost, warehouse location or discount is asked for, and the note
@@ -51,7 +63,7 @@ module Shopify
     # the shop accepted the write.
     ENTRY_REASONS = {
       "own_goods" => "own_goods", "refill" => "refill", "cut_back" => "cut_back", "nothing_to_offer" => "cut_back", "sold_out" => "sold_out",
-      "listing_closed" => "listing_closed"
+      "listing_closed" => "listing_closed", "put_back" => "put_back"
     }.freeze
     # The shop's answer when the number changed after it was read.
     STALE = "CHANGE_FROM_QUANTITY_STALE".freeze
@@ -61,7 +73,9 @@ module Shopify
     KEYS = "0c6b1f4e-8a52-4d1b-9f37-6e2a9d0b5c18".freeze
 
     # One mutation the run would send, and what follows when the shop accepted it.
-    Intent = Data.define(:name, :document, :variables, :payload, :about, :after) do
+    Intent = Data.define(:name, :document, :variables, :payload, :about, :after, :before) do
+      def initialize(before: nil, **rest) = super
+
       def comparable = [ name, Document.name(document), JSON.parse(JSON.generate(variables.except("key"))) ]
     end
 
@@ -96,13 +110,13 @@ module Shopify
       @shop_status = state&.status
       return refuse_alone("shop_product_missing", "The shop no longer has #{link.shopify_product_id}: nothing is written, and nothing is created again.") if state.nil?
 
-      ready = plan.refills?
-      note("plan_blocked", plan_blocked(plan, link)) unless ready
+      ready, refills = !plan.blocked?, plan.refills?
+      note("plan_blocked", plan_blocked(plan, link)) unless refills
       pairs = plan.variants.any? ? Completion.call(plan, state, references: references).variants : {}
       # Taken in for its stock alone (#51): a person said which variant is which, and one they left to the shop stays there.
       Stock::Mapping.from_reading!(@prepared, plan, state, pairs) if pairs.any? && !@prepared.stock_only?
 
-      intents = stock_intents(link.reload, location, ready) + (@values ? value_intents(link, plan, state, pairs, ready) : [])
+      intents = stock_intents(link.reload, location, refills) + (@values ? value_intents(link, plan, state, pairs, ready) : [])
       note("values_left", VALUES_LEFT) unless @values
       instalment_note(state)
       unless @write
@@ -114,8 +128,16 @@ module Shopify
         blocker("preview_outdated", "The stock or the values the shop has are not what the preview showed (a sale, a purchase, a new reading): check again.")
         return finish("blocked", nil)
       end
-      intents.each { |intent| (answer = mutate(intent.name, intent.document, intent.variables, intent.payload, about: intent.about)) && intent.after&.call(answer) }
+      intents.each { |intent| send_intent(intent) }
       finish(maintained(state.id, location), nil)
+    end
+
+    # after gets the shop's answer, or nil where it refused and wrote nothing;
+    # where the answer is not known, nothing follows.
+    def send_intent(intent)
+      intent.before&.call
+      answer = mutate(intent.name, intent.document, intent.variables, intent.payload, about: intent.about)
+      intent.after&.call(answer) if answer || @steps.last["status"] == "refused" || @refused_unheard
     end
 
     # What waits for a plan nothing blocks, and what does not: the price of
@@ -123,7 +145,7 @@ module Shopify
     # discount does not wait for its plan (#discount_moves?).
     # What was not read of the shop is told in full: nothing else says it.
     def plan_blocked(plan, link)
-      codes = plan.blockers.map(&:code).uniq.join(", ")
+      codes = (plan.blockers.map(&:code).uniq - [ ProductPlan::STOCK_ONLY ]).join(", ")
       unread = plan.blockers.select { |problem| %w[shop_not_read skus_not_read].include?(problem.code) }.map(&:detail)
       [ what_waits(codes, link), *unread ].join(" ")
     end
@@ -149,7 +171,8 @@ module Shopify
 
     # --- the stock --------------------------------------------------------------
 
-    def stock_intents(link, location, ready)
+    # refills: whether the plan lets a refill be written (Plan#refills?).
+    def stock_intents(link, location, refills)
       variants = link.shop_variants.includes(:prepared_variant).to_a
       managed, observed = variants.partition(&:managed?)
       note("stock_not_taken_over", "The shop had this product: its stock is the shop's until a person takes it over.") if link.existing? && managed.empty?
@@ -159,17 +182,19 @@ module Shopify
       # The numbers of the variants whose stock is the shop's are read too:
       # a person takes their stock over on such a reading.
       levels = read_levels(managed + observed, location)
+      # What the reading just showed as put back already is the shop's.
+      managed = managed.select(&:managed?)
       return [] if managed.empty?
 
-      decisions = decide(managed, levels, ready)
+      decisions = decide(managed, levels, refills)
       waiting = decisions.select { |_, (decision, _)| decision.reason == "refill_waits" }.keys
-      if ready && waiting.any?
+      if refills && waiting.any?
         read_listings(waiting)
-        decisions = decide(managed, levels, ready)
+        decisions = decide(managed, levels, refills)
       end
       decisions.filter_map do |variant, (decision, supplier)|
         available = levels[variant.inventory_item_id]&.available
-        explain(variant, decision, supplier, available, ready)
+        explain(variant, decision, supplier, available, refills)
         stock_intent(variant, decision, available, location) if decision.write?(available)
       end
     end
@@ -189,16 +214,13 @@ module Shopify
     end
 
     # { variant => [ Stock::Policy::Decision, Stock::SupplierState ] }
-    def decide(variants, levels, ready)
+    def decide(variants, levels, refills)
       now = @now.call
       supply = Stock::Supply.new(now: now).for(variants.map(&:prepared_variant))
       age = FeedSettings.stock_refill_reading_minutes.minutes
       variants.to_h do |variant|
         supplier = supply.fetch(variant.prepared_variant_id)
-        decision = Stock::Policy.call(
-          purchased: variant.purchased, offered: variant.offered, available: levels[variant.inventory_item_id]&.available,
-          supplier: supplier, may_refill: ready && supplier.fresh?(now, age)
-        )
+        decision = variant.decision(supplier, available: levels[variant.inventory_item_id]&.available, may_refill: refills && supplier.fresh?(now, age))
         [ variant, [ decision, supplier ] ]
       end
     end
@@ -211,10 +233,10 @@ module Shopify
       EventLog.error("stock.listing_read_failed", prepared_product: @prepared.id, error: e.class.name)
     end
 
-    def explain(variant, decision, supplier, available, ready)
+    def explain(variant, decision, supplier, available, refills)
       case decision.reason
       when "refill_waits"
-        reason = ready ? "the listing could not be read just now (#{supplier.detail})" : "something blocks the plan"
+        reason = refills ? "the listing could not be read just now (#{supplier.detail})" : "something blocks the plan"
         note("refill_waits", "#{label(variant)}: a refill is due, and #{reason}: none is written.")
       when "successor_proposed"
         note("successor_proposed", "#{label(variant)}: #{supplier.detail} Nothing is lowered or refilled until the proposal is decided.")
@@ -227,12 +249,24 @@ module Shopify
       quantity = { "inventoryItemId" => variant.inventory_item_id, "locationId" => location, "quantity" => decision.target, "changeFromQuantity" => available }
       variables = { "input" => { "name" => "available", "reason" => "correction", "quantities" => [ quantity ] }, "key" => Digest::UUID.uuid_v5(KEYS, "#{@run_id}/#{variant.inventory_item_id}") }
       about = { "sku" => label(variant), "rule" => decision.reason, "from" => available, "to" => decision.target }
-      Intent.new(name: "stock", document: Mutations::SET_STOCK, variables: variables, payload: "inventorySetQuantities", about: about, after: lambda do |_answer|
-        variant.stock_entries.create!(
+      Intent.new(name: "stock", document: Mutations::SET_STOCK, variables: variables, payload: "inventorySetQuantities", about: about,
+                 before: -> { variant.stock_sent!(from: available, to: decision.target, reason: ENTRY_REASONS.fetch(decision.reason), run_id: @run_id, by: @by, now: @now.call) }, after: lambda do |answer|
+        variant.with_lock do
+          # A reading may have settled the write before its answer came (ShopVariant#settle_stock_sent):
+          # a row of this run is not entered twice, and stays explained where the shop refused the write after all.
+          entered = variant.stock_entries.exists?(run_id: @run_id)
+          variant.stock_answered! if answer || !entered
+          enter(variant, decision, available, location) if answer && !entered
+        end
+      end)
+    end
+
+    # The ledger's row of a write the shop accepted.
+    def enter(variant, decision, available, location)
+      variant.stock_entries.create!(
           reason: ENTRY_REASONS.fetch(decision.reason), quantity_before: available, quantity_after: decision.target, change: decision.target - available,
           location_id: location, run_id: @run_id, recorded_by: @by, details: { "rule" => decision.reason }, created_at: @now.call
-        )
-      end)
+      )
     end
 
     # --- price, cost, warehouse location ------------------------------------------
@@ -260,7 +294,7 @@ module Shopify
         about = { "variants" => variants.map { |variant| variant.except("id").merge("sku" => state.variants.detect { |shop| shop["id"] == variant["id"] }&.dig("sku")).merge(discounts[variant["id"]]&.about.to_h) } }
         written = discounts.values.select { |write| write.input.any? }
         intents << Intent.new(name: "prices", document: Mutations::UPDATE_VARIANTS, variables: { "productId" => state.id, "variants" => variants }, payload: "productVariantsBulkUpdate", about: about,
-                              after: (->(_answer) { record_discounts(written) } if written.any?))
+                              after: (->(answer) { record_discounts(written) if answer } if written.any?))
       end
       return intents unless link.created? && ready
 

@@ -155,6 +155,23 @@ module Shopify
     # The variants of a product the shop had whose stock is still the shop's.
     def take_over_rows = (link&.existing? ? stock_rows.reject(&:managed?) : [])
 
+    # The variants of a product the shop had whose stock can be given back (Imports::Decisions#give_stock_back).
+    def give_back_rows = (link&.existing? ? stock_rows.select { |row| row.managed? && !row.variant.giving_back? } : [])
+
+    # The variants of a product taken in for its stock that lost their pair
+    # with the listing, and the listing's variants they may be paired with.
+    def pair_again = @pair_again ||= OlderProducts::PairAgain.new(prepared)
+    def lost_pairs = @lost_pairs ||= (link ? pair_again.lost : [])
+    def free_listed = @free_listed ||= pair_again.free
+
+    # { prepared variant ID => the variant of the supplier's listing it is paired with }
+    def listed_variants
+      @listed_variants ||= PreparedVariantSource.where(role: "base", prepared_variant_id: stock_rows.map { |row| row.variant.prepared_variant_id }).includes(:product_variant).to_h { |source| [ source.prepared_variant_id, source.product_variant ] }
+    end
+
+    # The variants whose pair a person may release (Imports::Decisions#release_pair).
+    def paired_rows = (prepared.stock_only? ? stock_rows.select { |row| listed_variants.key?(row.variant.prepared_variant_id) } : [])
+
     # StoreMate's export in use (#107; docs/SHOPIFY.md, "StoreMate's
     # export"), or nil, and what it says about a variant (nil where it names
     # no purchase of it): the units a person may state at the take-over.

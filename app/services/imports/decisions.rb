@@ -39,6 +39,9 @@ module Imports
     STOCK_ONLY_UNLINKED = "This product was taken in for its stock only, and its link was removed. To take it in again, open \"Shop inventory\", \"Take in for the stock\". " \
                           "To have the app prepare it like any other product, press \"Release\" in the menu \"More\"; then it can be linked here.".freeze
 
+    # Why nothing is entered for a variant whose stock goes back to the shop.
+    GIVING_BACK = "The stock of this variant is being given back to the shop, so this no longer counts. Wait until that is done; then you can take the stock over again.".freeze
+
     # What a join the import makes by itself may rest on (Successors::Verdict).
     AUTOMATIC_CARRIERS = %w[same_title identical_photos similar_photos model].freeze
 
@@ -362,7 +365,7 @@ module Imports
         raise Error, "The app created this product in the shop, so the link stays." if link.created?
         # What the import knows of the variants' stock rests on the link.
         if link.shop_variants.any? { |variant| variant.managed? || variant.stock_entries.exists? || variant.purchases.exists? }
-          raise Error, "The app keeps the stock of this product, or purchases were entered for it, so the link stays."
+          raise Error, "The app keeps the stock of this product or kept it before, or purchases were entered for it, so the link stays."
         end
         # A discount rests on the variant it is for, and so does the price a run put back.
         raise Error, "A discount was entered for this product, so the link stays." if link.shop_variants.any? { |variant| variant.discounts.exists? }
@@ -413,6 +416,40 @@ module Imports
         link = @prepared.create_shop_product!(shopify_product_id: id, origin: "existing", basis: "manual", title: title.to_s.squish.presence, linked_by: @by)
         pairs.each { |pair| link.shop_variants.create!(prepared_variant: variants.fetch(pair[:key]), shopify_variant_id: pair[:id], inventory_item_id: pair[:item], sku: pair[:sku], basis: "paired") }
         { "shop_product" => id, "listing" => listing.id, "pairs" => pairs.to_h { |pair| [ pair[:id], pair[:key] ] } }
+      end
+    end
+
+    # Says which variant of the listing a variant of the shop is, after the
+    # supplier's row it was paired with is gone (OlderProducts::PairAgain).
+    # Only for a product taken in for its stock: every other one is paired by
+    # its preparation. Which prepared variant it is stays, and so does what
+    # the import knows of its stock.
+    def pair_again(shop_variant, key:)
+      change("pair_again") do
+        raise Error, "This product was not taken in for its stock alone: its preparation pairs its variants." unless @prepared.stock_only?
+
+        again = OlderProducts::PairAgain.new(@prepared)
+        raise Error, "This variant is paired with the listing already. Load the page again." unless again.lost.include?(shop_variant)
+        listed = again.free.detect { |variant| variant.variant_key == key.to_s } or raise Error, "Choose a variant of the listing that is still free. Load the page again."
+
+        shop_variant.prepared_variant.sources.create!(product_variant: listed, role: "base")
+        { "shop_variant" => shop_variant.shopify_variant_id, "listed" => listed.variant_key, "options" => listed.options }
+      end
+    end
+
+    # Takes back which variant of the listing a variant of the shop is: a
+    # wrong pair, or a label the supplier uses for another variant now. Only a
+    # person does it, and only for a product taken in for its stock. The
+    # variant is unpaired then until a person pairs it (#pair_again): code
+    # never does again (OlderProducts::PairAgain#certain).
+    def release_pair(shop_variant)
+      change("release_pair") do
+        raise Error, "This product was not taken in for its stock alone: its preparation pairs its variants." unless @prepared.stock_only?
+        raise Error, "That variant does not belong to this product. Load the page again." unless shop_variant.shop_product_id == @prepared.shop_product&.id
+
+        source = shop_variant.prepared_variant.sources.find_by(role: "base") or raise Error, "This variant is not paired with the listing. Load the page again."
+        source.destroy!
+        { "shop_variant" => shop_variant.shopify_variant_id, "listed" => source.product_variant.variant_key, "options" => source.product_variant.options }
       end
     end
 
@@ -477,6 +514,8 @@ module Imports
       reference = reference.to_s.squish.truncate(100).presence
       change("record_purchase") do
         variant = own_variant!(shop_variant)
+        raise Error, GIVING_BACK if variant.giving_back?
+
         same = reference && variant.purchases.standing.find_by(source: source.to_s, reference: reference)
         if same
           next nil if same.quantity == quantity && same.purchased_on == date
@@ -514,7 +553,8 @@ module Imports
     #
     # Where StoreMate's export in use names a variant (#107), the log says
     # what it proposed beside what the person stated. It decides nothing.
-    def take_over_stock(units, seen:, now: Time.current)
+    # export: a caller that takes over many has read it already.
+    def take_over_stock(units, seen:, now: Time.current, export: Stock::Storemate::Holdings.current)
       units = units.to_h.transform_keys(&:to_i)
       seen = seen.to_h.transform_keys(&:to_i)
       change("take_over_stock") do
@@ -527,10 +567,9 @@ module Imports
         location = Shopify::References.new.stock_location&.shop_id or raise Error, "The app cannot tell at which location the stock is, so nothing was taken over. Check the locations in Shopify."
         observed.each { |variant| check_reading!(variant, units, seen, location, now) }
         today = FeedSettings.business_day(now)
-        export = Stock::Storemate::Holdings.current
         taken = observed.map do |variant|
           own = whole(units[variant.id], "Enter how many units of #{variant.sku || variant.shopify_variant_id} you have yourself: a whole number, 0 or more.")
-          variant.update!(managed_since: now, managed_by: @by, purchases_count_from: today + 1, location_id: location)
+          variant.update!(managed_since: now, managed_by: @by, purchases_count_from: today + 1, location_id: location, stock_sent: nil, stock_sent_at: nil)
           variant.stock_entries.create!(
             reason: "take_over", quantity_before: nil, quantity_after: variant.shop_available, change: variant.shop_available, location_id: location,
             recorded_by: @by, details: { "read_at" => variant.shop_read_at.utc.iso8601(6) }, created_at: now
@@ -539,6 +578,45 @@ module Imports
           { "shop_variant" => variant.shopify_variant_id, "shop_had" => variant.shop_available, "own_units" => own, "export" => proposed_by(export, variant) }.compact
         end
         { "location" => location, "variants" => taken }
+      end
+    end
+
+    # Undoes a take-over (#51; docs/SHOPIFY.md, "Giving the stock back"), for
+    # every variant of the product the import keeps: the units stated at the
+    # take-over no longer count, no rule applies any more, and the shop gets
+    # back what it had less what was sold since (Stock::Policy.put_back).
+    # Where the import changed nothing (ShopVariant#as_taken_over?), the stock is the shop's at once;
+    # otherwise the next maintenance run writes the number, a person's or the
+    # scheduled run's within its limits, and the stock is the shop's then.
+    #
+    # Nothing is written here. The link, the pairs, the ledger and other
+    # recorded purchases stay. Not for a product the import created: its
+    # stock never was the shop's.
+    def give_stock_back(now: Time.current)
+      change("give_stock_back") do
+        link = @prepared.shop_product or raise Error, "This product is not linked to a product of the shop yet."
+        raise Error, "The app created this product, so its stock cannot be given back." if link.created?
+
+        kept = link.shop_variants.select { |variant| variant.managed? && !variant.giving_back? }
+        next nil if kept.empty?
+
+        # On this hold a run writes a discount only while the app keeps the stock: nothing would put the regular price back.
+        if @prepared.stock_only? && Discount.not_closed.exists?(shop_variant_id: kept.map(&:id))
+          raise Error, "This product has a discount. End it first and wait until the regular price is back in the shop; then give the stock back."
+        end
+
+        given = kept.map do |variant|
+          variant.lock!
+          had = variant.had_at_take_over or raise Error, "The app does not know what the shop had of #{variant.sku || variant.shopify_variant_id} before, so it cannot give the stock back."
+          changed = variant.offered - had
+          at_once = variant.as_taken_over?
+          variant.purchases.standing.where(source: "take_over").find_each { |purchase| purchase.void!(by: @by, now: now) }
+          variant.update!(giving_back_since: now, giving_back_by: @by)
+          back = variant.decision(nil).target
+          variant.given_back! if at_once
+          { "shop_variant" => variant.shopify_variant_id, "shop_had" => had, "changed_by_app" => changed, "puts_back" => (back unless at_once) }.compact
+        end
+        { "variants" => given }
       end
     end
 
@@ -564,6 +642,7 @@ module Imports
       change("set_discount") do
         variant = own_variant!(shop_variant)
         raise Error, "This product was taken in for its stock only. Take its stock over first; then a discount can be entered." if @prepared.stock_only? && !variant.managed?
+        raise Error, GIVING_BACK if @prepared.stock_only? && variant.giving_back?
 
         discount = variant.discounts.not_closed.first
         regular = discount&.written? ? discount.regular_price_eur : (variant.prepared_variant.price_eur if variant.shop_product.created?)
@@ -896,15 +975,18 @@ module Imports
     # { variant_key => the prepared variant }: one for each variant of the
     # listing, as the step "variants" makes them (Imports::Steps::ReadVariants),
     # without a price: nothing calculates one. One the listing no longer has
-    # is withdrawn.
+    # is withdrawn. The pairs of an earlier link go first: a variant may have
+    # been paired with a row of another key since (#pair_again), and it has one
+    # base alone.
     def stock_only_variants(listing)
+      PreparedVariantSource.where(prepared_variant_id: @prepared.variants.reload.map(&:id), role: "base").destroy_all
       rows = @prepared.variants.reload.index_by(&:variant_key)
       made = listing.variants.reload.each_with_index.to_h do |listed, position|
         variant = rows[listed.variant_key] || @prepared.variants.build(variant_key: listed.variant_key)
         variant.assign_attributes(position: position, status: "active", status_reasons: [])
         variant.prepare("supplier", name: listed.name.presence || listed.variant_key, scale: listed.scale.presence, dimensions: listed.dimensions.presence)
         variant.save!
-        variant.sources.find_or_create_by!(product_variant: listed) { |source| source.role = "base" }
+        variant.sources.create!(product_variant: listed, role: "base")
         [ listed.variant_key, variant ]
       end
       rows.except(*made.keys).each_value { |variant| variant.update!(status: "withdrawn", status_reasons: [ "not_listed" ]) unless variant.withdrawn? }

@@ -180,7 +180,7 @@ RSpec.describe "Admin plain sentences", type: :request do
 
     it "sends to what is on the page for a product that is not in the shop" do
       @prepared = prepare(listing).prepared
-      codes = PlainWordsExamples::PUSHES.keys - MATCHES - ACTIVATION - STOCK - %w[on_hold]
+      codes = PlainWordsExamples::PUSHES.keys - MATCHES - ACTIVATION - STOCK - %w[on_hold stock_only]
 
       expect_targets(blocked(@prepared, codes), codes)
     end

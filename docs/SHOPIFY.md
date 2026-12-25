@@ -587,7 +587,8 @@ person reads", under [In the admin interface](#in-the-admin-interface)):
 
 | Code | Blocks | Meaning |
 | --- | --- | --- |
-| `on_hold`, `not_ready` | yes | A person paused or excluded the product, it was taken in for its stock alone, or it is not in state `ready`. An excluded or unprepared product has no plan at all. |
+| `stock_only` | yes, all but the stock | The product was [taken in for its stock](#taken-in-for-the-stock) alone. Nothing else of it is created, completed, activated or priced; the stock rule applies in full, a refill included (owner, 2026-12-24; `ProductPlan::Plan#refills?`). |
+| `on_hold`, `not_ready` | yes | A person paused or excluded the product, or it is not in state `ready`. An excluded or unprepared product has no plan at all. |
 | `references_missing`, `references_outdated` | yes | No reading of the shop's references is stored, or the last is more than 24 hours old, or was stored before a reading looked for Shopify's standard category. A push reads them again before its plan; these remain where that reading did not go through, and say why (see [Read again by a push](#read-again-by-a-push)). |
 | `product_category_missing` | yes | The last reading found no category in Shopify's taxonomy whose full name is exactly the standard category's, or several. The detail names the full name, the time of the reading and what was searched for. A new product is created with this category or not at all; where Shopify renamed it, the owner names the new full name (`Shopify::ProductPlan::STANDARD_CATEGORY`). It stops no product the shop has. |
 | `title_missing`, `description_missing`, `no_variant`, `sku_missing`, `price_missing`, `cost_missing`, `no_image` | yes | The prepared product lacks something. A variant from 1000 USD on has a cost per item once a person entered its shipping, where the price rules name none (owner, 2026-12-11): until then `cost_missing` says so and what to do ([`IMPORT.md`](IMPORT.md), "Prices"). |
@@ -1330,7 +1331,9 @@ than two without own units) is cut back.
 | `nothing_to_offer` | the supplier's number leaves nothing for this variant | nothing |
 | `sold_out` | the supplier sold out | 0 |
 | `listing_closed` | the listing closed or is gone (like `sold_out`) | 0 |
+| `put_back` | a person gave the stock back ([Giving the stock back](#giving-the-stock-back)); no other reason counts then | what the shop had at the take-over, less what was sold since |
 | `successor_proposed` | the listing closed, is gone or sold out, and a successor listing is proposed for the product that holds the stock (a closed pre-order's, or one with an agreeing photo) | nothing |
+| `answer_open` | the last write got no answer from the shop, and its number was not read since ([A write without an answer](#a-write-without-an-answer)) | nothing |
 | `supplier_unknown` | the listing was never read, not within `STOCK_SUPPLIER_MAX_AGE_HOURS` (72), or its last reading failed | nothing |
 | `not_read` | what the shop has is not known | nothing |
 
@@ -1354,6 +1357,44 @@ prepared variant, in this order:
 * pre-order or in stock: **delivers**, with the units the supplier states,
   where it states some;
 * anything else: unknown.
+
+The supplier can take a variant out of a listing; its row goes, and with it
+the base of the prepared variant, whether add-ons are left or not. Such a variant follows the product's
+primary listing where that is closed or gone: own units, otherwise 0. While
+that listing is open, or its last reading failed, what the supplier has of the
+variant is unknown and its stock stays. The product's page says so ("not
+paired with the supplier's listing any more"), and "Shop import",
+`stock:status` and the daily report count these variants (`dropped`;
+`Stock::Supply::DROPPED`).
+
+A row that comes back is a new one. A product that is prepared gets its pair
+again from its preparation. One [taken in for its stock](#taken-in-for-the-stock)
+is prepared by nothing, so `OlderProducts::PairAgain` does it:
+
+* by code, where exactly one variant of the listing has the options and the
+  scale the pair was confirmed with (`stock_take_ins.shown`), exactly one had
+  them then, and nothing here is paired with it. The scheduled run does this
+  while it keeps the stock, before it asks what is due; it leaves out a
+  product somebody is working on, a listing whose last reading failed, and a
+  variant a person paired again or released the pair of since the product was
+  taken in;
+* otherwise by a person, on the product's page: "Pair with the listing again"
+  offers the free variants of the listing. Where there is none, the page says
+  to set the stock to 0 in Shopify if the supplier no longer sells it; where
+  the listing could not be read, is closed or is gone, that nothing needs to
+  be done.
+
+Both are the decision `pair_again`. It writes import tables only; the stock
+follows the listing from the next run on.
+
+**A pair that is wrong.** The stock table names the listing's variant each
+variant of the shop is paired with. For a product taken in for its stock a
+person releases a wrong pair on its page ("A pair is wrong", the decision
+`release_pair`), also where the supplier uses a label for another variant now.
+The variant is then not paired: while the listing is open nothing is lowered
+or refilled for it but the owner's own units, and code does not pair it again. The
+person chooses the right one under "Pair with the listing again". A pair
+that is given to the wrong variant is released first, so that it is free.
 
 A refusal by the supplier (401, 403, 451, robots.txt, a challenge) stops
 the run before anything is recorded on the listing, so the listing stays as
@@ -1434,7 +1475,9 @@ The supplier's listings are read by the synchronisation, never here.
 `Stock::SupplierCheck` reads the listings behind the stock again, a batch at
 a time (`STOCK_CHECK_BATCH_SIZE`, those not read within
 `STOCK_CHECK_AFTER_HOURS`; the listings of products whose stock the import
-keeps first, then those of the other prepared products), through
+keeps first, then those of the other prepared products; among the kept ones
+created products, then those taken over with units on offer, then those
+taken over at 0), through
 `Synchronization::Runner` in the mode `refresh`: its lock, its throttle, the
 robots policy. The daily run starts it every morning (its job
 `stock_listings`: `STOCK_CHECK_BATCH_SIZE` listings a day, over as many
@@ -1630,12 +1673,49 @@ kept once it can be identified, for example after its SKU was set back.
 `stock_entries` has a row for every number the shop accepted: the starting
 stock of a created variant (`starting_stock`), and every write of a
 maintenance run (`refill`, `cut_back`, `sold_out`, `listing_closed`,
-`own_goods`), with the
+`own_goods`, `put_back`), with the
 number before and after, the change, the location, the run (`run_id`, the
 same as the push's row) and who. Taking the stock over is a row too
 (`take_over`): it writes nothing to the shop and records what the shop had.
 A row is written as soon as the shop accepted the write, before the run
 reads anything back, and is never changed.
+
+What counts as offered are the rows from the variant's latest take-over on
+(`StockEntry.counting`): one taken over again after an undo starts clean.
+Without a take-over every row counts.
+
+### A write without an answer
+
+A request can be lost after the shop took it: the app then does not know
+whether its number is there. So each stock write is recorded on the variant
+before it is sent (`ShopVariant#stock_sent!`) and taken back once the shop
+answered: with a ledger row where it took the write, with none where it
+refused it (a sale in between, a token it turned down, `THROTTLED`, which
+Shopify answers before it runs a request; a bare HTTP 429 proves nothing).
+Without an answer nothing more is written for the variant until a reading of
+the shop, at least a minute later, settles it. A webhook does not: it may come
+late. Where a webhook's number is newer than the reading's, it stays, and the
+reading settles the write by it. "Shop import", `stock:status` and the daily
+report count the variants whose last write is still open (`unanswered`).
+
+Whether anything arrived is read from the shop's own clock alone: the time the
+shop gave for the number the write started from is kept with the write, and
+compared with the time it gives now. The app's clock plays no part.
+
+| The reading shows | What the app makes of it |
+| --- | --- |
+| the number the write started from, since the same moment | Nothing arrived. The rule decides anew; a `put_back` is sent again. |
+| after a raise: more than before it | It arrived: the ledger gets its row, with `answer: lost`. |
+| after a raise: as much as before, or less, and changed since | Not known: it may have arrived and been sold. It is entered as above, so its units count as sold and are not offered a second time. |
+| after a lowering: more than it asked for | The rule decides anew, from the number that is there. |
+| after a lowering: as few as it asked for, or fewer | Not known: the units may have been sold. No ledger row, so they count as sold. |
+| after a `put_back`: anything else | It may have arrived, so it is not sent again. The stock is the shop's; a person sets the number in Shopify if needed. |
+
+Where it is not known, the app may offer too few of the owner's units, never
+units that were sold. The product's page names the write and says what to do:
+units that are still there are recorded as a purchase. An answer that comes
+after a reading settled the write enters nothing a second time. The simulation
+(`take_over_simulation_spec.rb`) loses one write in three.
 
 ### Purchases
 
@@ -1808,6 +1888,117 @@ counts as offered, the stated units as bought, and purchases from the next
 day on count as well. From then on the rule keeps the variant's stock. Its
 price, but for a discount a person enters (see [Discounts](#discounts)), its
 cost and everything else stay the shop's.
+
+### Taking over many
+
+The fifth pull request of the revised plan of
+[#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51)
+(section (d), as built). "Take the stock over"
+(`/admin/shop_inventory/take_overs`, linked from "Take in for the stock")
+shows the products [taken in for their stock](#taken-in-for-the-stock) whose
+stock is still the shop's, 50 a page. **It writes nothing to the shop.**
+
+**First the numbers.** "Read the shop's numbers" queues one reading of the
+stock levels of exactly these variants (`StockReconciliationJob`, told
+`awaiting: true`; queries only). A number counts for 30 minutes, as on a
+product's page. A product with a variant whose number is older, or missing,
+has no tick and no field, and the page says so.
+
+**What a row shows** (`OlderProducts::TakeOvers`), per variant:
+
+* what the shop has now, and when it was read;
+* what the supplier's listing says;
+* a field for the owner's own units, with a proposal and its reason: the
+  units free in StoreMate's export in use, less those sold and not linked
+  yet; 0 where the export names no purchase of the product. No proposal
+  where there is no export, where it is more than a day old, where one of
+  its warehouses is not decided yet, where the units are open, and where it
+  names the product with a variant it cannot tell;
+* what the rule would make of the shop's number without own units, and that
+  with own units exactly these are offered (`Stock::Policy`, asked as a run
+  asks it);
+* a remark where StoreMate has more free units than the shop offers: one may
+  have been sold and not booked yet. That is how one unit would count twice.
+  The number stays proposed, and "Tick all on this page" leaves the product
+  out: it needs a tick of its own;
+* a remark where the shop sells the variant at 0 too, or does not count its
+  stock: a 0 does not stop the sale there. The import changes neither.
+
+Those on offer without a supplier come first, then the others on offer, then
+those at 0. Nothing is ticked beforehand.
+
+**The save** (`OlderProducts::TakeOverRequests`) takes over the ticked
+products, each in a transaction of its own, by the decision a product's page
+uses (`Imports::Decisions#take_over_stock`). A row carries a signature of
+what it showed: the shop's numbers and their times, what the supplier says,
+the proposals and the outcome. Where anything of it is another by then, or a
+number is older than 30 minutes, the product is left alone and named; the
+others are taken over. The same form sent twice counts nothing twice.
+
+**Who writes it.** A person's maintenance run, or the scheduled run where the
+owner released the stock (`IMPORT_AUTOMATION_STOCK`), within its limits; the
+page says which holds now. The first scheduled runs after 50 take-overs
+together, by the default limits (10 products a run, 40 a business day, cuts
+to 0 not counted, 10 listings read a run), as
+`spec/services/stock/take_over_simulation_spec.rb` plays it: of 14 products no
+longer delivered, 20 with more than two on offer and 16 at 0 that the supplier
+delivers, the first run sets ten to 0, the second the other four to 0 and
+cuts six to two, the third cuts ten, the fourth cuts four and refills six, the
+fifth refills ten. The sixth has nothing to do. Nothing is refilled before
+what lowers is done.
+
+**How many it carries.** What the supplier says is known for
+`STOCK_SUPPLIER_MAX_AGE_HOURS` (72), and the daily run reads at most
+`STOCK_CHECK_BATCH_SIZE` listings behind the stock a day (40). So about 120
+listings can be kept known; above that some go unknown, and their stock then
+stays as it is, also where the supplier sold out. The page counts this and
+warns before a take-over that would go past it. Where the daily run cannot
+read every listing, those behind created products come first, then those
+behind a product taken over that is on offer, then those at 0
+(`Stock::SupplierCheck`).
+
+**What the app cannot see.** Sales are read from the shop's numbers. Where
+somebody else raises a number (a cancelled order, a person, another program),
+a sale behind it stays hidden. "Shop import" and the daily report count the
+variants whose number is above what the app
+last wrote. A number a person types in Shopify looks like units that came back,
+and the app cannot tell the two apart. A number the app and
+another program both write is stopped after six writes a day (`restless`).
+
+### Giving the stock back
+
+The undo of a take-over, per product, on its page: "Give the stock back"
+(`Imports::Decisions#give_stock_back`), for every variant of it. **It undoes
+what the app changed and nothing else**: the shop gets what it had at the
+take-over, less what was sold since (`Stock::Policy.put_back`), never below 0
+and never more than it had. With 5 in the shop, cut to 2, and one sold: 4.
+
+* Where the app changed nothing, the stock is the shop's again at once: by the
+  ledger, with the shop's number read after the app's last write, and with no
+  write [without an answer](#a-write-without-an-answer) still open. Whatever
+  the shop has then stays, also more than at the take-over: those units are
+  not the app's.
+* After a cut without an answer that the shop's number may show, nobody knows
+  whether the units were taken away or sold. They count as sold, so the number
+  stays, and the page says what the shop had and to compare it in Shopify.
+* Otherwise the next maintenance run writes the number, a person's or the
+  scheduled run's, as a compare-and-set, and enters it in the ledger as
+  `put_back`. It is sent again only where the shop refused it, or where its
+  number shows that nothing arrived. Until then the variant is still kept, the rule no longer
+  applies to it, and the page says "given back, not written yet". It is also
+  done once the shop shows that number by itself.
+* The units stated at the take-over no longer count (their purchase is
+  voided). Other purchases stay recorded. No purchase is entered while it is
+  being given back.
+* Not written: a price, a discount, anything else of the product. The link
+  and the pairs stay, so it can be taken over again. The link cannot be
+  removed: the ledger's rows belong to it and are never deleted. So a wrong
+  listing is not corrected this way; its stock then stays the shop's.
+* Refused for a product the app created, and, for one taken in for its stock
+  alone, while it has a discount: the regular price has to be back first.
+
+What it puts back may be on offer although the supplier no longer delivers:
+that is how it was before. The page shows each number before the button.
 
 ### The maintenance run
 
@@ -2657,7 +2848,7 @@ time from the products classed "still listed"):
 | Ready to take in | Read, and code found the pair of every variant. | A person compares the pairs and ticks: "Take in the ticked products". |
 | Choose the variants | Read, and at least one variant has no certain pair. | A person chooses for each variant, or leaves its stock to the shop, and ticks. |
 | Being taken in | Confirmed; the job links it. | Nobody: a few minutes. |
-| Taken in | Linked; its stock is still the shop's. | A person takes its stock over on its page. |
+| Taken in | Linked; its stock is still the shop's. | A person takes its stock over, with others ([Taking over many](#taking-over-many)) or on its page. |
 | Not possible here | Nothing shows that the listing is old; its page is gone; the import prepares it already; or its page names no variant. | The page says what to do. |
 
 Nothing is ticked beforehand, and a page has one button. A row carries a
@@ -2744,15 +2935,18 @@ the stock only". A maintenance run does not pair further variants of it: one a
 person left to the shop stays there. "Release" makes it an ordinary prepared
 product, which costs model work; its page says so.
 
-**The stock stays the shop's until it is taken over**, today on the product's
-page ("Check stock and prices (dry run)", then "Take the stock over"; see
-[Taking the stock over](#taking-the-stock-over)). From then on the rule
-lowers it and offers the owner's own units: while the supplier delivers, own
-units are offered exactly, and without them more than two is cut to two; **it is
-never refilled while it is on this hold**, so sold units are not filled up
-again, because a refill waits for a plan nothing blocks
-(`ProductPlan::Plan#refills?`, the one place that says so). Both pages say this
-beside the take-over.
+**The stock stays the shop's until it is taken over**, for up to 50 products
+together ([Taking over many](#taking-over-many)) or on the product's page
+([Taking the stock over](#taking-the-stock-over)). From then on it follows the
+same rule as the stock of a product the import created, **a refill included**
+(owner, 2026-12-24): own units first; otherwise two on offer while the
+supplier delivers, filled up again once both are sold; 0 once it no longer
+delivers. The hold keeps everything else of the product back, not the refill
+(`ProductPlan::Plan#refills?`, the one place that says so). What else holds a
+refill back holds this one too: the shop's entries not read or too old, a
+listing that could not be read just now, a successor listing proposed. A
+product that is released from this hold is an ordinary one: its refill then
+waits until it is `ready`.
 
 **Undoing it, before the take-over:** "Remove link" in the section "Shop" of
 its page. The product then stands in the comparison and on this page again.
@@ -2791,6 +2985,9 @@ is a small change.
 | A listing read again for the starting stock while a step of the preparation is due stops the push (`preparation_due`), whatever the step: the push does not tell a change that matters from one that does not. | `Shopify::Push#check_preparation` |
 | Lowering and the owner's own units are written also while something blocks the plan; a refill, a price, a cost and a warehouse location are not. For a discount the owner decided (2026-12-13; see [Discounts](#discounts)). | `Shopify::Maintenance` |
 | Taking the stock over rests on a reading of at most 30 minutes, the one the page showed, of every variant the import does not keep yet. | `Imports::Decisions#take_over_stock` |
+| On the page for many, an export of StoreMate older than a day proposes no units; a product's own page still shows its proposal. | `OlderProducts::TakeOvers` |
+| Any signed-in administrator may take a stock over and give it back, for one product or for many. | `Admin::StockTakeOversController`, `Admin::ShopController#give_back` |
+| A stock given back is never more than the shop had at the take-over, also where units came back meanwhile. | `Stock::Policy.put_back` |
 | A listing shown as closed whose last reading failed is unknown until it is read again (decision 7 of #51); gone is checked first. | `Stock::Supply#listing` |
 | A proposed successor holds a closed, a gone and a sold-out listing, after the own units (decision 1 of #51); a proposal for a listing that was no pre-order holds only with an identical or similar photo stored on the row (#68). | `Stock::Policy::HELD`, `SuccessorCandidate#holds_stock?` |
 | The stock is written with the reason `correction`, without a reference document, and with one idempotency key per run and inventory item. | `Shopify::Maintenance` |
@@ -3266,6 +3463,7 @@ specs hold this table against the code), for a dry run of a push:
 | --- | --- | --- |
 | `on_hold` | Paused or excluded | A person paused this product. Press "Release". |
 | `not_ready` | Not ready yet | This product is not ready for the shop yet. Do what the page asks for first. |
+| `stock_only` | Taken in for its stock only | This product was taken in for its stock only, so nothing else of it is written. There is nothing to do. |
 | `preparation_due` | Has to be prepared again | Something about the listing or the product changed, so it has to be prepared again first. Press "Prepare again". |
 | `no_variant` | No variant to sell | No variant of this product can be sold. Press "Re-fetch details" on the tab "Supplier data" to see whether the supplier has one again. When it is done, press "Prepare again". |
 | `sku_missing` | SKU missing | "Regular / 1:6" has no SKU. Enter it under "Variants & pricing". |

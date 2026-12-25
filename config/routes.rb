@@ -115,6 +115,10 @@ Rails.application.routes.draw do
         post :purchases, action: :record_purchase
         delete "purchases/:purchase_id", action: :void_purchase, as: :purchase
         post :take_over
+        post :give_back
+        # Which variant of the listing a variant is, after the pair was lost (#51).
+        post :pair_again
+        post :release_pair
         # A discount on a variant of the shop (docs/SHOPIFY.md, "Discounts"):
         # entered, changed and ended here, written by a maintenance run.
         post :discount, action: :set_discount
@@ -142,6 +146,12 @@ Rails.application.routes.draw do
       resource :take_ins, only: :show, controller: "stock_take_ins" do
         post :read
         post :confirm
+      end
+      # Taking the stock of many of them over at once (docs/SHOPIFY.md,
+      # "Taking over many"): the page is the confirmation. "read" reads the
+      # shop's numbers in a job, by queries; neither writes to the shop.
+      resource :take_overs, only: %i[show create], controller: "stock_take_overs" do
+        post :read
       end
       # The file for Shopify's own inventory import (#51; docs/SHOPIFY.md,
       # "The stock file"): made here, downloaded and imported by a person.

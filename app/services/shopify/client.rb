@@ -106,7 +106,7 @@ module Shopify
       [ :rejected, e.status ]
     rescue Http::RateLimitedError
       # The HTTP client has waited and tried again already, for a query.
-      raise ThrottledError, "Shopify is rate limiting requests (HTTP 429)."
+      raise RateLimitedError, "Shopify is rate limiting requests (HTTP 429)."
     rescue Http::NotFoundError => e
       raise RequestError.new("Shopify knows no API at #{endpoint} (HTTP #{e.status}): check SHOPIFY_SHOP_DOMAIN and SHOPIFY_API_VERSION.", status: e.status)
     rescue Http::StatusError => e

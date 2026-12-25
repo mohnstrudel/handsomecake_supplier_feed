@@ -24,7 +24,9 @@ RSpec.describe "The readers of the shop's stored inventory" do
   # "Take in for the stock" (#51, the fourth pull request) hands the products
   # still listed to OlderProducts::TakeIns; its job is told what the page
   # showed and reads the shop itself.
-  TAKE_INS = %w[app/controllers/admin/stock_take_ins_controller.rb].freeze
+  # "Take the stock over" (the fifth) asks the list for a remark on a variant
+  # the shop sells without stock; what is taken over does not rest on it.
+  TAKE_INS = %w[app/controllers/admin/stock_take_ins_controller.rb app/controllers/admin/stock_take_overs_controller.rb].freeze
   STOCK_FILE_MODELS = %w[app/models/inventory_file.rb app/models/inventory_file_row.rb app/models/inventory_confirmation.rb app/models/inventory_header.rb].freeze
   VIEWS = %r{\Aapp/views/admin/(shop_inventory|inventory_vendors|inventory_files|stock_take_ins)/}
 

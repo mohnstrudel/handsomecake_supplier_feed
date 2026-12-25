@@ -62,6 +62,8 @@ module Stock
       "sold_out" => "the supplier sold out",
       "listing_closed" => "the listing closed or is gone: like sold out",
       "successor_proposed" => "a successor listing is proposed: the stock stays and is not refilled until that is decided",
+      "put_back" => "the stock is given back: what the app had changed is undone",
+      "answer_open" => "the shop did not answer the last write: its number has to be read first",
       "supplier_unknown" => "what the supplier has is not known",
       "not_read" => "what the shop has is not known"
     }.freeze
@@ -98,6 +100,25 @@ module Stock
 
       call(purchased: 0, offered: 0, available: 0, supplier: supplier, cap: cap)
     end
+
+    # The undo of a take-over (Imports::Decisions#give_stock_back): what the
+    # shop had when the stock was taken over less what was sold since. No
+    # rule of the supplier's and no own unit counts any more. Never more than
+    # the shop had, also where somebody raised the number meanwhile: a sale
+    # behind such a number is not seen, and one unit too few harms less than
+    # one sold that nobody has.
+    def put_back(had:, offered:, available:)
+      integers!(had: had, offered: offered)
+      return decision(nil, "not_read") if available.nil?
+
+      integers!(available: available)
+      sold = [ offered - available, 0 ].max
+      decision([ had - sold, 0 ].max, "put_back", nil, sold)
+    end
+
+    # A write was sent and the shop's answer is not known: nothing is written
+    # before a reading said more (ShopVariant#stock_unanswered?).
+    def unanswered = decision(nil, "answer_open")
 
     def held?(supplier) = supplier.successor_proposed && HELD.include?(supplier.kind)
 

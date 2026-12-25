@@ -351,7 +351,8 @@ class WritableShop
   def next_id = (@sequence += 1)
   def all_entries = ShopifyHelpers::REFERENCE_ENTRIES.flat_map { |type, found| found.map { |entry| entry.merge("type" => type) } } + entries
   def entries_of(type) = all_entries.select { |entry| entry["type"] == type }
-  def tick = (@clock += 60).iso8601
+  # Never earlier than now: whether a write arrived is told by the time of the number (ShopVariant#settle_stock_sent).
+  def tick = (@clock = [ @clock + 60, Time.current.utc ].max).iso8601
   def variants = products.values.flat_map { |found| found["variants"]["nodes"] }
   def variant_with_sku(sku) = variants.detect { |variant| variant["sku"] == sku } || raise(ArgumentError, "no variant with the SKU #{sku}")
   def variant_with_item(item) = variants.detect { |variant| variant.dig("inventoryItem", "id") == item }

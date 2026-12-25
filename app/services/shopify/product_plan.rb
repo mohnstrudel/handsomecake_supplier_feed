@@ -28,6 +28,10 @@ module Shopify
       "joined" => "The listing was joined into another product of the shop, which reads it now.",
       "stock_only" => "The product was taken in for its stock alone: nothing else of it is written."
     }.freeze
+    # What blocks the plan of a product taken in for its stock alone (#51):
+    # one problem of its own, in place of "on_hold" and "not_ready", because
+    # it is the only one a refill passes (Plan#refills?).
+    STOCK_ONLY = "stock_only".freeze
     # The prepared attribute of a variant and the name of its option in the shop.
     OPTIONS = { "edition" => "Edition", "scale" => "Scale", "color" => "Color" }.freeze
     OPTION_NAMES = {
@@ -81,9 +85,13 @@ module Shopify
       def blocked? = problems.any?(&:blocks)
       # Whether a maintenance run may refill the stock: the one place that
       # says so, for the run (Maintenance) and for what the scheduled run
-      # takes (MaintenanceCheck). The hold "stock_only" blocks a plan, so
-      # such a product is lowered and never refilled (#51).
-      def refills? = !blocked?
+      # takes (MaintenanceCheck). A product taken in for its stock alone
+      # follows the same stock rule as every other (owner, 2026-12-24, #51),
+      # so its hold does not keep a refill back; it still keeps back all else
+      # (#blocked?). Whatever else blocks a plan holds the refill too: the
+      # shop's references missing or too old (they name the location), a
+      # pause, an exclusion, a join, a product that is not ready.
+      def refills? = blockers.all? { |problem| problem.code == STOCK_ONLY }
       def blockers = problems.select(&:blocks)
       def notes = problems.reject(&:blocks)
       def skus = variants.filter_map { |variant| variant["sku"] }
@@ -182,6 +190,8 @@ module Shopify
 
     def check_state
       return if self.class.plannable?(@prepared)
+
+      return blocker(STOCK_ONLY, HOLD_WORDING.fetch("stock_only")) if @prepared.stock_only?
 
       blocker("on_hold", HOLD_WORDING.fetch(@prepared.hold)) if @prepared.held?
       return if @prepared.ready? && @prepared.eligibility == "eligible"

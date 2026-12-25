@@ -130,6 +130,15 @@ RSpec.describe OlderProducts::TakeIns do
     def in_shop(name) = shop.products.fetch(older_id(name))
     def run(domain: ShopifyHelpers::SHOP) = StockTakeInJob.perform_now(@asks.map(&:id), domain)
 
+    it "goes on with the others where one breaks off with an error nobody foresaw" do
+      broken = @asks.max_by(&:units)
+      allow(Shopify::ProductState).to receive(:read).and_call_original
+      allow(Shopify::ProductState).to receive(:read).with(broken.shopify_product_id, any_args).and_raise(ActiveRecord::RecordNotFound)
+      run
+      expect(broken.reload).to have_attributes(state: "refused", problem: "not_possible")
+      expect((@asks - [ broken ]).map { |ask| ask.reload.state }).to all(eq("taken_in")).and be_present
+    end
+
     it "links each once, sends queries only and starts no other job" do
       expect { 2.times { run } }.not_to have_enqueued_job
       expect(@asks.map { |ask| ask.reload.state }).to all(eq("taken_in"))

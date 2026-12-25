@@ -7,7 +7,8 @@ module Admin
       said = [ SUPPLIER_KINDS.fetch(state.kind, state.kind.to_s), ("#{state.quantity} stated" unless state.quantity.nil?) ].compact.join(", ")
       safe_join([
         tag.span(said, class: state.can_deliver? ? "text-ink" : "text-review-ink", title: state.detail),
-        tag.span(state.read_at ? timestamp(state.read_at) : "never read", class: "block text-muted")
+        tag.span(state.read_at ? timestamp(state.read_at) : "never read", class: "block text-muted"),
+        (tag.span(state.detail, class: "block text-review-ink") if state.unknown? && state.detail.include?(Stock::Supply::DROPPED))
       ])
     end
 
@@ -38,6 +39,45 @@ module Admin
       end
       safe_join([ what, why ])
     end
+
+    # What giving a variant's stock back would put into the shop, from what the shop last stated.
+    def give_back_text(variant)
+      had = variant.had_at_take_over
+      return "the app does not know what the shop had before" if had.nil?
+      return "the app changed nothing, so nothing is written" if variant.as_taken_over? && !variant.stock_answer_lost?
+
+      back = Stock::Policy.put_back(had: had, offered: variant.offered, available: variant.shop_available)
+      return "the shop had #{had} at the take-over; its number now is not known yet" if back.leaves?
+
+      # A cut without an answer is not in the ledger: its units are among the sold ones, and nobody knows whether they are.
+      since = variant.stock_answer_lost? ? "sold since, or taken away by a write the shop did not answer" : "sold since"
+      "the shop had #{had} at the take-over, #{back.sold} #{since}: #{back.write?(variant.shop_available) ? "#{variant.shop_available} → #{back.target}" : "#{back.target} stays"}"
+    end
+
+    # A stock write the shop did not answer: what was sent, what the app makes
+    # of it and what a person can do; nil where there is none.
+    def stock_answer_text(variant)
+      return unless variant.stock_answer_lost?
+
+      from, to, settled = variant.stock_sent.values_at("from", "to", "settled")
+      sent = "The app sent #{from} → #{to} on #{timestamp(variant.stock_sent_at)}, and the shop did not answer."
+      units = pluralize((to - from).abs, "unit")
+      case settled
+      when nil then "#{sent} Nothing is written until the shop's number was read again."
+      when "once" then "#{sent} The app sends this only once and writes nothing more. The last reading showed #{variant.shop_available}. Check the number in Shopify and correct it there if needed."
+      else
+        unless variant.managed?
+          return "#{sent} It is not known whether it arrived or the units were sold. The shop had #{variant.had_at_take_over} at the take-over and has #{variant.shop_available} now. " \
+                 "Check the number in Shopify and correct it there if needed."
+        end
+
+        "#{sent} It is not known whether it arrived, so the app counts #{units} as sold. If you still have units of your own that are not on offer, record them as a purchase."
+      end
+    end
+
+    # A variant of the supplier's listing by its name, and one a lost pair may be made with again.
+    def listed_words(listed) = [ listed.name.presence || listed.variant_key, listed.scale.presence ].compact.uniq.join(" · ")
+    def free_listed_words(listed) = [ listed_words(listed), listed.availability&.tr("_", " ") ].compact.join(" · ")
 
     # --- StoreMate's export (docs/SHOPIFY.md, "StoreMate's export") ---
 

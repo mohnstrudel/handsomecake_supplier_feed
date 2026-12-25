@@ -1,0 +1,59 @@
+<% content_for :title, "Take the stock over · Shop inventory" %>
+<%# The products that were taken in and whose stock is still the shop's (#51; docs/SHOPIFY.md, "Taking over many"): 50 a page, the ticked ones taken over by the
+    page's one button. The page is the confirmation: every number it shows is the database's, and nothing is ticked beforehand. %>
+<%
+  counts = @take_overs.counts
+  total = @pagination[:total]
+  coming = @take_overs.listings
+%>
+<%= tag.div data: (@reading ? { controller: "refresh", refresh_interval_value: 5000 } : {}) do %>
+<%= render layout: "admin/shared/page_header", locals: {
+      title: "Take the stock over",
+      note: "Products that were taken in for their stock. Until you take the stock over it is the shop's, and the app writes nothing. Afterwards the app keeps it by the stock rule. Nothing else of these products changes."
+    } do %>
+  <%= link_to "Back to Take in for the stock", admin_shop_inventory_take_ins_path(stage: "taken_in"), class: "btn btn-secondary" %>
+<% end %>
+
+<section class="card mt-5" id="standing">
+  <h2 class="card-title">What happens</h2>
+  <div class="space-y-2 px-4 pb-4 text-sm text-ink">
+    <p id="after-take-over"><%= Admin::StockTakeInsHelper::AFTER_TAKE_OVER %></p>
+    <p id="writer">Taking over writes nothing to the shop. <%= take_over_writer_text %></p>
+    <p class="text-muted">A wrong take-over can be undone on the product's page, in the section “Shop”: “Give the stock back”.</p>
+    <% if (capacity = take_over_capacity_text(@listings, coming)) %><p class="note note-review" id="capacity"><%= capacity %></p><% end %>
+    <% if @take_overs.export %>
+      <p id="export"><%= "StoreMate's export of #{calendar_day(@take_overs.export.upload.day)} is in use." %> <%= storemate_limits(@take_overs.export.upload) %></p>
+    <% end %>
+    <% if counts.fetch("to_read").positive? %>
+      <p class="note note-info" id="numbers"><% if @reading %>The app reads the shop's numbers now. This page shows them once they are there.<% else %><%= pluralize(counts.fetch("to_read"), "product") %> cannot be ticked yet: the app needs the shop's numbers of the last <%= Shopify::Preview::MAX_AGE.in_minutes.to_i %> minutes. Press “Read the shop's numbers”. If a product still cannot be ticked then, the shop keeps no stock of one of its variants at this location.<% end %></p>
+    <% end %>
+    <% if total.positive? %>
+      <%= button_to "Read the shop's numbers", read_admin_shop_inventory_take_overs_path, params: { page: @pagination[:page] }, class: "btn btn-secondary", disabled: @reading %>
+    <% end %>
+  </div>
+</section>
+
+<div class="mt-4" id="list">
+  <% if @rows.empty? %>
+    <div class="card px-6 py-10 text-center text-muted"><p>No product waits for this. <%= link_to "Take products in", admin_shop_inventory_take_ins_path, class: "underline" %> first.</p></div>
+  <% else %>
+    <%= form_with url: admin_shop_inventory_take_overs_path, method: :post, id: "take-overs", class: "card", data: { controller: "ticks", action: "change->ticks#show" } do %>
+      <%= hidden_field_tag :page, @pagination[:page], id: nil %>
+      <% if @rows.any?(&:ready?) %>
+        <div class="border-b border-line px-4 py-3 text-sm">
+          <label class="inline-flex items-center gap-2 max-sm:min-h-11" data-ticks-target="toggle" hidden><%= check_box_tag "all", "1", false, id: nil, name: nil, data: { ticks_target: "all", action: "ticks#toggle:stop" } %> Tick all on this page</label>
+        </div>
+      <% end %>
+      <ul class="divide-y divide-line">
+        <% @rows.each do |row| %><%= render "row", row: row, export: @take_overs.export, without_stock: @without_stock %><% end %>
+      </ul>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3">
+        <%= tag.button "Take the stock of the ticked products over", type: "submit", class: "btn btn-primary", disabled: @rows.none?(&:ready?) %>
+        <span class="text-sm tabular-nums text-muted" data-ticks-target="count"></span>
+        <p class="max-w-2xl text-sm text-muted">Saved with your name. Nothing is written to the shop now.</p>
+      </div>
+    <% end %>
+  <% end %>
+  <%= render "admin/shared/pagination" %>
+</div>
+<% end %>
