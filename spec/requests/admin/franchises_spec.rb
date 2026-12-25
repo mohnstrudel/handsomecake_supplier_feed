@@ -76,6 +76,56 @@ RSpec.describe "Admin franchises", type: :request do
     end
   end
 
+  # Every row offers every other franchise (#151): the page has the list once, and options_controller.js fills a row's select from it.
+  describe "the franchises a row can be merged into" do
+    def merge_select(franchise) = row(franchise).at_css("form[action='#{merge_admin_franchise_path(franchise)}'] select[name='target_id']")
+    def offered = page.css("table[data-controller='options'] > template[data-options-target='template'] option")
+
+    it "stand on the page once, in the order of the rows, however many rows there are" do
+      franchises = Array.new(3) { |index| create(:franchise, name: "Made Up Saga #{index}") }
+      get admin_franchises_path
+      expect(offered.map { |option| [ option["value"], option.text ] }).to eq(page.css("tbody tr").map { |found| [ found["id"].delete_prefix("franchise-"), found.at_css("input[name='franchise[name]']")["value"] ] })
+      expect(offered.map(&:text)).to match_array(franchises.map(&:name))
+      expect(page.css("option[selected]")).to be_empty
+      few = page.css("option").size
+
+      17.times { |index| create(:franchise, name: "Another Saga #{index}") }
+      get admin_franchises_path
+      expect(offered.size).to eq(20)
+      # One more in the list and one more "is the same as …" for each further row.
+      expect(page.css("option").size).to eq(few + (2 * 17))
+    end
+
+    it "are filled in when a person comes to the row's select, which names itself and the franchise to leave out" do
+      franchises = Array.new(2) { |index| create(:franchise, name: "Made Up Saga #{index}") }
+      get admin_franchises_path
+
+      franchises.each do |franchise|
+        select = merge_select(franchise)
+        expect(select.css("option").map { |option| [ option["value"], option.text ] }).to eq([ [ "", "is the same as …" ] ])
+        expect(select["data-action"].split).to eq([ "focus->options#fill", "keydown->options#fill", "pointerdown->options#fill" ])
+        expect(select["data-options-except-param"]).to eq(franchise.id.to_s)
+        expect(select["aria-label"]).to eq("The franchise it belongs to")
+        # refresh_controller.js puts the focus back by the ID: the filled select has other words than the page's new one.
+        expect(select["id"]).to eq("merge-#{franchise.id}")
+      end
+      expect(page.css("[id]").map { |node| node["id"] }.tally.select { |_id, count| count > 1 }).to be_empty
+    end
+
+    it "are none for a franchise that is alone, which has nothing to be merged into" do
+      alone = create(:franchise, name: "Made Up Saga")
+      get admin_franchises_path
+      expect(merge_select(alone)).to be_nil
+    end
+
+    it "is asked for where nothing was chosen, as before" do
+      alone, = Array.new(2) { |index| create(:franchise, name: "Made Up Saga #{index}") }
+      post merge_admin_franchise_path(alone), params: { target_id: "" }
+      expect(flash[:alert]).to eq("Choose the franchise it belongs to.")
+      expect(Franchise.count).to eq(2)
+    end
+  end
+
   describe "the category" do
     before { read_shop }
 
@@ -1021,6 +1071,9 @@ RSpec.describe "Admin franchises", type: :request do
         near = shop.add_entry("franchise", "Sakamoto Day")
         confirm_and_run
         expect(options(row(proposed).at_css("form[action='#{merge_admin_franchise_path(proposed)}'] select"))).not_to include("Sakamoto Day")
+        offered = options(page.at_css("template[data-options-target='template']"))
+        expect(offered).to include("Sakamoto Days")
+        expect(offered).not_to include("Sakamoto Day")
         expect(same_form(proposed).at_css("button").text.squish).to eq("It is “Sakamoto Day”")
         shopify_requests.clear
 

@@ -179,11 +179,12 @@
           <%= submit_tag "Forget the link", class: small %>
         <% end %>
       <% end %>
-      <% others = list.rows.map(&:franchise).reject { |other| other == franchise } %>
-      <% if others.any? %>
+      <% if list.rows.many? %>
         <% entry_stays = " Its entry in the shop stays there: remove it in Shopify if it is not needed." if franchise.shopify_metaobject_id.present? %>
         <%= form_with url: merge_admin_franchise_path(franchise), method: :post, class: "flex w-full max-w-xs items-center gap-1.5", data: { turbo_confirm: "Make \"#{franchise.name}\" a spelling of the chosen franchise? Its products go over.#{entry_stays} This cannot be undone." } do %>
-          <%= select_tag :target_id, options_for_select(others.map { |other| [ other.name, other.id ] }), include_blank: "is the same as …", class: "field field-sm min-w-0 flex-1", id: nil, aria: { label: "The franchise it belongs to" } %>
+          <%# The other franchises come from the page's one list (options_controller.js). The ID lets a reload of the page put the focus back here (refresh_controller.js). %>
+          <%= select_tag :target_id, nil, include_blank: "is the same as …", class: "field field-sm min-w-0 flex-1", id: "merge-#{franchise.id}", aria: { label: "The franchise it belongs to" },
+                         data: { action: "focus->options#fill keydown->options#fill pointerdown->options#fill", options_except_param: franchise.id } %>
           <%= submit_tag "Merge", class: small %>
         <% end %>
       <% end %>

@@ -2669,6 +2669,10 @@ Read `docs/design/README.md` first.
   (`spec/requests/admin/product_forms_spec.rb`); do not change that spec's
   list to make a rebuild pass (its one row since PR 4b is the form of
   "Push & activate", #97).
+* **A list of options every row of a table offers stands on the page once**
+  (#151): in a `<template>`, from which `options_controller.js` fills a
+  row's `<select>` when a person comes to it. Options written into each row
+  grow with the square of the rows.
 * **A chart is SVG from the server, with a table of the same numbers.** A
   helper has the geometry, a partial the drawing; no chart library, no
   script that draws, no `<canvas>`. A cost is a `BigDecimal` from the query

@@ -948,6 +948,15 @@ sight in the blocks, not out of reach.
   the rest behind "and … more" (`<details>`, no script). "Forget the
   link" likewise, for a franchise linked to an entry the shop no longer
   has. Neither is a write to the shop, and neither looks like one.
+* **"is the same as …"** offers every other franchise in every row. The page
+  has these options once, in a `<template>` of the table (#151):
+  `options_controller.js` clones them into a row's `<select>` when a person
+  comes to it (the focus, a key or a press), without the row's own
+  franchise, and once. A page Turbo restores keeps what was filled in and
+  chosen; after a whole load of the page nothing is chosen. The `<select>`
+  has an ID, by which `refresh_controller.js` puts the focus back. Without
+  JavaScript it offers nothing, and "Merge" answers "Choose the franchise it
+  belongs to."
 * **While an attempt is under way** the card reloads every four seconds
   (`refresh_controller.js`, as the section "Shop" of a product does) and
   the row offers no second button. It does not reload while a person is at
