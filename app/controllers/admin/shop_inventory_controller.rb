@@ -9,7 +9,7 @@ module Admin
   # here writes to the shop, makes a decision, links a product, records
   # stock or starts a run, and no request of the page asks the shop.
   class ShopInventoryController < BaseController
-    NOT_CONFIGURED = "Shopify is not configured: the shop cannot be read. See docs/SHOPIFY.md.".freeze
+    NOT_CONFIGURED = ShopInventoryJob::NOT_CONFIGURED
     UNDER_WAY = "A reading is under way already. The page shows it once it is done.".freeze
     ASKED = "Reading the shop's inventory… Nothing is written to the shop. The page shows it once the job is done.".freeze
 
