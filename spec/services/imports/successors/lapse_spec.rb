@@ -165,8 +165,7 @@ RSpec.describe Imports::Successors::Lapse do
       standing = propose(closed_preorder(supplier: supplier, character: "Rellana"), new_listing(supplier: supplier, character: "Rellana"))
       busy_old = closed_preorder(supplier: supplier, character: "Malenia")
       busy = propose(busy_old, new_listing(supplier: supplier, character: "Malenia", hold: "excluded"))
-      config = ActiveRecord::Base.connection_db_config.configuration_hash
-      other = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+      other = open_session
       other.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{busy_old.id})")
       step = fresh.steps.create!(name: "successor", status: "succeeded", input_fingerprint: "abc")
 

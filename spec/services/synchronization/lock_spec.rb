@@ -9,10 +9,7 @@ RSpec.describe Synchronization::Lock do
   # after the client is told so: an example that goes on at once could still
   # find the lock taken. So the session is gone only once its locks are.
   def other_session
-    config = ActiveRecord::Base.connection_db_config.configuration_hash
-    connection = PG.connect(
-      { dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact
-    )
+    connection = open_session
     backend = connection.backend_pid
     yield connection
   ensure

@@ -215,8 +215,7 @@ RSpec.describe Imports::Decisions, "version lines" do
   end
 
   it "changes nothing while another process is preparing the product" do
-    config = ActiveRecord::Base.connection_db_config.configuration_hash
-    other = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+    other = open_session
     other.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{prepared.id})")
 
     expect { decisions.correct_version_lines("B" => "Sufolaki") }.to raise_error(Imports::Busy)

@@ -91,14 +91,6 @@ RSpec.describe Imports::Automation::Drafts do
         end
       end
 
-      def other_session
-        config = ActiveRecord::Base.connection_db_config.configuration_hash
-        connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
-        yield connection
-      ensure
-        connection&.close
-      end
-
       describe "a ready listing" do
         it "is created as a draft on the run's own dry run, as a person's push creates it, and linked" do
           open_shop

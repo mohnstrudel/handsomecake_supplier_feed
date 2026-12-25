@@ -853,8 +853,7 @@ RSpec.describe "Admin prepared product", type: :request do
 
     it "says so when another process is working on the product" do
       prepared
-      config = ActiveRecord::Base.connection_db_config.configuration_hash
-      other = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+      other = open_session
       other.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{prepared.id})")
 
       patch tab(product), params: { prepared: { character: "Someone" } }

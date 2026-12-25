@@ -88,8 +88,7 @@ RSpec.describe "rake daily:run" do
     DailyJobRun.create!(day: Date.new(2027, 1, 15), job: "stock_listings", status: "done", due_at: berlin.parse("2027-01-15 03:30"), attempts: 1,
                         started_at: berlin.parse("2027-01-15 03:30"), finished_at: berlin.parse("2027-01-15 03:40"))
     create(:product, :published, supplier: supplier, last_scraped_at: 2.days.ago)
-    config = ActiveRecord::Base.connection_db_config.configuration_hash
-    connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+    connection = open_session
     connection.exec("SELECT pg_advisory_lock(#{Synchronization::Lock::NAMESPACE}, #{supplier.id})")
 
     output, status = run_task("03:30")
@@ -169,8 +168,7 @@ RSpec.describe "rake daily:run" do
   end
 
   it "does nothing while another tick runs, and says so" do
-    config = ActiveRecord::Base.connection_db_config.configuration_hash
-    connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+    connection = open_session
     connection.exec("SELECT pg_advisory_lock(#{Daily::Lock::NAMESPACE}, #{Daily::Lock::KEY})")
 
     output, status = run_task("06:30")

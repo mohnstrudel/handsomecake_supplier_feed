@@ -537,8 +537,7 @@ RSpec.describe Stock::NotFoundCheck do
     gone!("yagami")
     asked("yagami", time: "03:30")
     WebMock::RequestRegistry.instance.reset!
-    config = ActiveRecord::Base.connection_db_config.configuration_hash
-    connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+    connection = open_session
     connection.exec("SELECT pg_advisory_lock(#{Synchronization::Lock::NAMESPACE}, #{supplier.id})")
 
     result = check("07:30")

@@ -21,13 +21,6 @@ RSpec.describe AdvisoryLock do
     end
   end
 
-  def another_session
-    connection = PG.connect(ActiveRecord::Base.connection_db_config.configuration_hash.then { |c| { dbname: c[:database], host: c[:host], port: c[:port], user: c[:username], password: c[:password] }.compact })
-    yield connection
-  ensure
-    connection&.close
-  end
-
   locks.each do |name, (namespace, key, lock)|
     it "is held as #{namespace}, #{key} while the block of #{name} runs, and given back after it" do
       expect(lock.call { |acquired| [ acquired, held ] }).to eq([ true, [ [ namespace, key ] ] ])
@@ -35,7 +28,7 @@ RSpec.describe AdvisoryLock do
     end
 
     it "is not taken, and #{name} says so, while another session holds it" do
-      another_session do |connection|
+      other_session do |connection|
         connection.exec("SELECT pg_advisory_lock(#{namespace}, #{key})")
 
         expect(lock.call { |acquired| [ acquired, held ] }).to eq([ false, [] ])

@@ -5,16 +5,6 @@ require "rails_helper"
 RSpec.describe Franchises::Lock do
   include ShopifyHelpers
 
-  def other_session
-    config = ActiveRecord::Base.connection_db_config.configuration_hash
-    connection = PG.connect(
-      { dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact
-    )
-    yield connection
-  ensure
-    connection&.close
-  end
-
   def key = "#{described_class::NAMESPACE}, #{described_class::KEY}"
   # Without waiting: an example that left the lock behind makes the next one fail, not hang.
   def hold_lock(connection) = expect(connection.exec("SELECT pg_try_advisory_lock(#{key})").getvalue(0, 0)).to eq("t")

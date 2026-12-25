@@ -31,13 +31,6 @@ RSpec.describe Imports::Automation::Run do
 
   def automate(env = {}, **options) = with_env(released.merge(env)) { described_class.new(workspaces: import_workspaces, **options).call }
   def events(name) = logged.select { |_level, event, _context| event == name }
-  def other_session
-    config = ActiveRecord::Base.connection_db_config.configuration_hash
-    connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
-    yield connection
-  ensure
-    connection&.close
-  end
 
   describe "the stage" do
     it "is off unless the owner released one: then the run does nothing and records nothing" do

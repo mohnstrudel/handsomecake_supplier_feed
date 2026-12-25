@@ -268,11 +268,6 @@ RSpec.describe "Successor decisions" do
   describe "a lapse" do
     def lapse_entries(prepared) = prepared.decisions.where(action: "lapse_successor").map(&:details)
 
-    def other_connection
-      config = ActiveRecord::Base.connection_db_config.configuration_hash
-      PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
-    end
-
     {
       "listing_paused" => [ :fresh, :pause, "pause" ], "listing_excluded" => [ :fresh, :exclude, "exclude" ],
       "product_paused" => [ :old, :pause, "pause" ], "product_excluded" => [ :old, :exclude, "exclude" ]
@@ -375,7 +370,7 @@ RSpec.describe "Successor decisions" do
     end
 
     it "changes nothing while the other product of a proposal is being worked on" do
-      other = other_connection
+      other = open_session
       [ [ old, fresh, "The other product" ], [ fresh, old, "The other product" ], [ fresh, fresh, "The product is" ] ].each do |locked, decided_on, message|
         other.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{locked.id})")
         expect { decisions(decided_on).pause }.to raise_error(Imports::Busy, /\A#{message}/)
@@ -399,7 +394,7 @@ RSpec.describe "Successor decisions" do
 
     it "takes no lock but the product's own without an open proposal" do
       decisions.refuse_successor(candidate)
-      other = other_connection
+      other = open_session
       other.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{old.id})")
 
       decisions(fresh).pause
@@ -421,8 +416,7 @@ RSpec.describe "Successor decisions" do
   end
 
   it "changes nothing while either product is being worked on" do
-    config = ActiveRecord::Base.connection_db_config.configuration_hash
-    other = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+    other = open_session
     before = snapshot(old, fresh)
 
     [ old, fresh ].each do |locked|
