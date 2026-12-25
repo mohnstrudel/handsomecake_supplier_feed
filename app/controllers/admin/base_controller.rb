@@ -14,6 +14,11 @@ module Admin
     end
     helper_method :text_param
 
+    # { "12" => "main" }: a form field that has one text per number, of a
+    # franchise or of a product of the shop. Anything else in it counts as absent.
+    def numbered_param(name) = params[name].is_a?(ActionController::Parameters) ? numbered(params[name].to_unsafe_h) : {}
+    def numbered(given) = given.select { |number, value| number.match?(/\A\d+\z/) && value.is_a?(String) }
+
     def paginate(scope, per_page: 30)
       page = Page.of(text_param(:page), total: scope.except(:select, :order).count, per_page: per_page)
       @pagination = page.to_h

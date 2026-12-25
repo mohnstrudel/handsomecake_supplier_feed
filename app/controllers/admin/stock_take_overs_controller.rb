@@ -14,8 +14,8 @@ module Admin
   # writes to the shop: the scheduled run does within its limits, or a
   # person's maintenance run.
   class StockTakeOversController < BaseController
-    PER_PAGE = 50
-    NOTHING = "Nothing was ticked, so nothing was done.".freeze
+    include TickedRows
+
     NOT_CONFIGURED = "The shop cannot be read: Shopify is not set up. Look at the page “Settings”.".freeze
     # How long the page looks for the numbers it asked for.
     WAIT = 2.minutes
@@ -77,25 +77,7 @@ module Admin
       [ *titles.first(NAMED).map { |title| "“#{title.truncate(80)}”" }, ("#{titles.size - NAMED} more" if titles.size > NAMED) ].compact.to_sentence
     end
 
-    # { the shop's ID of a product => the signature its row had }, of the ticked rows of a page.
-    def seen
-      ticked = strings(params[:take]).select { |_, value| value == "1" }.keys
-      strings(params[:seen]).slice(*ticked).first(PER_PAGE).to_h.transform_keys { |number| ShopProduct.gid(number) }
-    end
-
     # { the shop's ID of a product => { shop_variants.id => what was typed } }
-    def units
-      return {} unless params[:units].is_a?(ActionController::Parameters)
-
-      params[:units].to_unsafe_h.select { |number, given| number.match?(/\A\d+\z/) && given.is_a?(Hash) }.to_h do |number, given|
-        [ ShopProduct.gid(number), given.select { |id, value| id.match?(/\A\d+\z/) && value.is_a?(String) } ]
-      end
-    end
-
-    def strings(given)
-      return {} unless given.is_a?(ActionController::Parameters)
-
-      given.to_unsafe_h.select { |number, value| number.match?(/\A\d+\z/) && value.is_a?(String) }
-    end
+    def units = per_variant(:units)
   end
 end

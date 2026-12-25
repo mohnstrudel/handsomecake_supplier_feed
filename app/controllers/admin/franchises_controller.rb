@@ -73,7 +73,7 @@ module Admin
     # All or nothing. It changes the app's directory only: nothing is run,
     # queued or sent, and no product's state changes.
     def sort
-      values = numbered(:standing)
+      values = numbered_param(:standing)
       return back(alert: NOTHING_TO_SORT) if values.empty?
 
       unknown = values.reject { |_id, value| Imports::Standing::VALUES.include?(value) }.keys
@@ -81,7 +81,7 @@ module Admin
         names = Franchise.where(id: unknown).order(:name).pluck(:name).map { |name| "\"#{name}\"" }.to_sentence.presence || "every franchise"
         return back(alert: format(NOT_SORTED, names))
       end
-      shown = numbered(:shown)
+      shown = numbered_param(:shown)
       return back(alert: STALE_FORM) unless (values.keys - shown.keys).empty? && shown.values.all? { |value| value.blank? || Imports::Standing::VALUES.include?(value) }
 
       sorting = directory.sort(values, shown: shown, by: current_admin.email)
@@ -179,11 +179,6 @@ module Admin
       changed = directory.set_category(@franchise, category, by: current_admin.email, categories: list.categories)
       message = changed ? "\"#{@franchise.name}\" is filed under \"#{@franchise.category}\"" : "\"#{@franchise.name}\" was filed under \"#{@franchise.category}\" already"
       done("#{message}. A product gets it where the shop's own products of the franchise do not say another; a dry run shows it.", @franchise)
-    end
-
-    # { "12" => "main" }: the values of a form field that carries one per franchise.
-    def numbered(name)
-      params[name].is_a?(ActionController::Parameters) ? params[name].to_unsafe_h.select { |id, value| id.to_s.match?(/\A\d+\z/) && value.is_a?(String) } : {}
     end
 
     # What a save of the sorting says: how the directory stands now, and

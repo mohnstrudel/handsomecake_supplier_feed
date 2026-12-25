@@ -12,8 +12,7 @@ module Admin
   # which reads the shop by queries. Nothing here writes to the shop, takes
   # a stock over, asks a model or the supplier.
   class StockTakeInsController < BaseController
-    PER_PAGE = 50
-    NOTHING = "Nothing was ticked, so nothing was done.".freeze
+    include TickedRows
 
     def show
       @list = InventoryList.new({})
@@ -52,26 +51,8 @@ module Admin
     # What waits for a person first.
     def first_stage = OlderProducts::TakeIns::STAGES.find { |stage| @take_ins.counts.fetch(stage).positive? } || OlderProducts::TakeIns::STAGES.first
 
-    # { the shop's ID of a product => the signature its row had }, of the ticked rows of a page.
-    def seen
-      ticked = strings(params[:take]).select { |_, value| value == "1" }.keys
-      strings(params[:seen]).slice(*ticked).first(PER_PAGE).to_h.transform_keys { |number| ShopProduct.gid(number) }
-    end
-
     # { the shop's ID of a product => { the shop's ID of a variant => what was chosen } }
-    def choices
-      return {} unless params[:pair].is_a?(ActionController::Parameters)
-
-      params[:pair].to_unsafe_h.select { |number, given| number.match?(/\A\d+\z/) && given.is_a?(Hash) }.to_h do |number, given|
-        [ ShopProduct.gid(number), given.select { |id, value| id.match?(/\A\d+\z/) && value.is_a?(String) }.transform_keys { |id| "gid://shopify/ProductVariant/#{id}" } ]
-      end
-    end
-
-    def strings(given)
-      return {} unless given.is_a?(ActionController::Parameters)
-
-      given.to_unsafe_h.select { |number, value| number.match?(/\A\d+\z/) && value.is_a?(String) }
-    end
+    def choices = per_variant(:pair).transform_values { |given| given.transform_keys { |id| "gid://shopify/ProductVariant/#{id}" } }
 
     def answer(result, stage)
       EventLog.info("stock.take_ins_asked", admin: current_admin.id, stage: stage, saved: result.saved.size, changed: result.changed, refused: result.refused.size)
