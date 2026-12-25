@@ -53,8 +53,11 @@ module Shopify
     # the vendor the plan would write; studios: other spellings we have of
     # it. names: [ [ name, "listing" ], … ] beside the prepared character.
     # What agreed, or nil.
-    def call(product, studio:, character:, studios: [], names: [])
-      from = studio_from(product, studio, studios) or return nil
+    # keys: the keys of studios worked out before, by their names, which
+    # this fills: for a caller that compares many products with one
+    # (ExistingProducts#alike). They follow from the names and nothing else.
+    def call(product, studio:, character:, studios: [], names: [], keys: {})
+      from = studio_from(product, studio, studios, keys) or return nil
 
       [ [ character, "character" ], *names ].select { |name, _| name?(name) }.uniq(&:first).each do |name, name_from|
         how, agreed = name_agrees(name, product.title)
@@ -103,13 +106,16 @@ module Shopify
       end.reject(&:empty?).uniq
     end
 
+    # The same, each list of names worked out once per Hash.
+    def keys_of(names, keys) = keys[names] ||= studio_keys(names).freeze
+
     # Where the shop names our studio: "vendor", "title" or nil.
-    def studio_from(product, studio, studios)
+    def studio_from(product, studio, studios, keys = {})
       return "vendor" if vendor?(product, studio)
 
-      ours = studio_keys([ studio, *studios ])
+      ours = keys_of([ studio, *studios ], keys)
       { "vendor" => product.vendor, "title" => title_studio(product.title) }.each do |from, name|
-        return from if studio_keys([ name ]).intersect?(ours)
+        return from if keys_of([ name ], keys).intersect?(ours)
       end
       nil
     end

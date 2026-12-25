@@ -42,7 +42,7 @@ namespace :shopify do
 
     puts "Shop references read at #{result.reading.read_at.utc.iso8601} (nothing was changed in the shop):"
     result.reading.counts.sort.each { |kind, count| puts "  #{kind.ljust(34)} #{count}" }
-    references = Shopify::References.new
+    references = Shopify::References.latest
     category = references.standard_category
     puts "", category ? "Shopify's standard category of a new product: #{category.name} (#{category.shop_id})." : Shopify::ProductPlan.category_missing(references.standard_category_search)
     if (franchises = result.franchises)
@@ -64,7 +64,7 @@ namespace :shopify do
     products = scope.limit(limit).to_a
     abort "No prepared product was found#{ids.any? ? ' for these IDs' : ' that is ready'}. See bin/rails imports:status." if products.empty?
 
-    references = Shopify::References.new
+    references = Shopify::References.latest
     client = Shopify::Client.new
     existing = Shopify::ExistingProducts.new(client: client) if client.configured? && ENV["CHECK"].to_s.strip.downcase != "no"
 

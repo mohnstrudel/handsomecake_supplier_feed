@@ -77,7 +77,7 @@ module Franchises
     # say (Shopify::ProductPlan#category). Only a category of the latest
     # reading is taken (Shopify::References#categories): none is built in.
     # false when the franchise had that category already.
-    def set_category(franchise, category, by:, categories: Shopify::References.new.categories, now: Time.current)
+    def set_category(franchise, category, by:, categories: Shopify::References.latest.categories, now: Time.current)
       category = category.to_s.squish
       unless categories.include?(category)
         franchise.errors.clear

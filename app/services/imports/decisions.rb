@@ -564,7 +564,7 @@ module Imports
         observed = link.shop_variants.reject(&:managed?)
         raise Error, "There is nothing to take over: the app keeps the stock of every variant already, or it knows none of the shop's variants." if observed.empty?
 
-        location = Shopify::References.new.stock_location&.shop_id or raise Error, "The app cannot tell at which location the stock is, so nothing was taken over. Check the locations in Shopify."
+        location = Shopify::References.latest.stock_location&.shop_id or raise Error, "The app cannot tell at which location the stock is, so nothing was taken over. Check the locations in Shopify."
         observed.each { |variant| check_reading!(variant, units, seen, location, now) }
         today = FeedSettings.business_day(now)
         taken = observed.map do |variant|

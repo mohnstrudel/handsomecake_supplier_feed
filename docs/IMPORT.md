@@ -3067,7 +3067,11 @@ section 13).
   succeeded for its input, one that failed as often as allowed, one that
   waits for model work while none may be asked, and one its product's own
   budget stopped. Least recently worked on first. A product a person queued
-  a preparation for is left to that run.
+  a preparation for is left to that run. The products are loaded and asked 50
+  at a time (`Selection.in_slices`; #151), and only their IDs are kept, so
+  that a run's memory does not grow with the products that are due; the
+  checks of the drafts and of the activations (`DraftCheck`,
+  `ActivationCheck`) load theirs the same way.
 * **At most `IMPORT_AUTOMATION_LIMIT`** (10) in all, newest listings first.
   While both kinds wait, half of the limit (rounded down) is kept for the
   products due again and the rest goes to the new listings; what one kind

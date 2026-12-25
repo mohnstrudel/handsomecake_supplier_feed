@@ -67,6 +67,28 @@ RSpec.describe Shopify::Likeness do
     [ 29, "a listing without a character", "X Studio", "Nico Robin", "One Piece - Nami | 1:4 Resin Statue | by X Studio", { listing: " " }, nil ]
   ]
 
+  # Every question of the table against every product of it (#151).
+  it "says the same of every product with the studios' keys kept between them as without, and works out each name once" do
+    products = table.map { |_, _, _, _, title, more, _| product(title, more[:vendor] || described_class.title_studio(title)) }
+    asked = table.map { |_, _, studio, character, _, more, _| { studio: studio, character: character, studios: [ nil, "#{studio} Toys" ], names: [ [ more[:listing], "listing" ] ] } }
+    alone = asked.map { |question| products.map { |row| described_class.call(row, **question) } }
+    worked_out = Hash.new(0)
+    allow(described_class).to receive(:studio_keys).and_wrap_original { |original, names| worked_out[names] += 1; original.call(names) }
+
+    kept = asked.map do |question|
+      worked_out.clear
+      keys = {}
+      products.map { |row| described_class.call(row, **question, keys: keys) }.tap do
+        expect(worked_out.values.uniq - [ 1 ]).to eq([])
+        # What is kept is what the names alone give.
+        keys.each { |names, found| expect(found).to eq(described_class.studio_keys(names)) }
+      end
+    end
+
+    expect(kept).to eq(alone)
+    expect(alone.flatten.compact.size).to be > table.count { |row| row.last }
+  end
+
   table.each do |number, what, studio, character, title, more, expected|
     it "row #{number}, #{what}: #{expected ? expected[:how] : 'nothing agrees'}" do
       agreed = alike(studio, character, title, **more)

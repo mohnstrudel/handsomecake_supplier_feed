@@ -181,7 +181,7 @@ module Shopify
     # Taking over rests on a reading of each of them at the location the
     # import keeps the stock at, made within Preview::MAX_AGE.
     def take_over_ready?
-      location = References.new.stock_location&.shop_id
+      location = References.latest.stock_location&.shop_id
       take_over_rows.all? { |row| !row.available.nil? && row.variant.location_id == location && row.variant.shop_read_at && row.variant.shop_read_at >= now - Preview::MAX_AGE }
     end
 

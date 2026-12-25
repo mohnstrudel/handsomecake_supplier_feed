@@ -65,7 +65,7 @@ module Stock
 
     def outcome_of(event)
       variant = ShopVariant.find_by(inventory_item_id: event.inventory_item_id) or return "unknown_item"
-      location = variant.location_id || Shopify::References.new.stock_location&.shop_id
+      location = variant.location_id || Shopify::References.latest.stock_location&.shop_id
       return "other_location" unless event.location_id == location
 
       recorded = variant.record_shop_quantity!(event.available, at: event.shop_updated_at, via: "webhook", location: event.location_id, read_at: event.received_at)

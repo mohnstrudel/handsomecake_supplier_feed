@@ -72,7 +72,7 @@ module Shopify
 
     # location: the stock location's ID; by default the one of the stored
     # reading of the shop's references.
-    def initialize(client: Client.new, location: References.new.stock_location&.shop_id)
+    def initialize(client: Client.new, location: References.latest.stock_location&.shop_id)
       @client = client
       @location = location
     end

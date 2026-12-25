@@ -11,7 +11,7 @@ module Shopify
 
     def self.call(client: Client.new, now: Time.current)
       reading = References.refresh!(client: client, now: now)
-      references = References.new
+      references = References.latest
       type = references.definition("franchise")&.data&.dig("points_to")
       franchises = type ? Franchises::ShopSync.new.call(references.entries(type)) : nil
 

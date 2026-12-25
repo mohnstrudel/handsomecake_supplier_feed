@@ -151,7 +151,7 @@ module Imports
       def record
         return @record if defined?(@record)
 
-        @record = prepared.steps.find_by(name: self.class.step_name)
+        @record = record_of(self.class.step_name)
       end
 
       # What an earlier run found in the photos, or nil.
@@ -198,7 +198,7 @@ module Imports
       def description = @description ||= ListingDescription.for(product)
       def photos = @photos ||= Ai::Photos.spread(prepared.images.to_a, Ai::Prompts::VersionLines::MAX_PHOTOS)
       def undecided? = prepared.images.any?(&:manual_review?)
-      def reviewed? = prepared.steps.find_by(name: Pipeline::REVIEW)&.succeeded? || false
+      def reviewed? = record_of(Pipeline::REVIEW)&.succeeded? || false
 
       # What the photos say of the versions, as the record keeps it. One
       # call, outside any transaction; none where an earlier run has the

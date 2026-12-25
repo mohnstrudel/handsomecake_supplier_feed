@@ -9,7 +9,7 @@ RSpec.describe Admin::InventoryList do
   let(:rows) do
     [
       inventory_row(1, title: "Made-up Saga - Alpha | by Example Studio", sku: "ALPHA-1", level: [ 3, 5, 2 ]),
-      inventory_row(2, product: 2, title: "Made-up Saga - Beta | by Other Works", vendor: "Other Works", status: "DRAFT", policy: "CONTINUE", level: [ 0, 0, 0 ]),
+      inventory_row(2, product: 2, title: "Made-up Saga - Beta | by Other Works", vendor: "Other Works", handle: "made-up-beta", status: "DRAFT", policy: "CONTINUE", level: [ 0, 0, 0 ]),
       inventory_row(3, product: 3, title: "Made-up Saga - Gamma | by Other Works", vendor: "Other Works", status: "ARCHIVED", tracked: false, level: nil),
       inventory_row(4, product: 4, title: "Made-up Saga - Delta | by Example Studio", options: { "Edition" => "Regular" }, level: [ 0, 1, 1 ]),
       inventory_row(5, product: 4, title: "Made-up Saga - Delta | by Example Studio", options: { "Edition" => "Deluxe" }, position: 2, sku: "DELTA-DX", policy: "CONTINUE", level: [ 7, 7, 0 ]),
@@ -85,7 +85,7 @@ RSpec.describe Admin::InventoryList do
   it "finds a product by its title, handle, vendor or the SKU of one of its variants, and lists all its variants" do
     expect(names(list(q: "delta-dx"))).to eq(%w[Delta])
     expect(list(q: "DELTA-DX").page(nil).sole.items.size).to eq(2)
-    expect(names(list(q: "hero-2"))).to eq(%w[Beta])
+    expect(names(list(q: "up-beta"))).to eq(%w[Beta])
     expect(names(list(q: "other works"))).to eq(%w[Beta Gamma])
     expect(names(list(q: "saga - g"))).to eq(%w[Gamma])
     expect(names(list(q: "100%"))).to eq([])

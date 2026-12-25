@@ -41,7 +41,7 @@ module Shopify
       PreparedProduct.where(id: ShopProduct.select(:prepared_product_id)).or(PreparedProduct.in_state("ready"))
     end
 
-    def initialize(client: Client.new, references: References.new)
+    def initialize(client: Client.new, references: References.latest)
       @catalogue = Catalogue.new(client: client)
       @existing = ExistingProducts.new(client: client, catalogue: @catalogue)
       @references = references

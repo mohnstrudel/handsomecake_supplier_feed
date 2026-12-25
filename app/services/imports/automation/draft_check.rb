@@ -220,15 +220,16 @@ module Imports
       def verdicts
         ids = candidates.pluck(:id)
         ids += waited.order(:id).pluck(:id) - ids
-        loaded = PreparedProduct.where(id: ids).includes(:shop_product, :variants, :supplier_product, :franchise, :draft_wait, :steps, :version_lines).index_by(&:id)
-        latest = ShopPush.latest_of(ShopPush.where(prepared_product_id: ids)).index_by(&:prepared_product_id)
         known = known_of(ids)
+        # One gate for the whole line, whatever slice a product is loaded in.
         gate = Spacing.new(now: now).gate
-        ids.filter_map do |id|
-          prepared = loaded[id] or next
-          found = refusal(prepared, latest[id], gate: gate, known: known)
-          gate.pass(Imports::Standing.of(prepared)) if found.nil?
-          [ id, found ]
+        Selection.in_slices(ids, :draft_wait) do |products|
+          latest = ShopPush.latest_of(ShopPush.where(prepared_product_id: products.map(&:id))).index_by(&:prepared_product_id)
+          products.map do |prepared|
+            found = refusal(prepared, latest[prepared.id], gate: gate, known: known)
+            gate.pass(Imports::Standing.of(prepared)) if found.nil?
+            [ prepared.id, found ]
+          end
         end
       end
 

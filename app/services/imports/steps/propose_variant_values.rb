@@ -172,7 +172,7 @@ module Imports
       end
 
       def gap_recorded?
-        prepared.steps.find_by(name: step_name)&.reasons("review").to_a.any? { |reason| reason["code"] == State::VARIANTS_GAP }
+        record_of(step_name)&.reasons("review").to_a.any? { |reason| reason["code"] == State::VARIANTS_GAP }
       end
 
       def waits_outside_shop?
@@ -187,7 +187,7 @@ module Imports
       def doubted
         return @doubted if defined?(@doubted)
 
-        record = prepared.steps.find_by(name: step_name)
+        record = record_of(step_name)
         entry = record&.reasons("review")&.detect { |reason| reason["code"] == "variant_values_unconfirmed" }
         noted = record&.details.to_h.fetch("doubted", {})
         accepted = entry && State.mark(prepared, [ entry.merge("step" => step_name) ]).first["acknowledged"]
@@ -237,7 +237,7 @@ module Imports
 
       # The content review ran before this step in the same walk: its
       # record says how it ended.
-      def reviewed? = prepared.steps.find_by(name: "image_review")&.succeeded?
+      def reviewed? = record_of(Pipeline::REVIEW)&.succeeded?
 
       # Outside any transaction: one call, through Ai::Client, with the
       # product's budget.

@@ -152,6 +152,56 @@ RSpec.describe Imports::Automation::Selection do
     end
   end
 
+  # The walk loads a slice of the products at a time and lets it go (#151).
+  describe "more products than one slice" do
+    def answer(batch) = [ batch.prepared.map(&:id), batch.prepared_waiting, batch.left_to_person ]
+
+    # What happens to other products while the first one is asked about.
+    def during_the_walk
+      happened = false
+      allow(Imports::Pipeline).to receive(:new).and_wrap_original do |original, *arguments, **options|
+        yield unless happened
+        happened = true
+        original.call(*arguments, **options)
+      end
+    end
+
+    it "are taken as in one: the same products in the same order, and the same counts" do
+      touched = [ 3, 7, 5, 1, 6, 2, 4 ].map.with_index { |number, index| ready(number).tap { |prepared| prepared.steps.update_all(updated_at: (20 - index).hours.ago) } }
+      due = touched.values_at(0, 2, 3, 5, 6)
+      due.each { |prepared| prepared.steps.where(name: "copy").update_all(status: "running") }
+      touched[5].update_columns(run_requested_at: 1.minute.ago)
+      never = Imports::Intake.call(listing(8))
+      whole = answer(select(since: nil, limit: 3))
+
+      expect(whole).to eq([ [ never.id, touched[0].id, touched[2].id ], 2, 1 ])
+      [ 1, 2, 3 ].each do |size|
+        stub_const("#{described_class}::SLICE", size)
+        expect(answer(select(since: nil, limit: 3))).to eq(whole)
+      end
+    end
+
+    it "are read as they are when their slice is loaded: one that is gone is left out, one a person queued is theirs" do
+      stub_const("#{described_class}::SLICE", 1)
+      first, gone, queued, last = Array.new(4) { |index| Imports::Intake.call(listing(index)) }
+      during_the_walk do
+        gone.destroy!
+        queued.update_columns(run_requested_at: Time.current)
+      end
+
+      expect(answer(select(since: nil))).to eq([ [ first.id, last.id ], 0, 1 ])
+    end
+
+    it "costs no statement per product and step, however many there are" do
+      ready(1)
+      select(since: nil)
+      one = statements { select(since: nil) }
+      [ 2, 3, 4 ].each { |number| ready(number) }
+
+      expect(statements { select(since: nil) }.size).to eq(one.size)
+    end
+  end
+
   it "changes nothing" do
     listing(1, first_seen_at: midnight + 1.hour)
     prepared = ready(2).tap { |ready| step(ready, "copy").update!(status: "running") }

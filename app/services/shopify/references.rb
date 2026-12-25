@@ -6,8 +6,8 @@ module Shopify
   # standard product category the owner chose for a new product
   # (ProductPlan::STANDARD_CATEGORY), which is Shopify's and not the shop's.
   #
-  #   Shopify::References.refresh!          # reads the shop, replaces the rows
-  #   references = Shopify::References.new  # what was read last
+  #   Shopify::References.refresh!             # reads the shop, replaces the rows
+  #   references = Shopify::References.latest  # what was read last
   #   references.entry("scale", "1:6")
   #
   # Nothing of this is a constant in the code. Which entries a metafield
@@ -35,6 +35,12 @@ module Shopify
     ADDED = "created_by_import".freeze
 
     Reading = Data.define(:read_at, :counts)
+
+    # What tells one content of the table from another: PostgreSQL's own
+    # address (ctid) and writing transaction (xmin) of every row a session
+    # sees. Every write to a row changes them, whoever made it and however;
+    # updated_at does not (update_all leaves it alone).
+    VERSION = [ "COUNT(*)", "SUM(hashtextextended(ctid::text || ':' || xmin::text, 0))" ].map { |sql| Arel.sql(sql).freeze }.freeze
 
     QUERIES = {
       locations: <<~GRAPHQL,
@@ -105,6 +111,29 @@ module Shopify
     }.freeze
 
     class << self
+      # The latest stored reading. The rows are loaded once per process and
+      # kept with the version of the table they were loaded at; every use
+      # asks for the version, by one small statement, and loads them again
+      # where it differs (#151). So a use never gets less than a load of its
+      # own would give it: a write of this process or another one is seen by
+      # the next use, one a transaction has not committed only by the
+      # session that made it, and one that was rolled back by nobody.
+      #
+      # All threads share what is kept, so it is frozen. The version is read
+      # before the rows, and neither comes from the query cache of a request
+      # or a job: a write in between makes the next use load again, and rows
+      # older than their version are never kept. Two threads that load at
+      # the same time load twice, and each keeps its own pair.
+      def latest
+        ShopReference.uncached do
+          version = ShopReference.pick(*VERSION)
+          kept_at, kept = @latest
+          return kept if kept && kept_at == version
+
+          new.freeze.tap { |loaded| @latest = [ version, loaded ].freeze }
+        end
+      end
+
       # Reads the shop and replaces what was stored. Returns a Reading.
       # An entry the import added while the shop was being read (created
       # there, or found by a creation's own reading: add_entry) is kept:
@@ -145,8 +174,23 @@ module Shopify
       end
     end
 
+    # rows: a reading of one's own; without them the stored rows, loaded for
+    # this object alone. The application asks for .latest.
     def initialize(rows = ShopReference.order(:id).to_a)
       @rows = rows
+    end
+
+    # For a reading several callers share: nobody can change the rows, their
+    # values or the lists they are handed, and what is grouped on demand is
+    # grouped now.
+    def freeze
+      @rows.each do |row|
+        row.readonly!
+        row.freeze
+        row.attributes.each_value { |value| deep_freeze(value) }
+      end
+      [ @rows, by_kind, entries_by_type, entries_by_key ].each { |grouped| deep_freeze(grouped) }
+      super
     end
 
     # Whether nothing of the shop is stored, and since when what is.
@@ -188,7 +232,7 @@ module Shopify
     def entries(type) = entries_by_type.fetch(type, [])
 
     # Whether a type has an entry with this key (References.key).
-    def key?(type, key) = entries_by_key(type).key?(key)
+    def key?(type, key) = keys_of(type).key?(key)
 
     # The entry of a type with this name, however it is spaced or
     # punctuated. Of two entries with one name, the one whose handle is the
@@ -197,7 +241,7 @@ module Shopify
       key = self.class.key(name)
       return nil if key.blank?
 
-      found = entries_by_key(type).fetch(key, [])
+      found = keys_of(type).fetch(key, [])
       found.detect { |row| row.handle == Imports::Names.slug(name) } || found.first
     end
 
@@ -230,8 +274,17 @@ module Shopify
     # Grouped once per instance, whose rows never change: a page that looks
     # up thousands of words (Admin::OptionWords) must not scan every row for each.
     def entries_by_type = @entries_by_type ||= @rows.select(&:entry?).group_by(&:reference_type)
-    def entries_by_key(type) = (@entries_by_key ||= {})[type] ||= entries(type).group_by(&:name_key)
+    def entries_by_key = @entries_by_key ||= entries_by_type.transform_values { |rows| rows.group_by(&:name_key) }
+    def keys_of(type) = entries_by_key.fetch(type, {})
     def by_kind = @by_kind ||= @rows.group_by(&:kind)
+
+    def deep_freeze(value)
+      case value
+      when Hash then value.each { |key, held| [ key, held ].each { |part| deep_freeze(part) } }.freeze
+      when Array then value.each { |held| deep_freeze(held) }.freeze
+      when String then value.freeze
+      end
+    end
 
     def of(kind) = by_kind.fetch(kind, [])
     def shop_rows = @rows.reject { |row| row.kind == TAXONOMY_CATEGORY }

@@ -144,6 +144,8 @@ RSpec.describe Admin::OptionWords do
 
   it "reads with a fixed number of statements" do
     listing("Anime", "Maid")
+    # The shop's entries are loaded once and kept (Shopify::References.latest).
+    words
     one = count_queries { words }
     3.times { listing("Anime", "Realistic") }
     expect(count_queries { words }).to eq(one)

@@ -75,6 +75,14 @@ module Imports
 
       def outcome(**parts) = Outcome.new(**parts)
       def reason(code, detail = nil) = Reason.new(code: code, detail: detail)
+
+      # The record of one of the product's steps, or nil: this one's own or
+      # that of a step before it. In a survey the record the walk itself
+      # goes by, so that asking many products costs no statement per product
+      # and step (#151). In a run it is asked of the database at every use:
+      # the pipeline writes the records through objects of its own, and what
+      # the product has loaded may be older.
+      def record_of(name) = context.records ? context.records[name] : prepared.steps.find_by(name: name)
     end
   end
 end

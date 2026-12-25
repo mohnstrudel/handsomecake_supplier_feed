@@ -102,7 +102,7 @@ module OlderProducts
     def location
       return @location if defined?(@location)
 
-      @location = Shopify::References.new.stock_location&.shop_id
+      @location = Shopify::References.latest.stock_location&.shop_id
     end
 
     def line(link, found)

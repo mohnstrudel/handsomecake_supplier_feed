@@ -138,8 +138,11 @@ module Shopify
     def alike(studio:, character:, studios: [], names: [], own: nil)
       return [] if [ studio, *studios ].all?(&:blank?) || [ character, *names.map(&:first) ].none? { |name| Likeness.name?(name) }
 
+      # The shop's products name a few studios many times: their keys are
+      # worked out once, for this one comparison.
+      keys = {}
       products(own).filter_map do |product|
-        agreed = Likeness.call(product, studio: studio, character: character, studios: studios, names: names)
+        agreed = Likeness.call(product, studio: studio, character: character, studios: studios, names: names, keys: keys)
         row(product).merge("agreed" => agreed) if agreed
       end
     end

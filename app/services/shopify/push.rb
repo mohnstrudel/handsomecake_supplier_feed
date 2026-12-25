@@ -212,7 +212,7 @@ module Shopify
       raise
     end
 
-    def references = Shopify::References.new
+    def references = Shopify::References.latest
 
     # A write does what the dry run it confirms did: a push, an activation or
     # a maintenance run.

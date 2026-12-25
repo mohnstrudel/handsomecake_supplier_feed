@@ -58,6 +58,18 @@ RSpec.describe Shopify::ExistingProducts do
   end
 
   # The search before #104 answered with its first ten.
+  # The keys of a studio's name are kept for one comparison (#151): the next one, of another studio, starts anew.
+  it "works out the shop's studios once per comparison, and compares every product all the same" do
+    shop_with(*Array.new(12) { |index| catalogue_product(index + 1, "Saga - #{index.even? ? 'Reze' : 'Power'} | 1:4 Resin Statue | by #{%w[ANE PiJi Hao\ Bo][index % 3]} Studio") })
+    worked_out = Hash.new(0)
+    allow(Shopify::Likeness).to receive(:studio_keys).and_wrap_original { |original, names| worked_out[names] += 1; original.call(names) }
+
+    expect(existing.alike(studio: "HaoBo", character: "Reze").map { |row| row["product_id"][/\d+/].to_i }).to eq([ 3, 9 ])
+    expect(worked_out).to eq([ "HaoBo" ] => 1, [ "ANE Studio" ] => 1, [ "PiJi Studio" ] => 1, [ "Hao Bo Studio" ] => 1)
+    expect(existing.alike(studio: "Pi Ji", character: "Power").map { |row| row["product_id"][/\d+/].to_i }).to eq([ 2, 8 ])
+    expect(worked_out[[ "PiJi Studio" ]]).to eq(2)
+  end
+
   it "finds every product with the title, however many there are" do
     shop_with(*(1..12).map { |id| catalogue_product(id, "Re:Zero - Rem | 1:6 Resin Statue | by X") })
 

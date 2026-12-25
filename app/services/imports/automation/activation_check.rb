@@ -124,9 +124,9 @@ module Imports
       # their waiting time with the moment each is due, soonest first.
       def summary
         verdicts = self.verdicts
-        taken = verdicts.filter_map { |prepared, found| prepared.id if found.nil? }
-        waiting = verdicts.filter_map { |_prepared, found| found&.code }.tally
-        due = verdicts.select { |_prepared, found| found&.code == "waiting_time" }.map { |prepared, _found| [ prepared.id, due_at(prepared) ] }
+        taken = verdicts.filter_map { |id, found| id if found.nil? }
+        waiting = verdicts.filter_map { |_id, found| found&.code }.tally
+        due = verdicts.select { |_id, found| found&.code == "waiting_time" }.map { |id, _found, at| [ id, at ] }
         { ACTIVATE => taken.size, "waiting" => CODES.filter_map { |code| [ code, waiting[code] ] if waiting[code] }.to_h,
           "first" => taken.first(FeedSettings.import_automation_activations_per_run), "due" => due.sort_by { |id, at| [ at, id ] } }
       end
@@ -137,16 +137,20 @@ module Imports
 
       # The IDs of the drafts the run would activate (ACTIVATE), or that wait
       # for the refusal with the code.
-      def ids_with(code) = verdicts.filter_map { |prepared, found| prepared.id if (found.nil? && code == ACTIVATE) || found&.code == code }
+      def ids_with(code) = verdicts.filter_map { |id, found| id if (found.nil? && code == ACTIVATE) || found&.code == code }
 
       # The drafts nothing holds back now, in the order the run takes them.
-      def qualifying = verdicts.filter_map { |prepared, found| prepared.id if found.nil? }
+      def qualifying = verdicts.filter_map { |id, found| id if found.nil? }
 
-      # [[PreparedProduct, its refusal or nil]], in the order of the candidates.
+      # [[product ID, its refusal or nil, when its waiting time ends (only
+      # where that is the refusal)]], in the order of the candidates.
       def verdicts
-        ids = candidate_ids
-        loaded = PreparedProduct.where(id: ids).includes(:shop_product, :scheduled_draft, :scheduled_activation).index_by(&:id)
-        ids.filter_map { |id| [ loaded[id], refusal(loaded[id]) ] if loaded[id] }
+        Selection.in_slices(candidate_ids, :scheduled_draft) do |drafts|
+          drafts.map do |prepared|
+            found = refusal(prepared)
+            [ prepared.id, found, (due_at(prepared) if found&.code == "waiting_time") ]
+          end
+        end
       end
 
       private
