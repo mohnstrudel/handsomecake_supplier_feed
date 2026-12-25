@@ -280,6 +280,35 @@ RSpec.describe Imports::Automation::ActivationCheck do
     expect(described_class::LABELS.keys).to match_array(described_class.filters)
   end
 
+  # The drafts are loaded a slice at a time (#151).
+  it "says the same of its drafts, in the same order, whatever slices they are loaded in" do
+    drafts = [ 60, 70, 2, 55, 5 ].each_with_index.map { |hours, index| draft("d-#{index}", created: now - hours.hours) }
+    drafts[3].update_columns(hold: "paused")
+    whole = [ check.summary, check.qualifying, check.verdicts ]
+
+    expect(check.summary).to eq(
+      "would_activate" => 2, "waiting" => { "on_hold" => 1, "waiting_time" => 2 }, "first" => [ drafts[1].id, drafts[0].id ],
+      "due" => [ [ drafts[4].id, now + 43.hours ], [ drafts[2].id, now + 46.hours ] ]
+    )
+    expect(check.qualifying).to eq([ drafts[1].id, drafts[0].id ])
+    [ 1, 2, 3 ].each do |size|
+      stub_const("Imports::Automation::Selection::SLICE", size)
+      expect([ check.summary, check.qualifying, check.verdicts ]).to eq(whole)
+    end
+  end
+
+  it "loads what the pipeline is asked with for all its drafts at once" do
+    allow_any_instance_of(Imports::Pipeline).to receive(:due_step).and_call_original
+    read = -> { statements { check.verdicts }.grep(/FROM "(?:import_steps|prepared_images|prepared_variants|product_variants|product_images)"/) }
+    2.times { |index| draft("e-#{index}", created: now - 60.hours) }
+    expect(check.verdicts.map { |_id, found, _at| found.code }).to eq([ "preparation_due" ] * 2)
+    two = read.call
+    3.times { |index| draft("f-#{index}", created: now - 60.hours) }
+
+    expect(check.verdicts.size).to eq(5)
+    expect(read.call.size).to eq(two.size)
+  end
+
   it "reads the database alone: no request, no row written" do
     draft
     counts = -> { [ ShopPush.count, ScheduledActivation.count, ImportRun.count, ImportDecision.count, PreparedProduct.maximum(:updated_at) ] }

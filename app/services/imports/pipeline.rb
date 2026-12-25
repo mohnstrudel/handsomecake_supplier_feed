@@ -170,7 +170,7 @@ module Imports
 
       records = @prepared.steps.index_by(&:name)
       context = Context.new(
-        prepared: @prepared, product: product, client: nil, workspace: nil, ai_blocker: @ai_blocker, now: @now, random: @random, directory: nil
+        prepared: @prepared, product: product, client: nil, workspace: nil, ai_blocker: @ai_blocker, now: @now, random: @random, directory: nil, records: records
       )
       walk(context, [], ->(name) { records[name] }, only: only) do |verdict, record, step, fingerprint, _reason|
         yield step if verdict == :restore || (verdict == :run && !stays_blocked?(record, fingerprint))

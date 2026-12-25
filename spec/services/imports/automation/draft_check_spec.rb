@@ -280,6 +280,24 @@ RSpec.describe Imports::Automation::DraftCheck do
     with_env("IMPORT_AUTOMATION_SINCE" => "2026-12-01") { expect(described_class.new(now: now).candidates.pluck(:id)).to eq([ on_the_day.id ]) }
     with_env("IMPORT_AUTOMATION_SINCE" => "not a day") { expect(described_class.new(now: now).candidates).to be_empty }
   end
+  it "asks about many products with the statements of one, whatever images and variants they have" do
+    with_images_and_variants = lambda do |number|
+      prepared = ready
+      number.times { |index| create(:product_image, product: prepared.supplier_product, position: index) }
+      number.times do
+        variant = create(:product_variant, product: prepared.supplier_product)
+        create(:prepared_variant, prepared_product: prepared).sources.create!(product_variant: variant)
+      end
+      dry_run(prepared)
+    end
+    with_images_and_variants.call(1)
+    check.verdicts
+    one = statements { check.verdicts }
+    3.times { with_images_and_variants.call(3) }
+
+    expect(statements { expect(check.verdicts.size).to eq(4) }.size).to eq(one.size)
+  end
+
   # The distance of side products (#121; docs/IMPORT.md, "The distance of
   # side products"): the last two reasons, read from the database.
   describe "a side product" do
@@ -448,6 +466,30 @@ RSpec.describe Imports::Automation::DraftCheck do
         last = candidate(side, 3)
 
         expect(verdicts).to eq(mains[0].id => nil, mains[1].id => nil, held.id => "draft_would_lack", last.id => "side_distance")
+      end
+    end
+
+    # The walk loads a slice of the candidates at a time (#151); the line is one line.
+    it "keeps its place in the line across the slices the candidates are loaded in" do
+      went_out("side", 1.hour)
+      waited = candidate(side, 1)
+      waiting_since(waited, 15.days)
+      early = candidate(side, 2)
+      mains = [ candidate(main, 3), candidate(main, 4), candidate(main, 5) ]
+      turn = candidate(side, 6)
+      behind = candidate(side, 7)
+      closed = candidate(side, 8)
+      waiting_since(closed, 16.days)
+      dry_run(closed, status: "blocked", problems: [ { "code" => "stock_undecided", "detail" => "…", "blocks" => true } ])
+      whole = check.verdicts.map { |id, found| [ id, found&.code, found&.detail ] }
+
+      expect(whole.map { |id, code, _detail| [ id, code ] }).to eq(
+        [ [ waited.id, "side_waited_out" ], [ early.id, "side_distance" ], *mains.map { |prepared| [ prepared.id, nil ] }, [ turn.id, nil ], [ behind.id, "side_distance" ],
+          [ closed.id, "side_waited_out" ] ]
+      )
+      (1..4).each do |size|
+        stub_const("Imports::Automation::Selection::SLICE", size)
+        expect(check.verdicts.map { |id, found| [ id, found&.code, found&.detail ] }).to eq(whole)
       end
     end
 

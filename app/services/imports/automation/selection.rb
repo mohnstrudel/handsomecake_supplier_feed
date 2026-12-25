@@ -33,12 +33,26 @@ module Imports
       # When a product's steps were last worked on. Never: first.
       TOUCHED = "(SELECT MAX(import_steps.updated_at) FROM import_steps WHERE import_steps.prepared_product_id = prepared_products.id)".freeze
       # What the steps read to say what they would read (Steps::*#input),
-      # loaded for a slice of products at once.
+      # loaded for a slice of products at once (.in_slices).
       PRELOAD = [
         :steps, :franchise, :other_statues, :images, :shop_product, :version_lines, { variants: [ :shop_variant, { sources: :product_variant } ] },
         { supplier_product: %i[supplier variants images] }
       ].freeze
-      SLICE = 200
+      # How many products are in memory at once, whatever their number.
+      SLICE = 50
+
+      # Loads the prepared products with these IDs a slice at a time, each
+      # with what the pipeline's question reads (PRELOAD; also: what the
+      # caller reads beside it), and yields each slice in the order of the
+      # IDs. Returns what the blocks gave, one after another: hand back IDs
+      # and answers, not the products, so that a slice can go before the
+      # next is loaded. A product that is gone by then is left out.
+      def self.in_slices(ids, *also)
+        ids.each_slice(SLICE).flat_map do |slice|
+          loaded = PreparedProduct.where(id: slice).includes(*PRELOAD, *also).index_by(&:id)
+          yield slice.filter_map { |id| loaded[id] }
+        end
+      end
 
       def initialize(since: FeedSettings.import_automation_since, limit: FeedSettings.import_automation_limit, ai_blocker: nil, now: Time.current)
         @since = since
@@ -49,13 +63,16 @@ module Imports
 
       def call
         news = new_listings
-        due, queued = due_products.partition { |prepared| !prepared.run_pending?(@now) }
+        due, queued = due_products.partition { |_id, pending| !pending }
         total = news ? news.count : 0
         take_new, take_due = split(total, due.size)
         listings = take_new.positive? ? news.limit(take_new).to_a : []
+        # Loaded now, without what the walk read: the run reads each again before it works on it.
+        taken = due.first(take_due).map(&:first)
+        prepared = PreparedProduct.where(id: taken).in_order_of(:id, taken).to_a
 
         Batch.new(
-          listings: listings, prepared: due.first(take_due), listings_waiting: total - listings.size, prepared_waiting: due.size - take_due,
+          listings: listings, prepared: prepared, listings_waiting: total - listings.size, prepared_waiting: due.size - take_due,
           left_to_person: queued.size, since: @since
         )
       end
@@ -73,13 +90,13 @@ module Imports
       # The prepared products a run would do something for, least recently
       # worked on first. Every prepared product a person did not hold is
       # looked at: what is due follows from the fingerprints of its steps,
-      # which no column says.
+      # which no column says. [[ID, whether a person queued a run for it]].
       def due_products
         ids = PreparedProduct.where(hold: nil).where(id: PreparedProductSource.where(role: "primary").select(:prepared_product_id))
                              .order(Arel.sql("#{TOUCHED} ASC NULLS FIRST"), :id).pluck(:id)
-        ids.each_slice(SLICE).flat_map do |slice|
-          loaded = PreparedProduct.where(id: slice).includes(*PRELOAD).index_by(&:id)
-          slice.filter_map { |id| loaded[id] }.select { |prepared| Pipeline.new(prepared, ai_blocker: @ai_blocker, now: @now).due_step }
+        self.class.in_slices(ids) do |products|
+          products.select { |prepared| Pipeline.new(prepared, ai_blocker: @ai_blocker, now: @now).due_step }
+                  .map { |prepared| [ prepared.id, prepared.run_pending?(@now) ] }
         end
       end
 

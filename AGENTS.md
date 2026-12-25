@@ -708,7 +708,14 @@ Read `docs/IMPORT.md` first.
   `input` and `call`, listed in `Imports::Pipeline::STEPS`. `input` names
   everything the step reads and nothing it writes: a step whose own result is
   part of its fingerprint runs on every run. Not part of it: the time, the
-  exchange rate, prompt and model versions.
+  exchange rate, prompt and model versions. The record of a step is read
+  through `record_of` (#151): a survey, which asks many products what is due,
+  has it loaded, and a run asks the database, since the pipeline writes the
+  records through other objects than the product's own.
+* **What asks many prepared products what is due loads them in slices**
+  (`Imports::Automation::Selection.in_slices`; #151) and keeps IDs and
+  answers, never the products. An association a step's `input` reads belongs
+  into `Selection::PRELOAD`.
 * **A step reports, the pipeline decides.** A step returns an `Outcome` with
   `review`, `exclusion` and `notes`, or raises `Imports::Blocked` when it
   cannot run now. It does not set a state, skip another step or retry itself.
