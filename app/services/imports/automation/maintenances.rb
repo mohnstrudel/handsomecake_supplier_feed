@@ -44,12 +44,12 @@ module Imports
     # until the next business day (import_runs.stock_errors,
     # MaintenanceCheck: stock_error), and the run goes on with the next.
     class Maintenances
+      include OneWrite
+
       # The stock writes a business day takes that failed, whose outcome is
       # not known, or that the shop did not show as written, before it ends
       # the day's stock writes (decision D of #30).
       DOUBTS_A_DAY = 3
-      # No product is begun later in a run, as for the drafts.
-      LATEST_START = Drafts::LATEST_START
       # What a run notes, once, where a limit holds.
       LIMITS = {
         "stock_day_limit" => -> { "The scheduled run wrote the stock of as many products as a business day allows, cuts to 0 aside " \
@@ -159,11 +159,6 @@ module Imports
         end
       end
 
-      def over_time?
-        elapsed = @elapsed.call
-        elapsed > FeedSettings.import_automation_max_runtime_seconds || elapsed > LATEST_START.to_i
-      end
-
       def stop_stock(code, detail)
         @stop ||= code
         @run.stock_stop ||= code
@@ -233,9 +228,7 @@ module Imports
 
       # The attempt row first, committed, outside any transaction: the
       # limits and the doubts count it also when the process dies during
-      # the write. Its outcome in the ensure: the push the write returned or
-      # recorded, failed where the write raised or the shop's client met an
-      # error (#88); a signal leaves it open for the next run.
+      # the write.
       def write_once(prepared, preview, item)
         attempt = begin
           ScheduledMaintenance.create!(prepared_product: prepared, import_run: @run, preview: preview, shop_domain: FeedSettings.import_automation_shop,
@@ -243,38 +236,16 @@ module Imports
         rescue ActiveRecord::RecordNotUnique
           return left
         end
-        @run.save!
-
-        push = error = nil
-        begin
-          push = @writer.stock(prepared, preview)
-        rescue SignalException
-          signalled = true
-          raise
-        rescue StandardError => e
-          error = e
-        ensure
-          attempt.finish!(push || recorded(prepared, preview), now: @now.call, failed: error.present? || @writer.client&.error.present?) unless signalled
-        end
-        decide(prepared, push, error)
+        with_outcome(attempt) { @writer.stock(prepared, preview) }
       end
 
-      # The write of this product the push recorded when it raised.
-      def recorded(prepared, preview) = prepared.shop_pushes.written.where("id > ?", preview.id).order(:id).last
-
       def decide(prepared, push, error)
+        log_write("import.automation_stock", prepared, push, error)
         status = push&.status
-        client = @writer.client
-        EventLog.public_send(
-          status == "done" ? :info : :warn, "import.automation_stock",
-          run: @run.id, prepared_product: prepared.id, status: status || "error", error: error&.class&.name,
-          steps: push&.steps.to_a.map { |step| "#{step['name']}:#{step['status']}" }
-        )
         codes = Array(push&.problems).map { |problem| problem["code"] }
-        if error || client&.error || status == "failed" || status.nil?
+        if (what = breakage(push, error))
           @run.bump(:stock_failed)
           @failed = true
-          what = error ? "broke off (#{error.class.name})" : (client&.error ? "met an error of the shop (#{client.error.class.name})" : "failed")
           stop_stock("write_failed", "The stock write of prepared product #{prepared.id} #{what}: no further stock is written in this run, and the product waits " \
                                      "for a person unless the shop still shows the number the write started from.")
         elsif status == "done"

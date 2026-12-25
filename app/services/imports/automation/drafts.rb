@@ -43,12 +43,10 @@ module Imports
     # ends the writes of the run; one that failed, or whose outcome is not
     # known, ends them for the business day.
     class Drafts
+      include OneWrite
+
       # How old a dry run of this run may be for a write.
       FRESH = 10.minutes
-      # No product is begun later in a run: a dry run with a reading of the
-      # listing and a write must end before the Scheduler ends the dyno, also
-      # with the time box at its longest.
-      LATEST_START = 45.minutes
       # What the write's plan says where a listing became too old for the
       # starting stock after the dry run: the write asks the supplier nothing.
       NO_READING = Writer::NO_READING
@@ -143,11 +141,6 @@ module Imports
         end
       end
 
-      def over_time?
-        elapsed = @elapsed.call
-        elapsed > FeedSettings.import_automation_max_runtime_seconds || elapsed > LATEST_START.to_i
-      end
-
       def stop_writes(code, detail)
         @stop ||= code
         @run.write_stop ||= code
@@ -202,49 +195,25 @@ module Imports
 
       # The attempt row first, committed, outside any transaction: the
       # guard against a second attempt holds also when the process dies
-      # during the write. Its outcome in the ensure: the push the write
-      # returned or recorded, failed where the write raised or the shop's
-      # client met an error (#88); a signal leaves it open for the next run.
+      # during the write.
       def write_once(prepared, preview)
         attempt = begin
           ScheduledDraft.create!(prepared_product: prepared, import_run: @run, preview: preview, shop_domain: FeedSettings.import_automation_shop, started_at: @now.call)
         rescue ActiveRecord::RecordNotUnique
           return
         end
-        @run.save!
-
-        push = error = nil
-        begin
-          push = write(prepared, preview)
-        rescue SignalException
-          signalled = true
-          raise
-        rescue StandardError => e
-          error = e
-        ensure
-          attempt.finish!(push || recorded(prepared, preview), now: @now.call, failed: error.present? || @writer.client&.error.present?) unless signalled
-        end
-        decide(prepared, push, error)
+        with_outcome(attempt) { write(prepared, preview) }
       end
 
       # The write: through the scheduled run's writer, the third place a
       # client that may write is built, for the creation of a draft.
       def write(prepared, preview) = @writer.draft(prepared, preview)
 
-      # The write of this product the push recorded when it raised.
-      def recorded(prepared, preview) = prepared.shop_pushes.written.where("id > ?", preview.id).order(:id).last
-
       def decide(prepared, push, error)
+        log_write("import.automation_draft", prepared, push, error)
         status = push&.status
-        EventLog.public_send(
-          status == "done" ? :info : :warn, "import.automation_draft",
-          run: @run.id, prepared_product: prepared.id, status: status || "error", error: error&.class&.name,
-          steps: push&.steps.to_a.map { |step| "#{step['name']}:#{step['status']}" }
-        )
-        client = @writer.client
-        if error || client&.error || status == "failed" || status.nil?
+        if (what = breakage(push, error))
           @run.bump(:drafts_failed)
-          what = error ? "broke off (#{error.class.name})" : (client&.error ? "met an error of the shop (#{client.error.class.name})" : "failed")
           stop_writes("write_failed", "The draft of prepared product #{prepared.id} #{what}: no further draft is created today. A person looks at it first.")
         elsif status == "done"
           @run.bump(:drafts_created)
