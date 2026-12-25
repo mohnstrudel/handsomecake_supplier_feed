@@ -43,6 +43,20 @@ RSpec.describe Images::Workspace do
     expect(image.reload.sha256).to eq(Digest::SHA256.hexdigest(bytes))
   end
 
+  # What the pictures of a product left in memory must not wait for the next products (#149).
+  it "ends with a garbage collection where it fetched a file, also when it raises, and without one where it did not" do
+    allow(GC).to receive(:start)
+
+    open_workspace { |_workspace| nil }
+    expect(GC).not_to have_received(:start)
+
+    open_workspace { |workspace| workspace.fetch(image) }
+    expect(GC).to have_received(:start).once
+
+    expect { open_workspace { |workspace| workspace.fetch(image) && raise("analysis failed") } }.to raise_error("analysis failed")
+    expect(GC).to have_received(:start).twice
+  end
+
   it "removes every file when the block ends, also when it raises" do
     paths = []
 

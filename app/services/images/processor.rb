@@ -15,8 +15,16 @@ module Images
   # * only the first frame of an animation is read;
   # * a damaged or truncated file is an error, not a half-read picture.
   #
-  # libvips reads an image in strips and scales while it reads, so a 20 MB
-  # original costs a few megabytes of memory, not its uncompressed size.
+  # What an original costs in memory depends on how it was saved. A baseline
+  # JPEG and an ordinary PNG are read in strips and scaled while they are
+  # read: a few megabytes. A progressive JPEG, an interlaced PNG, a WebP, a
+  # GIF and an AVIF are held as a whole (docs/AI.md, "Image processing").
+  # libvips gives that memory back when the picture is closed, and ruby-vips
+  # closes it when the garbage collector finds the Ruby object, which knows
+  # nothing of the memory behind it and may come many pictures later. So an
+  # original is opened in two places (#header, #thumbnail) and closed there
+  # before anything else happens: one at a time is open, and what #load
+  # returns is the small picture in memory (#149).
   class Processor
     Info = Data.define(:format, :width, :height)
 
@@ -57,6 +65,34 @@ module Images
         raise ProcessingError, "libvips is not installed or cannot be loaded: #{e.message.lines.first.to_s.strip.truncate(200)}"
       end
 
+      # The functions of libvips' C interface that open an original and
+      # close it again, called here because ruby-vips has no call that closes
+      # a picture. blocking: other threads run while a picture is read, as
+      # with the gem's operations. A library that lacks one of them is a
+      # library that cannot be used (FFI::NotFoundError is a LoadError, which
+      # no rescue of StandardError catches).
+      def native
+        @native ||= begin
+          libraries = vips.ffi_libraries.map(&:name)
+          Module.new do
+            extend FFI::Library
+            ffi_lib libraries
+            attach_function :vips_image_new_from_file, [ :string, :varargs ], :pointer, blocking: true
+            attach_function :vips_thumbnail, [ :string, :pointer, :int, :varargs ], :int, blocking: true
+            attach_function :vips_image_copy_memory, [ :pointer ], :pointer, blocking: true
+            attach_function :g_object_unref, [ :pointer ], :void
+            attach_function :vips_image_get_width, [ :pointer ], :int
+            attach_function :vips_image_get_height, [ :pointer ], :int
+            # The numbers of the options, asked for by their names.
+            attach_function :vips_access_get_type, [], :size_t
+            attach_function :vips_size_get_type, [], :size_t
+            attach_function :vips_fail_on_get_type, [], :size_t
+          end
+        end
+      rescue LoadError => e
+        raise ProcessingError, "libvips lacks a function the application calls: #{e.message.lines.first.to_s.strip.truncate(200)}"
+      end
+
       # nil when an image can be read, otherwise the reason why not. Asked
       # before work that depends on images starts.
       def problem
@@ -82,8 +118,8 @@ module Images
     def info(path)
       format = format_of(path)
       working_on(path) do |vips|
-        header = header(vips, path)
-        Info.new(format: format, width: header.width, height: header.height)
+        width, height = header(vips, path)
+        Info.new(format: format, width: width, height: height)
       end
     end
 
@@ -95,12 +131,13 @@ module Images
     end
 
     # The picture as 8-bit sRGB without transparency, upright, scaled to fit
-    # into box x box. enlarge: also scale a smaller picture up to the box.
+    # into box x box, in memory: the file is read and closed when this
+    # returns. enlarge: also scale a smaller picture up to the box.
     def load(path, box:, enlarge: false)
       format_of(path)
       working_on(path) do |vips|
         header(vips, path)
-        image = vips::Image.thumbnail(path.to_s, box, height: box, size: enlarge ? :both : :down, fail_on: :error)
+        image = thumbnail(vips, path, box, enlarge ? :both : :down)
         image = image.colourspace(:srgb) unless image.interpretation == :srgb
         image = image.flatten(background: WHITE) if image.has_alpha?
         image = image.cast(:uchar) unless image.format == :uchar
@@ -119,8 +156,6 @@ module Images
     def fingerprint(path)
       image = load(path, box: Fingerprint::BOX)
       working_on(path) do
-        # Read once: the file is read in sequence, and the picture is used twice.
-        image = image.copy_memory
         grey = pixels(image.colourspace(:b_w), Fingerprint::HASH_WIDTH, Fingerprint::HASH_HEIGHT, bands: 1)
         tone = pixels(image, Fingerprint::TONE_SIDE, Fingerprint::TONE_SIDE, bands: 3)
         Fingerprint.from(grey: grey, tone: tone)
@@ -128,6 +163,32 @@ module Images
     end
 
     private
+
+    # vips::Image.thumbnail, with the file closed again: the scaled picture
+    # is copied into memory, and the picture that reads the file is given
+    # back by hand. The gem's own call leaves both, and the operation
+    # between them, to the garbage collector.
+    #
+    # The copy has no tie to the original, and nothing here uses the
+    # original once it was given back.
+    def thumbnail(vips, path, box, size)
+      native = self.class.native
+      opened = FFI::MemoryPointer.new(:pointer)
+      failed = native.vips_thumbnail(
+        path.to_s, opened, box, :string, "height", :int, box,
+        :string, "size", :int, GObject::GValue.enum_from_nick(native.vips_size_get_type, size),
+        :string, "fail_on", :int, GObject::GValue.enum_from_nick(native.vips_fail_on_get_type, :error), :pointer, nil
+      )
+      raise vips::Error unless failed.zero?
+
+      original = opened.read_pointer
+      copy = native.vips_image_copy_memory(original)
+      raise vips::Error if copy.null?
+
+      vips::Image.new(copy)
+    ensure
+      native.g_object_unref(original) if original
+    end
 
     # The values of the picture forced to width x height, row by row.
     def pixels(image, width, height, bands:)
@@ -139,13 +200,26 @@ module Images
       small.write_to_memory.unpack("C*")
     end
 
+    # [width, height] from the file's header, with the file closed again: the
+    # loaders for WebP and GIF hold the canvas or the file from here on.
     def header(vips, path)
-      image = vips::Image.new_from_file(path.to_s, access: :sequential, fail_on: :error)
-      if image.width * image.height > MAX_PIXELS
-        raise ProcessingError, "#{File.basename(path)} has #{image.width} x #{image.height} pixels, more than the #{MAX_PIXELS} that are processed"
+      native = self.class.native
+      opened = native.vips_image_new_from_file(
+        path.to_s, :string, "access", :int, GObject::GValue.enum_from_nick(native.vips_access_get_type, :sequential),
+        :string, "fail_on", :int, GObject::GValue.enum_from_nick(native.vips_fail_on_get_type, :error), :pointer, nil
+      )
+      raise vips::Error if opened.null?
+
+      original = opened
+      width = native.vips_image_get_width(original)
+      height = native.vips_image_get_height(original)
+      if width * height > MAX_PIXELS
+        raise ProcessingError, "#{File.basename(path)} has #{width} x #{height} pixels, more than the #{MAX_PIXELS} that are processed"
       end
 
-      image
+      [ width, height ]
+    ensure
+      native.g_object_unref(original) if original
     end
 
     # The library is resolved before the rescue names its error class, so a

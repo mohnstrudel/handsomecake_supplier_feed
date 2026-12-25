@@ -7,6 +7,11 @@ module Images
   # contact sheets made from it lie next to it. The directory and everything
   # in it are gone when the block ends.
   #
+  # So is the memory of the pictures: Ruby does not see how large they are,
+  # and left to itself the garbage collector comes only after several
+  # products, by which time what they left has added up (#149). A workspace
+  # that fetched something therefore ends with a collection.
+  #
   #   Images::Workspace.open(supplier) do |workspace|
   #     entry = workspace.fetch(image)                      # original + SHA-256 + the origin's hash
   #     small = workspace.rendition(entry, max_side: 768)   # JPEG for a model
@@ -21,7 +26,12 @@ module Images
     Rendition = Data.define(:path, :width, :height, :sha256, :max_side)
 
     def self.open(supplier, **options)
-      Dir.mktmpdir("gallery-") { |dir| yield new(supplier, dir, **options) }
+      Dir.mktmpdir("gallery-") do |dir|
+        workspace = new(supplier, dir, **options)
+        yield workspace
+      ensure
+        GC.start if workspace&.downloads&.any?
+      end
     end
 
     # The ids of the images that were really fetched from the supplier.
