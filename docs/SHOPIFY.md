@@ -686,6 +686,10 @@ Not similar, on purpose: one figure of several ("Luffy & Zoro" and "Luffy &
 Shanks"), a family name alone ("Illumi Zoldyck" and "Killua Zoldyck"), or some
 of the words. No score, no model and no photo plays a part.
 
+The key of each studio's name is worked out once per comparison (#151): the
+shop's products name a few studios many times. A key follows from the name
+alone, and nothing is kept for the next comparison.
+
 Before #104 only `contains` counted, with the vendor as written and the
 prepared character alone. A match keeps what agreed (`agreed` in
 `shop_pushes.matches`), and `whole` in it says whether that rule found it too.
