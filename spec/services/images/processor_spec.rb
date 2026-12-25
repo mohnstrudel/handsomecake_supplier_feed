@@ -147,6 +147,48 @@ RSpec.describe Images::Processor do
       expect(held { 3.times { processor.fingerprint(interlaced) } }).to be < original / 2
     end
 
+    # The loader for WebP holds the canvas from the moment the header is
+    # read, the one for GIF the open file. #info runs for every file of a
+    # gallery before anything else does.
+    describe "of a WebP or a GIF" do
+      def saved(suffix, save)
+        vips = described_class.vips
+        skip "this libvips writes no #{suffix}" unless vips.respond_to?(:get_suffixes) && vips.get_suffixes.include?(suffix)
+
+        File.join(dir, "whole#{suffix}").tap { |path| vips::Image.new_from_file(png(side, side, bottom: [ 20, 40, 160 ])).public_send(save, path) }
+      end
+
+      def open_files
+        before = described_class.vips.tracked_files
+        yield
+        described_class.vips.tracked_files - before
+      end
+
+      it "is given back by #info and #load for a WebP, also one that is refused for its size" do
+        webp = saved(".webp", :webpsave)
+
+        expect(held { described_class.vips::Image.new_from_file(webp) }).to be > original
+
+        expect(held { 3.times { processor.info(webp) } }).to be < original / 10
+        expect(held { 3.times { processor.load(webp, box: 100) } }).to be < original / 10
+        stub_const("#{described_class}::MAX_PIXELS", 5_000)
+        expect(held { 3.times { expect { processor.info(webp) }.to raise_error(Images::ProcessingError, /more than the 5000/) } }).to be < original / 10
+      end
+
+      it "is given back by #info and #load for a GIF, and its file is closed" do
+        gif = saved(".gif", :gifsave)
+        files = nil
+
+        held { files = open_files { described_class.vips::Image.new_from_file(gif) } }
+        expect(files).to eq(1)
+
+        expect(held { files = open_files { 3.times { processor.info(gif) } } }).to be < original / 10
+        expect(files).to eq(0)
+        expect(held { files = open_files { 3.times { processor.load(gif, box: 100) } } }).to be < original / 10
+        expect(files).to eq(0)
+      end
+    end
+
     it "is given back for a file that turns out to be damaged as well" do
       cut = file_with(File.binread(interlaced).then { |bytes| bytes[0, bytes.bytesize * 6 / 10] })
 
@@ -297,6 +339,32 @@ RSpec.describe Images::Processor do
       allow(described_class).to receive(:vips).and_raise(Images::ProcessingError, "libvips is not installed or cannot be loaded: Could not open library 'vips.42'")
 
       expect(described_class.problem).to start_with("libvips is not installed or cannot be loaded")
+    end
+  end
+
+  # FFI::NotFoundError is a LoadError: no rescue of StandardError catches it,
+  # and it would end the process.
+  describe "a libvips that lacks a function the application calls" do
+    before do
+      described_class.vips
+      without = Module.new
+      without.const_set(:Error, Vips::Error)
+      # The C library has none of them.
+      without.define_singleton_method(:ffi_libraries) { [ Struct.new(:name).new(FFI::Library::LIBC) ] }
+      allow(described_class).to receive(:vips).and_return(without)
+      @native = described_class.instance_variable_get(:@native)
+      described_class.instance_variable_set(:@native, nil)
+    end
+
+    after { described_class.instance_variable_set(:@native, @native) }
+
+    it "is a problem the application states, and an error of the picture everywhere else" do
+      path = png(8, 8)
+
+      expect(described_class.problem).to match(/\Alibvips lacks a function the application calls: .*vips_image_new_from_file/)
+      %i[info fingerprint].each { |work| expect { processor.public_send(work, path) }.to raise_error(Images::ProcessingError, /lacks a function/) }
+      expect { processor.load(path, box: 4) }.to raise_error(Images::ProcessingError, /lacks a function/)
+      expect { processor.resize(path, output: File.join(dir, "out.jpg"), max_side: 4) }.to raise_error(Images::ProcessingError, /lacks a function/)
     end
   end
 
