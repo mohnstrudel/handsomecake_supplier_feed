@@ -38,6 +38,7 @@ RSpec.describe Imports::Successors::Titles do
     it "name the studio and the character in any order, with or without the studio's generic words and spaces" do
       expect(carries?("Singularity Studio Messmer", "Messmer Singularity")).to be(true)
       expect(carries?("Ling Yue Studio Hu Tao", "LingYue HuTao", studio: "LingYue", character: "Hu Tao")).to be(true)
+      expect(carries?("LingYueStudio Hu Tao", "Ling Yue Studio Hu Tao", studio: "Ling Yue Studio", character: "Hu Tao")).to be(true)
       expect(carries?("LingYue Studio HuTao", "Ling-Yue Toys Hu Tao", studio: "Ling Yue Studio", character: "HuTao")).to be(true)
       expect(carries?("Rocket Toys Uzumaki Naruto", "Naruto Uzumaki Rocket", studio: "Rocket Toys", character: "Uzumaki Naruto")).to be(true)
     end

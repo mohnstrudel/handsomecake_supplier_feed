@@ -262,7 +262,8 @@ module OlderProducts
         subject = subjects.fetch(product.id)
         rests = rests(subject.keys)
         near = @catalogue.cards(subject.keys).select { |card| Fit.near?(card.reading, subject, rests[card]) }
-        fit = near.select { |card| Fit.fits?(card.reading, subject, rests[card], repeats: repeats?(subject)) }
+        repeats = near.any? && repeats?(subject)
+        fit = near.select { |card| Fit.fits?(card.reading, subject, rests[card], repeats: repeats) }
         fit = fit.sort_by { |card| [ card.title.to_s, card.external_id ] }
         [ fit + (near - fit).sort_by { |card| [ card.title.to_s, card.external_id ] }, fit ]
       end
@@ -273,7 +274,7 @@ module OlderProducts
       @doubts ||= {}
       @doubts[product.id] ||= begin
         subject = subjects.fetch(product.id)
-        known = subject.franchise && franchises.key?(Imports::Names.title_key(subject.franchise))
+        known = subject.franchise && franchises.key?(subject.franchise_key)
         cards = @catalogue.cards(subject.keys) + @catalogue.spelled(Fit.spellings(subject.spelled) | subject.tokens | [ subject.letters ])
         near = near(product).to_set(&:external_id)
         rests = rests(subject.keys)
@@ -306,17 +307,14 @@ module OlderProducts
     def repeats?(subject)
       return false unless subject.saga
 
-      figures = figures_of(subject.franchise)
+      figures = figures_of(subject.franchise_key)
       Shopify::Likeness.words(subject.franchise).none? { |word| figures.include?(word) }
     end
 
-    # The words of the figures' names of a franchise.
-    def figures_of(franchise)
-      @named ||= subjects.values.uniq.select(&:franchise).group_by { |subject| Imports::Names.title_key(subject.franchise) }
-      (@figures ||= {})[Imports::Names.title_key(franchise)] ||= begin
-        key = Imports::Names.title_key(franchise)
-        (@named.fetch(key, []).flat_map(&:words) + franchises.fetch(key, [])).to_set
-      end
+    # The words of the figures' names of a franchise, by its key.
+    def figures_of(key)
+      @named ||= subjects.values.group_by(&:franchise_key)
+      (@figures ||= {})[key] ||= (@named.fetch(key, []).flat_map(&:words) + franchises.fetch(key, [])).to_set
     end
 
     # { a card's ID => the compared products whose latest word names it }

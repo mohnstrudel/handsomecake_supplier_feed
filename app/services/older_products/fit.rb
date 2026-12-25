@@ -79,13 +79,16 @@ module OlderProducts
     # words: the name's; spelled: all of them, single letters and digits
     # included. parts: what the title says beside the franchise, the name,
     # the scale, the material and the studio (a theme, an edition). tokens:
-    # the words a near card may share. franchise: what stands before the
-    # name, nil without it; before: its words; saga: its letters, nil where
-    # it shares a word with the name. studios: the words of the vendor and of
-    # the studio the title names, without the generic ones. folded: the
-    # name's words, the longer ones apart from the short, and its letters,
-    # with their long vowels short (#fold).
-    Subject = Data.define(:vendor, :named_studio, :key, :keys, :studios, :name, :words, :spelled, :letters, :parts, :tokens, :folded, :franchise, :before, :saga, :scales, :problem)
+    # the words a near card may share; short: those of two letters. out: what
+    # is taken out of a card's words before the rest is looked at
+    # (Imports::Successors::Titles.names). franchise: what stands before the
+    # name, nil without it; franchise_key: Imports::Names.title_key of it;
+    # before: its words; saga: its letters, nil where it shares a word with
+    # the name. studios: the words of the vendor and of the studio the title
+    # names, without the generic ones. folded: the name's words, the longer
+    # ones apart from the short, and its letters, with their long vowels
+    # short (#fold).
+    Subject = Data.define(:vendor, :named_studio, :key, :keys, :studios, :name, :words, :spelled, :letters, :parts, :tokens, :short, :folded, :out, :franchise, :franchise_key, :before, :saga, :scales, :problem)
 
     # What a card's title says: its words without the listing's state and
     # the scales, the scales, what its first words spell, the words before
@@ -98,10 +101,11 @@ module OlderProducts
     Reading = Data.define(:words, :scales, :prefixes, :studio, :openings, :letters, :spellings, :foreign, :unreadable, :joins)
 
     # A card's words beyond its studio (#beyond): the words, the same as one
-    # run of letters, those long enough to be looked for inside a name, the
-    # words with the studio words and the glue words still among them, and
-    # the words and the run of letters with their long vowels short (#fold).
-    Rest = Data.define(:words, :joined, :long, :all, :folded, :folded_run)
+    # run of letters, those long enough to be looked for inside a name, those
+    # of two letters, the words with the studio words and the glue words still
+    # among them, and the words and the run of letters with their long vowels
+    # short (#fold).
+    Rest = Data.define(:words, :joined, :long, :short, :all, :folded, :folded_run)
     # A name with its long vowels short: its words, those to be looked for inside others, its letters, and whether that changed any.
     Folded = Data.define(:words, :long, :letters, :changed)
 
@@ -135,13 +139,15 @@ module OlderProducts
         end
       words = Shopify::Likeness.name_words(name)
       parts = read_parts(title, named)
+      tokens = (words + parts.reject { |word| word.size < 2 } + numbers(name)).uniq
       before = franchise(title, name)
       Subject.new(
         vendor: vendor.to_s, named_studio: named, key: (key unless problem), keys: keys([ vendor, named ]),
         studios: [ vendor, named ].map { |studio| Shopify::Likeness.words(studio) - Imports::Names::STUDIO_WORDS }.uniq,
         name: name, words: words, spelled: Shopify::Likeness.words(name), letters: Imports::Names.compact(name), parts: parts,
-        tokens: (words + parts.reject { |word| word.size < 2 } + numbers(name)).uniq, folded: folded(words, Imports::Names.compact(name)),
-        franchise: before, before: Shopify::Likeness.name_words(before), saga: saga(before, name), scales: Imports::Successors::Titles.words(title).grep(SCALE), problem: problem
+        tokens: tokens, short: short(tokens), folded: folded(words, Imports::Names.compact(name)), out: Imports::Successors::Titles.names(vendor, name),
+        franchise: before, franchise_key: (Imports::Names.title_key(before) if before), before: Shopify::Likeness.name_words(before), saga: saga(before, name),
+        scales: Imports::Successors::Titles.words(title).grep(SCALE), problem: problem
       )
     end
 
@@ -192,7 +198,7 @@ module OlderProducts
       )
     end
 
-    def of?(reading, key) = key.present? && reading.prefixes.include?(key)
+    def of?(reading, key) = reading.prefixes.include?(key)
 
     # The card's words beyond the studio it begins with, the words of a
     # studio's name and the glue words.
@@ -200,8 +206,10 @@ module OlderProducts
       studio = keys.select { |key| of?(reading, key) }.flat_map { |key| Imports::Successors::Titles.runs(reading.words, key) }
       all = (reading.words.each_index.to_a - studio).map { |index| reading.words[index] }
       words = all - GENERIC
-      Rest.new(words: words, joined: words.join, long: words.select { |word| word.size >= LETTERS }, all: all, folded: words.map { |word| fold(word) }, folded_run: fold(words.join))
+      Rest.new(words: words, joined: words.join, long: words.select { |word| word.size >= LETTERS }, short: short(words), all: all, folded: words.map { |word| fold(word) }, folded_run: fold(words.join))
     end
+
+    def short(words) = words.select { |word| word.size == LETTERS - 1 }
 
     # rest: #beyond of the card for the subject's keys, where the caller has it.
     def near?(reading, subject, rest = beyond(reading, subject.keys))
@@ -215,9 +223,8 @@ module OlderProducts
     # name of two letters at the beginning or the end of a word ("Ai" and
     # "HoshinoAi"; "Io" is not in "Violet").
     def spelled_apart?(rest, subject)
-      short = ->(words) { words.select { |word| word.size == LETTERS - 1 } }
-      short.(subject.tokens).any? { |word| Imports::Successors::Titles.runs(rest.words, word).any? } ||
-        short.(rest.words).any? { |word| Imports::Successors::Titles.runs(subject.spelled, word).any? } ||
+      subject.short.any? { |word| Imports::Successors::Titles.runs(rest.words, word).any? } ||
+        rest.short.any? { |word| Imports::Successors::Titles.runs(subject.spelled, word).any? } ||
         subject.letters.size == LETTERS - 1 && rest.words.any? { |word| word.start_with?(subject.letters) || word.end_with?(subject.letters) }
     end
 
@@ -225,12 +232,12 @@ module OlderProducts
     # repeats: whether the franchise of the shop's title may stand on the card.
     def fits?(reading, subject, rest = beyond(reading, subject.keys), repeats: false)
       subject.parts.empty? && of?(reading, subject.key) && near?(reading, subject, rest) &&
-        Imports::Successors::Titles.named?(reading.words, subject.name) &&
+        Imports::Successors::Titles.spelled?(reading.words, subject.spelled, subject.letters) &&
         (nothing_left?(reading.words, subject) || (repeats && !reading.joins && nothing_left?(without_saga(reading, subject), subject))) &&
         (subject.scales.empty? || reading.scales.empty? || subject.scales.sort == reading.scales.sort)
     end
 
-    def nothing_left?(words, subject) = Imports::Successors::Titles.left(words, subject.vendor, subject.name).empty?
+    def nothing_left?(words, subject) = Imports::Successors::Titles.left_without(words, subject.out).empty?
 
     # The card's words without the franchise the shop's title names, the
     # first time it stands there whole; a part of it stays a word.
