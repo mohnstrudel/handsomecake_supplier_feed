@@ -69,13 +69,5 @@ module Admin
         yield StoremateUpload.find(params[:id])
       end
     end
-
-    # A page of a list the database does not page: it is worked out as a whole.
-    def page_of(entries, per_page: 50)
-      pages = [ (entries.size / per_page.to_f).ceil, 1 ].max
-      page = text_param(:page).to_i.clamp(1, pages)
-      @pagination = { page: page, pages: pages, total: entries.size, per_page: per_page }
-      entries.drop((page - 1) * per_page).first(per_page)
-    end
   end
 end

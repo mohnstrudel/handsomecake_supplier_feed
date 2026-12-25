@@ -24,11 +24,7 @@ module Admin
 
     def show
       @take_overs = OlderProducts::TakeOvers.new
-      rows = @take_overs.rows
-      pages = [ (rows.size / PER_PAGE.to_f).ceil, 1 ].max
-      number = text_param(:page).to_i.clamp(1, pages)
-      @rows = rows.slice((number - 1) * PER_PAGE, PER_PAGE).to_a
-      @pagination = { page: number, pages: pages, total: rows.size, per_page: PER_PAGE }
+      @rows = page_of(@take_overs.rows, per_page: PER_PAGE)
       @without_stock = InventoryList.new({}).selling_without_stock(@rows.flat_map { |row| row.lines.map { |line| line.variant.shopify_variant_id } })
       @reading = reading?
       @listings = Stock::SupplierCheck.managed_listings.size

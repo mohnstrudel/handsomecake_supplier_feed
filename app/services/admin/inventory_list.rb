@@ -120,11 +120,10 @@ module Admin
 
     # The products of one page, and what the page links say.
     def page(number)
-      pages = [ (size / PER_PAGE.to_f).ceil, 1 ].max
-      number = number.to_i.clamp(1, pages)
-      @pagination = { page: number, pages: pages, total: size, per_page: PER_PAGE }
+      page = Page.of(number, total: size, per_page: PER_PAGE)
+      @pagination = page.to_h
       ids = tabbed(filtered, @tab).group(:shopify_product_id).order(Arel.sql("#{SORTS.fetch(@sort)}, shopify_product_id ASC"))
-                                  .limit(PER_PAGE).offset((number - 1) * PER_PAGE).pluck(:shopify_product_id)
+                                  .limit(PER_PAGE).offset(page.offset).pluck(:shopify_product_id)
       groups(ids)
     end
 

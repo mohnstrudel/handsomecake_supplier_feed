@@ -19,11 +19,7 @@ module Admin
       @list = InventoryList.new({})
       @take_ins = take_ins(@list)
       @stage = OlderProducts::TakeIns::STAGES.find { |stage| stage == text_param(:stage) } || first_stage
-      rows = @take_ins.at(@stage)
-      pages = [ (rows.size / PER_PAGE.to_f).ceil, 1 ].max
-      number = text_param(:page).to_i.clamp(1, pages)
-      @rows = rows.slice((number - 1) * PER_PAGE, PER_PAGE).to_a
-      @pagination = { page: number, pages: pages, total: rows.size, per_page: PER_PAGE }
+      @rows = page_of(@take_ins.at(@stage), per_page: PER_PAGE)
       @held = Shopify::ListingReading.held_back(@list.comparison.catalogue.supplier)&.code if waiting?
       @taken_in = PreparedProduct.where(hold: "stock_only").where.associated(:shop_product)
       @kept = @taken_in.where(id: ShopVariant.managed.joins(:shop_product).select("shop_products.prepared_product_id")).count

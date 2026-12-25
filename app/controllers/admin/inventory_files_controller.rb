@@ -38,7 +38,7 @@ module Admin
       @all = text_param(:show) == "all"
       words = @q.to_s.downcase
       found = (@all ? @plan.unplaced : @plan.unplaced_open).select { |entry| words.empty? || [ entry.title, entry.sku ].any? { |text| text.to_s.downcase.include?(words) } }
-      @entries = page_of(found, InventoryConfirmation::PAGE)
+      @entries = page_of(found, per_page: InventoryConfirmation::PAGE)
     end
 
     def create
@@ -102,14 +102,6 @@ module Admin
       else admin_shop_inventory_files_path
       end
       redirect_to back, alert: helpers.inventory_file_refusal(error.codes, missing: error.missing)
-    end
-
-    # A page of a list that is worked out and not a query, as #paginate gives it.
-    def page_of(list, per_page)
-      pages = [ (list.size / per_page.to_f).ceil, 1 ].max
-      page = text_param(:page).to_i.clamp(1, pages)
-      @pagination = { page: page, pages: pages, total: list.size, per_page: per_page }
-      list.slice((page - 1) * per_page, per_page)
     end
 
     # Those with an open order first: they show most about how Shopify counts.

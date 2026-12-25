@@ -15,12 +15,16 @@ module Admin
     helper_method :text_param
 
     def paginate(scope, per_page: 30)
-      page = [ text_param(:page).to_i, 1 ].max
-      total = scope.except(:select, :order).count
-      pages = [ (total / per_page.to_f).ceil, 1 ].max
-      page = [ page, pages ].min
-      @pagination = { page: page, pages: pages, total: total, per_page: per_page }
-      scope.limit(per_page).offset((page - 1) * per_page)
+      page = Page.of(text_param(:page), total: scope.except(:select, :order).count, per_page: per_page)
+      @pagination = page.to_h
+      scope.limit(per_page).offset(page.offset)
+    end
+
+    # The same for a list that is worked out as a whole and not a query.
+    def page_of(list, per_page: 50)
+      page = Page.of(text_param(:page), total: list.size, per_page: per_page)
+      @pagination = page.to_h
+      page.cut(list)
     end
   end
 end
