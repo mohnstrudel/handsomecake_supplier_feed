@@ -303,7 +303,7 @@ module Imports
       def successor_open?(prepared, known)
         return known.successors.include?(prepared.id) if known
 
-        SuccessorCandidate.open.where(prepared_product_id: prepared.id).or(SuccessorCandidate.open.where(successor_id: prepared.id)).exists?
+        SuccessorCandidate.open.of(prepared).exists?
       end
 
       # A value a person set has the origin "manual" and passes; one code

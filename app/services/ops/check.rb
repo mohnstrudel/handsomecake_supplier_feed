@@ -335,7 +335,7 @@ module Ops
       if last
         outcome = last.open? ? "under way" : last.status
         text = "prepared product #{last.prepared_product_id}, #{outcome}, begun #{at(last.started_at)}"
-        ScheduledDraft::DOUBTFUL.include?(last.status) ? missing("Last draft", text, need: :health) : ok("Last draft", text)
+        last.doubtful? ? missing("Last draft", text, need: :health) : ok("Last draft", text)
       else
         optional("Last draft", "none attempted yet")
       end

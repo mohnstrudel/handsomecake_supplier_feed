@@ -175,7 +175,7 @@ module Imports
       def draft_in_doubt?(prepared)
         attempt = prepared.scheduled_draft
         return true if attempt&.open?
-        return false unless attempt && ScheduledDraft::DOUBTFUL.include?(attempt.status)
+        return false unless attempt&.doubtful?
 
         !prepared.shop_pushes.written.where(status: "done").where.not(started_by: BY).where("created_at > ?", attempt.started_at).exists?
       end
@@ -185,9 +185,7 @@ module Imports
         latest.present? && !Automation.scheduled?(latest) && latest.failed?
       end
 
-      def successor_open?(prepared)
-        SuccessorCandidate.open.where(prepared_product_id: prepared.id).or(SuccessorCandidate.open.where(successor_id: prepared.id)).exists?
-      end
+      def successor_open?(prepared) = SuccessorCandidate.open.of(prepared).exists?
 
       # A required step that is due again, as a push asks after a reading:
       # the optional steps are not waited for.

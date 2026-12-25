@@ -110,6 +110,16 @@ RSpec.describe Imports::Automation::ActivationCheck do
     end
   end
 
+  it "waits for an open successor proposal, whichever side of it the draft is, and for no other" do
+    prepared = draft
+    created_by_run(prepared)
+    settled = SuccessorCandidate.create!(prepared_product: prepared, successor: create(:prepared_product), status: "refused", decided_by: "owner@example.com", decided_at: now)
+    expect(refusal(prepared)).to be_nil
+
+    settled.update!(status: "open", decided_by: nil, decided_at: nil)
+    expect(refusal(prepared)).to eq("successor_open")
+  end
+
   it "never activates a draft in the run that created it, whatever its age" do
     prepared = draft
     creating = run(at: now - 2.minutes)
