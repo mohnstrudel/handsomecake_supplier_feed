@@ -15,8 +15,20 @@
 class IndexThePushesOfAProductInTheirOrder < ActiveRecord::Migration[8.1]
   disable_ddl_transaction!
 
-  def change
-    add_index :shop_pushes, %i[prepared_product_id id], algorithm: :concurrently
-    remove_index :shop_pushes, column: :prepared_product_id, name: "index_shop_pushes_on_prepared_product_id", algorithm: :concurrently, if_exists: true
+  NEW = "index_shop_pushes_on_prepared_product_id_and_id"
+  OLD = "index_shop_pushes_on_prepared_product_id"
+
+  # A concurrent build that broke off leaves an index that is not valid and
+  # answers nothing. Taken away first, so that the release can be repeated.
+  def up
+    remove_index :shop_pushes, name: NEW, algorithm: :concurrently, if_exists: true
+    add_index :shop_pushes, %i[prepared_product_id id], name: NEW, algorithm: :concurrently
+    remove_index :shop_pushes, name: OLD, algorithm: :concurrently, if_exists: true
+  end
+
+  def down
+    remove_index :shop_pushes, name: OLD, algorithm: :concurrently, if_exists: true
+    add_index :shop_pushes, :prepared_product_id, name: OLD, algorithm: :concurrently
+    remove_index :shop_pushes, name: NEW, algorithm: :concurrently, if_exists: true
   end
 end
