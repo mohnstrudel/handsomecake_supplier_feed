@@ -52,6 +52,16 @@ RSpec.describe Franchises::Directory do
     end
   end
 
+  it "keeps the names without the spaces around and between them, registered or renamed, and no empty official name" do
+    franchise = directory.register(name: "  Made-up   Saga ", official_name: " The Long  Title of a Made-up Saga ", origin: "manual")
+    expect(franchise).to have_attributes(name: "Made-up Saga", official_name: "The Long Title of a Made-up Saga")
+
+    directory.rename(franchise, name: " Other   Saga", official_name: "  ")
+    expect(franchise.reload).to have_attributes(name: "Other Saga", official_name: nil)
+    directory.rename(franchise, name: "Other Saga", official_name: "other  saga")
+    expect(franchise.reload.official_name).to be_nil
+  end
+
   describe "#add_alias" do
     it "adds a spelling once" do
       franchise = create(:franchise, name: "Jujutsu Kaisen")

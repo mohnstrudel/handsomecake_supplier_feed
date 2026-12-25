@@ -31,10 +31,7 @@ module Franchises
     # name: what stands in a title. official_name: the full title, if it is
     # a different one. Both become aliases.
     def register(name:, origin:, official_name: nil, status: "proposed", confidence: nil, evidence: {})
-      name = name.to_s.squish
-      official_name = official_name.to_s.squish.presence
-      official_name = nil if official_name && Imports::Names.title_key(official_name) == Imports::Names.title_key(name)
-
+      name, official_name = spelled(name, official_name)
       Franchise.transaction(requires_new: true) do
         franchise = find(name) || (official_name && find(official_name))
         franchise ||= Franchise.create!(name: name, official_name: official_name, origin: origin, status: status, confidence: confidence, evidence: evidence)
@@ -169,10 +166,7 @@ module Franchises
     # A person names the franchise. The old names stay as spellings, so that
     # it is still found under them.
     def rename(franchise, name:, official_name: nil)
-      name = name.to_s.squish
-      official_name = official_name.to_s.squish.presence
-      official_name = nil if official_name && Imports::Names.title_key(official_name) == Imports::Names.title_key(name)
-
+      name, official_name = spelled(name, official_name)
       Franchise.transaction do
         franchise.update!(name: name, official_name: official_name)
         [ name, official_name ].compact.each do |spelling|
@@ -221,6 +215,15 @@ module Franchises
     end
 
     private
+
+    # The two names as they are kept: an official name that says the same as
+    # the name is none.
+    def spelled(name, official_name)
+      name = name.to_s.squish
+      official_name = official_name.to_s.squish.presence
+      official_name = nil if official_name && Imports::Names.title_key(official_name) == Imports::Names.title_key(name)
+      [ name, official_name ]
+    end
 
     def invalid!(franchise)
       franchise.errors.clear
