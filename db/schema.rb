@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_25_201000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_202000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -916,7 +916,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_201000) do
     t.index ["content_changed_at", "id"], name: "index_products_on_content_changed_at_and_id", order: :desc, where: "(content_changed_at IS NOT NULL)"
     t.index ["first_seen_at", "id"], name: "index_products_on_first_seen_at_and_id", order: :desc
     t.index ["needs_review"], name: "index_products_on_needs_review", where: "needs_review"
-    t.index ["original_title"], name: "index_products_on_title_trgm", opclass: :gin_trgm_ops, using: :gin
     t.index ["published_at", "id"], name: "index_products_on_published_at_and_id", order: :desc, where: "(published_at IS NOT NULL)"
     t.index ["refetch_requested_at"], name: "index_products_on_refetch_requested_at", where: "(refetch_requested_at IS NOT NULL)"
     t.index ["supplier_id", "external_id"], name: "index_products_on_supplier_and_external_id", unique: true, where: "(external_id IS NOT NULL)"
