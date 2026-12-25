@@ -110,6 +110,31 @@ RSpec.describe Images::ContactSheet do
       expect { sheet.build(Array.new(10) { |index| tile(index + 1) }, output: output) }.to raise_error(ArgumentError, /not 10/)
     end
 
+    # Nine originals open at once is what a run was killed for (#149).
+    # libvips holds an interlaced PNG as a whole while it is open, and
+    # counts that memory; the garbage collector stands still, so that an
+    # original the code leaves open stays open.
+    it "has closed every original when it is done: only the small tiles are left" do
+      vips = Images::Processor.vips
+      side = 1_500
+      plain = ImageFixtures.write_png(File.join(dir, "plain.png"), side, side, top: COLOURS[0], bottom: COLOURS[1])
+      path = File.join(dir, "interlaced.png")
+      vips::Image.new_from_file(plain).pngsave(path, interlace: true)
+      originals = Array.new(9) { |index| tile(index + 1, path: path) }
+
+      GC.start
+      GC.disable
+      before = vips.tracked_mem
+      sheet.build(originals, output: output)
+      held = vips.tracked_mem - before
+
+      one_tile = 512 * 512 * 3
+      expect(held).to be < 9 * 4 * one_tile
+      expect(9 * side * side * 3).to be > 2 * 9 * 4 * one_tile
+    ensure
+      GC.enable
+    end
+
     it "reports an image it cannot read" do
       broken = File.join(dir, "broken")
       File.binwrite(broken, "\xFF\xD8\xFF\xE0".b + ("garbage " * 50))
