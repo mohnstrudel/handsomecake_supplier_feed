@@ -111,8 +111,6 @@ module InventoryFiles
     # The file of the units sold and not linked yet has its header alone: it
     # names no time and says that nothing is open, as an old or empty one would.
     def sales_unsure? = upload.present? && upload.sales_given && upload.sales_exported_at.nil?
-    # Rows of the export that could not be read: they may be any product's units.
-    def unreadable_rows = upload&.unreadable_count.to_i
     def unreadable = @unreadable ||= reading ? @list.comparison.unreadable : []
 
     def shown(kind)

@@ -44,10 +44,6 @@ class SuccessorCandidate < ApplicationRecord
 
   STATUSES.each { |name| define_method(:"#{name}?") { status == name } }
 
-  # The side of the pair that is not this prepared product.
-  def other_side(prepared) = prepared.id == prepared_product_id ? successor : prepared_product
-  def side?(prepared) = [ prepared_product_id, successor_id ].include?(prepared&.id)
-
   # Whether the open proposal keeps the stock of the product of the shop as
   # it is (Stock::Supply): for a pre-order that closed, always (#51 part 1;
   # a row without "known_as" is one); for a listing that was no pre-order,

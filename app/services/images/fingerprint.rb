@@ -23,7 +23,6 @@ module Images
     HASH_WIDTH = 9
     HASH_HEIGHT = 8
     TONE_SIDE = 4
-    BITS = (HASH_WIDTH - 1) * HASH_HEIGHT
     TONES = TONE_SIDE * TONE_SIDE * 3
     # The thresholds are the code's, not settings (owner, 2026-12-13).
     # A fingerprint with fewer or more bits set says too little to be alike

@@ -83,7 +83,6 @@ module Ai
     def path = file.path
     def width = file.width
     def height = file.height
-    def loaded? = !@file.nil?
 
     private
 

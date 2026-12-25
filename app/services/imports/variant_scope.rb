@@ -35,7 +35,6 @@ module Imports
       "extra_parts" => %w[no yes]
     }.freeze
     FACTS = RANKS.keys.freeze
-    UNCLEAR = "unclear".freeze
     # How a version is known; "remaining" only for the other of two, and
     # only where that one is known by a label, its words or the
     # description (ANCHORS), not merely stated.
