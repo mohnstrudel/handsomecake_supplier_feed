@@ -40,8 +40,8 @@ module Imports
     # (import_runs.activation_errors, ActivationCheck: activation_error),
     # and the run goes on with the next.
     class Activations
-      # No draft is begun later in a run, as for the drafts.
-      LATEST_START = Drafts::LATEST_START
+      include OneWrite
+
       # What a run notes, once, where a limit holds.
       LIMITS = {
         "activate_day_limit" => -> { "The scheduled run set out to activate as many drafts as a business day allows (IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY, " \
@@ -144,11 +144,6 @@ module Imports
         ScheduledActivation.doubtful.on_day(day, by: :finished_at).exists? || ScheduledDraft.doubtful.on_day(day, by: :finished_at).exists? || ScheduledDraft.open.exists?
       end
 
-      def over_time?
-        elapsed = @elapsed.call
-        elapsed > FeedSettings.import_automation_max_runtime_seconds || elapsed > LATEST_START.to_i
-      end
-
       def stop_activations(code, detail)
         @stop ||= code
         @run.activate_stop ||= code
@@ -223,46 +218,22 @@ module Imports
 
       # The attempt row first, committed, outside any transaction: the guard
       # against a second attempt holds also when the process dies during the
-      # write. Its outcome in the ensure: the push the write returned or
-      # recorded, failed where the write raised or the shop's client met an
-      # error (#88); a signal leaves it open for the next run.
+      # write.
       def write_once(prepared, preview)
         attempt = begin
           ScheduledActivation.create!(prepared_product: prepared, import_run: @run, preview: preview, shop_domain: FeedSettings.import_automation_shop, started_at: @now.call)
         rescue ActiveRecord::RecordNotUnique
           return left(prepared)
         end
-        @run.save!
-
-        push = error = nil
-        begin
-          push = @writer.activation(prepared, preview)
-        rescue SignalException
-          signalled = true
-          raise
-        rescue StandardError => e
-          error = e
-        ensure
-          attempt.finish!(push || recorded(prepared, preview), now: @now.call, failed: error.present? || @writer.client&.error.present?) unless signalled
-        end
-        decide(prepared, push, error)
+        with_outcome(attempt) { @writer.activation(prepared, preview) }
       end
 
-      # The write of this product the push recorded when it raised.
-      def recorded(prepared, preview) = prepared.shop_pushes.written.where("id > ?", preview.id).order(:id).last
-
       def decide(prepared, push, error)
+        log_write("import.automation_activation", prepared, push, error)
         status = push&.status
-        EventLog.public_send(
-          status == "done" ? :info : :warn, "import.automation_activation",
-          run: @run.id, prepared_product: prepared.id, status: status || "error", error: error&.class&.name,
-          steps: push&.steps.to_a.map { |step| "#{step['name']}:#{step['status']}" }
-        )
-        client = @writer.client
-        if error || client&.error || status == "failed" || status.nil?
+        if (what = breakage(push, error))
           @run.bump(:activations_failed)
           @failed = true
-          what = error ? "broke off (#{error.class.name})" : (client&.error ? "met an error of the shop (#{client.error.class.name})" : "failed")
           stop_activations("write_failed", "The activation of prepared product #{prepared.id} #{what}: no further draft is activated today. A person looks in the shop.")
         elsif status == "done"
           @run.bump(:activations_done)

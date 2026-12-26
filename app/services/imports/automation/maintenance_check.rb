@@ -294,7 +294,7 @@ module Imports
 
       # A run of this business day noted an error of the product's stock work.
       def errored?(prepared)
-        ImportRun.where(started_at: ScheduledDraft.business_day(FeedSettings.business_day(now))).where("? = ANY(stock_errors)", prepared.id).exists?
+        ImportRun.where(started_at: ScheduledAttempt.business_day(FeedSettings.business_day(now))).where("? = ANY(stock_errors)", prepared.id).exists?
       end
 
       def person_after?(prepared, attempt)

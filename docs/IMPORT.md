@@ -3294,7 +3294,7 @@ between leaves the stock undecided and the write blocked.
 `IMPORT_AUTOMATION_DRAFTS_PER_DAY` (10) a business day
 (`BUSINESS_TIME_ZONE`), counted by attempts, not by successes (decision A).
 The first live run uses 1 and 1. No product is begun after the run's time
-box or later than 45 minutes into the run (`Drafts::LATEST_START`); a write
+box or later than 45 minutes into the run (`OneWrite::LATEST_START`); a write
 that has begun is finished. What qualified and was not reached waits for
 the next run (`drafts_waiting`).
 
