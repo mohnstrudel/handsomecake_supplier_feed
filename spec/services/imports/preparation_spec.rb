@@ -360,6 +360,19 @@ RSpec.describe "Preparing a product for the shop" do
         expect(prepared.variants.sole.price_eur).to be > BigDecimal("440")
       end
 
+      it "reads several addons in the order they were attached, not in that of an index" do
+        prepared = priced("180.00")
+        first, second = %w[one two].map { |id| listing(original_title: "Messmer DLC #{id}", external_id: "dlc-#{id}", variants: [ { full_price: BigDecimal("40.00") } ]).variants.sole }
+        [ second, first ].each { |addon| prepared.variants.sole.sources.create!(product_variant: addon, role: "addon") }
+
+        [ :id, { id: :desc } ].each do |order|
+          product = PreparedProduct.find(prepared.id)
+          product.variants.each { |variant| variant.association(:sources).target = variant.sources.reorder(order).to_a }
+          step = Imports::Steps::ReadVariants.new(Imports::Context.new(prepared: product, product: product.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil))
+          expect(step.input["addons"].map(&:second)).to eq([ second.id, first.id ])
+        end
+      end
+
       it "need a person when the addon's price is not known" do
         prepared = priced("180.00")
         addon = listing(original_title: "Messmer DLC Head", external_id: "dlc", variants: [ { full_price: nil } ]).variants.sole

@@ -117,7 +117,8 @@ module Imports
       end
 
       def addons(variant)
-        variant.new_record? ? [] : variant.sources.select { |source| source.role == "addon" }.map(&:product_variant)
+        # In the order they were attached: part of the input, whatever index the rows are read by.
+        variant.new_record? ? [] : variant.sources.select { |source| source.role == "addon" }.sort_by { |source| source.id.to_i }.map(&:product_variant)
       end
 
       def report(listed, problems)

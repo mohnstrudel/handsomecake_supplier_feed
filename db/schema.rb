@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_202000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -315,7 +315,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["franchise_id", "name_key"], name: "index_franchise_characters_on_franchise_id_and_name_key", unique: true
-    t.index ["franchise_id"], name: "index_franchise_characters_on_franchise_id"
     t.index ["name_key"], name: "index_franchise_characters_on_name_key"
   end
 
@@ -623,7 +622,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
     t.index ["image_review_id"], name: "index_prepared_images_on_image_review_id"
     t.index ["prepared_product_id", "position"], name: "index_prepared_images_on_prepared_product_id_and_position"
     t.index ["prepared_product_id", "product_image_id"], name: "index_prepared_images_uniqueness", unique: true
-    t.index ["prepared_product_id"], name: "index_prepared_images_on_prepared_product_id"
     t.index ["product_image_id"], name: "index_prepared_images_on_product_image_id"
     t.index ["sha256"], name: "index_prepared_images_on_sha256", where: "(sha256 IS NOT NULL)"
     t.check_constraint "decision IS NULL OR (decision::text = ANY (ARRAY['approved'::character varying::text, 'excluded'::character varying::text]))", name: "prepared_images_decision_known"
@@ -641,7 +639,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["prepared_product_id", "product_id"], name: "index_prepared_product_sources_uniqueness", unique: true
-    t.index ["prepared_product_id"], name: "index_prepared_product_sources_on_prepared_product_id"
     t.index ["prepared_product_id"], name: "index_prepared_product_sources_one_primary", unique: true, where: "((role)::text = 'primary'::text)"
     t.index ["product_id"], name: "index_prepared_product_sources_on_product_id"
     t.check_constraint "role::text = ANY (ARRAY['primary'::character varying::text, 'alias'::character varying::text])", name: "prepared_product_sources_role_known"
@@ -704,7 +701,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["prepared_variant_id", "product_variant_id"], name: "index_prepared_variant_sources_uniqueness", unique: true
-    t.index ["prepared_variant_id"], name: "index_prepared_variant_sources_on_prepared_variant_id"
     t.index ["prepared_variant_id"], name: "index_prepared_variant_sources_one_base", unique: true, where: "((role)::text = 'base'::text)"
     t.index ["product_variant_id"], name: "index_prepared_variant_sources_on_product_variant_id"
     t.check_constraint "role::text = ANY (ARRAY['base'::character varying::text, 'addon'::character varying::text])", name: "prepared_variant_sources_role_known"
@@ -745,7 +741,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
     t.index "lower((sku)::text)", name: "index_prepared_variants_on_lower_sku", unique: true, where: "(sku IS NOT NULL)"
     t.index ["prepared_product_id", "position"], name: "index_prepared_variants_on_prepared_product_id_and_position"
     t.index ["prepared_product_id", "variant_key"], name: "index_prepared_variants_on_product_and_key", unique: true
-    t.index ["prepared_product_id"], name: "index_prepared_variants_on_prepared_product_id"
     t.check_constraint "(shipping_cost_eur IS NULL) = (shipping_cost_basis IS NULL)", name: "prepared_variants_shipping_has_a_basis"
     t.check_constraint "manual_shipping_cost_eur IS NULL OR manual_shipping_cost_eur >= 0::numeric", name: "prepared_variants_manual_shipping_not_negative"
     t.check_constraint "price_eur IS NULL OR price_eur >= 0::numeric", name: "prepared_variants_price_not_negative"
@@ -921,7 +916,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
     t.index ["content_changed_at", "id"], name: "index_products_on_content_changed_at_and_id", order: :desc, where: "(content_changed_at IS NOT NULL)"
     t.index ["first_seen_at", "id"], name: "index_products_on_first_seen_at_and_id", order: :desc
     t.index ["needs_review"], name: "index_products_on_needs_review", where: "needs_review"
-    t.index ["original_title"], name: "index_products_on_title_trgm", opclass: :gin_trgm_ops, using: :gin
     t.index ["published_at", "id"], name: "index_products_on_published_at_and_id", order: :desc, where: "(published_at IS NOT NULL)"
     t.index ["refetch_requested_at"], name: "index_products_on_refetch_requested_at", where: "(refetch_requested_at IS NOT NULL)"
     t.index ["supplier_id", "external_id"], name: "index_products_on_supplier_and_external_id", unique: true, where: "(external_id IS NOT NULL)"
@@ -1166,7 +1160,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
     t.string "plan_digest"
     t.string "product_status"
     t.uuid "run_id"
-    t.index ["prepared_product_id"], name: "index_shop_pushes_on_prepared_product_id"
+    t.index ["prepared_product_id", "id"], name: "index_shop_pushes_on_prepared_product_id_and_id"
     t.index ["run_id"], name: "index_shop_pushes_on_run_id", unique: true
     t.check_constraint "NOT dry_run OR (status::text = ANY (ARRAY['blocked'::character varying, 'planned'::character varying]::text[]))", name: "shop_pushes_dry_run_writes_nothing"
     t.check_constraint "status::text = ANY (ARRAY['blocked'::character varying, 'planned'::character varying, 'done'::character varying, 'incomplete'::character varying, 'failed'::character varying]::text[])", name: "shop_pushes_status_known"
@@ -1387,7 +1381,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
     t.datetime "created_at", null: false
     t.index ["run_id"], name: "index_stock_entries_on_run_id"
     t.index ["shop_variant_id", "id"], name: "index_stock_entries_on_shop_variant_id_and_id"
-    t.index ["shop_variant_id"], name: "index_stock_entries_on_shop_variant_id"
     t.check_constraint "(quantity_before IS NULL) = (reason::text = 'take_over'::text)", name: "stock_entries_only_a_take_over_writes_nothing"
     t.check_constraint "change = (quantity_after - COALESCE(quantity_before, 0))", name: "stock_entries_change_adds_up"
     t.check_constraint "location_id::text ~ '^gid://shopify/Location/[0-9]+$'::text", name: "stock_entries_location_is_a_location"
@@ -1512,7 +1505,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
     t.datetime "lapsed_at"
     t.index ["former_product_id"], name: "index_successor_candidates_on_former_product_id"
     t.index ["prepared_product_id", "successor_id"], name: "index_successor_candidates_on_pair", unique: true
-    t.index ["prepared_product_id"], name: "index_successor_candidates_on_prepared_product_id"
     t.index ["product_id"], name: "index_successor_candidates_on_product_id"
     t.index ["successor_id"], name: "index_successor_candidates_on_successor_id"
     t.index ["successor_id"], name: "index_successor_candidates_one_join", unique: true, where: "((status)::text = 'joined'::text)"
