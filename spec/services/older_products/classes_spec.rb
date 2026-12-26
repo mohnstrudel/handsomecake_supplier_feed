@@ -80,6 +80,7 @@ RSpec.describe OlderProducts::Classes do
       [ "a card without a title is no doubt: the page names it", MIRA, "Nimbus Studio", [ nil, "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "no_longer_listed", "no_card" ],
       [ "a name with its long vowels written out on the card", "Made-up Saga - Toshiro | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Toushirou" ], "not_clear", "name_alike" ],
       [ "a figure named like its studio, and another figure's card", "Made-up Saga - Nimbus | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "no_longer_listed", "no_card" ],
+      [ "a figure named like one studio of the collaboration, and another figure's card of that studio", "Made-up Saga - Vale Orn | by Nimbus × Vale Studio", "Nimbus × Vale Studio", [ "【PRE-ORDER】Vale Studio 1:6 Tavi", "【PRE-ORDER】Nimbus × Vale Studio 1:6 Mira" ], "no_longer_listed", "no_card" ],
       [ "the card repeats the franchise", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga Mira" ], "still_listed", "one_card" ],
       [ "the card repeats the franchise, and there is one without it", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira" ], "not_clear", "several_cards" ],
       [ "the card repeats the franchise and has another number", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga Mira 2.0" ], "not_clear", "near_cards" ],

@@ -67,6 +67,7 @@ RSpec.describe OlderProducts::Fit do
     [ "one letter of another part is no shared word", "Made-up Saga - Mira | Version B | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio Tavi B", :studio ],
     [ "a short name written apart", "Made-up Saga - 2B | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 2 B", :fits ],
     [ "initials written together", "Made-up Saga - C.C. | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 CC", :fits ],
+    [ "the initials of a longer name written together", "Made-up Saga - C.C. Vale | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 CC", :near ],
     [ "a name of two letters at the end of a word", "Made-up Saga - Ai | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio HoshiAi", :near ],
     [ "a name of two letters at the beginning of a word", "Made-up Saga - Ai | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio AiHoshi", :near ],
     [ "a single digit of the name", "Made-up Saga - No. 9 | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio Number 9", :near ],
@@ -79,6 +80,12 @@ RSpec.describe OlderProducts::Fit do
     it "#{what}: #{expected}" do
       expect(relation(title, vendor, card)).to eq(expected)
     end
+  end
+
+  it "says the same of every card with the name's words in another order: what one card used of them is there for the next" do
+    cards = %w[PRE-ORDER IN-STOCK].map { |state| "【#{state}】Nimbus Studio Orn Tavi" }
+
+    expect(cards.map { |card| relation("Made-up Saga - Tavi Orn | by Nimbus Studio", "Nimbus Studio", card) }).to eq(%i[fits fits])
   end
 
   describe ".subject" do
@@ -159,6 +166,7 @@ RSpec.describe OlderProducts::Fit do
       [ "a name with two letters changed round", "Nimbus Studio 1:6 Miarbel", :name_alike ],
       [ "a name with two other letters", "Nimbus Studio 1:6 Morobel", nil ],
       [ "a name with two letters more", "Nimbus Studio 1:6 Mirobella", nil ],
+      [ "a name with one letter more beside another one", "Nimbus Studio 1:6 Miroybel", nil ],
       [ "the name under another studio", "Other Works 1:6 Mirabel", nil ],
       [ "the studio behind another word", "Licensed Nimbus Studio 1:6 Mirabel", :studio_alike ],
       [ "the studio at the end", "1:6 Mirabel by Nimbus Studio", :studio_alike ],

@@ -82,11 +82,13 @@ module Imports
       # Whether every word of the character is among the words, or the
       # words hold its letters without spaces. A name without Latin letters
       # or digits is never named.
-      def named?(words, character)
-        name = Names.slug(character).split("-")
+      def named?(words, character) = spelled?(words, Names.slug(character).split("-"), Names.compact(character))
+
+      # The same of a name read before: its words and its letters.
+      def spelled?(words, name, letters)
         return false if name.empty?
 
-        (name - words).empty? || runs(words, Names.compact(character)).any?
+        (name - words).empty? || runs(words, letters).any?
       end
 
       # Steps 6 to 9. A word of the names is taken out as often as the names
@@ -94,9 +96,18 @@ module Imports
       # "D" of "Monkey D. Luffy Ver.D" and the second "Dragon" of "Dragon
       # Studio Messmer Dragon" stay, since a letter or a word that comes
       # again may tell two statues apart.
-      def left(words, studio, character)
-        taken = [ Names.studio_key(studio), Names.compact(studio), Names.compact(character) ].flat_map { |key| runs(words, key) }.uniq
-        budget = (Names.slug(studio).split("-") + Names.slug(character).split("-")).tally
+      def left(words, studio, character) = left_without(words, names(studio, character))
+
+      # What step 6 takes out, of a studio and a character: the keys their
+      # words may spell together, and how often the names hold each word.
+      def names(studio, character)
+        [ [ Names.studio_key(studio), Names.compact(studio), Names.compact(character) ], (Names.slug(studio).split("-") + Names.slug(character).split("-")).tally ]
+      end
+
+      # Steps 6 to 9 for names read before (#names).
+      def left_without(words, names)
+        keys, budget = names.first, names.last.dup
+        taken = keys.flat_map { |key| runs(words, key) }.uniq
         taken.each { |index| budget[words[index]] -= 1 if budget[words[index]].to_i.positive? }
         (words.each_index.to_a - taken).filter_map do |index|
           word = words[index]
@@ -115,6 +126,8 @@ module Imports
         return [] if key.blank?
 
         words.each_index.each do |start|
+          next unless key.start_with?(words[start])
+
           stop = (start...words.size).find { |index| words[start..index].join.length >= key.length }
           return (start..stop).to_a if stop && words[start..stop].join == key
         end
