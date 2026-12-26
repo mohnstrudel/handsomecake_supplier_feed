@@ -148,7 +148,6 @@ module Suppliers
         result = variants
         data.variants = result.variants
         data.warnings.concat(result.warnings)
-        data.variants.each { |variant| variant.packaging_dimensions ||= nil }
       end
 
       def assign_images(data)

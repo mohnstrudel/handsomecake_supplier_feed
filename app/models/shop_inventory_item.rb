@@ -11,6 +11,8 @@
 # reading. Read by the page "Shop inventory" alone (Admin::InventoryList),
 # which hands the variants to the stock file (InventoryFiles).
 class ShopInventoryItem < ApplicationRecord
+  include OptionValues
+
   belongs_to :reading, class_name: "ShopInventoryReading", foreign_key: :shop_inventory_reading_id, inverse_of: :items
 
   # A variant a 0 does not stop: it goes on selling when out of stock, or
@@ -31,11 +33,4 @@ class ShopInventoryItem < ApplicationRecord
 
   def continues? = inventory_policy == "CONTINUE"
   def sells_without_stock? = continues? || !tracked
-
-  # "Regular / 1:6"; nil for the one variant of a product without options
-  # (the shop names it "Default Title").
-  def option_values
-    values = options.filter_map { |option| option["value"] }
-    values.join(" / ") unless values == [ "Default Title" ] || values.empty?
-  end
 end

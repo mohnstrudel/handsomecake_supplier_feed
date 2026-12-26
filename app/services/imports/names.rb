@@ -57,5 +57,12 @@ module Imports
     def title_key(text)
       slug(text).delete("-").presence || text.to_s.unicode_normalize(:nfkc).downcase.squish
     end
+
+    # The words of a text a colour of the shop is looked for in, and of the
+    # colour's own name: the shop has "Gray" and "Grey", one colour.
+    #   "Dark Grey ver." -> ["dark", "gray", "ver"]
+    def colour_words(text)
+      slug(text).split("-").map { |word| word == "grey" ? "gray" : word }
+    end
   end
 end

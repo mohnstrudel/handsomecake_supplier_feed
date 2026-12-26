@@ -678,14 +678,6 @@ RSpec.describe Synchronization::CatalogueWalk do
   end
 
   describe "the lock" do
-    def other_session
-      config = ActiveRecord::Base.connection_db_config.configuration_hash
-      connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
-      yield connection
-    ensure
-      connection&.close
-    end
-
     it "reads nothing while another run holds the supplier's lock" do
       stub_walk_catalogue(catalogue)
       walk

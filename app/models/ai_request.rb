@@ -29,7 +29,6 @@ class AiRequest < ApplicationRecord
 
   def self.committed_cost = sum(Arel.sql(COMMITTED_SQL))
 
-  def reserved? = status == "reserved"
   def cached? = status == "cached"
   def cost = estimated_cost || BigDecimal("0")
 end

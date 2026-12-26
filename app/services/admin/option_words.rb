@@ -69,10 +69,9 @@ module Admin
     # The words of one page of the chosen list.
     def page(number)
       list = words.select { |word| word.recurring? == (@used == "recurring") }
-      pages = [ (list.size / PER_PAGE.to_f).ceil, 1 ].max
-      number = number.to_i.clamp(1, pages)
-      @pagination = { page: number, pages: pages, total: list.size, per_page: PER_PAGE }
-      list.drop((number - 1) * PER_PAGE).first(PER_PAGE)
+      page = Page.of(number, total: list.size, per_page: PER_PAGE)
+      @pagination = page.to_h
+      page.cut(list)
     end
 
     # The words whose number of listings reached `count` within the period.

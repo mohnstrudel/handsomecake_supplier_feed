@@ -12,8 +12,6 @@ class DailyJobRun < ApplicationRecord
   # blocked:        the supplier refused: nothing is read again that day
   # not_configured: the shop's settings are missing
   STATUSES = %w[waiting running done failed blocked not_configured].freeze
-  # An attempt ended: finished_at says when.
-  ENDED = %w[done failed blocked not_configured].freeze
   # A job that ended with an error is begun again on the same day until it
   # was begun this often (a wait does not count).
   MAX_ATTEMPTS = 3

@@ -67,10 +67,7 @@ module Imports
       end
     end
 
-    def step(prepared)
-      context = Context.new(prepared: prepared, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
-      Steps::ProposeVariantValues.new(context)
-    end
+    def step(prepared) = Steps::ProposeVariantValues.new(Context.reading(prepared))
 
     def shop_values = @shop_values ||= ShopValues.new
     def values(product) = product.variants.flat_map { |variant| VariantProposal.options_of(variant).map(&:last) }.uniq

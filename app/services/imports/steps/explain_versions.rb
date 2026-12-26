@@ -58,10 +58,7 @@ module Imports
       def self.written?(record) = record.present? && record.succeeded? && record.input_fingerprint.present? && record.input_fingerprint != BEFORE
 
       # #askable? of a prepared product, for a page and a decision.
-      def self.askable?(prepared)
-        product = prepared.supplier_product or return false
-        new(Context.new(prepared: prepared, product: product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)).askable?
-      end
+      def self.askable?(prepared) = prepared.supplier_product ? new(Context.reading(prepared)).askable? : false
 
       # The rule; the variants that hold a letter or a set, with the keys of
       # their listing's variants, their editions and option values; every

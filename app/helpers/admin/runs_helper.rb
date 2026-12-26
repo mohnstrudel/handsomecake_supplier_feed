@@ -3,7 +3,7 @@ module Admin
   # what it does now, and what a run counted (ImportRun). The page's numbers
   # are the readers' (Imports::Automation); nothing is counted here.
   module RunsHelper
-    # A stage as the ladder names it.
+    # The stages as the ladder names them, in its order.
     STAGE_NAMES = { "off" => "Off", "dry_run" => "Dry runs", "drafts" => "Drafts", "activate" => "Activate" }.freeze
 
     # What the run does in a stage that writes nothing to the shop.

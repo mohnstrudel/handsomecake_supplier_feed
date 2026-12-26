@@ -250,7 +250,7 @@ module Ai
         wanted = words(colour)
         return true if contains?(words(value.text), wanted)
         return true if @photo_values.include?([ option_number, value_number ]) && (@photos_shown || title_names?(wanted))
-        return true if described?(value, colour, wanted)
+        return true if described?(value, colour)
 
         labels = labels(value.text)
         return false if labels.empty?
@@ -265,7 +265,7 @@ module Ai
       # A line of the supplier's description labelled with the value's
       # letter states the colour right after the label ("A: Red dress"),
       # and no other colour of the shop (#96, BD).
-      def described?(value, colour, _wanted) = @description ? @description.states_colour?(value.text, colour, @values.names("color")) : false
+      def described?(value, colour) = @description ? @description.states_colour?(value.text, colour, @values.names("color")) : false
 
       # The title is evidence for one colour only: a title that names more
       # than one of the shop's colours says nothing about which is whose.
@@ -277,7 +277,7 @@ module Ai
         named.size <= 1 && contains?(title, wanted)
       end
 
-      def words(text) = Imports::Names.slug(text).split("-").map { |word| word == "grey" ? "gray" : word }
+      def words(text) = Imports::Names.colour_words(text)
       def labels(text) = words(text).select { |word| word.match?(/\A(?:[a-z]|\d+)\z/) }
 
       def contains?(haystack, needle)

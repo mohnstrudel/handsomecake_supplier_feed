@@ -32,14 +32,6 @@ RSpec.describe Reports::Daily::Delivery do
 
   def transport_raises(error) = allow_any_instance_of(Mail::TestMailer).to receive(:deliver!).and_raise(error)
 
-  def other_session
-    config = ActiveRecord::Base.connection_db_config.configuration_hash
-    connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
-    yield connection
-  ensure
-    connection&.close
-  end
-
   it "builds the report of the day, sends it, and sends nothing on a second call" do
     result = deliver
 

@@ -125,6 +125,35 @@ RSpec.describe "Admin shop inventory: taking the stock of many products over", t
     expect([ units("ava")["value"], cell("ava", "basis") ]).to match([ nil, /cannot tell for which variant/ ])
   end
 
+  describe "what the page reads of a request" do
+    let(:requests) { instance_double(OlderProducts::TakeOverRequests) }
+
+    # What the one writer of this page is given for these parameters.
+    def read(**params)
+      given = nil
+      allow(OlderProducts::TakeOverRequests).to receive(:new).and_return(requests)
+      allow(requests).to receive(:call) { |*arguments| (given = arguments) && OlderProducts::TakeOverRequests::Result.new(saved: [], changed: [], refused: {}) }
+      post admin_shop_inventory_take_overs_path, params: params
+      given
+    end
+
+    def of_product(number) = "gid://shopify/Product/#{number}"
+
+    it "are the ticked rows of one page at most, and none that was sent without its tick" do
+      numbers = (1..60).map(&:to_s)
+      seen, = read(take: numbers.to_h { |number| [ number, number == "7" ? "0" : "1" ] }, seen: numbers.to_h { |number| [ number, "as shown" ] })
+
+      expect(seen).to eq((numbers - [ "7" ]).first(50).to_h { |number| [ of_product(number), "as shown" ] })
+    end
+
+    it "is one text per number of a variant, of a product that has a number, and nothing else" do
+      _, units = read(take: { "8" => "1" }, seen: { "8" => "as shown" }, units: { "8" => { "1" => "2", "x" => "3", "2" => { "a" => "b" } }, "9x" => { "1" => "4" }, "10" => "5" })
+      expect(units).to eq(of_product(8) => { "1" => "2" })
+
+      expect(read(take: "8", seen: [ "8" ], units: "8")).to eq([ {}, {} ])
+    end
+  end
+
   it "takes the ticked products over with the units typed, by name, and writes nothing to the shop" do
     waiting({ "Ava" => { "ava" => 5 }, "Bea" => { "bea-one" => 1, "bea-two" => 6 }, "Cleo" => { "cleo" => 2 } })
     read_waiting

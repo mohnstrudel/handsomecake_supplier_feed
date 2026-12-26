@@ -390,10 +390,7 @@ module FeedSettings
   # domain>. Not set, or not the configured domain: the scheduled run writes
   # nothing and says so. Set by an owner only: on the
   # settings page (with the password) or on the app.
-  def import_automation_shop
-    domain = raw("IMPORT_AUTOMATION_SHOP").to_s.strip.downcase.delete_prefix("https://").delete_suffix("/")
-    domain if domain.match?(SHOPIFY_DOMAIN)
-  end
+  def import_automation_shop = shop_domain(raw("IMPORT_AUTOMATION_SHOP"))
 
   # Whether IMPORT_AUTOMATION_SHOP names the shop the application is configured for.
   def import_automation_shop_named?
@@ -454,10 +451,7 @@ module FeedSettings
   SHOPIFY_DOMAIN = /\A[a-z0-9][a-z0-9-]*\.myshopify\.com\z/
   SHOPIFY_API_VERSION = "2026-10".freeze
 
-  def shopify_shop_domain
-    domain = raw("SHOPIFY_SHOP_DOMAIN").to_s.strip.downcase.delete_prefix("https://").delete_suffix("/")
-    domain if domain.match?(SHOPIFY_DOMAIN)
-  end
+  def shopify_shop_domain = shop_domain(raw("SHOPIFY_SHOP_DOMAIN"))
 
   def shopify_api_version
     version = raw("SHOPIFY_API_VERSION").to_s.strip
@@ -528,6 +522,13 @@ module FeedSettings
   def decimal(key, default)
     value = raw(key).to_s.strip
     BigDecimal(value.match?(/\A\d+(\.\d+)?\z/) ? value : default.to_s)
+  end
+
+  # The domain of a shop as Shopify gives it, or nil: what a person copied
+  # from the browser's address counts.
+  def shop_domain(text)
+    domain = text.to_s.strip.downcase.delete_prefix("https://").delete_suffix("/")
+    domain if domain.match?(SHOPIFY_DOMAIN)
   end
 
   def boolean(key, default)

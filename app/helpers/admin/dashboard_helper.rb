@@ -69,8 +69,6 @@ module Admin
     # How the counts of a kind that is no doing are put together.
     RUN_KINDS = { held: "Blocked", waits: "Waiting", left: "Left for now" }.freeze
 
-    # The stages of the scheduled run on the ladder, in their order.
-    STAGE_NAMES = { "off" => "Off", "dry_run" => "Dry runs", "drafts" => "Drafts", "activate" => "Activate" }.freeze
     # The limits of the day (Admin::AutomationNumbers) and the part of the
     # page of the scheduled runs that says how each is counted.
     LIMIT_NAMES = { drafts: "Drafts", activations: "Activations", stock: "Stock writes" }.freeze
@@ -266,8 +264,8 @@ module Admin
     # The rungs of the ladder: [ name, :below, :now or :above ]. A stage names
     # what it includes, and each includes the ones below it on the ladder.
     def stage_ladder(stage)
-      now = STAGE_NAMES.keys.index(stage)
-      STAGE_NAMES.values.each_with_index.map { |name, index| [ name, index == now ? :now : (index < now ? :below : :above) ] }
+      now = RunsHelper::STAGE_NAMES.keys.index(stage)
+      RunsHelper::STAGE_NAMES.values.each_with_index.map { |name, index| [ name, index == now ? :now : (index < now ? :below : :above) ] }
     end
 
     # What happens by itself, when it last did, and what it came to: the

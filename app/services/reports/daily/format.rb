@@ -150,10 +150,17 @@ module Reports
       DAILY_JOBS = { "stock_listings" => "the listings behind the stock", "listings" => "the other known listings", "shop_stock" => "the shop's stock" }.freeze
       DAILY_STATUSES = { "waiting" => "not finished yet", "running" => "still running", "failed" => "failed", "blocked" => "stopped, the supplier refused" }.freeze
 
+      # What came of an attempt of the scheduled run, and why, in parts. look:
+      # what a person does where its process stopped during the write.
+      def report_attempt(item, look)
+        parts = [ item["status"] == "unknown" ? "unknown: its process stopped during the write, #{look}" : report_code(item["status"]) ]
+        parts << report_reasons(item["codes"]) if item["codes"].present?
+        parts
+      end
+
       # What came of the scheduled run's attempt to create a draft.
       def report_draft(item)
-        parts = [ item["status"] == "unknown" ? "unknown: its process stopped during the write, look in the shop for it before anything is pushed" : report_code(item["status"]) ]
-        parts << report_reasons(item["codes"]) if item["codes"].present?
+        parts = report_attempt(item, "look in the shop for it before anything is pushed")
         parts << item["steps"].map { |step| "#{report_code(step['step'])} #{step['status']}" }.join(", ") if item["steps"].present?
         parts.join("; ")
       end
@@ -294,17 +301,8 @@ module Reports
           [ activations["activated"], activations["unfinished"] ].any? { |list| list && list["total"].to_i.positive? }
       end
 
-      def report_activation(item)
-        parts = [ item["status"] == "unknown" ? "unknown: its process stopped during the write, look in the shop whether it is active" : report_code(item["status"]) ]
-        parts << report_reasons(item["codes"]) if item["codes"].present?
-        parts.join("; ")
-      end
-
-      def report_stock_attempt(item)
-        parts = [ item["status"] == "unknown" ? "unknown: its process stopped during the write, look at the product's stock in the shop" : report_code(item["status"]) ]
-        parts << report_reasons(item["codes"]) if item["codes"].present?
-        parts.join("; ")
-      end
+      def report_activation(item) = report_attempt(item, "look in the shop whether it is active").join("; ")
+      def report_stock_attempt(item) = report_attempt(item, "look at the product's stock in the shop").join("; ")
 
       def report_not_found_held(item, zone)
         "#{item['supplier']}: #{item['open']} listings behind the stock answered \"not found\" at once (#{report_time(item['at'], zone)}), " \

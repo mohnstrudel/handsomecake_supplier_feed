@@ -388,8 +388,7 @@ RSpec.describe "A successor listing" do
       expect(due(fresh)).to eq("successor")
 
       old.update!(run_requested_at: nil)
-      config = ActiveRecord::Base.connection_db_config.configuration_hash
-      other = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+      other = open_session
       other.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{old.id})")
       expect(run(fresh).steps.find_by(name: "successor")).to have_attributes(status: "blocked", blocked_reason: "successor_busy")
       other.close

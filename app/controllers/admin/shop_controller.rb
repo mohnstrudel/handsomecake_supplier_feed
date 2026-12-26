@@ -40,6 +40,7 @@ module Admin
     NOT_OURS = "The shop had this product before the app, so it cannot be activated from here. Change its status in Shopify.".freeze
     NOT_LINKED = "This product is not in the shop yet, so there is no stock to check.".freeze
     ONE_KIND = "Press only one of the dry runs at a time.".freeze
+    OTHER_VARIANT = "That variant does not belong to this product. Load the page again.".freeze
 
     before_action :set_product
     before_action :set_prepared
@@ -160,7 +161,7 @@ module Admin
     # Units the owner bought of a variant. Until StoreMate is connected a
     # person records them here (owner, 2026-12-10).
     def record_purchase
-      variant = shop_variant or return back(alert: "That variant does not belong to this product. Load the page again.")
+      variant = shop_variant or return back(alert: OTHER_VARIANT)
       recorded = decisions.record_purchase(variant, quantity: text_param(:quantity), purchased_on: text_param(:purchased_on), reference: text_param(:reference))
       back notice: recorded ? "Purchase saved. The shop does not have it yet. #{PlainWords.write_stock}" : "That purchase was saved already."
     end
@@ -198,14 +199,14 @@ module Admin
 
     # A variant whose pair with the supplier's listing was lost (#51).
     def pair_again
-      variant = shop_variant or return back(alert: "That variant does not belong to this product. Load the page again.")
+      variant = shop_variant or return back(alert: OTHER_VARIANT)
       decisions.pair_again(variant, key: text_param(:listed))
       back notice: "The variant is paired with the listing again. #{PlainWords.write_stock}"
     end
 
     # A wrong pair is taken back; nothing pairs the variant again but a person.
     def release_pair
-      variant = shop_variant or return back(alert: "That variant does not belong to this product. Load the page again.")
+      variant = shop_variant or return back(alert: OTHER_VARIANT)
       decisions.release_pair(variant)
       back notice: "The pair is released. Choose the right variant under \"Pair with the listing again\"."
     end
@@ -213,13 +214,13 @@ module Admin
     # A fixed amount off a variant's price (owner, 2026-12-10). Nothing is
     # sent: a confirmed dry run of keeping the stock and prices writes it.
     def set_discount
-      variant = shop_variant or return back(alert: "That variant does not belong to this product. Load the page again.")
+      variant = shop_variant or return back(alert: OTHER_VARIANT)
       changed = decisions.set_discount(variant, amount: text_param(:amount).to_s, ends_on: text_param(:ends_on))
       back notice: changed ? "Discount saved. It is not in the shop yet. #{PlainWords.write_stock}" : "Nothing was changed."
     end
 
     def end_discount
-      variant = shop_variant or return back(alert: "That variant does not belong to this product. Load the page again.")
+      variant = shop_variant or return back(alert: OTHER_VARIANT)
       changed = decisions.end_discount(variant)
       return back(notice: "There is no discount to end.") unless changed
 
@@ -251,23 +252,23 @@ module Admin
       value.is_a?(ActionController::Parameters) ? value.permit(*ids).to_h : {}
     end
 
-    # Why no write may rest on the dry run now, as a sentence; nil when it may.
-    def push_refusal(preview)
+    # Why this page may ask for no write now, whatever it would rest on, as a
+    # sentence; nil when it may.
+    def write_refusal
       return NOT_RELEASED unless FeedSettings.shopify_admin_push_enabled?
       return NOT_CONFIGURED unless FeedSettings.shopify_configured?
-      return BUSY if Shopify::Overview.new(@prepared).busy?
 
-      Shopify::Preview.refusal_with_plan(preview, @prepared)
+      BUSY if Shopify::Overview.new(@prepared).busy?
     end
+
+    # Why no write may rest on the dry run now, as a sentence; nil when it may.
+    def push_refusal(preview) = write_refusal || Shopify::Preview.refusal_with_plan(preview, @prepared)
 
     # Why "Push & activate" does not start, as a sentence; nil when it does.
     # The page's push and plan are the ones the button was shown with.
     def chain_refusal(offer)
-      return NOT_RELEASED unless FeedSettings.shopify_admin_push_enabled?
-      return NOT_CONFIGURED unless FeedSettings.shopify_configured?
-      return BUSY if Shopify::Overview.new(@prepared).busy?
-      return offer.refusal if offer.refusal
-
+      refusal = write_refusal || offer.refusal
+      return refusal if refusal
       return Shopify::PushAndActivate::NOT_LATEST unless offer.basis.id.to_s == text_param(:basis_id)
 
       Shopify::PushAndActivate::PLAN_CHANGED unless offer.digest == text_param(:digest)

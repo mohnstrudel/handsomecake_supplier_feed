@@ -12,7 +12,6 @@ module Ai
         def product_type = output&.dig("product_type")
         def franchise = output&.dig("franchise").presence
         def characters = Array(output&.dig("characters")).filter_map { |character| character["name"].to_s.strip.presence }
-        def theme = output&.dig("theme").presence
       end
 
       def initialize(client:, workspace:, model: FeedSettings.ai_vision_model)

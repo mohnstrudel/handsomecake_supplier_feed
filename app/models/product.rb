@@ -1,6 +1,5 @@
 class Product < ApplicationRecord
   EXTRACTION_STATUSES = %w[pending complete partial failed].freeze
-  PUBLISHED_STATUSES = %w[complete partial].freeze
   AVAILABILITIES = Normalization::Availability::VALUES
 
   # A listing is old at first sight where its first picture was uploaded

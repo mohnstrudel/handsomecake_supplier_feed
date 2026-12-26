@@ -27,14 +27,10 @@ module Admin
     private
 
     # { the shop's ID of a product => what was chosen for it }, of the rows a choice was made for.
-    def choices = by_product(params[:choice]).select { |_, choice| choice.present? }
-    def seen = by_product(params[:seen])
+    def choices = by_product(:choice).select { |_, choice| choice.present? }
+    def seen = by_product(:seen)
 
-    def by_product(given)
-      return {} unless given.is_a?(ActionController::Parameters)
-
-      given.to_unsafe_h.select { |number, value| number.match?(/\A\d+\z/) && value.is_a?(String) }.transform_keys { |number| ShopProduct.gid(number) }
-    end
+    def by_product(name) = numbered_param(name).transform_keys { |number| ShopProduct.gid(number) }
 
     def answer(result)
       left = result.changed.size + result.refused.size

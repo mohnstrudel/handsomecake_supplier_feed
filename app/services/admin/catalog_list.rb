@@ -21,7 +21,6 @@ module Admin
       "status" => "products.extraction_status"
     }.freeze
     DEFAULT_SORT = "first_picture".freeze
-    DIRECTIONS = %w[desc asc].freeze
     FLAGS = %w[needs_review missing_images unknown_price delisted old_at_first_sight].freeze
     SHOP = %w[yes no].freeze
     # The filters a chip shows and removes, in their order. The status is

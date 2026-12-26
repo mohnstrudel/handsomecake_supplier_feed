@@ -7,14 +7,6 @@ RSpec.describe Stock::Storemate::Intake do
   def intake(purchases, sales = nil) = described_class.new(by: "owner@example.com").call(purchases: purchases, sales: sales)
   def upload(list = rows, sales: nil, at: "2026-12-22T09:00:00Z") = intake(storemate_file(storemate_csv(list)), sales && storemate_file(unlinked_sales_csv(sales, at: at)))
 
-  def other_session
-    config = ActiveRecord::Base.connection_db_config.configuration_hash
-    connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
-    yield connection
-  ensure
-    connection&.close
-  end
-
   it "keeps the export's purchases, and says what did not read" do
     kept = upload
 

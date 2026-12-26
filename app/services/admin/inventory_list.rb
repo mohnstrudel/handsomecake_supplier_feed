@@ -75,13 +75,11 @@ module Admin
     # (InventoryFiles::Plan), with whether the import keeps its stock or
     # knows its product.
     Variant = Data.define(:product_id, :variant_id, :handle, :title, :position, :sku, :options, :policy, :tracked, :stocked, :available, :on_hand, :committed, :kept, :linked) do
+      include OptionValues
+
       def continues? = policy == "CONTINUE"
       # What is on hand and neither available nor committed (damaged, set aside, …); nil where the location does not stock the variant.
       def unavailable = (on_hand - available - committed if stocked)
-      def option_values
-        values = options.filter_map { |option| option["value"] }
-        values.join(" / ") unless values == [ "Default Title" ] || values.empty?
-      end
     end
     VARIANT_COLUMNS = %i[shopify_product_id shopify_variant_id handle product_title position sku options inventory_policy tracked stocked available on_hand committed].freeze
 
@@ -120,11 +118,10 @@ module Admin
 
     # The products of one page, and what the page links say.
     def page(number)
-      pages = [ (size / PER_PAGE.to_f).ceil, 1 ].max
-      number = number.to_i.clamp(1, pages)
-      @pagination = { page: number, pages: pages, total: size, per_page: PER_PAGE }
+      page = Page.of(number, total: size, per_page: PER_PAGE)
+      @pagination = page.to_h
       ids = tabbed(filtered, @tab).group(:shopify_product_id).order(Arel.sql("#{SORTS.fetch(@sort)}, shopify_product_id ASC"))
-                                  .limit(PER_PAGE).offset((number - 1) * PER_PAGE).pluck(:shopify_product_id)
+                                  .limit(PER_PAGE).offset(page.offset).pluck(:shopify_product_id)
       groups(ids)
     end
 

@@ -9,17 +9,6 @@ module Synchronization
     module_function
 
     # Yields true when the lock was obtained, false when another process holds it.
-    def with_supplier_lock(supplier)
-      ActiveRecord::Base.connection_pool.with_connection do |connection|
-        acquired = connection.select_value("SELECT pg_try_advisory_lock(#{NAMESPACE}, #{supplier.id.to_i})")
-        return yield(false) unless acquired
-
-        begin
-          yield(true)
-        ensure
-          connection.select_value("SELECT pg_advisory_unlock(#{NAMESPACE}, #{supplier.id.to_i})")
-        end
-      end
-    end
+    def with_supplier_lock(supplier, &block) = AdvisoryLock.hold(NAMESPACE, supplier.id, &block)
   end
 end

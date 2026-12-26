@@ -507,14 +507,6 @@ RSpec.describe Imports::Pipeline do
   end
 
   describe "two runs at the same time" do
-    def other_session
-      config = ActiveRecord::Base.connection_db_config.configuration_hash
-      connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
-      yield connection
-    ensure
-      connection&.close
-    end
-
     it "never prepare the same product side by side" do
       prepared = Imports::Intake.call(listing)
 
@@ -586,8 +578,7 @@ RSpec.describe Imports::Pipeline do
       prepared.update!(hold: "paused")
 
       expect(described_class.new(prepared.reload).due_step).to be_nil
-      config = ActiveRecord::Base.connection_db_config.configuration_hash
-      other = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+      other = open_session
       other.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{prepared.id})")
       expect(described_class.new(prepared).run.locked).to be(true)
 

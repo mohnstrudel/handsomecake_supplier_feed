@@ -242,8 +242,7 @@ RSpec.describe Imports::Automation::DryRuns do
     it "is left alone by a run that finds the product locked" do
       open_shop
       prepared = ready(1)
-      config = ActiveRecord::Base.connection_db_config.configuration_hash
-      connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+      connection = open_session
       connection.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{prepared.id})")
 
       run = automate

@@ -45,4 +45,11 @@ RSpec.describe Imports::Names do
     expect(described_class.title_key("One Piece")).not_to eq(described_class.title_key("One Punch Man"))
     expect(described_class.title_key("呪術廻戦")).to eq("呪術廻戦")
   end
+
+  it "takes the shop's Gray and Grey for one colour, as a word of its own only" do
+    expect(described_class.colour_words("Dark Grey ver.")).to eq(%w[dark gray ver])
+    expect(described_class.colour_words("Grey")).to eq(described_class.colour_words("Gray"))
+    expect(described_class.colour_words("Greyhound")).to eq([ "greyhound" ])
+    expect(described_class.colour_words(nil)).to eq([])
+  end
 end

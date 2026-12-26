@@ -16,7 +16,6 @@ class SyncRun < ApplicationRecord
   validates :started_at, presence: true
 
   scope :recent, -> { order(started_at: :desc, id: :desc) }
-  scope :finished_ok, -> { where(status: FINISHED_OK) }
   scope :unsuccessful, -> { where(status: %w[failed blocked interrupted]) }
 
   def running? = status == "running"

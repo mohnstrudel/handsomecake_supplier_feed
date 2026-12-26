@@ -47,14 +47,6 @@ RSpec.describe Daily::Run do
     jobs.each { |job| DailyJobRun.create!(day: today, job: job, status: "done", attempts: 1, due_at: at("03:30"), started_at: at("03:30"), finished_at: at("03:40")) }
   end
 
-  def other_session
-    config = ActiveRecord::Base.connection_db_config.configuration_hash
-    connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
-    yield connection
-  ensure
-    connection&.close
-  end
-
   # The monotonic clock the time boxes read, moved on by every request for
   # a product page: a reading that takes that long. missing: the fixtures
   # whose page answers 404.

@@ -108,14 +108,7 @@ module Admin
       rows = PreparedProduct.where(id: prepared_ids).left_joins(:shop_product)
                             .pluck(:id, "shop_products.origin", "shop_products.shopify_product_id", Arel.sql(EXCLUDED))
                             .to_h { |id, *link| [ id, link ] }
-      states = ShopPush.latest_states(rows.filter_map { |id, (_, shop_id)| id if shop_id })
-      prepared_ids.to_h do |id|
-        origin, shop_id, excluded = rows[id]
-        state = states[id] if shop_id
-        status = state&.status_of(shop_id)
-        [ id, Entry.new(prepared_product_id: id, origin: origin, shopify_product_id: shop_id, status: status, read_at: (state.read_at if status),
-                        excluded: excluded) ]
-      end
+      entries(prepared_ids.to_h { |id| [ id, [ id, *rows[id] ] ] })
     end
 
     # The IDs of the prepared products of a page whose latest push left
@@ -137,13 +130,18 @@ module Admin
                     .joins("LEFT JOIN prepared_products ON prepared_products.id = #{PREPARED}")
                     .pluck(:id, Arel.sql(PREPARED), "shop_products.origin", "shop_products.shopify_product_id", Arel.sql(EXCLUDED))
                     .to_h { |id, *link| [ id, link ] }
-      states = ShopPush.latest_states(rows.values.filter_map { |prepared, _, shop_id| prepared if shop_id })
-      ids.to_h do |id|
-        prepared, origin, shop_id, excluded = rows[id]
+      entries(ids.to_h { |id| [ id, rows[id] ] })
+    end
+
+    # { key => Entry } of { key => [ prepared product ID, origin, the shop's
+    # ID, excluded ] }: the status is the one the latest push that read the
+    # linked product found. One query.
+    def entries(links)
+      states = ShopPush.latest_states(links.values.filter_map { |prepared, _, shop_id| prepared if shop_id })
+      links.transform_values do |prepared, origin, shop_id, excluded|
         state = states[prepared] if shop_id
         status = state&.status_of(shop_id)
-        [ id, Entry.new(prepared_product_id: prepared, origin: origin, shopify_product_id: shop_id, status: status, read_at: (state.read_at if status),
-                        excluded: excluded) ]
+        Entry.new(prepared_product_id: prepared, origin: origin, shopify_product_id: shop_id, status: status, read_at: (state.read_at if status), excluded: excluded)
       end
     end
   end

@@ -10,6 +10,13 @@ module Imports
   Context = Data.define(:prepared, :product, :client, :workspace, :ai_blocker, :now, :random, :directory, :run_key, :records) do
     def initialize(run_key: nil, records: nil, **attributes) = super(run_key: run_key, records: records, **attributes)
 
+    # For a step that is asked about and not run (a page, a decision, a
+    # count): it has the product and the time, and nothing to ask a model,
+    # fetch a file or draw a number with.
+    def self.reading(prepared)
+      new(prepared: prepared, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+    end
+
     def today = FeedSettings.business_day(now)
 
     def require_model!
