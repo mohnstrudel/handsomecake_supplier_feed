@@ -199,8 +199,10 @@ module Imports
           return if gate
 
           studio = new_studio(preview)
-          return preview if studio == :new
           break if studio == :unread
+          # And once more: that reading takes its time, and a person may have pressed the stop meanwhile.
+          return if gate
+          return preview if studio == :new
         end
         left(prepared)
         nil

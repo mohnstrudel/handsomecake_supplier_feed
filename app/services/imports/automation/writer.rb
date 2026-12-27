@@ -31,7 +31,8 @@ module Imports
     # (owner, 2026-12-27, #159: "Ja, Automatik soll fehlende Studios selbst
     # anlegen"), and no other kind of entry. Right before the entry is
     # created, the shop's studios are read anew: one that is the studio, or
-    # may be, blocks the write (studio_in_shop).
+    # may be, blocks the write (studio_in_shop), and so does a reading that
+    # failed or did not end.
     class Writer
       # What each kind of write needs the owner to have released, read at
       # the moment of the write.
@@ -79,12 +80,21 @@ module Imports
                           may_create_entry: method(:studio_in_shop)).call(prepared, confirms: preview)
       end
 
-      # Why the studio's entry is not created, or nil. entry: { "type", "name" }.
-      def studio_in_shop(entry)
-        found = Shopify::StudioCheck.call(client: @client, type: entry["type"], name: entry["name"], now: @now.call)
+      # Why the studio's entry is not created, or nil. entry: { "type", "name" };
+      # sent: whether this write has sent a change before. While it has not,
+      # an error of the shop here leaves nothing in doubt: the write is
+      # blocked, not failed. That is why the reading goes past the client
+      # that notes errors (DryRuns::Watch), which would make the attempt a
+      # failed one, end the day's drafts and hold back a person's push.
+      def studio_in_shop(entry, sent:)
+        found = Shopify::StudioCheck.call(client: @client.__getobj__, type: entry["type"], name: entry["name"], now: @now.call)
         "The shop has #{found.map { |name| "\"#{name}\"" }.join(', ')}, read right before \"#{entry['name']}\" was to be created. Nothing was sent." if found.any?
       rescue Shopify::EntryReading::Incomplete => e
         "The shop's list of studios #{e.message}: \"#{entry['name']}\" was not created. Nothing was sent."
+      rescue Shopify::Error => e
+        raise if sent
+
+        "The shop's studios could not be read (#{e.message.to_s.chomp('.')}): \"#{entry['name']}\" was not created. Nothing was sent."
       end
 
       # Nothing is sent, not even a query.

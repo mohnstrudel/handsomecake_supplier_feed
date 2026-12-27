@@ -1302,8 +1302,11 @@ Read `docs/IMPORT.md` first.
   a studio of nearly the same name (`Shopify::StudioNames`), the product
   waits for a person (`studio_alike`); and before the attempt's row, and
   again right before the entry is created, every studio of the shop is read
-  anew by queries (`Shopify::StudioCheck`), and a find, or a list not read
-  to its end, creates none. A dry run the plan moved on from, because
+  anew by queries (`Shopify::StudioCheck`), and a find, a list not read to
+  its end, or a reading that failed creates none. Where only the second
+  reading fails, nothing was sent, so the write is blocked and not in doubt.
+  The gates are asked again between the first reading and the attempt's row.
+  A dry run the plan moved on from, because
   another product brought the studio meanwhile, is made anew before the
   attempt's row. Do not add
   * a completion, an activation, a maintenance run, a discount or

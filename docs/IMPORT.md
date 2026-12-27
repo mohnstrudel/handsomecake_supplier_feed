@@ -3315,11 +3315,18 @@ entry for one studio is as built, not the owner's words:
   shop has one of nearly the same name, the product waits. Neither uses the
   product's attempt. What only the second reading finds, seconds later,
   blocks the write (`studio_in_shop`), and the attempt is used.
-* **A list that is not read to its end creates nothing**: the products with
-  a new studio are left (`drafts_left`, the run's note `studios_not_read`)
-  and taken again by the next run, and the others go on. Where the shop
-  refuses or fails, the run sends it nothing further (`shop_stopped`). No
-  attempt is used.
+* **A reading that does not end, or fails, creates nothing.** At the first
+  reading no attempt is used. A list that does not end: the products with a
+  new studio are left (`drafts_left`, the run's note `studios_not_read`) and
+  taken again by the next run, and the others go on. A shop that refuses or
+  fails: the run sends it nothing further (`shop_stopped`). At the second
+  reading the attempt's row is written, so the attempt is used. Either way
+  the write is blocked (`studio_in_shop`) and the run creates no further
+  draft (`write_blocked`). Nothing was sent, so nothing is in doubt: the
+  next run of the day creates drafts again, and a person may push the
+  product at once.
+* **A stop holds here too.** The gates ("The stops" below) are asked before
+  the first reading and once more after it, before the attempt's row.
 * **Two products of one new studio** share one entry. The first one's push
   creates it. The dry run of the second no longer says what a push would
   do, so the run makes it anew before the attempt's row

@@ -23,7 +23,7 @@ module PlainWords
       "scale_not_in_shop" => "Scale not in the shop", "edition_not_in_shop" => "Edition not in the shop", "color_not_in_shop" => "Colour not in the shop",
       "franchise_not_in_shop" => "Franchise not in the shop", "warehouse_location_not_in_shop" => "Warehouse location not in the shop",
       "no_sales_channel" => "No sales channel", "stock_location_unclear" => "Location of the stock not clear", "shop_product_missing" => "No longer in the shop",
-      "studio_in_shop" => "Studio found in the shop",
+      "studio_in_shop" => "Studio not created",
       "scopes_missing" => "The app lacks a permission", "preview_outdated" => "Something changed since the dry run",
       # In the way of an activation.
       "nothing_to_activate" => "Not in the shop yet", "nothing_to_maintain" => "Not in the shop yet", "not_created_by_import" => "Not created by the app",
@@ -228,8 +228,9 @@ module PlainWords
 
     def studio_in_shop(details)
       names = details.filter_map { |detail| detail[/\AThe shop has (.+), read right before/m, 1] }
-      say(names.any? ? "Just before the scheduled run created the studio, it found #{names.first} in the shop, so nothing was sent." : "The scheduled run could not read the shop's studios to the end, so it created none and sent nothing.",
-          names.any? ? SAME_STUDIO : push_it)
+      return say("The scheduled run created no studio, because it could not read all studios of the shop first. Nothing was sent.", push_it) if names.empty?
+
+      say("The scheduled run created no studio, because it found #{names.first} in the shop first. Nothing was sent.", SAME_STUDIO)
     end
 
     def preview_outdated(_) = say("Something changed after the dry run, so nothing was written.", @c.again_and_write)

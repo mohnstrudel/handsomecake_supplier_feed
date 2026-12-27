@@ -683,7 +683,69 @@ RSpec.describe Imports::Automation::Drafts do
 
           expect(shop.mutations).to be_empty
           expect(writes.sole.blockers.sole).to include("code" => "studio_in_shop", "detail" => a_string_starting_with("The shop's list of studios came without its end"))
-          expect(PlainWords::Pushes.call(writes.sole.blockers).sole.sentences.join(" ")).to start_with("The scheduled run could not read the shop's studios to the end, so it created none and sent nothing.")
+          expect(PlainWords::Pushes.call(writes.sole.blockers).sole.sentences.join(" ")).to start_with("The scheduled run created no studio, because it could not read all studios of the shop first. Nothing was sent.")
+        end
+
+        # Nothing was sent, so nothing is in doubt (#88 is about a write whose request went out).
+        it "is not created where the shop fails at the reading right before the request: blocked, no doubt for the day, and a person may push" do
+          { "a 503" => { status: 503, body: "" }, "a refusal" => shopify_denied("metaobjects", "read_metaobjects") }.each_with_index do |(what, answer), index|
+            open_shop
+            prepared = ready(index + 1, studio: "#{%w[Wonder Silver][index]} Otter Studio")
+            asked = 0
+            # The first reading, before the attempt, is answered; every later one is not.
+            shop.respond("PushEntries") { (asked += 1) == 1 ? shopify_ok({ "metaobjects" => ShopifyHelpers.page([]) }) : answer }
+
+            run = automate
+
+            expect(asked).to be > 1, what
+            expect(shop.mutations).to be_empty, what
+            push = writes.last
+            expect(push).to have_attributes(prepared_product_id: prepared.id, status: "blocked"), what
+            expect(push.blockers.sole).to include("code" => "studio_in_shop", "detail" => a_string_matching(/\AThe shop's studios could not be read \(.+\): ".+ Otter Studio" was not created\. Nothing was sent\.\z/)), what
+            expect(ScheduledDraft.find_by!(prepared_product_id: prepared.id)).to have_attributes(status: "blocked", doubtful?: false), what
+            expect(run).to have_attributes(status: "done", write_stop: "write_blocked"), what
+            expect(run.counts).to include("drafts_blocked" => 1, "drafts_failed" => 0), what
+            expect(ScheduledDraft.doubtful).to be_empty, what
+            expect(Shopify::PushAndActivate.doubt(prepared.reload)).to be_nil, what
+          end
+        end
+
+        it "is in doubt after all where the write had sent a change before that reading" do
+          open_shop
+          shop.respond("PushEntries", { status: 503, body: "" })
+          writer = Imports::Automation::Writer.new(now: -> { Time.current })
+          writer.instance_variable_set(:@client, Imports::Automation::DryRuns::Watch.new(shopify_client))
+          entry = { "type" => "vendor_manufacturer", "name" => "Wonder Moon Studio" }
+
+          expect(writer.send(:studio_in_shop, entry, sent: false)).to start_with("The shop's studios could not be read")
+          expect { writer.send(:studio_in_shop, entry, sent: true) }.to raise_error(Shopify::Error)
+        end
+
+        it "is not created once a person pressed the stop, while the dry run was made or while the studios were read" do
+          open_shop
+          listing(1, studio: "Wonder Moon Studio")
+          stop = -> { AutomationStop.create!(stopped_by: person) }
+
+          # During the dry run, seen before the studios are read: they are not asked for.
+          pressed = false
+          allow_any_instance_of(Imports::Automation::DraftCheck).to receive(:write_refusal).and_wrap_original do |original, *arguments|
+            original.call(*arguments).tap { pressed ||= stop.call }
+          end
+          run = automate
+          expect(pressed).to be_truthy
+          expect(shopify_operations).not_to include("PushEntries")
+          expect(run.write_stop).to eq("stopped_by_person")
+          expect(attempts).to be_empty
+
+          # During the reading, seen before the attempt's row.
+          AutomationStop.active.release!(by: person)
+          shopify_requests.clear
+          shop.on("PushEntries") { stop.call if AutomationStop.active.nil? }
+          run = automate
+          expect(shopify_operations.count("PushEntries")).to eq(1)
+          expect(run.write_stop).to eq("stopped_by_person")
+          expect(attempts).to be_empty
+          expect(shop.mutations).to be_empty
         end
 
         it "stays where its product then failed, named in the push, and no later push creates it again" do

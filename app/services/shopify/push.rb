@@ -38,7 +38,8 @@ module Shopify
   # 3. An entry the shop lacks and the import may create (a studio).
   #    may_create_entry: what may keep a write from creating it, asked right
   #    before the request (the scheduled run, which reads the shop's studios
-  #    anew: Imports::Automation::Writer, #159). A person's push has none.
+  #    anew: Imports::Automation::Writer, #159), and told whether the
+  #    write has sent a change already. A person's push has none.
   # 4. A product the shop does not have is created as a draft, with its
   #    variants, starting stock and metafields, and linked at once.
   # 5. What the shop's product then lacks is added (Shopify::Completion):
@@ -147,6 +148,8 @@ module Shopify
       @creation_mapped = false
       @finished = nil
       @sent_stock = nil
+      # Whether a request that changes the shop went out, whatever came of it.
+      @sent = false
       @reading = @references_reading = nil
       @lines = nil
       # What the shop has is read once for the plans of one run, and by every
@@ -391,6 +394,7 @@ module Shopify
       return step(name, "planned", operation: operation, variables: variables, about: about) && nil unless @write
 
       @refused_unheard = false
+      @sent = true
       data = @client.query(document, variables).data[payload].to_h
       errors = Array(data["userErrors"]).map { |error| error.slice("field", "message", "code").compact }
       step(name, errors.empty? ? "ok" : "refused", operation: operation, variables: variables, errors: errors, about: about)
@@ -413,7 +417,7 @@ module Shopify
           next
         end
 
-        if @write && (reason = @may_create_entry&.call(entry))
+        if @write && (reason = @may_create_entry&.call(entry, sent: @sent))
           blocker("studio_in_shop", reason)
           next
         end
