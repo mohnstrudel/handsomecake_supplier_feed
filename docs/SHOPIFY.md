@@ -636,7 +636,7 @@ the same where one of these holds; the examples are invented:
 | The same key without words such as "Studio" (`Imports::Names.studio_key`) | "JacksHat", "JacksHat Studio" | "Dream Studio", "Discovery Dream Studio" |
 | The same without a last word that is one letter from "Studio" or "Studios" (one more, less or other, or two neighbours swapped), or without such a word glued to the end as it is written | "Wonder Moon Stuido", "Wonder Moon Studio", "WonderMoonStudio", "Wonder Moon" | "HB Stuido", "HC Studio" |
 | The same once what stands in brackets is left out | "Badger Studio", "Badger (BGX) Studio" | |
-| One letter more, less or other, or two neighbours swapped, where both keys have at least five letters | "BanLia", "BonLia"; "Real Wrold Studio", "Real World Studio" | "HB Studio", "HC Studio"; "Cop", "Cosh"; "Black Studio", "BlackCat Studio" |
+| One letter more, less or other, or two neighbours swapped, where both keys have at least five letters | "BanLia", "BonLia"; "Grand Wrold Studio", "Grand World Studio" | "HB Studio", "HC Studio"; "Cop", "Cosh"; "Black Studio", "BlackCat Studio" |
 | Two collaborations with a studio in common | "Alpha Studios & True Works", "Alpha Studios x TWS" | "Alpha Studio", "Alpha Studios x TWS" |
 
 A name that differs only in spaces, hyphens, case or accents is the shop's

@@ -48,7 +48,7 @@ RSpec.describe Shopify::StudioNames do
     [ "ToyStudio", "Wonder Moon Studio" ] => nil,
     [ "(BGX) Stuido", "(CNX) Stuido" ] => nil,
     # Two neighbours swapped, also at the end; one letter other, less, at the start and at the end.
-    [ "Real Wrold Studio", "Real World Studio" ] => letter,
+    [ "Grand Wrold Studio", "Grand World Studio" ] => letter,
     [ "Marbel Studio", "Marble Studio" ] => letter,
     [ "BanLia", "BonLia" ] => letter,
     [ "Aurra Studio", "Aurora Studio" ] => letter,
