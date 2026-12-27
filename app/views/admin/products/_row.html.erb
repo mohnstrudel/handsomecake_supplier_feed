@@ -37,7 +37,7 @@
     <div class="list-state flex flex-wrap gap-1"><%= badge product.extraction_status %> <%= badge product.availability %></div>
     <div class="list-meta whitespace-nowrap cards:hidden"><%= pluralize(product.variants_count, "variant") %> · <%= pluralize(product.images_count, "image") %></div>
   </td>
-  <td role="cell" data-cell="shop" class="cards:hidden"><%= render "shop_link", product: product, entry: shop %></td>
+  <td role="cell" data-cell="shop" class="cards:hidden"><%= render "shop_link", product: product, entry: shop, outlook: @outlooks[shop.prepared_product_id] %></td>
   <td role="cell" data-cell="time" class="text-muted cards:hidden">
     <%= timestamp(product.first_picture_at, fallback: "no date") %>
     <div class="list-meta whitespace-nowrap">found <%= timestamp(product.first_seen_at) %></div>

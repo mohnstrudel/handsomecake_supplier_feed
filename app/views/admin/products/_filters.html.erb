@@ -46,7 +46,7 @@
               class: "field mt-1 block w-full", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>
       <label class="field-label">In the shop
-        <%= form.select :shop, options_for_select([ [ "Yes", "yes" ], [ "No", "no" ] ], @list.shop), { include_blank: "All" },
+        <%= form.select :shop, options_for_select(Admin::CatalogList::SHOP_WORDS.invert, @list.shop), { include_blank: "All" },
               class: "field mt-1 block w-full", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>
       <%= form.submit "Apply", name: nil, class: "btn btn-secondary" %>

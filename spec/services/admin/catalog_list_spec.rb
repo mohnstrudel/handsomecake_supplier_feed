@@ -134,6 +134,35 @@ RSpec.describe Admin::CatalogList do
     end
   end
 
+  # #158: of what is not in the shop, what goes on by itself and what waits for a person.
+  it "lists the listings whose row says Planned or Ready, waits for you, and counts them on the tabs" do
+    world
+    planned = ready_unlinked("Planned", listing: world[:alpha])
+    waits = ready_unlinked("Waits", listing: world[:bravo]).tap { |prepared| read_by_run(prepared, blocked: "sku_in_shop") }
+    create(:prepared_product, supplier_product: world[:charlie], state: "review")
+
+    while_creating_drafts do
+      { "planned" => planned, "waits" => waits }.each do |value, prepared|
+        filtered = list("shop" => value)
+
+        expect(filtered.scope.to_a).to eq([ prepared.supplier_product ])
+        expect(filtered.status_counts).to eq("complete" => 1)
+        expect(filtered.active).to eq("shop" => value)
+        expect(filtered.outlook.for(Admin::ShopLinks.for(world.values).values).select { |_id, found| found.kind == value }.keys).to eq([ prepared.id ])
+        expect(list("shop" => value, "status" => "failed").scope).to be_empty
+        expect(list("shop" => value, "status" => "failed").total).to eq(1)
+      end
+      expect(list("shop" => "no").total).to eq(5)
+    end
+    # While the run creates nothing, no listing is planned.
+    expect(titles("shop" => "planned")).to eq([])
+    expect(titles("shop" => "waits")).to match_array([ "Alpha Messmer", "Bravo Naruto" ])
+  end
+
+  it "has words for every value of the filter by the shop" do
+    expect(described_class::SHOP_WORDS.keys).to eq(described_class::SHOP)
+  end
+
   # Owner, decision J: "New today" and the list's "today" are the UTC day, not the business day.
   it "takes today as the UTC day, the boundary of New today on the dashboard" do
     fnc
@@ -155,7 +184,7 @@ RSpec.describe Admin::CatalogList do
     every = titles
 
     [ { "status" => [ "complete" ] }, { "availability" => "sometimes" }, { "flag" => { "x" => "y" } }, { "days" => "soon" }, { "days" => [ "7" ] },
-      { "studio" => [ "rocket" ] }, { "q" => " " }, { "shop" => "maybe" }, { "shop" => [ "yes" ] }, { "supplier" => [ "fnc" ] } ].each do |params|
+      { "studio" => [ "rocket" ] }, { "q" => " " }, { "shop" => "maybe" }, { "shop" => [ "yes" ] }, { "shop" => [ "planned" ] }, { "shop" => "Waits" }, { "supplier" => [ "fnc" ] } ].each do |params|
       expect(titles(params)).to eq(every), params.to_s
       expect(list(params).active).to eq({})
     end
@@ -178,6 +207,7 @@ RSpec.describe Admin::CatalogList do
 
     expect(filtered.active).to eq("q" => "messmer", "studio" => "rocket", "days" => "7", "flag" => "delisted", "shop" => "yes")
     expect(filtered.compatible).to eq("q" => "messmer", "shop" => "yes")
+    Admin::ShopOutlook::FILTERS.each { |value| expect(list("shop" => value).compatible).to eq("shop" => value) }
     expect(list("sort" => "title")).not_to be_filtered
     expect(list("status" => "failed")).to be_filtered
   end

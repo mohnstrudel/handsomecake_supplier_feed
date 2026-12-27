@@ -22,7 +22,8 @@ module Admin
     }.freeze
     DEFAULT_SORT = "first_picture".freeze
     FLAGS = %w[needs_review missing_images unknown_price delisted old_at_first_sight].freeze
-    SHOP = %w[yes no].freeze
+    # In the shop or not, and of what is not, what a row of the list says "Planned" or "Ready, waits for you" of (ShopOutlook).
+    SHOP = (%w[yes no] + ShopOutlook::FILTERS).freeze
     # The filters a chip shows and removes, in their order. The status is
     # the tabs' and has no chip.
     FILTERS = %w[q supplier availability studio franchise days flag shop].freeze
@@ -37,6 +38,7 @@ module Admin
     # The longest period an address may ask for: ten years. A larger number is this one, so that the date the query
     # counts from stays a date PostgreSQL takes (days=99999999999999999999 gave a 500).
     MAX_DAYS = 3650
+    SHOP_WORDS = { "yes" => "Yes", "no" => "No", "planned" => "No: planned", "waits" => "No: ready, waits for you" }.freeze
     # "Older when first seen": Product::OLD_AT_FIRST_SIGHT, what the scheduled run leaves to a person (#114).
     FLAG_WORDS = { "needs_review" => "Needs review", "missing_images" => "Missing images", "unknown_price" => "Unknown full price", "delisted" => "Delisted", "old_at_first_sight" => "Older when first seen" }.freeze
 
@@ -84,6 +86,10 @@ module Admin
     # What Shop import takes over when the list is switched (owner,
     # decision X): the search, and "in the shop".
     def compatible = { "q" => @q, "shop" => @shop }.compact
+
+    # What a row says of a prepared product that is not in the shop, from
+    # the object the filter asks too.
+    def outlook = @outlook ||= ShopOutlook.new(now: @now)
 
     # The words of the period on its chip: "Today", "Last 7 days", and for a number the select does not offer "Last
     # day" or "Last 90 days".
@@ -137,6 +143,10 @@ module Admin
     def text(value) = (value.strip.presence if value.is_a?(String))
     def known(value, values) = (value if value.is_a?(String) && values.include?(value))
 
+    def in_shop(scope)
+      ShopOutlook::FILTERS.include?(@shop) ? outlook.products(scope, @shop) : ShopLinks.products(scope, in_shop: @shop == "yes")
+    end
+
     # Every filter but the status.
     def conditions(scope)
       scope = scope.search(@q) if @q
@@ -146,7 +156,7 @@ module Admin
       scope = scope.where("products.franchise ILIKE ?", "%#{Product.sanitize_sql_like(@franchise)}%") if @franchise
       scope = scope.new_at_supplier_since(@days.to_i.days.ago(@now)) if @days.to_i.positive?
       scope = scope.new_at_supplier_since(@now.beginning_of_day) if @days == "today"
-      scope = ShopLinks.products(scope, in_shop: @shop == "yes") if @shop
+      scope = in_shop(scope) if @shop
 
       case @flag
       when "needs_review" then scope.needing_review

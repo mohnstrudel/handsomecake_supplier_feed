@@ -16,6 +16,8 @@ module Admin
       @thumbnails = PreparedImage.first_approved_urls(ids)
       # The shop's status of each row, by the rules of the section "Shop" (Admin::ShopLinks).
       @shop_links = ShopLinks.for_prepared(ids)
+      # What happens next with those that are not in the shop, from the object the filter asks (Admin::ShopOutlook).
+      @outlooks = @list.outlook.for(@shop_links.values)
       @open = ShopLinks.open_among(ids)
       @verdicts = ShopLinks.dry_run_verdicts(ids)
       @step_notes = @list.step_notes(ids)

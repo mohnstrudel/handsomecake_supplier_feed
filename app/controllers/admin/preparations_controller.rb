@@ -62,6 +62,7 @@ module Admin
       @head = ProductHead.new(@product, prepared: @prepared, steps: @steps, images: @images)
       ids = [ @prepared.id ]
       @shop_entry = ShopLinks.for_prepared(ids).fetch(@prepared.id)
+      @shop_outlook = ShopOutlook.new.for([ @shop_entry ])[@prepared.id]
       @shop_open = ShopLinks.open_among(ids).include?(@prepared.id)
       @shop_verdict = ShopLinks.dry_run_verdicts(ids)[@prepared.id]
     end

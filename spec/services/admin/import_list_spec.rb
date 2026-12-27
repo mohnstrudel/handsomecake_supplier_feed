@@ -48,6 +48,31 @@ RSpec.describe Admin::ImportList do
     expect(ids("state" => "ready")).to eq([ newest.id, newer.id, older.id ])
   end
 
+  # #158: of what is not in the shop, what goes on by itself and what waits for a person.
+  it "lists the products whose row says Planned or Ready, waits for you, within the other filters" do
+    world
+    going = ready_unlinked("Reze goes on")
+    stuck = ready_unlinked("Reze is stuck").tap { |prepared| read_by_run(prepared, blocked: "sku_in_shop") }
+    # The two ready ones of the world: no dry run that says anything, and one that found something in the way.
+    waiting = [ stuck.id, *named(:ready_new, :ready_blocked) ]
+
+    while_creating_drafts do
+      expect(ids("shop" => "planned")).to eq([ going.id ])
+      expect(ids("shop" => "waits")).to match_array(waiting)
+      expect(ids("shop" => "waits", "q" => "reze is")).to eq([ stuck.id ])
+      expect(ids("shop" => "planned", "state" => "review")).to eq([])
+      expect(list("shop" => "waits").state_counts).to eq("ready" => 3)
+    end
+    expect(ids("shop" => "planned")).to eq([])
+    expect(ids("shop" => "waits")).to match_array([ going.id, *waiting ])
+  end
+
+  it "has words for every value of the filter by the shop, and hands the catalog those it knows" do
+    expect(described_class::SHOP_WORDS.keys).to match_array(described_class::SHOP)
+    expect(described_class::COMPATIBLE_SHOP).to eq(Admin::CatalogList::SHOP)
+    Admin::ShopOutlook::FILTERS.each { |value| expect(list("shop" => value).compatible).to eq("shop" => value) }
+  end
+
   it "combines two filters" do
     world
 
@@ -97,7 +122,7 @@ RSpec.describe Admin::ImportList do
   # Owner, decision W: the number on a tab is what a click on it lists.
   it "counts on every tab what a click on it lists, under every other filter that is set" do
     world
-    [ {}, { "q" => "reze" }, { "shop" => "open" }, { "shop" => "no", "q" => "reze" }, { "hold" => "paused" }, { "successor" => "proposed" },
+    [ {}, { "q" => "reze" }, { "shop" => "open" }, { "shop" => "waits" }, { "shop" => "no", "q" => "reze" }, { "hold" => "paused" }, { "successor" => "proposed" },
       { "shop" => "yes", "state" => "review" } ].each do |params|
       counts = list(params).state_counts
 
