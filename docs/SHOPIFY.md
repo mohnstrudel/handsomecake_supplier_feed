@@ -2503,15 +2503,25 @@ started.
 title of the shop has the form "Franchise - Name | … | by Studio". The
 studio is the vendor, and it has to be the studio the title's last part
 names (`Shopify::Likeness.title_studio`), both by
-`Imports::Names.studio_key`; the name is `Shopify::Likeness.title_name`. A
+`Imports::Names.studio_key`; the name is `Shopify::Likeness.title_name`.
+Where the last part is the vendor after "vom" or without any word ("… |
+Studio"), it names the studio as well. A
 card names its studio right after its marker ("【PRE-ORDER】Studio 1:6
 Name").
+
+**The marker.** The tag in brackets a card begins with is the listing's
+state, whatever it says: "【PRE-ODRER】" and "【Early Bird】" are taken out
+as a whole, like "【PRE-ORDER】" (#162; `Fit.first_tag`). Only the first
+tag, and not one that names a studio ("【Nimbus Studio】"). A scale in it
+still counts, and a word of the figure's name in it still makes the card
+near. `Imports::Successors::Titles::STATE`, the successor rule's own list,
+is another matter and did not change.
 
 | | |
 | --- | --- |
 | of the studio | The card's first words, without the generic words of a studio's name (`Names::STUDIO_WORDS`), spell the studio's key: "Ling Vale Studio" and "LingVale" are one. Looked for in the first six words. For the cards a person is shown, each studio of a collaboration counts too, and the vendor as well as the title's studio where the two differ. |
 | near | A card of the studio shares a word of the name, or of what the shop's title says beside it (a theme or an edition between the bars), or one holds the other's letters, for words of three letters and more ("Orrin" in "KalOrrin", "Tavi Orn" and "TaviOrn"); shorter words where they are written together on one side and apart on the other ("2B" and "2 B"), and a name of two letters at the beginning or the end of a word. Wider than the plan's "shares a word", on purpose: a near card keeps a product from "no longer listed". |
-| fits | Near, of the studio's whole key, the card names every word of the name, beyond the listing's state, the studio, the name and the glue words nothing is left on the card (`Imports::Successors::Titles`, as for a successor listing), and the shop's title says nothing beside the franchise, the name, the scale, the material (`Fit::DESCRIPTION`) and the studio either. A scale counts only where both titles state one, and then both have to state the same. The franchise the shop's title itself names may stand on the card as well ("Alien Stage Till" for "Alien Stage - Till"; below). |
+| fits | Near, of the studio's whole key, the card names every word of the name, beyond the listing's state, the studio, the name and the glue words nothing is left on the card (`Imports::Successors::Titles`, as for a successor listing), and the shop's title says nothing beside the franchise, the name, the scale, the material (`Fit::DESCRIPTION`) and the studio either. What the supplier says of the listing and not of the statue is nothing left, on either side: "with LED" and "Licensed" (`Fit::LISTING_WORDS`; owner, 2026-12-27, on #162), and on the card a material the shop's title names too ("PVC" on both). A scale counts only where both titles state one, and then both have to state the same. The franchise the shop's title itself names may stand on the card as well ("Alien Stage Till" for "Alien Stage - Till"; below). |
 | leaves a doubt | Not near, and it may be the product all the same (`Fit.doubt`): the name is written almost the same, or the studio is, or the shop's title may be the wrong way round, or the card does not say which figure it shows. These are reasons below. A doubt never makes a product "still listed"; it only keeps one from "no longer listed". Each is there or not: no score and no threshold a person sets. |
 
 A number such as "2.0", an edition, a theme or a part on one side only
@@ -2521,15 +2531,32 @@ leaves a word: such a card is near and does not fit.
 cannot be a second figure (`Fit.fits?` with `repeats`,
 `Classes#repeats?`): the whole franchise stands on the card, in its order
 and once; the figure's whole name stands there beside it, and nothing else;
-the two share no word; the card joins nothing ("&", "+", "×", a comma, a
-slash between words, "and", "with", "vs"); and no word of the franchise is
-known as a figure's name of it, be it the name of another product of the
-shop under that franchise or a character of the directory of franchises. So
+the two share no word; nothing joins the franchise to what stands right
+before or after it ("&", "+", "×", a comma, a slash between words, "and",
+"with", "vs"; `Fit.joined?`); and the franchise is not known as a figure's
+name of it, be it the name of another product of the shop under that
+franchise or a character of the directory of franchises. Of a franchise of
+one word any word of such a name counts; one of several words is the
+franchise, unless a figure's whole name is the same ("Hollow Kingdoms -
+Hollow Kingdoms"). A joining sign elsewhere says nothing about the
+franchise (#162): inside it ("Light and Shade Mira"), in the studio
+("Nimbus × Zephyr Studio Made-up Saga Mira") or in the name. So
 "Naruto Sasuke" stays near for "Naruto - Sasuke", since the shop has
 "Naruto - Naruto Uzumaki": it may be a set of the two. A part of the
 franchise ("Alien Till") stays near as well. What this cannot see: a
 franchise named like its hero whom neither the shop nor the directory has
 as a figure.
+
+**Vendor and title name different studios** (`Classes#compared_as`, #162).
+Where the catalogue has ever shown exactly one of the two as a studio, the
+product is compared as that studio's: the usual case is a vendor that is no
+studio, with the studio in the title. The catalogue decides, no list of
+vendors and no likeness of names. The page says as which studio the product
+was compared, and why. It can become "still listed" this way or get another
+reason of "not clear". Where nothing is near and nothing leaves a doubt it
+stays `studio_differs`: the code says "no longer listed" only of a title
+whose studio is the vendor. Both known, neither known, or no vendor:
+`studio_differs`, and nothing is compared.
 
 **The classes.**
 
@@ -2537,7 +2564,7 @@ as a figure.
 | --- | --- |
 | Not this supplier's | A person ticked the product's vendor on the vendors' page. Never the code. |
 | Left out | A person left the product out. Never the code. |
-| Still listed | Exactly one card fits; that card fits no other product of the shop (kept and linked ones included), belongs to none (the import linked its listing to a product of the shop, or a person chose it for another product), no other card of the studio is near, and the later walk saw it too, or something since. Or a person said which card it is. |
+| Still listed | Exactly one card fits; that card fits no other product of the shop (kept and linked ones included), belongs to none (the import linked its listing to a product of the shop, or a person chose it for another product), and the later walk saw it too, or something since. Other cards of the studio may be near: they do not fit, so each says something this title does not (a "2.0", a second figure, another scale), and none holds it back (#162). The page names them, folded, beside the one that fits. Or a person said which card it is. |
 | No longer listed | The catalogue shows no card of the studio that is near, and none that leaves a doubt; a walk has ever kept a card of that studio under this spelling; and a reading of the shop found the product before the older of the two walks began. Or a person said so. |
 | Not clear | Everything else, with its reason. |
 
@@ -2546,7 +2573,7 @@ filter "Why not clear" names it:
 
 | Reason | What it means |
 | --- | --- |
-| `near_cards` | A card of the studio is near and none fits alone: another version, edition, scale or theme, or a first version beside its "2.0", from either side. Where one of them fits exactly, the page says that it does and that a similar one stands beside it. |
+| `near_cards` | A card of the studio is near and none fits alone: another version, edition, scale or theme, or a first version beside its "2.0", from either side. |
 | `several_cards` | More than one card fits the title (a pre-order and the in-stock listing of one figure, say). |
 | `card_for_several` | The one card that fits also fits another product of the shop. |
 | `card_taken` | The one card that fits belongs to another product already; the page names that product. |
@@ -2554,11 +2581,12 @@ filter "Why not clear" names it:
 | `name_alike` | A card of the studio has a word that differs from one of the name's in one letter, or in the order of its letters ("Orrin" and "Orren"). From four letters on; digits have to be the same ("Unit18" and "Unit17" are two). Or the two differ in the length of their vowels: "ou" and "oo" are compared as "o" and "uu" as "u" (`Fit.fold`: "Toshiro" and "Toushirou", "Jotaro Kujo" and "Joutarou Kuujou"). |
 | `studio_alike` | A card shares a word of the title, and its studio is written almost like the product's: one letter differs, one begins with the other, their first word is the same, or the studio stands further back on the card ("Vale × Nimbus Studio Mira"). |
 | `title_order` | A card of the studio names what the shop's title has before the name, where the franchise belongs, and the directory of franchises does not know that as one: the title may be written the wrong way round. |
+| `franchise_card` | A card of the studio names the franchise of the shop's title, or a part of it, and nothing else but what a card says of the listing ("Nimbus Studio 1:6 Made-up Saga" for "Made-up Saga - Mira"; #162): one listing may sell the figures of the series as its options. Where the directory does not know the franchise and the card has all of it, the reason is `title_order`. A person opens the listing. The code never chooses such a card. |
 | `unnamed_card` | A card of the studio does not say in Latin letters which figure it shows. |
 | `studio_unknown` | No walk has ever kept a card under this spelling of the studio: the supplier removed everything of it, or writes it differently. The code cannot tell which, so it does not say "no longer listed". |
 | `new_in_shop` | The product was first read from the shop after the older walk began: its listing may be newer than the walks and on no card yet. For a card, the walk's rule asks the same (`known_since`). |
-| `title_form` | The title's last part names no studio, or the name has no Latin letter or digit. |
-| `studio_differs` | The vendor and the studio the title names differ, or the product has no vendor. |
+| `title_form` | The title's last part names no studio ("… \| Limited"), or the name has no Latin letter or digit. |
+| `studio_differs` | The vendor and the studio the title names differ, and the catalogue knows both or neither, or knows one and shows nothing of it that is near or leaves a doubt (above). Or the product has no vendor. |
 | `no_basis` | The catalogue was not read completely twice within 30 days. |
 | `title_changed`, `card_gone`, `card_renamed`, `card_taken`, `new_card` | A person decided, and what the decision rested on changed (below). |
 
@@ -2614,9 +2642,9 @@ shop and no walk changes a row. What the code checks at every request:
 | --- | --- |
 | The product's title or vendor in the shop (by letters and digits: spacing, case and punctuation are no change) | The word no longer counts; "not clear" (`title_changed`), and the page shows the title it was made for. |
 | The chosen card is no longer shown by the catalogue | "Not clear" (`card_gone`). |
-| The chosen card has another title (its state, pre-order or in stock, and the place of its scale are no change) | "Not clear" (`card_renamed`): the supplier may show another figure under the address now. |
+| The chosen card has another title (its state, pre-order or in stock, and the place of its scale are no change; another first tag than these is one) | "Not clear" (`card_renamed`): the supplier may show another figure under the address now. |
 | The chosen card was chosen for another product too, or the import linked its listing | "Not clear" (`card_taken`), for each product concerned. |
-| A card of the studio is near that was not among those the person was shown, or had another title then | "Not clear" (`new_card`), the card marked "new". This also ends a "none", for which a card that leaves a doubt counts too: the listing may be back. |
+| A card of the studio is near that was not among those the person was shown, or had another title then | "Not clear" (`new_card`), the card marked "new". This also ends a "none", for which a card that leaves a doubt counts too: the listing may be back. Not a card that only the rules of #162 show beside the product and that the catalogue had when the person decided (`Classes#overlooked?`): one with the franchise alone, or one whose first tag hid its studio. The word was given while it was there, and stands as it did. |
 | The basis is gone | "Not clear" (`no_basis`); the word counts again with the next basis. |
 | A card that was shown and not chosen goes; another figure of the studio appears | Nothing: the word counts. |
 
@@ -2637,6 +2665,12 @@ listings and the choices. `Admin::OlderProductsHelper` has the sentences.
 * A studio the supplier writes differently than the shop's vendor is never
   matched by code: its products are `studio_alike` or `studio_unknown`,
   decided product by product. There is no word for a whole studio.
+* "with LED" is taken for nothing also where the supplier listed a figure
+  again with lighting and the listing without it is gone: the shop's product
+  is then paired with the newer listing. Where both are shown, both fit, and
+  a person says which.
+* One listing for a whole series can be the listing of one product of the
+  shop only; its other figures can be left out.
 * A person chooses among the cards shown. A listing that shares no word
   with the name (the supplier names the figure differently) cannot be
   chosen; such a product can be left out. Where the studio is on the
