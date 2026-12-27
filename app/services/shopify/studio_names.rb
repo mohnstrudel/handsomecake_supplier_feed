@@ -10,7 +10,10 @@ module Shopify
   # alike, never that they are one studio: that is a person's word. The rule
   # is built, not the owner's words, with an example per case in the spec:
   #
-  # * the same key (Imports::Names.studio_key): "JacksHat", "JacksHat Studio";
+  # * the same key, which leaves out words such as "Studio"
+  #   (Imports::Names.studio_key): "JacksHat", "JacksHat Studio". Here also a
+  #   last word that is one letter from "Studio", and a "Studio" glued to the
+  #   end: "Wonder Moon Stuido", "WonderMoonStudio", "Wonder Moon";
   # * the same key once what stands in brackets is left out: "Badger Studio",
   #   "Badger (BGX) Studio";
   # * keys of MIN_LETTERS and more that are one letter apart: one more, one
@@ -20,6 +23,9 @@ module Shopify
   #   "Alpha Studios x TWS" (Likeness::COLLABORATION says what one is).
   module StudioNames
     MIN_LETTERS = 5
+    # The word a name's last one may be, misspelt or glued to the word before it.
+    STUDIO = %w[studio studios].freeze
+    GLUED = /\A(.+?)studios?\z/
     BRACKETS = /[(（\[［{【][^)）\]］}】]*[)）\]］}】]/
 
     # A name read once, to be compared with many. key: the name's own;
@@ -33,11 +39,27 @@ module Shopify
       return name if name.is_a?(Name)
 
       without = name.to_s.gsub(BRACKETS, " ")
-      # A name without a Latin letter or digit is its own key.
-      key = Imports::Names.studio_key(name).presence || Imports::Names.title_key(name)
-      plain = (Imports::Names.slug(without).split("-") - Imports::Names::STUDIO_WORDS).join.presence
-      parts = Likeness.studio_parts(without).uniq
+      # A name made of such a word alone keeps it, and one without a Latin letter or digit is its own key.
+      key = bare(name).presence || Imports::Names.title_key(name)
+      plain = bare(without).presence if without != name
+      parts = without.split(Likeness::COLLABORATION)
+      parts = parts.size > 1 ? parts.map { |part| bare(part) }.select { |part| part.size >= 2 }.uniq : []
       Name.new(key: key.freeze, keys: [ key, plain ].compact.uniq.each(&:freeze).freeze, parts: (parts.size > 1 ? parts : []).each(&:freeze).freeze)
+    end
+
+    # The name's letters without its studio word, however that is written;
+    # empty where nothing else is there. The word is judged alone and never
+    # by the whole name's letters: "HB Studio" and "HC Studio" are two.
+    def bare(text)
+      words = Imports::Names.slug(text).split("-") - Imports::Names::STUDIO_WORDS
+      *before, last = words
+      return "" if last.nil?
+
+      rest = last[GLUED, 1]
+      # "HStudio" alone is the studio "H"; behind other words it is the word misspelt.
+      return before.join if STUDIO.any? { |word| one_letter?(last, word) } && (before.any? || rest.nil?)
+
+      (rest ? [ *before, rest ] - Imports::Names::STUDIO_WORDS : words).join
     end
 
     # What is alike, as words that follow a colon; nil where nothing is.

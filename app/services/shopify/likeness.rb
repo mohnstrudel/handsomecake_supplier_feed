@@ -101,13 +101,9 @@ module Shopify
     # each part. A part of studio words alone, or of one letter, is no key.
     def studio_keys(names)
       Array(names).compact.flat_map do |name|
-        [ Imports::Names.studio_key(name), *studio_parts(name) ]
+        parts = name.to_s.split(COLLABORATION).map { |part| (words(part) - Imports::Names::STUDIO_WORDS).join }
+        [ Imports::Names.studio_key(name), *parts.select { |key| key.size >= 2 } ]
       end.reject(&:empty?).uniq
-    end
-
-    # The keys of the studios a name consists of: one, or those of a collaboration.
-    def studio_parts(name)
-      name.to_s.split(COLLABORATION).map { |part| (words(part) - Imports::Names::STUDIO_WORDS).join }.select { |key| key.size >= 2 }
     end
 
     # The same, each list of names worked out once per Hash.

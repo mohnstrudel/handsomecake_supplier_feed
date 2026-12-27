@@ -13,6 +13,40 @@ RSpec.describe Shopify::StudioNames do
     [ "Jacks-Hat Toys", "JACKSHAT Studios" ] => word,
     [ "Badger Studio", "Badger (BGX) Studio" ] => brackets,
     [ "Badger [CN] Studio", "Badger（BGX）Studio" ] => brackets,
+    # The word "Studio" misspelt: swapped, one less, other, more; also with a word behind it, brackets, and beside no word at all.
+    [ "Wonder Moon Stuido", "Wonder Moon Studio" ] => word,
+    [ "Wonder Moon Stuido", "Wonder Moon" ] => word,
+    [ "Wonder Moon Studo", "Wonder Moon Studios" ] => word,
+    [ "Ace Stduio", "Ace Studio" ] => word,
+    [ "Ace Stduio", "Ace" ] => word,
+    [ "Ace Studia", "Ace Studio" ] => word,
+    [ "Ace Studioo", "Ace Studio" ] => word,
+    [ "Ace Sstudio", "Ace Studio" ] => word,
+    [ "Ace Stuido Toys", "Ace Studio" ] => word,
+    [ "Ace Stuido", "Ace (BGX) Studio" ] => brackets,
+    [ "Ace (BGX) Stuido", "Ace Studio" ] => brackets,
+    [ "Ace Stuido (BGX)", "Ace" ] => brackets,
+    # Glued to the name.
+    [ "WonderMoonStudio", "Wonder Moon" ] => word,
+    [ "WonderMoonStudios", "Wonder Moon Studio" ] => word,
+    [ "Wonder MoonStudio", "Wonder Moon Studio" ] => word,
+    [ "HBStudio", "HB Studio" ] => word,
+    [ "HStudio", "H Studio" ] => word,
+    [ "WonderMoonStudio (BGX)", "Wonder Moon" ] => brackets,
+    [ "WonderMonStudio", "Wonder Moon Studio" ] => letter,
+    # In a collaboration.
+    [ "Alpha Stuido & True Works", "Alpha Studios x TWS" ] => shared,
+    [ "AlphaStudio x TWS", "Alpha & Orbit" ] => shared,
+    # The word alone is judged, never the name with it: short names stay two studios.
+    [ "HB Stuido", "HC Studio" ] => nil,
+    [ "HBStudio", "HCStudio" ] => nil,
+    [ "Ace Stuido", "Ade Studio" ] => nil,
+    [ "Alpha x Stuido", "Omega x Stuido" ] => nil,
+    # A name of nothing but such words is a name, and in brackets' company none.
+    [ "Stuido Toys", "Studio Toys" ] => letter,
+    [ "Stuido", "Wonder Moon Studio" ] => nil,
+    [ "ToyStudio", "Wonder Moon Studio" ] => nil,
+    [ "(BGX) Stuido", "(CNX) Stuido" ] => nil,
     # Two neighbours swapped, also at the end; one letter other, less, at the start and at the end.
     [ "Real Wrold Studio", "Real World Studio" ] => letter,
     [ "Marbel Studio", "Marble Studio" ] => letter,
@@ -46,6 +80,12 @@ RSpec.describe Shopify::StudioNames do
     it "says #{expected ? "\"#{expected}\"" : 'nothing'} of \"#{one}\" and \"#{other}\", either way round" do
       expect(described_class.alike(one, other)).to eq(expected)
       expect(described_class.alike(other, one)).to eq(expected)
+    end
+  end
+
+  it "keeps the key of a name made of such a word alone" do
+    { "Studio" => "studio", "Stuido" => "stuido", "Studios" => "studios", "ToyStudio" => "toystudio", "Toy Studios" => "toystudios", "Wonder Moon Stuido" => "wondermoon" }.each do |name, key|
+      expect(described_class.read(name).key).to eq(key), name
     end
   end
 
