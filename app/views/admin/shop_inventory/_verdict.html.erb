@@ -51,7 +51,7 @@
     </ul>
     <% if verdict.beside.any? %>
       <details class="disclosure" data-cell="beside">
-        <summary class="text-muted"><%= pluralize(verdict.beside.size, "other listing") %> of this studio <%= verdict.beside.one? ? "shares" : "share" %> part of the title</summary>
+        <summary class="text-muted"><%= icon "chevron-right" %><%= pluralize(verdict.beside.size, "other listing") %> of this studio <%= verdict.beside.one? ? "shares" : "share" %> part of the title</summary>
         <ul class="mt-1 space-y-1" aria-label="Other listings of this studio">
           <% verdict.beside.each do |card| %>
             <li data-beside="<%= card.external_id %>"><%= external_link(card.title.presence || "Listing #{card.external_id}", card.url, class: "underline") %><% if card_state(card).present? %> <span class="text-xs text-muted"><%= card_state(card) %></span><% end %></li>
