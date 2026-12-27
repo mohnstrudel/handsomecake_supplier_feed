@@ -42,8 +42,6 @@ module Franchises
     # similar: the similar entries this run's reading found ([{ "id", "name", "handle" }]).
     Result = Data.define(:status, :detail, :shopify_metaobject_id, :similar, :steps)
 
-    PAGE = 250
-    PAGE_LIMIT = 40
     ID = %r{\Agid://shopify/Metaobject/\d+\z}
     NOTHING_SENT = "Nothing was sent.".freeze
     BUSY = "Another franchise's entry was still being created after #{Lock::WAIT.to_i} seconds. #{NOTHING_SENT}".freeze
@@ -55,9 +53,6 @@ module Franchises
     # Errors of a request the shop says it did not carry out: a refused
     # token, a missing permission, a throttle it did not wait out.
     NOT_CARRIED_OUT = [ Shopify::AuthenticationError, Shopify::AccessDeniedError, Shopify::ThrottledError, Shopify::ReadOnlyError, Shopify::NotConfiguredError ].freeze
-
-    # A reading of the type's entries that did not reach its last page.
-    class Incomplete < StandardError; end
 
     def self.result(status, detail, id: nil, similar: [], steps: []) = Result.new(status: status, detail: detail, shopify_metaobject_id: id, similar: similar, steps: steps)
 
@@ -107,8 +102,8 @@ module Franchises
       return not_shown(unseen, similar) if unseen.any?
 
       create(franchise, type, definition, similar)
-    rescue Incomplete => e
-      result("failed", "#{e.message} #{NOTHING_SENT}")
+    rescue Shopify::EntryReading::Incomplete => e
+      result("failed", "The shop's list of franchises #{e.message}. #{NOTHING_SENT}")
     rescue Shopify::Error => e
       raise if @sent
 
@@ -157,24 +152,11 @@ module Franchises
       end
     end
 
-    # Every entry of the type as the shop has it now: [{ "id", "handle", "name" }].
-    # A list that does not end is no reading: half a list would create a
-    # second entry.
+    # Every entry of the type as the shop has it now (Shopify::EntryReading).
     def read_entries(type)
-      found = []
-      cursor = nil
-      PAGE_LIMIT.times do
-        connection = @client.query(Shopify::Mutations::ENTRIES, { "type" => type, "first" => PAGE, "after" => cursor }).data["metaobjects"].to_h
-        page = connection["pageInfo"] or raise Incomplete, "The shop's list of franchises came without its end."
-        found.concat(Array(connection["nodes"]).map { |node| { "id" => node["id"].to_s, "handle" => node["handle"], "name" => node["displayName"].presence || node["handle"].to_s } })
-        unless page["hasNextPage"]
-          step("entries", "ok", operation: "PushEntries", variables: { "type" => type }, about: { "read" => found.size })
-          return found
-        end
-
-        cursor = page["endCursor"]
-      end
-      raise Incomplete, "The shop's list of franchises did not end after #{PAGE_LIMIT} pages."
+      found = Shopify::EntryReading.call(client: @client, type: type)
+      step("entries", "ok", operation: "PushEntries", variables: { "type" => type }, about: { "read" => found.size })
+      found
     end
 
     def names_of(franchise) = ([ franchise.name, franchise.official_name ] + franchise.aliases.map(&:name)).compact.uniq
