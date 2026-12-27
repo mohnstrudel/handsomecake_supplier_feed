@@ -143,7 +143,8 @@ RSpec.describe Admin::ShopOutlook do
         "step_not_planned" => [ "waits", "its dry run is not complete", lambda do |prepared|
           read_by_run(prepared).then { |push| ShopPush.where(id: push.id).update_all(steps: push.steps + [ { "name" => "selling_plan", "status" => "skipped" } ]) }
         end ],
-        "draft_would_lack" => [ "waits", "Translation missing", ->(prepared) { read_by_run(prepared, noted: %w[selling_plan_through_seal translation_missing]) } ]
+        "draft_would_lack" => [ "waits", "Translation missing", ->(prepared) { read_by_run(prepared, noted: %w[selling_plan_through_seal translation_missing]) } ],
+        "studio_alike" => [ "waits", "its studio may be in the shop under another spelling", ->(prepared) { read_by_run(prepared, noted: %w[studio_to_create studio_alike]) } ]
       }
     end
 

@@ -524,9 +524,11 @@ module Shopify
       if @prepared.studio.blank?
         blocker("studio_missing", "The prepared product names no studio.")
       elsif type && @studio_entry.nil?
-        # The one kind of entry the import may create (owner, 2026-12-08).
+        # The one kind of entry a push may create (owner, 2026-12-08), the scheduled run's included (owner, 2026-12-27, #159).
         name = @prepared.studio.to_s.squish
         note("studio_to_create", "\"#{name}\" is not among the shop's #{@references.entries(type).size} manufacturer entries (#{type}): the entry is created with the product.")
+        # A person reads it and decides; the scheduled run leaves such a product to a person (DraftCheck).
+        @references.studios_alike(name).each { |entry, why| note("studio_alike", "The shop has the studio \"#{entry.name}\", which may be \"#{name}\": #{why}.") }
         @creates << { "type" => type, "name" => name, "metafield" => "manufacturer" }
       end
       @studio_entry

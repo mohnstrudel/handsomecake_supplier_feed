@@ -39,7 +39,7 @@ RSpec.describe Imports::Automation::DraftCheck do
 
   it "lets a ready product through whose own dry run would create and noted nothing but what passes" do
     prepared = ready
-    dry_run(prepared, problems: [ note("selling_plan_through_seal"), note("other_statue_in_shop") ])
+    dry_run(prepared, problems: [ note("selling_plan_through_seal"), note("other_statue_in_shop"), note("studio_to_create") ])
 
     expect(refusal(prepared)).to be_nil
     expect(check.write_refusal(prepared, prepared.shop_pushes.last)).to be_nil
@@ -72,6 +72,7 @@ RSpec.describe Imports::Automation::DraftCheck do
       "not_a_creation" => ->(prepared) { dry_run(prepared, action: "complete", steps: [ { "name" => "sales_channels", "status" => "planned" } ]) },
       "step_not_planned" => ->(prepared) { dry_run(prepared, steps: created + [ { "name" => "selling_plan", "status" => "skipped" } ]) },
       "draft_would_lack" => ->(prepared) { dry_run(prepared, problems: [ note("translation_missing") ]) },
+      "studio_alike" => ->(prepared) { dry_run(prepared, problems: [ note("studio_to_create"), note("studio_alike") ]) },
       # A step whose result is created with the product would run now (spec/services/imports/version_lines_creation_spec.rb).
       "preparation_due" => lambda do |prepared|
         allow(Imports::Pipeline).to receive(:new).and_wrap_original do |original, row, **options|
@@ -177,12 +178,30 @@ RSpec.describe Imports::Automation::DraftCheck do
     with_env("IMPORT_AUTOMATION_MODEL_VARIANTS" => "true") { expect(refusal(prepared)).to be_nil }
   end
 
-  it "holds back every note but the two the owner let through" do
+  it "holds back every note but the three the owner let through" do
     (described_class::NOTES_THAT_WAIT + %w[a_note_added_later]).each do |code|
       prepared = ready
       dry_run(prepared, problems: [ note("selling_plan_through_seal"), note(code) ])
-      expect(refusal(prepared)).to eq("draft_would_lack"), code
+      expect(refusal(prepared)).to eq(code == "studio_alike" ? code : "draft_would_lack"), code
     end
+  end
+
+  # #159: the reason names the shop's studio and says what to do; what the draft would lack besides comes first.
+  it "names the shop's studio that may be the new one" do
+    prepared = ready
+    alike = note("studio_alike").merge("detail" => "The shop has the studio \"BonLia\", which may be \"BanLia\": one letter is different.")
+    dry_run(prepared, problems: [ note("studio_to_create"), alike ])
+
+    expect(detail(prepared)).to eq(
+      "The shop has the studio \"BonLia\". That may be the studio of this product, written a little differently. If it is the same studio, write it in the field " \
+      "\"Studio / manufacturer\" as the shop does, and save. If it is another one, push the product yourself: that creates the studio."
+    )
+    second = alike.merge("detail" => "The shop has the studio \"BanLiaa\", which may be \"BanLia\": one letter is different.")
+    dry_run(prepared, problems: [ alike, second ])
+    expect(detail(prepared)).to start_with("The shop has the studios \"BonLia\" and \"BanLiaa\". One of them may be the studio of this product")
+    dry_run(prepared, problems: [ alike, note("translation_missing") ])
+    expect(refusal(prepared)).to eq("draft_would_lack")
+    expect(detail(prepared)).to include("Translation missing, Studio maybe in the shop already")
   end
 
   # A note a later change adds must be decided about: it is in one of the
@@ -198,7 +217,7 @@ RSpec.describe Imports::Automation::DraftCheck do
     expect(codes.size).to be > 20
     expect(codes - described_class::NOTES_THAT_PASS - described_class::NOTES_THAT_WAIT).to eq([])
     expect(described_class::NOTES_THAT_PASS & described_class::NOTES_THAT_WAIT).to eq([])
-    expect(described_class::NOTES_THAT_PASS).to eq(%w[selling_plan_through_seal other_statue_in_shop])
+    expect(described_class::NOTES_THAT_PASS).to eq(%w[selling_plan_through_seal other_statue_in_shop studio_to_create])
   end
 
   it "lets the writer rest only on the run's own dry run of the last ten minutes" do
@@ -228,7 +247,7 @@ RSpec.describe Imports::Automation::DraftCheck do
     newer = ready(first_seen: now - 1.day)
     [ older, newer ].each { |prepared| dry_run(prepared) }
     lacking = ready
-    dry_run(lacking, problems: [ note("studio_to_create") ])
+    dry_run(lacking, problems: [ note("translation_missing") ])
     blocked = ready
     dry_run(blocked, status: "blocked")
     held = ready(hold: "paused")
@@ -347,6 +366,31 @@ RSpec.describe Imports::Automation::DraftCheck do
       expect(line.transform_values(&:code)).to eq(lacking.id => "draft_would_lack", nothing.id => "person_at", blocked.id => "dry_run_blocked", stopped.id => "dry_run_blocked")
       expect(line[stopped.id]).to have_attributes(named: "Title already in the shop", detail: "Something is in the way: Title already in the shop. Look under \"Shop\".")
       expect([ refusal(blocked), refusal(stopped) ]).to eq(%w[person_at no_dry_run])
+    end
+
+    it "goes by what a person's refused write says of the product, not by a write that was not carried out" do
+      write = lambda do |*codes|
+        ready.tap do |prepared|
+          prepared.shop_pushes.create!(dry_run: false, status: "blocked", started_by: "owner@example.com", problems: codes.map { |code| blocker(code) },
+                                       finished_at: now - 1.hour, created_at: now - 1.hour)
+        end
+      end
+      refused = %w[preview_outdated product_busy push_not_confirmed push_not_released].map { |code| write.call(code) }
+      found = write.call("preview_outdated", "title_in_shop")
+      line = check.line_verdicts.to_h
+
+      expect(refused.map { |prepared| line[prepared.id].code }.uniq).to eq(%w[no_dry_run])
+      expect(line[found.id].code).to eq("dry_run_blocked")
+    end
+
+    it "leaves a product whose studio may be in the shop to a person, and one whose studio is new to the run" do
+      alike = ready.tap { |prepared| dry_run(prepared, problems: [ note("studio_to_create"), note("studio_alike") ]) }
+      fresh = ready.tap { |prepared| dry_run(prepared, problems: [ note("studio_to_create") ]) }
+      line = check.line_verdicts.to_h
+
+      expect(line[alike.id].code).to eq("studio_alike")
+      expect(described_class.by_itself?(line[alike.id])).to be(false)
+      expect(line[fresh.id]).to be_nil
     end
 
     it "says why the run never takes a ready product, at the boundary of the first day and of the listing's age, with the same queries for one and for many" do

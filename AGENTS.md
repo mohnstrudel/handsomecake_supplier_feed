@@ -111,7 +111,7 @@ it works.
 | `app/services/imports/automation/spacing.rb`, `app/models/draft_wait.rb` | The distance of side products in the scheduled run (#121): `Spacing` (whether a side product may go now: after 3 main products, or a day after the last side one; from the database alone), and since when a side product waits for its turn (table `draft_waits`, written by `Drafts` alone, never changed). `DraftCheck` asks the distance last (`side_distance`) and, second, whether a product waited out its 14 days and is a person's (`side_waited_out`); `DraftCheck#waited` is those products as one query, for the dashboard's row, the daily report's section "Side products" and the line of `ops:check`; `DraftCheck.resting` is why the run creates no product at all now, for the page "Franchises", that section and that line. |
 | `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
 | `app/services/stock/`, `app/services/stock/storemate/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `storemate_upload.rb`, `storemate_purchase.rb`, `storemate_warehouse.rb`, `app/controllers/admin/storemate_uploads_controller.rb`, `storemate_warehouses_controller.rb`, `app/views/admin/storemate_uploads/`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `NotFoundCheck` (a listing that was not found, read again once an answer counts), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`); StoreMate's purchases export as a person uploads it (`Storemate::Export`, `Units`, `UnlinkedSales`, `Table`, `Intake`, `Lock`: read in the request, kept without a customer's data; `Storemate::Holdings`: the free units per variant, for the page "Purchases" and the proposal at a take-over; tables `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`). |
-| `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
+| `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); whether the shop has a studio before its entry is created (`StudioNames`: when two names may be one studio; `StudioCheck`: the shop's studios read anew for the scheduled run; `EntryReading`: every entry of a type, to the last page, which `Franchises::ShopEntry` reads through too; #159); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
 | `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb`, `app/services/shopify/auto_preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. `AutoPreview`: the dry run a person's POST queues without a click (#97). `app/services/shopify/push_and_activate.rb`: "Push & activate" (#97), the dry run, the push and the activation of one product as one request, run by `ShopPushJob` with its clients; when it is offered, its steps and how each ends. |
 | `app/services/shopify/inventory.rb`, `app/jobs/shop_inventory_job.rb`, `app/models/shop_inventory_reading.rb`, `shop_inventory_item.rb`, `app/models/concerns/option_values.rb`, `app/services/admin/inventory_list.rb`, `app/controllers/admin/shop_inventory_controller.rb`, `app/helpers/admin/inventory_helper.rb`, `app/views/admin/shop_inventory/` | The page "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's inventory"): `Shopify::Inventory` (every variant of the shop with its product, whether it sells without stock, and its numbers at the stock location: queries only, complete or an error), `ShopInventoryJob` (the reading a person's button queues, with a client built to read; it keeps a complete reading and nothing of another), tables `shop_inventory_readings` (one row a reading, kept) and `shop_inventory_items` (the variants of the complete one, replaced by the next), `Admin::InventoryList` (the one reader of the variants and of the reading the page shows: the rows, the tabs' numbers, the figures), `OptionValues` (a variant's options as a text, there and in the stock file), and the page, whose controller asks the readings' table itself only for the reading under way and the last that was not kept. Nothing here writes to the shop, and nothing else reads what a reading stores; the list hands it to the comparison and to the stock file, the next two rows. |
 | `app/services/older_products/`, `app/models/older_product_decision.rb`, `vendor_decision.rb`, `shop_product_sighting.rb`, `app/controllers/admin/inventory_decisions_controller.rb`, `inventory_vendors_controller.rb`, `app/helpers/admin/older_products_helper.rb`, `app/views/admin/shop_inventory/_comparison.html.erb`, `_verdict.html.erb`, `app/views/admin/inventory_vendors/` | The shop's older products compared with the supplier's catalogue (#51, the second pull request of its revised plan; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): `Fit` (what a shop title and a card's title say, and whether a card is of the studio, near the name or fits the whole title; pure), `Catalogue` (the basis of two complete walks, the cards the catalogue shows, the studios it has ever shown), `Classes` (the class of each product with its reason, worked out anew each time and stored nowhere: still listed, no longer listed, not clear, left out, not this supplier's), `Decisions` (the one writer of a person's words), tables `older_product_decisions` and `vendor_decisions` (rows only added; the latest of a product or a vendor holds) and `shop_product_sightings` (when a reading first found a product), the panel and the verdict of the page "Shop inventory" with their words (`Admin::OlderProductsHelper`), the save of a page's decisions, and the vendors' page. `Admin::InventoryList` hands the comparison the reading's products and takes the classes back for its tabs. Nothing here writes to the shop, asks a model or sends a request. |
@@ -1294,9 +1294,21 @@ Read `docs/IMPORT.md` first.
   day. Until the owner says otherwise (#28), a product whose edition or
   colour a model named, or whose letters it explained from the photos
   (as built, #117), waits for a person
-  (`IMPORT_AUTOMATION_MODEL_VARIANTS`), a studio the shop lacks is not
-  created by the run, and a draft the run left unfinished is completed by a
-  person's push. Do not add
+  (`IMPORT_AUTOMATION_MODEL_VARIANTS`), and a draft the run left unfinished
+  is completed by a person's push. A studio the shop lacks the run creates
+  with its product, as a person's push does (owner, 2026-12-27, #159: "Ja,
+  Automatik soll fehlende Studios selbst anlegen"; this replaces decision E
+  of #28). The rest is as built, not the owner's words: where the shop has
+  a studio of nearly the same name (`Shopify::StudioNames`), the product
+  waits for a person (`studio_alike`); and before the attempt's row, and
+  again right before the entry is created, every studio of the shop is read
+  anew by queries (`Shopify::StudioCheck`), and a find, a list not read to
+  its end, or a reading that failed creates none. Where only the second
+  reading fails, nothing was sent, so the write is blocked and not in doubt.
+  The gates are asked again between the first reading and the attempt's row.
+  A dry run the plan moved on from, because
+  another product brought the studio meanwhile, is made anew before the
+  attempt's row. Do not add
   * a completion, an activation, a maintenance run, a discount or
     `REPLACE_OWN_SKUS` to it, or a write for a product the shop has;
   * a write that rests on a person's dry run, on one of an earlier run, or
@@ -1306,8 +1318,16 @@ Read `docs/IMPORT.md` first.
     `scheduled_drafts` row;
   * a code in `NOTES_THAT_PASS`, or a way past
     `IMPORT_AUTOMATION_MODEL_VARIANTS`, without the owner's word;
-  * a request to the supplier in the write (the dry run before it reads),
-    or an entry of the shop created for the product;
+  * a request to the supplier in the write (the dry run before it reads);
+  * an entry of the shop created for the product other than its studio's: no
+    franchise, edition, colour, scale or warehouse location; a studio
+    created on the stored reading alone, with more than its name, or beside
+    one of nearly the same name; or an attempt's row for a find that could
+    be known before it;
+  * a model, a score or a threshold as a setting that says two studios are
+    one, a studio written into the product by code because its name is
+    alike, or a case of `Shopify::StudioNames` without an example in the
+    spec;
   * a value of a limit that means "no limit", or a default above the
     owner's numbers;
   * a way for an administrator's stop to switch writing on: it only stops,
@@ -1599,7 +1619,8 @@ Read `docs/SHOPIFY.md` first.
      the stage, on the settings page or on the app, and which must be the
      configured domain. It builds them for three things and no other, each
      under its own release: the creation of a new product as a draft, in
-     the stages `drafts` and `activate`, for `Imports::Automation::Drafts`;
+     the stages `drafts` and `activate`, for `Imports::Automation::Drafts`,
+     with the entry of its studio where the shop lacks it (#159);
      a maintenance run of the stock alone, under `IMPORT_AUTOMATION_STOCK`,
      for `Imports::Automation::Maintenances` (owner, 2026-12-16, #30); and
      the activation of a draft the scheduled run created, in the stage
@@ -1735,7 +1756,12 @@ Read `docs/SHOPIFY.md` first.
   person settles. Do not create an entry to make a product pass, an edition
   least of all, and do not pick one of several locations for the stock.
   Two exceptions are the owner's. A studio the shop lacks is created with
-  its name, with the product (`ProductPlan#creates`). A franchise a person
+  its name, with the product (`ProductPlan#creates`), by a person's push
+  and, since 2026-12-27 (#159), by the scheduled run in the stages that
+  create drafts, which first reads the shop's studios anew and leaves one
+  of nearly the same name to a person. A person's push only names such a
+  studio (the note `studio_alike`): do not let it block or change that push.
+  A franchise a person
   confirmed on the page "Franchises" is created with its name by that
   confirmation (owner, 2026-12-23, #115: "nach dem Confirm soll ein Push
   an Shopify erfolgen"; `Franchises::ShopEntry`): never by a push, a plan,
@@ -2645,8 +2671,10 @@ Read `docs/design/README.md` first.
   added later waits for a person until it is named there), not where a
   reason a person has to settle stands behind that one
   (`DraftCheck#line_verdicts`), and never while the run creates no products
-  (`DraftCheck.resting`). No run and no writer reads what the lists say, and
-  the queries do not grow with the rows of a page. Nothing on a list writes
+  (`DraftCheck.resting`). It does not know of missing credentials, the run's
+  limits or a failed write of the day (docs/IMPORT.md, "What the lists say of
+  a ready product"). No run and no writer reads what the lists say, and the
+  queries do not grow with the rows of a page. Nothing on a list writes
   to the shop, makes a decision or starts a run: the forms Shop import had
   (the stop, its release, "Read the shop's stock") post what they posted. A
   rebuilt file names no colour of Tailwind's palette.

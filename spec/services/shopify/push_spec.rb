@@ -587,6 +587,18 @@ RSpec.describe Shopify::Push do
       expect(ShopReference.where(reference_type: "vendor_manufacturer").count).to eq(2)
     end
 
+    # #159: the note informs the person; what their push reads, sends and allows is what it was.
+    it "is created by a person's push also where the shop has one with nearly the same name, which the dry run names" do
+      prepared = prepared_for(studio: "Dragn Studio")
+      push = dry_run(prepared)
+      expect(push.status).to eq("planned")
+      expect(push.problems).to include(a_hash_including("code" => "studio_alike", "blocks" => false, "detail" => "The shop has the studio \"Dragon Studio\", which may be \"Dragn Studio\": one letter is different."))
+
+      expect(write(prepared, seal: seal_with).status).to eq("done")
+      expect(shop.sent("CreateEntry").size).to eq(1)
+      expect(shopify_operations).not_to include("PushEntries")
+    end
+
     it "needs the scope for it, and no product is created without its studio" do
       prepared = prepared_for({ scopes: Shopify::Scopes::INSPECTION + Shopify::Scopes::WRITING }, studio: "Cloudlslet Studio")
 

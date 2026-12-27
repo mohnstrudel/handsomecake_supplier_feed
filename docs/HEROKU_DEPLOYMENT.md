@@ -437,13 +437,14 @@ step is the owner's.
    (a stop in force, a dry run of the last day that noted `scopes_missing`)
    is settled first.
 2. **Read `/admin/import_runs`**: "What stage 2 would create now", and what
-   waits for which reason, each count a link to the products. Two reasons
-   are the owner's decisions of #28: a product whose edition or colour a
-   model named waits until `IMPORT_AUTOMATION_MODEL_VARIANTS=true`, and a
-   product whose studio the shop lacks waits for a person's push, which
-   creates the studio. The switch holds back a product whose letters a
-   model explained from the photos too (as built, #117). Read the first of them before you switch the
-   setting on.
+   waits for which reason, each count a link to the products. One reason
+   is the owner's decision of #28: a product whose edition or colour a
+   model named waits until `IMPORT_AUTOMATION_MODEL_VARIANTS=true`. A
+   studio the shop lacks is created with its product (owner, 2026-12-27,
+   #159; it needs the scope `write_metaobjects`), except where the shop has
+   one of nearly the same name: that product waits for a person. The switch
+   holds back a product whose letters a model explained from the photos too
+   (as built, #117). Read the first of them before you switch the setting on.
 3. **Both limits at 1, and the shop named**: on the settings page (each an
    owner switch; `IMPORT_AUTOMATION_SHOP` is chosen there, the configured
    domain or nothing), or
