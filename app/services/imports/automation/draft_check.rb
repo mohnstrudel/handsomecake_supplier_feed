@@ -11,9 +11,15 @@ module Imports
     #   check.refusal(prepared, preview)  # => Refusal or nil; preview: the product's latest push
     #   check.summary                     # => { "would_create" => n, "waiting" => { code => n }, "first" => [ids] }
     #   check.turn(prepared)              # => the Refusal of a side product that waits for its turn or waited out, for its page
+    #   check.line_verdicts               # => [[ID, Refusal or nil]] of the ready products the lists speak of (Admin::ShopOutlook)
     #   DraftCheck.resting                # => why the run creates no product at all now ("stopped"), or nil
     class DraftCheck
-      Refusal = Data.define(:code, :detail)
+      # named: what stands in the way or is lacking, in the words the detail
+      # has them in, where the code alone does not say it ("Maybe in the shop
+      # already"); nil for every other reason.
+      Refusal = Data.define(:code, :detail, :named) do
+        def initialize(code:, detail:, named: nil) = super
+      end
 
       # The refusals, in the order they are asked; the first that holds is
       # the reason.
@@ -53,6 +59,23 @@ module Imports
         STUDIO_ALIKE => "its studio may be in the shop under another spelling",
         WAITED_OUT => "side product that waited #{Spacing::WAIT_LIMIT.in_days.to_i} days, yours to decide", DISTANCE => "side product, its turn has not come"
       }.freeze
+      # The refusals that end without a person (#158): the run makes the dry
+      # run and the preparation itself, a side product's turn comes or it
+      # becomes a person's (WAITED_OUT), and that somebody is at a product
+      # lapses after minutes (Automation.person_at?). A list says "Planned"
+      # for these and for no other, so it is an allow-list: a reason that is
+      # added later waits for a person until somebody named it here.
+      BY_ITSELF = %w[person_at no_dry_run preparation_due side_distance].freeze
+      # Why the run never takes a ready product, whatever its dry run says
+      # (#apart): it has no candidate of it, so these are no filter, never
+      # counted and not among LABELS.
+      APART = {
+        "no_listing" => "no listing of the supplier", "old_at_first_sight" => "listing was old when the app first saw it",
+        "before_first_day" => "listed before the scheduled run's first day"
+      }.freeze
+      # What a person's write was refused for without a word on the product
+      # itself: the run's next dry run goes on from there (#behind).
+      NOT_CARRIED_OUT = %w[preview_outdated product_busy push_not_confirmed push_not_released].freeze
       # Only for the writer: the dry run is not the run's own and fresh.
       NOT_OWN = "not_own_dry_run".freeze
 
@@ -113,6 +136,10 @@ module Imports
         end
       end
 
+      # Whether the run goes on with a product by itself: nothing holds it
+      # (nil), or what holds it ends without a person.
+      def self.by_itself?(found) = found.nil? || BY_ITSELF.include?(found.code)
+
       # now: a time, or what tells it (the run's clock: a run takes minutes).
       # since: IMPORT_AUTOMATION_SINCE, the start date in force.
       def initialize(now: Time.current, since: FeedSettings.import_automation_since)
@@ -131,14 +158,7 @@ module Imports
       def candidates
         return PreparedProduct.none unless @since
 
-        ready = PreparedProduct.in_state("ready").where(hold: nil, eligibility: "eligible").where.not(id: ShopProduct.select(:prepared_product_id))
-        Admin::ShopLinks.prepared(ready, "would_create")
-                        .joins("JOIN prepared_product_sources primary_sources ON primary_sources.prepared_product_id = prepared_products.id " \
-                               "AND primary_sources.role = 'primary'")
-                        .joins("JOIN products primary_listings ON primary_listings.id = primary_sources.product_id")
-                        .where("primary_listings.first_seen_at >= ?", @since.in_time_zone(FeedSettings.business_time_zone))
-                        .where("primary_listings.id IN (?)", Product.new_at_first_sight.select(:id))
-                        .order(Arel.sql("primary_listings.first_seen_at DESC"), "prepared_products.id")
+        newest_first(of_new_listings(Admin::ShopLinks.prepared(unlinked, "would_create")))
       end
 
       # The products that waited out their 14 days and are a person's to
@@ -223,9 +243,62 @@ module Imports
       # that nothing holds (Spacing::Gate#pass): of several side products in
       # line one would be created and the others wait, and a side product
       # behind three main ones would follow them.
-      def verdicts
+      def verdicts = walk(to_count)
+
+      # The same walk for what the lists say of a product that is not in the
+      # shop (Admin::ShopOutlook, #158): [[product ID, its refusal or nil]]
+      # of the products of #verdicts and, after them, of every other ready
+      # product of a listing the run takes: one without a dry run, or whose
+      # latest would not create it. These come last and always have a
+      # refusal, so the line is the one #verdicts walks. And a refusal that
+      # ends by itself gives way to one behind it that does not (#behind). No
+      # run reads this.
+      def line_verdicts
+        first = to_count
+        walk(first + (newest_first(line).pluck(:id) - first)) do |prepared, preview, found, known|
+          behind(prepared, preview, found, known) || found
+        end
+      end
+
+      # The IDs among them that #line_verdicts has. One query, no walk.
+      def line_among(ids)
+        return [] if ids.empty?
+
+        some = PreparedProduct.where(id: ids)
+        some.where(id: line.select(:id)).or(some.where(id: waited.select(:id))).pluck(:id)
+      end
+
+      # Of ready products that are not in that line, why the run never takes
+      # each: { product ID => code of APART }, or nil where none holds any
+      # more. The same number of queries for one and for many.
+      def apart(ids)
+        return {} if ids.empty?
+
+        day = first_day if @since
+        PreparedProduct.where(id: ids).includes(:supplier_product).to_h do |prepared|
+          listing = prepared.supplier_product
+          code = if listing.nil? then "no_listing"
+          elsif listing.old_at_first_sight? then "old_at_first_sight"
+          elsif day && listing.first_seen_at < day then "before_first_day"
+          end
+          [ prepared.id, code ]
+        end
+      end
+
+      private
+
+      def refuse(code, detail, named: nil) = Refusal.new(code: code, detail: detail, named: named)
+
+      # The products #verdicts speaks of, in their order.
+      def to_count
         ids = candidates.pluck(:id)
-        ids += waited.order(:id).pluck(:id) - ids
+        ids + (waited.order(:id).pluck(:id) - ids)
+      end
+
+      # [[product ID, its refusal or nil]] of these products, as they stand
+      # in the line. A block may answer another refusal than the walk found;
+      # who passes the gate follows from what the walk found.
+      def walk(ids)
         known = known_of(ids)
         # One gate for the whole line, whatever slice a product is loaded in.
         gate = Spacing.new(now: now).gate
@@ -234,18 +307,33 @@ module Imports
           products.map do |prepared|
             found = refusal(prepared, latest[prepared.id], gate: gate, known: known)
             gate.pass(Imports::Standing.of(prepared)) if found.nil?
-            [ prepared.id, found ]
+            [ prepared.id, block_given? ? yield(prepared, latest[prepared.id], found, known) : found ]
           end
         end
       end
 
-      private
-
-      def refuse(code, detail) = Refusal.new(code: code, detail: detail)
-
       # The ready products nobody holds that are eligible: what the run may
       # offer at all.
       def offered = PreparedProduct.in_state("ready").where(hold: nil, eligibility: "eligible")
+      # Those without a product in the shop.
+      def unlinked = offered.where.not(id: ShopProduct.select(:prepared_product_id))
+      # Those of a listing the run takes, whatever their latest push says:
+      # the candidates and what may become one by itself.
+      def line = @since ? of_new_listings(unlinked) : PreparedProduct.none
+
+      # Of a scope, the products whose listing the feed first saw on or after
+      # the first day and that was not old then.
+      def of_new_listings(scope)
+        scope.joins("JOIN prepared_product_sources primary_sources ON primary_sources.prepared_product_id = prepared_products.id " \
+                    "AND primary_sources.role = 'primary'")
+             .joins("JOIN products primary_listings ON primary_listings.id = primary_sources.product_id")
+             .where("primary_listings.first_seen_at >= ?", first_day)
+             .where("primary_listings.id IN (?)", Product.new_at_first_sight.select(:id))
+      end
+
+      def newest_first(scope) = scope.order(Arel.sql("primary_listings.first_seen_at DESC"), "prepared_products.id")
+      def first_day = @since.in_time_zone(FeedSettings.business_time_zone)
+
       def offered?(prepared) = prepared.ready? && !prepared.held? && prepared.eligibility == "eligible"
 
       # Every reason but the two of the distance, in the order of CODES.
@@ -254,6 +342,12 @@ module Imports
         return refuse("in_shop", "The shop has this product already. If something is missing there, push it yourself.") if prepared.shop_product
         return refuse("attempted", "The scheduled run already tried to create it, and it tries only once. Push it yourself.") if attempted?(prepared, known)
         return refuse("person_at", "Somebody is working on this product. The scheduled run waits until they are done.") if person_at?(prepared, preview, known)
+
+        later_refusal(prepared, preview, known)
+      end
+
+      # What is asked after whether somebody is at the product.
+      def later_refusal(prepared, preview, known)
         return refuse("person_write_failed", "The last push somebody made failed. Read the shop and push it yourself.") if person_write_failed?(prepared, known)
         return refuse("successor_open", "It may be a statue the shop has already. Decide that under \"A successor listing\".") if successor_open?(prepared, known)
         return refuse("variant_values_from_model", "The AI chose an edition or a colour, and the scheduled run does not create such a product (IMPORT_AUTOMATION_MODEL_VARIANTS is off). Check them and push it yourself.") if model_values?(prepared)
@@ -261,6 +355,21 @@ module Imports
         return refuse("no_dry_run", "The shop was not read for it yet. The scheduled run does that by itself.") unless preview&.dry_run?
 
         dry_run_refusal(preview) || preparation_refusal(prepared)
+      end
+
+      # What the database says already that a person has to settle, behind a
+      # refusal that ends by itself, or nil: a product somebody has just read
+      # the shop for is "person_at" for minutes, also where that very reading
+      # found something in the way; and one whose last write was stopped by
+      # something has "no dry run" until the run makes one. A list must not
+      # call such a product planned (#158). A write that was not carried out
+      # (NOT_CARRIED_OUT) says nothing about the product.
+      def behind(prepared, preview, found, known)
+        return nil unless found && %w[person_at no_dry_run].include?(found.code)
+
+        later = later_refusal(prepared, preview, known)
+        later = dry_run_refusal(preview) if later&.code == "no_dry_run" && preview&.blocked? && !preview.blockers.all? { |problem| NOT_CARRIED_OUT.include?(problem["code"]) }
+        later unless self.class.by_itself?(later)
       end
 
       def known_of(ids)
@@ -332,7 +441,8 @@ module Imports
 
       def dry_run_refusal(preview)
         unless preview.planned?
-          return refuse("dry_run_blocked", "Something is in the way: #{Automation.in_words(preview.blockers)}. Look under \"Shop\".")
+          named = Automation.in_words(preview.blockers)
+          return refuse("dry_run_blocked", "Something is in the way: #{named}. Look under \"Shop\".", named: named)
         end
         creates = preview.steps.any? { |step| step["name"] == "create_product" && step["status"] == "planned" }
         return refuse("not_a_creation", "The last dry run would not create it. Read the shop again.") unless preview.action == "create" && creates
@@ -341,7 +451,10 @@ module Imports
         return refuse("step_not_planned", "The last check of the shop was incomplete. Press \"Read the shop (dry run)\".") if open.any?
 
         alike, lacking = preview.notes.reject { |problem| NOTES_THAT_PASS.include?(problem["code"]) }.partition { |problem| problem["code"] == STUDIO_ALIKE }
-        return refuse("draft_would_lack", "The draft would not be complete: #{Automation.in_words(lacking + alike)}. Look at it and push it yourself.") if lacking.any?
+        if lacking.any?
+          named = Automation.in_words(lacking + alike)
+          return refuse("draft_would_lack", "The draft would not be complete: #{named}. Look at it and push it yourself.", named: named)
+        end
 
         refuse(STUDIO_ALIKE, PlainWords::Pushes.call(alike).sole.sentences.join(" ")) if alike.any?
       end

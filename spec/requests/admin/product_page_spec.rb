@@ -68,7 +68,8 @@ RSpec.describe "Admin product page", type: :request do
           .not_to include(product.source_url)
         expect(cards.map(&:first)).to eq([ "Review", "Images", "Model cost" ] + (path == tab(product) ? [ "In the shop" ] : []))
         expect(cards[2].last).to eq("#{history_admin_product_path(product)}#ai-calls")
-        expect(cards[3]).to eq([ "In the shop", "Not in shop", "#shop" ]) if path == tab(product)
+        # What happens next, in the words of the lists (#158): no run creates products here.
+        expect(cards[3]).to eq([ "In the shop", "Ready, waits for you · Scheduled run: its stage creates none", "#shop" ]) if path == tab(product)
         expect(page.css("nav[aria-label='Product'] a[aria-current='page']").map { |link| link["href"] }).to eq([ path ])
         expect(page.css("[style]")).to be_empty
         expect(page.css("main script")).to be_empty

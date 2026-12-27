@@ -6,7 +6,7 @@
     "availability" => [ "Availability", Product::AVAILABILITIES.to_h { |value| [ value, value.tr("_", " ").capitalize ] } ],
     "studio" => [ "Studio", nil ], "franchise" => [ "Franchise", nil ],
     "days" => [ "New at the supplier", { @list.days => @list.days_words } ],
-    "flag" => [ "Attention", Admin::CatalogList::FLAG_WORDS ], "shop" => [ "In the shop", { "yes" => "Yes", "no" => "No" } ]
+    "flag" => [ "Attention", Admin::CatalogList::FLAG_WORDS ], "shop" => [ "In the shop", Admin::CatalogList::SHOP_WORDS ]
   }
 %>
 <%# context_controller.js keeps this list and its rows' product links in the browser's tab, for back, previous and next on a product's page (owner, decision AB). -%>

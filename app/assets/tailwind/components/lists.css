@@ -424,6 +424,15 @@
     line-height: 1.0625rem;
   }
 
+  /* What stands under the shop's word, why it says so: two lines at most, so that the row keeps its height. The whole of it is in the word's title. */
+  .list-next {
+    display: -webkit-box;
+    overflow: hidden;
+    max-inline-size: 12rem;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
   .list-meta > .badge {
     padding-block: 0 0;
     line-height: 1rem;
@@ -524,6 +533,11 @@
 
     .product-list tr > [data-cell="picture"] {
       padding-inline-start: 1rem;
+    }
+
+    /* The longest word of the shop's column is the marked one: it takes two lines here before the table outgrows its tile. */
+    .product-list .list-shop:has(.mark-wait) {
+      white-space: normal;
     }
   }
 

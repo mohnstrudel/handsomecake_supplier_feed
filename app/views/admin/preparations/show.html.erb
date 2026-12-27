@@ -4,7 +4,7 @@
   busy = prepared&.run_pending?
   steps = @steps.to_a
   action = main_action(@product, prepared, steps, @shop)
-  shop_words = prepared_shop_words(@shop_entry, open: @shop_open, verdict: @shop_verdict) if prepared
+  shop_words = prepared_shop_words(@shop_entry, open: @shop_open, verdict: @shop_verdict, outlook: @shop_outlook) if prepared
 %>
 
 <%# Words a person has to save again stand in a field: the page does not load itself anew under them. %>

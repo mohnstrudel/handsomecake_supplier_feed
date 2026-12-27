@@ -402,7 +402,7 @@ RSpec.describe "Admin shop import", type: :request do
       expect(more.css("select").map { |select| select["name"] }).to eq(%w[hold successor shop letters])
       expect(more.css("select[name='hold'] option").map(&:text)).to eq([ "With or without hold", "Paused (2)", "Excluded by a person (0)", "Joined into a product of the shop (0)", "Taken in for the stock only (0)" ])
       expect(more.at_css("select[name='hold'] option[selected]")["value"]).to eq("paused")
-      expect(more.css("select[name='shop'] option").map { |option| option["value"] }).to eq([ "", *Admin::ShopLinks::FILTERS ])
+      expect(more.css("select[name='shop'] option").map { |option| option["value"] }).to eq([ "", *Admin::ImportList::SHOP_WORDS.keys ])
       expect(more.at_css("input[type='submit']")["value"]).to eq("Apply")
       expect(form.at_css("[data-controller='listview']")).to be_present
 
@@ -701,10 +701,47 @@ RSpec.describe "Admin shop import", type: :request do
         expect(shop.call(:created).at_css("a")["title"]).to start_with("In the shop: active, read")
         expect(shop.call(:reviewed).text.squish).to eq("Draft Something open")
         expect(shop.call(:relinked).text.squish).to eq("In shop, status not read")
-        expect(shop.call(:fresh).text.squish).to eq("Not in shop Dry run: would create")
-        expect(shop.call(:waiting).text.squish).to eq("Not in shop")
+        expect(shop.call(:fresh).text.squish).to eq("In preparation Dry run: would create")
+        expect(shop.call(:waiting).text.squish).to eq("In preparation")
+        expect(shop.call(:waiting).at_css("a")["title"]).to eq("Not in the shop: in preparation")
+        # The scheduled run creates nothing here: no ready product is planned.
+        expect(shop.call(:ready_new).text.squish).to eq("Ready, waits for you Scheduled run: its stage creates none")
         expect(css_classes(shop.call(:created).at_css("svg"))).to include("text-success-ink")
         expect(css_classes(shop.call(:waiting).at_css("svg"))).to include("text-line-strong")
+      end
+    end
+
+    # #158: the words of the supplier catalog, so that the two lists do not say different things about one product.
+    it "says of a product that is not in the shop what happens next, as the supplier catalog does, then what its dry run says" do
+      planned = ready_unlinked("Planned Statue")
+      stuck = ready_unlinked("Stuck Statue").tap { |statue| read_by_run(statue, blocked: "similar_in_shop") }
+      lacking = ready_unlinked("Lacking Statue").tap { |statue| read_by_run(statue, noted: "translation_missing") }
+
+      while_creating_drafts do
+        get admin_imports_path
+        said = [ planned, stuck, lacking ].to_h { |statue| [ statue.id, cells(statue.title).fetch("shop") ] }
+
+        expect(said.transform_values { |cell| [ cell.at_css("a").text.squish, *cell.css(".list-next").map(&:text) ] }).to eq(
+          planned.id => [ "Planned", "Dry run: would create" ],
+          # What stands in the way is named once, not a second time as the dry run's word.
+          stuck.id => [ "Ready, waits for you", "Maybe in the shop already" ],
+          lacking.id => [ "Ready, waits for you", "Translation missing", "Dry run: would create" ]
+        )
+        expect(said.transform_values { |cell| cell.css(".mark-wait").size }).to eq(planned.id => 0, stuck.id => 1, lacking.id => 1)
+        # One marker a row: a ready product has no marked reason.
+        expect(page.css("table tbody tr").map { |tr| tr.css(".mark-wait").size }.max).to eq(1)
+
+        titles = said.transform_values { |cell| cell.at_css("a")["title"] }
+        get admin_products_path
+        [ planned, stuck, lacking ].each do |statue|
+          expect(page.at_css("a[href='#{admin_product_preparation_path(statue.supplier_product)}#shop']")["title"]).to eq(titles.fetch(statue.id))
+        end
+
+        get admin_imports_path(shop: "waits")
+        expect(rows.size).to eq(2)
+        expect(tabs.transform_values(&:first)).to include("All" => 2, "Ready" => 2, "Review" => 0)
+        expect(chips.fetch("shop-filter").first).to eq("Remove filter Shop: Not in the shop: ready, waits for you")
+        expect(page.css("a[href*='/admin/products?']").map { |link| link["href"] }).to include("/admin/products?shop=waits")
       end
     end
 

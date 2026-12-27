@@ -197,7 +197,7 @@ where it stands.
 | Badge | `Admin::UiHelper#badge(text, tone = nil, icon: nil)` → `badge badge-success`, `-review`, `-error`, `-info`, `-ai`, `-accent`, `-neutral` | A pill. A status is always text; the colour and an icon only support it. `ai` is for a model's work alone, `accent` (petrol) for a word that is no state. |
 | Tile | `card`, `card-title`, `card-subtitle` | `card` sets the surface, never the padding. `card-title` has the room of a tile without padding; in one that has its own (`p-4`) it takes `p-0`. `card-subtitle` is a sentence that belongs to the title, directly under it (the bracketed sentences of Stock, Purchases and Discounts). |
 | Tape | `tape` on a title, `tape-inside` in a tile with its own padding, `tape-note`; `Admin::UiHelper#tape_title` | "Tape" above. |
-| Marker | `mark-wait` | A stroke of the tape's soft yellow under a line that waits, one per row. |
+| Marker | `mark-wait` | A stroke of the tape's soft yellow under a line that waits, one per row. It is inline: as the child of a flex box it gets a span around it (`Admin::ShopLinksHelper#marked_shop_word`), or it would be one block over two lines. |
 | Label | `label-text` | A small label over a value or a column: Condensed, muted, no capitals. |
 | Field | `field`, `field-sm`, `field-label` | `field` sets the look of an input, a select or a textarea, never its width. In a table (`field-sm`) it is 34 px high with the border `line-strong`; `aria-invalid="true"` gives the red border, and the sentence that says why stands below it. |
 | Page title, page header | `page-title`, `page-title-long` (`Admin::UiHelper#page_title_class`); `Admin::UiHelper#back_link` for the way back above it; `admin/shared/_page_header` (title, a note, a block of actions) | Exactly one `<h1>` a page. |
@@ -451,7 +451,7 @@ its release, "Read the shop's stock") and post what they posted.
 | Form | `_filters` | The search; the catalog's order ("Sort by", the direction); "More filters", a panel over the list with the rarer fields and "Apply", which Escape, a click outside and the focus that goes on close (`menu_controller.js`); on a phone it stands in the page under its button and covers nothing; the switch "List · Grid" at the line's end | the list's reader |
 | Tabs | `Admin::FiltersHelper#filter_tabs` | The main status filter: "All" and each status, with the number a click on it lists within the other filters (decision W) | `ImportList#state_counts`, `CatalogList#status_counts` |
 | Chips | `Admin::FiltersHelper#filter_chips`, `#clear_all` | Every other filter that is set; Shop import's `#draft-filter`, `#stock-filter` and `#activation-filter`, which the page of the scheduled runs links to, among them | the list's reader (`#active`) |
-| List | `_list`, `_row` | Shop import: picture, product (name, studio · franchise, then the key, up to three SKUs and how many more, on one line that is cut at its width and has them all in its `title`; a search that only a SKU has names that SKU first, its match underlined and never cut), state with its icon, the one reason that is open (decision V), price in EUR, the shop's status, the time of the change. The catalog: picture, product (title, studio · franchise, supplier ID · supplier), attention, full price, extraction (with availability and counts), the shop, the date of the first picture ("no date" where none is known) with the first discovery under it | the list's reader, `PreparedImage.first_approved_urls`, `Admin::ShopLinks` |
+| List | `_list`, `_row` | Shop import: picture, product (name, studio · franchise, then the key, up to three SKUs and how many more, on one line that is cut at its width and has them all in its `title`; a search that only a SKU has names that SKU first, its match underlined and never cut), state with its icon, the one reason that is open (decision V), price in EUR, the shop's status, the time of the change. The catalog: picture, product (title, studio · franchise, supplier ID · supplier), attention, full price, extraction (with availability and counts), the shop, the date of the first picture ("no date" where none is known) with the first discovery under it | the list's reader, `PreparedImage.first_approved_urls`, `Admin::ShopLinks`, `Admin::ShopOutlook` |
 | Pages | `admin/shared/_pagination`, `live: true` | "N results · page x of y", announced (`role="status"`) when a search changes it | `Admin::BaseController#paginate` |
 
 **The catalog's order** is "First picture" by default (#114): the listing's
@@ -559,6 +559,21 @@ account, a model without a price), and the product is not held. A wait for the n
 joined product carry none. "Failed" and "still on offer" though the listing
 is closed carry a triangle beside their word.
 
+**The column "Shop"** (both lists, #158) has the bag, a word beside it and,
+where there is something to say, why under it. Of a product that is not in
+the shop the word is what happens next: "Planned", "Ready, waits for you",
+"In review", "Paused", "Excluded", "Joined", "In preparation", "Failed"
+([`SHOPIFY.md`](../SHOPIFY.md), "What happens next with a product that is not
+in the shop"). The bag stays grey for all of them: it says whether the
+product is in the shop, and the word says the rest. "Ready, waits for you"
+has the marker, and no other word of the column has it: a ready product has
+no marked reason, so a row still has one marker. The line under the word
+(`list-next`) takes two lines and is cut after them; the whole sentence is the
+link's `title` and, in the catalog, its text for screen readers, which the
+word and the line are hidden from. In the narrowest table (61 to 66 rem) the
+marked word may take two lines, so that the table does not outgrow its tile.
+A card of the grid has no shop, as before.
+
 **Shop inventory** (`/admin/shop_inventory`) keeps its order: the reading,
 its figures as a `label-strip`, the comparison with a line per class, the
 form, the tabs and the table, in which each product heads its variants.
@@ -582,7 +597,7 @@ page names a colour of Tailwind's palette.
 | Name | The `<h1>`: the character, else the shop's title (with the pill "shop title"), else the supplier's (with "supplier title"); beside it the state, or the hold, or "not prepared" | `Admin::ProductHead#name` |
 | Label (`_label`), the facts | Franchise, studio, scale (every scale an active variant has), edition size, "At the supplier" (the availability, "delisted", and "Open supplier", the one link to the supplier's page on every tab), and "Key" with a button that copies it, or the supplier and its ID. What is not stated is a dash | `Admin::ProductHead#franchise`, `#studio`, `#scales`, `#edition_size`, `#key` |
 | Label, the work | "Review": the first open point, a failed step, what waits, "Not run." where a step that asks a model has not run, and "Analysis complete." only where nothing is open, failed, waiting or not run. "Images": approved of all, to decide, excluded. "Model cost": calls, cached, the cost; it leads to History's `#ai-calls`. Each leads to the section that settles it, and says its label in its accessible name ("Images: 3 of 3 approved."). "Review" has a neutral icon; the star, the origin "Model", stands there only while the open finding is a model's. (They were three cards, "AI review", "Image review" and "AI usage", until #111.) | `Admin::ProductHelper#ai_review_card`, `#image_review_card`, `#ai_usage_card` |
-| Label, "In the shop" ("Prepared data") | The shop's status in the words of Shop import's row, a link to `#shop` | `Admin::ShopLinks`, `Admin::ImportsHelper#prepared_shop_words` |
+| Label, "In the shop" ("Prepared data") | The shop's status, or what happens next with a product that is not in the shop, in the words of Shop import's row, a link to `#shop` | `Admin::ShopLinks`, `Admin::ShopOutlook`, `Admin::ShopLinksHelper#prepared_shop_words` |
 | Actions | On "Prepared data" the main action and "More"; on "Supplier data" the review of the listing ("Mark reviewed" or "Flag for review"); on "History" nothing | `Admin::ProductHelper#main_action` |
 | Tabs | "Prepared data", "Supplier data", "History"; the current one `aria-current="page"` | |
 

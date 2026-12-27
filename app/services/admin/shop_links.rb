@@ -15,6 +15,11 @@ module Admin
     # PreparedProduct#excluded? or #ruled_out?). Read with the link, in the same query: a list then shows the listing's
     # picture small only (admin/shared/_thumbnail, large: false).
     EXCLUDED = "COALESCE(prepared_products.state = 'excluded' OR prepared_products.hold = 'excluded', false)".freeze
+    # What an Entry has of the prepared product and its link, read in that one query, in the order of #entries.
+    READ = [
+      Arel.sql("shop_products.origin"), Arel.sql("shop_products.shopify_product_id"), Arel.sql(EXCLUDED), Arel.sql("prepared_products.state"),
+      Arel.sql("prepared_products.hold"), Arel.sql("prepared_products.exclusion_reasons -> 0 ->> 'code'")
+    ].freeze
 
     # What the latest dry run of a prepared product says a push would do, as
     # the scheduled run counts its dry runs (Imports::Automation::DryRuns):
@@ -40,9 +45,12 @@ module Admin
     # What a list shows about a listing. Without a prepared product it has
     # no link either; status (ACTIVE, DRAFT, …) and read_at are nil while no
     # push has read the shop's product it is linked to. excluded: the import
-    # excluded the prepared product (EXCLUDED); false without one.
-    Entry = Data.define(:prepared_product_id, :origin, :shopify_product_id, :status, :read_at, :excluded) do
-      def initialize(excluded: false, **rest) = super(excluded: excluded == true, **rest)
+    # excluded the prepared product (EXCLUDED); false without one. state,
+    # hold: where the prepared product stands; exclusion: the code of the
+    # first reason it is excluded for. nil without one. What a list says of a
+    # product that is not in the shop follows from them (ShopOutlook).
+    Entry = Data.define(:prepared_product_id, :origin, :shopify_product_id, :status, :read_at, :excluded, :state, :hold, :exclusion) do
+      def initialize(excluded: false, state: nil, hold: nil, exclusion: nil, **rest) = super(excluded: excluded == true, state: state, hold: hold, exclusion: exclusion, **rest)
 
       def excluded? = excluded
       def prepared? = !prepared_product_id.nil?
@@ -100,14 +108,12 @@ module Admin
 
     # { prepared product ID => Entry } for the prepared products of a page,
     # by the rules of #for: the link, the status the latest push that read
-    # the linked product found, and whether the import excluded it. Two
-    # queries, whatever its length.
+    # the linked product found, and how the import has it. Two queries,
+    # whatever its length.
     def for_prepared(prepared_ids)
       return {} if prepared_ids.empty?
 
-      rows = PreparedProduct.where(id: prepared_ids).left_joins(:shop_product)
-                            .pluck(:id, "shop_products.origin", "shop_products.shopify_product_id", Arel.sql(EXCLUDED))
-                            .to_h { |id, *link| [ id, link ] }
+      rows = PreparedProduct.where(id: prepared_ids).left_joins(:shop_product).pluck(:id, *READ).to_h { |id, *link| [ id, link ] }
       entries(prepared_ids.to_h { |id| [ id, [ id, *rows[id] ] ] })
     end
 
@@ -120,28 +126,29 @@ module Admin
     end
 
     # { product ID => Entry } for the listings of a page: two queries,
-    # whatever its length, whether the import excluded a listing's prepared
-    # product included.
+    # whatever its length, with how the import has a listing's prepared
+    # product.
     def for(products)
       ids = products.map(&:id)
       return {} if ids.empty?
 
       rows = Product.where(id: ids).joins("LEFT JOIN shop_products ON shop_products.prepared_product_id = #{PREPARED}")
                     .joins("LEFT JOIN prepared_products ON prepared_products.id = #{PREPARED}")
-                    .pluck(:id, Arel.sql(PREPARED), "shop_products.origin", "shop_products.shopify_product_id", Arel.sql(EXCLUDED))
+                    .pluck(:id, Arel.sql(PREPARED), *READ)
                     .to_h { |id, *link| [ id, link ] }
       entries(ids.to_h { |id| [ id, rows[id] ] })
     end
 
-    # { key => Entry } of { key => [ prepared product ID, origin, the shop's
-    # ID, excluded ] }: the status is the one the latest push that read the
-    # linked product found. One query.
+    # { key => Entry } of { key => [ prepared product ID, what READ names ] }:
+    # the status is the one the latest push that read the linked product
+    # found. One query.
     def entries(links)
       states = ShopPush.latest_states(links.values.filter_map { |prepared, _, shop_id| prepared if shop_id })
-      links.transform_values do |prepared, origin, shop_id, excluded|
+      links.transform_values do |prepared, origin, shop_id, excluded, stage, hold, exclusion|
         state = states[prepared] if shop_id
         status = state&.status_of(shop_id)
-        Entry.new(prepared_product_id: prepared, origin: origin, shopify_product_id: shop_id, status: status, read_at: (state.read_at if status), excluded: excluded)
+        Entry.new(prepared_product_id: prepared, origin: origin, shopify_product_id: shop_id, status: status, read_at: (state.read_at if status), excluded: excluded,
+                  state: stage, hold: hold, exclusion: exclusion)
       end
     end
   end

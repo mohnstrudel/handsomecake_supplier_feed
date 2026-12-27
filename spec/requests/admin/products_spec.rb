@@ -563,7 +563,7 @@ RSpec.describe "Admin products", type: :request do
         {
           "Alpha Messmer Statue" => [ "text-success-ink", "In the shop: active, read 19 Nov 2026 11:10 UTC, created by the app", alpha, "Active" ],
           "Charlie Delisted Bust" => [ "text-success-ink", "In the shop: draft, read 19 Nov 2026 09:10 UTC, the shop had it before", charlie, "Draft" ],
-          "Bravo Naruto Figure" => [ "text-line-strong", "Not in the shop", bravo, "Not in shop" ],
+          "Bravo Naruto Figure" => [ "text-line-strong", "Not in the shop: in preparation", bravo, "In preparation" ],
           "Delta Pending Import" => [ "text-line-strong", "Not in the shop: not prepared yet", nil, "Not prepared" ],
           "Echo Failed Fetch" => [ "text-line-strong", "Not in the shop: not prepared yet", nil, "Not prepared" ]
         }.each do |title, (colour, text, product, word)|
@@ -583,6 +583,104 @@ RSpec.describe "Admin products", type: :request do
         end
         expect(page.css("table svg image, table svg use")).to be_empty
         expect(a_request(:any, /.*/)).not_to have_been_made
+      end
+
+      # #158: "Not in shop" said the same of a product about to be created, one in review and one that waits for a person.
+      describe "of a prepared listing that is not in the shop" do
+        def ready(title, seen: t0 - 1.hour, **options)
+          ready_unlinked(title, listing: create(:product, :published, supplier: fnc, original_title: title, first_seen_at: seen, last_seen_at: t0), **options)
+        end
+
+        def in_words(cell) = [ cell.at_css("span[aria-hidden='true']").text, cell.at_css(".list-next")&.text, cell.css(".mark-wait").map(&:text) ]
+
+        it "says what happens next: planned where the run goes on by itself, and marked where it waits for a person, with why under it" do
+          goes = ready("Goes On Statue")
+          ready("Unread Statue", dry_run: false)
+          ready("Stuck Statue").tap { |prepared| read_by_run(prepared, blocked: "similar_in_shop") }
+          ready("Paused Statue", hold: "paused")
+          ready("Out Statue").update!(state: "excluded", exclusion_reasons: [ { "code" => "not_a_statue", "detail" => "…" } ])
+
+          while_creating_drafts { get "/admin/products" }
+
+          cells = shop_cells
+          {
+            "Goes On Statue" => [ "Planned", nil, [], "Not in the shop yet: planned. The scheduled run creates it as a draft by itself" ],
+            "Unread Statue" => [ "Planned", "No dry run yet", [], "Not in the shop yet: planned. The scheduled run goes on by itself (no dry run yet)" ],
+            "Stuck Statue" => [ "Ready, waits for you", "Maybe in the shop already", [ "Ready, waits for you" ], "Not in the shop: ready, and it waits for you (Maybe in the shop already)" ],
+            "Paused Statue" => [ "Paused", nil, [], "Not in the shop: paused" ],
+            "Out Statue" => [ "Excluded", "Not a statue", [], "Not in the shop: excluded (Not a statue)" ],
+            "Alpha Messmer Statue" => [ "Active", nil, [], "In the shop: active, read 19 Nov 2026 11:10 UTC, created by the app" ]
+          }.each do |title, (*words, sentence)|
+            cell = cells.fetch(title)
+            expect(in_words(cell)).to eq(words), title
+            # The tooltip and the text for screen readers say what the word and its line say; the line itself is hidden from them.
+            expect([ cell.at_css("a")["title"], cell.at_css(".sr-only").text ]).to eq([ sentence ] * 2), title
+            expect(cell.css(".list-next:not([aria-hidden='true'])")).to be_empty
+          end
+          expect(css_classes(cells.fetch("Goes On Statue").at_css("svg"))).to include("text-line-strong")
+          expect(cells.fetch("Goes On Statue").at_css("a")["href"]).to eq("/admin/products/#{goes.supplier_product.id}/preparation#shop")
+        end
+
+        it "calls nothing planned while the scheduled run creates no products, and says why" do
+          ready("Goes On Statue")
+
+          get "/admin/products"
+          expect(in_words(shop_cells.fetch("Goes On Statue"))).to eq([ "Ready, waits for you", "Scheduled run: its stage creates none", [ "Ready, waits for you" ] ])
+
+          AutomationStop.stop!(by: "owner@example.com")
+          while_creating_drafts { get "/admin/products" }
+          expect(in_words(shop_cells.fetch("Goes On Statue"))).to eq([ "Ready, waits for you", "Scheduled run: an administrator stopped its writes", [ "Ready, waits for you" ] ])
+        end
+
+        it "filters by what goes on by itself and what waits for a person, with the numbers on the tabs, a chip, and the way to Shop import" do
+          ready("Goes On Statue")
+          ready("Unread Statue", dry_run: false)
+          ready("Stuck Statue").tap { |prepared| read_by_run(prepared, blocked: "similar_in_shop") }
+
+          while_creating_drafts do
+            { "planned" => [ [ "Goes On Statue", "Unread Statue" ], "No: planned" ], "waits" => [ [ "Stuck Statue" ], "No: ready, waits for you" ] }.each do |value, (titles, words)|
+              get "/admin/products", params: { shop: value }
+
+              expect(listed_titles).to match_array(titles), value
+              expect(page.css("nav.tabs a .tab-count").map { |count| count.text.to_i }.first(2)).to eq([ titles.size ] * 2)
+              expect(page.css("select[name='shop'] option").map { |option| [ option["value"], option.text ] }).to eq(
+                [ [ "", "All" ], [ "yes", "Yes" ], [ "no", "No" ], [ "planned", "No: planned" ], [ "waits", "No: ready, waits for you" ] ]
+              )
+              expect(page.at_css("select[name='shop'] option[selected]")["value"]).to eq(value)
+              expect(page.at_css("#shop-filter").text.squish).to eq("Remove filter In the shop: #{words}")
+              expect(page.css("a[href*='/admin/imports?']").map { |link| link["href"] }).to include("/admin/imports?shop=#{value}")
+            end
+          end
+        end
+
+        it "reads the database only, with the same number of queries for 5 and 25 of them" do
+          rows = lambda do |number|
+            number.times do |index|
+              ready("Goes #{index} #{Product.count}")
+              ready("Unread #{index} #{Product.count}", dry_run: false)
+              ready("Stuck #{index} #{Product.count}").tap { |prepared| read_by_run(prepared, blocked: "similar_in_shop") }
+              ready("Early #{index} #{Product.count}", seen: t0 - 60.days)
+              ready("Old #{index} #{Product.count}").supplier_product.update_columns(first_picture_at: t0 - 90.days)
+            end
+          end
+          writes = []
+          callback = ->(*, payload) { writes << payload[:sql] if payload[:sql].match?(/\A\s*(INSERT|UPDATE|DELETE)/i) }
+
+          while_creating_drafts(IMPORT_AUTOMATION_SINCE: "2026-11-01") do
+            rows.call(1)
+            get "/admin/products"
+            queries = count_queries { get "/admin/products" }
+            rows.call(4)
+
+            ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+              expect(count_queries { get "/admin/products" }).to eq(queries)
+            end
+          end
+          expect(page.css("table tbody tr").size).to eq(30)
+          expect(writes).to eq([])
+          expect(enqueued_jobs).to be_empty
+          expect(a_request(:any, /.*/)).not_to have_been_made
+        end
       end
 
       it "says when no push has read the shop's product yet" do

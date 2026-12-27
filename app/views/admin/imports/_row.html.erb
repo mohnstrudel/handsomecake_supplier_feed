@@ -17,7 +17,9 @@
   more = more_reasons(prepared, reason)
   marked = reason&.waits && !prepared.held?
   entry = @shop_links.fetch(prepared.id)
-  shop_words = prepared_shop_words(entry, open: @open.include?(prepared.id), verdict: @verdicts[prepared.id])
+  outlook = @outlooks[prepared.id]
+  shop_words = prepared_shop_words(entry, open: @open.include?(prepared.id), verdict: @verdicts[prepared.id], outlook: outlook)
+  shop_text = shop_link_text(entry, outlook)
   # An excluded product keeps its small picture in the list, and the grid shows the placeholder instead of enlarging it.
   thumbnail = render("admin/shared/thumbnail", url: @thumbnails[prepared.id], large: !(prepared.excluded? || prepared.ruled_out?))
 %>
@@ -54,9 +56,9 @@
     <% if prices.any? %><%= [ prices.min, prices.max ].uniq.map { |price| number_with_precision(price, precision: 0, delimiter: ",") }.join(" – ") %> EUR<% else %><span class="font-normal text-muted">—</span><% end %>
   </td>
   <td role="cell" data-cell="shop" class="cards:hidden">
-    <% content = safe_join([ render("admin/shared/shop_mark", in_shop: entry.in_shop?), tag.span(shop_words.first) ], " ") %>
-    <%= path ? link_to(content, path + "#shop", title: shop_link_text(entry), data: { turbo_frame: "_top" }, class: "list-link list-shop text-ink") : tag.span(content, title: shop_link_text(entry), class: "list-shop") %>
-    <% shop_words.drop(1).each do |more_words| %><div class="list-meta"><%= more_words %></div><% end %>
+    <% content = safe_join([ render("admin/shared/shop_mark", in_shop: entry.in_shop?), marked_shop_word(shop_words.first, outlook) ], " ") %>
+    <%= path ? link_to(content, path + "#shop", title: shop_text, data: { turbo_frame: "_top" }, class: "list-link list-shop text-ink") : tag.span(content, title: shop_text, class: "list-shop") %>
+    <% shop_words.drop(1).each do |more_words| %><div class="list-meta list-next"><%= more_words %></div><% end %>
   </td>
   <td role="cell" data-cell="time" class="text-muted cards:hidden"><%= timestamp(prepared.updated_at) %></td>
   <td role="cell" data-cell="action" class="hidden cards:block cards:mt-auto">
