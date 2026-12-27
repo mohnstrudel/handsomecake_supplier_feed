@@ -69,6 +69,22 @@ RSpec.describe Admin::ShopLinks do
     expect(by_prepared.values.map(&:excluded?)).to eq([ true, false, false ])
   end
 
+  # What the lists say of a product that is not in the shop follows from these (#158; Admin::ShopOutlook).
+  it "says where the listing's prepared product stands: its state, its hold and the first reason it is excluded for" do
+    reasons = [ { "code" => "not_a_statue", "detail" => "…" }, { "code" => "supplier_delisted", "detail" => "…" } ]
+    excluded = listing.tap { |product| create(:prepared_product, supplier_product: product, state: "excluded", exclusion_reasons: reasons) }
+    paused = listing.tap { |product| create(:prepared_product, supplier_product: product, state: "ready", hold: "paused") }
+    linked = listing.tap { |product| link(create(:prepared_product, supplier_product: product, state: "ready"), 7001) }
+    not_prepared = listing
+
+    by_listing = described_class.for([ excluded, paused, linked, not_prepared ])
+
+    expect(by_listing.transform_values { |entry| [ entry.state, entry.hold, entry.exclusion ] }).to eq(
+      excluded.id => [ "excluded", nil, "not_a_statue" ], paused.id => [ "ready", "paused", nil ], linked.id => [ "ready", nil, nil ], not_prepared.id => [ nil, nil, nil ]
+    )
+    expect(described_class.for_prepared([ Imports::Intake.linked(excluded).id ]).values).to eq([ by_listing.fetch(excluded.id) ])
+  end
+
   it "counts every listing of a prepared product, also one it was listed under before" do
     record = prepare(listing)
     former = listing
