@@ -280,6 +280,106 @@ RSpec.describe Imports::Automation::DraftCheck do
     with_env("IMPORT_AUTOMATION_SINCE" => "2026-12-01") { expect(described_class.new(now: now).candidates.pluck(:id)).to eq([ on_the_day.id ]) }
     with_env("IMPORT_AUTOMATION_SINCE" => "not a day") { expect(described_class.new(now: now).candidates).to be_empty }
   end
+
+  # What the lists say of a product that is not in the shop rests on these (#158; Admin::ShopOutlook).
+  describe "the line of the lists" do
+    def blocker(code) = { "code" => code, "detail" => "…", "blocks" => true }
+
+    it "names the refusals that end without a person: four, each a reason of a candidate" do
+      expect(described_class::BY_ITSELF).to eq(%w[person_at no_dry_run preparation_due side_distance])
+      expect(described_class::BY_ITSELF - described_class.filters).to eq([])
+      expect(described_class::APART.keys & described_class.filters).to eq([])
+      refusals = described_class::CODES.to_h { |code| [ code, described_class::Refusal.new(code: code, detail: "…") ] }
+      expect(refusals.select { |_code, found| described_class.by_itself?(found) }.keys).to match_array(described_class::BY_ITSELF)
+      expect(described_class.by_itself?(nil)).to be(true)
+      # A reason that is added later waits for a person until somebody named it.
+      expect(described_class.by_itself?(described_class::Refusal.new(code: "added_later", detail: "…"))).to be(false)
+    end
+
+    it "begins with what the run's walk says and goes on with the ready products that are no candidates, newest listing first" do
+      sort_as("main")
+      went_out("side", 1.hour)
+      main = ready(first_seen: now - 5.hours, standing: "main").tap { |prepared| dry_run(prepared) }
+      unread = ready(first_seen: now - 4.hours, standing: "main")
+      side = ready(first_seen: now - 3.hours, standing: "side").tap { |prepared| dry_run(prepared) }
+      blocked = ready(first_seen: now - 2.hours, standing: "main").tap { |prepared| dry_run(prepared, status: "blocked", problems: [ blocker("sku_in_shop") ]) }
+      waited = ready(first_seen: now - 90.minutes, standing: "side").tap do |prepared|
+        dry_run(prepared, status: "blocked", problems: [ blocker("stock_undecided") ])
+        waiting_since(prepared, 15.days)
+      end
+      [ ready(hold: "paused"), ready(first_seen: since.to_time - 1.day), create(:prepared_product, state: "review") ].each { |prepared| dry_run(prepared) }
+      run = check.verdicts
+
+      expect(run.map { |id, found| [ id, found&.code ] }).to eq([ [ side.id, "side_distance" ], [ main.id, nil ], [ waited.id, "side_waited_out" ] ])
+      expect(check.line_verdicts.first(3)).to eq(run)
+      expect(check.line_verdicts.drop(3).map { |id, found| [ id, found.code ] }).to eq([ [ blocked.id, "dry_run_blocked" ], [ unread.id, "no_dry_run" ] ])
+      expect(check.line_among(PreparedProduct.ids)).to match_array(check.line_verdicts.map(&:first))
+      everything = PreparedProduct.ids
+      expect(statements { check.line_among(everything) }.size).to eq(1)
+      expect(count_queries { expect(check.line_among([])).to eq([]) }).to eq(0)
+    end
+
+    it "lets a product without a dry run stand in nobody's way: it takes no side product's turn and is no main product ahead of one" do
+      sort_as("main")
+      went_out("side", 1.hour)
+      3.times { |index| ready(first_seen: now - (index + 1).hours, standing: "main") }
+      last = ready(first_seen: now - 6.hours, standing: "side").tap { |prepared| dry_run(prepared) }
+
+      expect(check.line_verdicts.first.last.code).to eq("side_distance")
+      expect(check.line_verdicts.to_h[last.id]).to eq(check.verdicts.to_h[last.id])
+    end
+
+    # "Somebody is working on it" ends by itself; what they found does not. The run's own walk names the first reason, as before.
+    it "names what a person has to settle behind a reason that ends by itself, and leaves the run's walk as it is" do
+      persons = ->(prepared, **options) { dry_run(prepared, by: "owner@example.com", at: now - 5.minutes, **options) }
+      lacking = ready.tap { |prepared| persons.call(prepared, problems: [ note("translation_missing") ]) }
+      nothing = ready.tap { |prepared| persons.call(prepared) }
+      blocked = ready.tap { |prepared| persons.call(prepared, status: "blocked", problems: [ blocker("title_in_shop") ]) }
+      stopped = ready.tap do |prepared|
+        prepared.shop_pushes.create!(dry_run: false, status: "blocked", started_by: "owner@example.com", problems: [ blocker("title_in_shop") ], finished_at: now - 1.hour, created_at: now - 1.hour)
+      end
+      queued = ready.tap { |prepared| prepared.update_columns(run_requested_at: now - 1.minute) }
+      line = check.line_verdicts.to_h
+
+      # What ends by itself behind another that does is no news: the first reason stays.
+      expect(line.delete(queued.id).code).to eq("person_at")
+      expect(check.verdicts.to_h.transform_values(&:code)).to eq(lacking.id => "person_at", nothing.id => "person_at")
+      expect(line.transform_values(&:code)).to eq(lacking.id => "draft_would_lack", nothing.id => "person_at", blocked.id => "dry_run_blocked", stopped.id => "dry_run_blocked")
+      expect(line[stopped.id]).to have_attributes(named: "Title already in the shop", detail: "Something is in the way: Title already in the shop. Look under \"Shop\".")
+      expect([ refusal(blocked), refusal(stopped) ]).to eq(%w[person_at no_dry_run])
+    end
+
+    it "says why the run never takes a ready product, at the boundary of the first day and of the listing's age, with the same queries for one and for many" do
+      before = ready(first_seen: Time.utc(2026, 11, 30, 22, 59)) # 23:59 on 30 November in Berlin
+      on_the_day = ready(first_seen: Time.utc(2026, 11, 30, 23, 0)) # 00:00 on 1 December in Berlin
+      old, week = [ now - 8.days - 1.second, now - 8.days ].map { |picture| ready.tap { |prepared| prepared.supplier_product.update_columns(first_picture_at: picture) } }
+      gone = ready.tap { |prepared| prepared.sources.delete_all }
+      all = [ before, on_the_day, old, week, gone ]
+
+      expect(check.line_among(all.map(&:id))).to match_array([ on_the_day.id, week.id ])
+      expect(check.apart(all.map(&:id))).to eq(before.id => "before_first_day", on_the_day.id => nil, old.id => "old_at_first_sight", week.id => nil, gone.id => "no_listing")
+      expect(count_queries { check.apart([ on_the_day.id ]) }).to eq(count_queries { check.apart(all.map(&:id)) })
+      expect(check.apart([])).to eq({})
+      # Without a first day there is no line, and nobody asks it (DraftCheck.resting).
+      without = described_class.new(now: now, since: nil)
+      expect(without.line_verdicts).to eq([])
+      expect(without.line_among(all.map(&:id))).to eq([])
+      expect(without.apart([ before.id ])).to eq(before.id => nil)
+    end
+
+    it "carries what is in the way or lacking in words of its own, for these two reasons alone" do
+      blocked = ready.tap { |prepared| dry_run(prepared, status: "blocked", problems: [ blocker("sku_in_shop"), blocker("scale_not_in_shop") ]) }
+      lacking = ready.tap { |prepared| dry_run(prepared, problems: [ note("selling_plan_through_seal"), note("translation_missing") ]) }
+      other = ready
+      named = ->(prepared) { check.refusal(prepared.reload, prepared.shop_pushes.last).named }
+
+      expect(named.call(blocked)).to eq("SKU already in the shop, Scale not in the shop")
+      expect(named.call(lacking)).to eq("Translation missing")
+      [ blocked, lacking ].each { |prepared| expect(detail(prepared)).to include(": #{named.call(prepared)}. ") }
+      expect(named.call(other)).to be_nil
+    end
+  end
+
   it "asks about many products with the statements of one, whatever images and variants they have" do
     with_images_and_variants = lambda do |number|
       prepared = ready
@@ -768,6 +868,8 @@ RSpec.describe Imports::Automation::DraftCheck do
 
       check.summary
       check.verdicts
+      check.line_verdicts
+      check.apart(check.line_among(PreparedProduct.ids))
 
       expect([ PreparedProduct, DraftWait, ShopProduct, ShopPush, Franchise, ScheduledDraft ].map { |model| model.order(:id).map(&:attributes) }).to eq(before)
     end
