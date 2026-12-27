@@ -57,7 +57,7 @@ module Admin
         safe_join([ "Left out (", said_by(decision), "). No later step touches this product, whatever the catalogue shows, until you take that back." ])
       in [ "still_listed", "decided" ] then safe_join([ decided, step ])
       in [ "still_listed", _ ]
-        "The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. #{step}"
+        "#{compared_words(verdict)}The supplier's catalogue shows exactly one listing of this studio with exactly this name. #{step}"
       in [ "no_longer_listed", "decided" ] then safe_join([ decided, "If that was a mistake, take it back." ])
       in [ "no_longer_listed", _ ]
         "The supplier's catalogue shows listings of this studio, but in two complete readings none of them has a word of the figure's name. " \
@@ -66,7 +66,8 @@ module Admin
         safe_join([ "Not compared: the supplier's catalogue has not been read completely twice within the last #{CatalogWalk::CURRENT_FOR.in_days.to_i} days.",
                     (safe_join([ " ", decided, "It is kept, and counts again once the catalogue has been read." ]) if decision) ])
       in [ "not_clear", reason ] if decision then safe_join([ decided, lapse_words(reason, verdict) ])
-      in [ "not_clear", reason ] then unclear_words(reason, verdict)
+      in [ "not_clear", "studio_differs" ] then unclear_words("studio_differs", verdict)
+      in [ "not_clear", reason ] then safe_join([ compared_words(verdict), unclear_words(reason, verdict) ])
       end
     end
 
@@ -86,6 +87,16 @@ module Admin
     private
 
     def product_words(owner) = owner.title ? "“#{owner.title}”" : "another product of the shop"
+
+    # Of a product whose vendor is not the studio its title names: which of the two it was compared as, and why. Nothing for any other.
+    def compared_words(verdict)
+      studio = verdict.compared_as
+      return "" unless studio
+
+      "#{differ_words(verdict.product)}. The catalogue has shown listings of “#{studio}” only, so the app compared the product with those. "
+    end
+
+    def differ_words(product) = "The vendor (“#{product.vendor}”) and the studio the title names (“#{Shopify::Likeness.title_studio(product.title)}”) are not the same"
 
     def lapse_words(reason, verdict)
       case reason
@@ -111,13 +122,15 @@ module Admin
         "The title does not end with its studio (“… | by Studio”), so the app cannot tell whose listings to compare it with. " \
           "Please decide yourself, or correct the title in Shopify and read the shop's inventory again."
       when "studio_differs"
-        named = Shopify::Likeness.title_studio(product.title)
-        differ = product.vendor.present? ? "The vendor (“#{product.vendor}”) and the studio the title names (“#{named}”) are not the same" : "The product has no vendor to check the studio the title names (“#{named}”) against"
+        if verdict.compared_as
+          return "#{compared_words(verdict)}None of them has a word of the figure's name. Because the vendor and the studio differ, the app does not say by itself that the supplier no longer lists it. " \
+                 "Please decide yourself, or correct the vendor or the title in Shopify and read the shop's inventory again."
+        end
+
+        differ = product.vendor.present? ? differ_words(product) : "The product has no vendor to check the studio the title names (“#{Shopify::Likeness.title_studio(product.title)}”) against"
         "#{differ}, so the app cannot tell whose listings to compare it with. Please decide yourself, or correct the vendor or the title in Shopify and read the shop's inventory again."
       when "several_cards" then "More than one listing of the catalogue fits this title exactly. Choose the one this product is."
       when "near_cards"
-        return "One listing fits this title exactly, but the catalogue also has a similar one of this studio, another version, edition or scale perhaps. Choose the one this product is." if verdict.fitting.any?
-
         "The catalogue has a listing of this studio that shares part of this product's title, but the two titles do not say the same: it may be this figure, or another version, edition or scale of it. " \
           "Open the listing, compare, and choose."
       when "card_for_several"
@@ -131,11 +144,15 @@ module Admin
       when "name_alike"
         "The catalogue has a listing of this studio whose name is written almost like this product's: one letter differs, or a long vowel (“o” and “ou”). It may be the same figure. Open the listing, compare, and choose."
       when "studio_alike"
-        "The catalogue has a listing that shares part of this product's title, and its studio is written almost like “#{product.vendor}”, or stands in another place of the title. " \
+        "The catalogue has a listing that shares part of this product's title, and its studio is written almost like “#{verdict.compared_as || product.vendor}”, or stands in another place of the title. " \
           "It may be the same studio. Open the listing, compare, and choose."
       when "title_order"
         "A listing of this studio names “#{verdict.franchise}”, which this title has at the beginning, where the franchise belongs. Perhaps the title has the figure and the franchise the wrong way round. " \
           "Open the listing, compare, and choose."
+      when "franchise_card"
+        "The catalogue has a listing of this studio that names the series (“#{verdict.franchise}”) and no figure. It may sell several figures of the series, each as an option. " \
+          "Open the listing and look whether this figure is one of them. If it is, choose the listing, or leave this product out if another figure of the series has the listing already: a listing belongs to one product only. " \
+          "If it is not, say that the supplier no longer lists it."
       when "unnamed_card"
         "The catalogue has a listing whose title does not say in Latin letters which figure it shows, so it could be this one. Open the listing, look at its picture, and choose."
       when "studio_unknown"

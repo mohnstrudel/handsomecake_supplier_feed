@@ -34,7 +34,43 @@ RSpec.describe OlderProducts::Fit do
     [ "an edition on the card", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira Deluxe", :near ],
     [ "a theme on the card", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio Beach Mira", :near ],
     [ "the theme in the shop's title too", "Made-up Saga - Mira (Beach) | 1:6 Resin Statue | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio Beach Mira", :fits ],
-    [ "a part on the card", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira with LED", :near ],
+    [ "a part on the card", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira with Sword", :near ],
+    # What a card says of the listing, not of the statue (LISTING_WORDS), and what looks like it.
+    [ "with LED on the card", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira with LED", :fits ],
+    [ "Licensed on the card", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira Licensed", :fits ],
+    [ "with LED and Licensed on the card", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira with LED Licensed", :fits ],
+    [ "a theme beside with LED", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Beach Mira with LED", :near ],
+    [ "a 2.0 beside Licensed", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira 2.0 Licensed", :near ],
+    [ "another scale beside with LED", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:4 Mira with LED", :near ],
+    [ "a bust", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira Bust", :near ],
+    [ "a set", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira Set", :near ],
+    [ "a colour", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira Blue", :near ],
+    [ "with LED in another part of the shop's title only", "Made-up Saga - Mira | 1:6 Resin Statue | with LED | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira", :fits ],
+    [ "Licensed in another part of the shop's title only", "Made-up Saga - Mira | Licensed Statue | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira", :fits ],
+    [ "a theme beside with LED in another part of the shop's title", "Made-up Saga - Mira | Beach with LED | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira", :near ],
+    [ "the listing's word in the shop's title still makes a card near", "Made-up Saga - Mira | with LED | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Tavi with LED", :near ],
+    # A material on the card counts for nothing only where the shop's title names it too.
+    [ "the same material on both", "Made-up Saga - Mira | 1:7 PVC Statue | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:7 Mira PVC", :fits ],
+    [ "one of the shop's two materials on the card", "Made-up Saga - Mira | 1:7 PVC & ABS Statue | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:7 Mira ABS", :fits ],
+    [ "another material on the card", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira PVC", :near ],
+    [ "a second material on the card", "Made-up Saga - Mira | 1:7 PVC Statue | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:7 Mira PVC Resin", :near ],
+    [ "a material on the card only", "Made-up Saga - Mira | 1:7 | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:7 Mira PVC", :near ],
+    # The tag a card begins with is its state, whatever it says.
+    [ "a misspelt state", mira, "Nimbus Studio", "【PRE-ODRER】Nimbus Studio 1:6 Mira", :fits ],
+    [ "a state the code does not know", mira, "Nimbus Studio", "【Early Bird】Nimbus Studio 1:6 Mira", :fits ],
+    [ "a warehouse", mira, "Nimbus Studio", "【Warehouse EU】Nimbus Studio 1:6 Mira", :fits ],
+    [ "such a tag in square brackets", mira, "Nimbus Studio", " [Early Bird] Nimbus Studio 1:6 Mira", :fits ],
+    [ "such a tag and another figure", mira, "Nimbus Studio", "【Early Bird】Nimbus Studio 1:6 Tavi", :studio ],
+    [ "such a tag and another studio", mira, "Nimbus Studio", "【Early Bird】Other Works 1:6 Mira", :other ],
+    [ "a tag at the end", mira, "Nimbus Studio", "Nimbus Studio 1:6 Mira 【Blue】", :near ],
+    [ "a second tag", mira, "Nimbus Studio", "【Early Bird】Nimbus Studio 1:6 Mira 【Blue】", :near ],
+    [ "the scale in such a tag", mira, "Nimbus Studio", "【Early Bird 1:4】Nimbus Studio Mira", :near ],
+    [ "a word of the name in such a tag", mira, "Nimbus Studio", "【Mira Week】Nimbus Studio 1:6 Tavi", :near ],
+    [ "a studio in the first tag", mira, "Nimbus Studio", "【Nimbus Studio】1:6 Mira", :fits ],
+    [ "nothing but a tag", mira, "Nimbus Studio", "【Nimbus 1:6 Mira】", :fits ],
+    # The title's last part names the vendor without "by".
+    [ "the vendor as the last part", "Made-up Saga - Mira | 1:6 Resin Statue | Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira", :fits ],
+    [ "the vendor after vom", "Made-up Saga - Mira | 1:6 Resin Statue | vom Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira", :fits ],
     [ "a second figure on the card", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira & Tavi", :near ],
     [ "half of the shop's name", "Made-up Saga - Mira Vale | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio Mira", :near ],
     [ "the name's words in another order", "Made-up Saga - Tavi Orn | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio Orn Tavi", :fits ],
@@ -107,6 +143,18 @@ RSpec.describe OlderProducts::Fit do
       end
     end
 
+    it "reads the vendor in the title's last part after \"by\", \"von\", \"vom\" or nothing, by its key, and nothing else there" do
+      [ "by Nimbus Studio", "von Nimbus Studio", "vom Nimbus Studio", "Nimbus Studio", "NIMBUS", "Vom NIMBUS-STUDIO" ].each do |last|
+        expect(subject_of("Made-up Saga - Mira | Beach | #{last}")).to have_attributes(problem: nil, key: "nimbus", studio: "Nimbus Studio", parts: %w[beach], scales: []), last
+      end
+      [ "Limited", "Nimbus Studio Limited", "vom Vale Studio", "vomNimbus Studio", "for Nimbus Studio" ].each do |last|
+        expect(subject_of("Made-up Saga - Mira | #{last}")).to have_attributes(problem: :title_form, key: nil, studio: nil), last
+      end
+      expect(subject_of("Nimbus Studio")).to have_attributes(problem: :title_form)
+      expect(subject_of("Made-up Saga - Mira | ", "")).to have_attributes(problem: :title_form)
+      expect(subject_of("Made-up Saga - Mira | 工作室", "工作室")).to have_attributes(problem: :title_form)
+    end
+
     it "does not pick a studio where the vendor and the title's studio differ, or the product has no vendor" do
       title = "Made-up Saga - Mira | by Nimbus Studio"
 
@@ -116,6 +164,16 @@ RSpec.describe OlderProducts::Fit do
       expect(subject_of(title, "NIMBUS-STUDIO")).to have_attributes(problem: nil, key: "nimbus")
       expect(subject_of(title, "Nimbvs Studio")).to have_attributes(problem: :studio_differs)
       expect(subject_of("Made-up Saga - Mira | by 工作室", "工作室")).to have_attributes(problem: :studio_differs, key: nil)
+    end
+
+    it "is of the studio the caller names where the two differ, and shows the cards of both as before" do
+      title = "Made-up Saga - Mira | 1:6 Resin Statue | by Nimbus Studio"
+      named = described_class.subject(title: title, vendor: "Our Own Shop", studio: "Nimbus Studio")
+
+      expect(named).to have_attributes(problem: nil, studio: "Nimbus Studio", key: "nimbus", vendor: "Our Own Shop", keys: subject_of(title, "Our Own Shop").keys)
+      expect(described_class.fits?(described_class.read("【PRE-ORDER】Nimbus Studio 1:6 Mira"), named)).to be(true)
+      expect(described_class.fits?(described_class.read("【PRE-ORDER】Our Own Shop 1:6 Mira"), named)).to be(false)
+      expect(described_class.subject(title: "Made-up Saga - Mira", vendor: "Our Own Shop", studio: "Our Own Shop")).to have_attributes(problem: :title_form, key: nil)
     end
 
     it "gives a collaboration the key of each of its studios as well, for the cards a person is shown" do
@@ -145,13 +203,32 @@ RSpec.describe OlderProducts::Fit do
       [ "a card that joins two", "Tavi - Mira", "Tavi & Mira", false ],
       [ "a card that joins two with a word", "Tavi - Mira", "Tavi with Mira", false ],
       [ "a card that joins two with a slash", "Tavi - Mira", "Tavi/Mira", false ],
-      [ "a card that joins two with a comma", "Tavi - Mira", "Tavi, Mira", false ]
+      [ "a card that joins two with a comma", "Tavi - Mira", "Tavi, Mira", false ],
+      [ "the franchise joined to what stands before it", "Hollow Kingdoms - Mira", "Mira & Hollow Kingdoms", false ],
+      [ "the franchise joined by a word to what stands before it", "Hollow Kingdoms - Mira", "Mira and Hollow Kingdoms", false ],
+      [ "the franchise joined across a glue word after it", "Tavi - Mira", "Tavi the & Mira", false ],
+      [ "the franchise joined across a glue word", "Tavi - Mira", "Mira & the Tavi", false ],
+      [ "the franchise joined to the studio", "Hollow Kingdoms - Mira", "+ Hollow Kingdoms Mira", false ],
+      [ "a joining word inside the franchise", "Light and Shade - Mira", "Light and Shade Mira", true ],
+      [ "a joining sign inside the franchise", "Light & Shade - Mira", "Light & Shade Mira", true ],
+      [ "a joining word inside the franchise and a sign after it", "Light and Shade - Mira", "Light and Shade & Mira", false ],
+      [ "a joining sign inside the name", "Hollow Kingdoms - Mira & Tavi", "Hollow Kingdoms Mira & Tavi", true ],
+      [ "a second figure joined to the name", "Hollow Kingdoms - Mira", "Hollow Kingdoms Mira & Tavi", false ],
+      [ "what the card says of the listing", "Hollow Kingdoms - Mira", "Hollow Kingdoms Mira with LED Licensed", true ]
     ].each do |what, title, card, expected|
       it "#{what}: #{expected ? 'fits' : 'does not fit'}, and never without the caller's word" do
         expect(fits("【PRE-ORDER】Nimbus Studio #{card}", "#{title} | by Nimbus Studio", repeats: true)).to be(expected)
         expect(fits("【PRE-ORDER】Nimbus Studio #{card}", "#{title} | by Nimbus Studio")).to be(false)
       end
     end
+  end
+
+  it "fits a card whose studio is a collaboration and that repeats the franchise: the sign is the studio's" do
+    subject = subject_of("Made-up Saga - Mira | by Nimbus × Zephyr Studio", "Nimbus × Zephyr Studio")
+    fits = ->(card) { described_class.fits?(described_class.read(card), subject, repeats: true) }
+
+    expect(fits.("【PRE-ORDER】Nimbus × Zephyr Studio Made-up Saga Mira")).to be(true)
+    expect(fits.("【PRE-ORDER】Nimbus × Zephyr Studio Made-up Saga × Mira")).to be(false)
   end
 
   describe ".doubt" do
@@ -185,7 +262,16 @@ RSpec.describe OlderProducts::Fit do
       [ "a name that is written with a short vowel", "Nimbus Studio 1:6 Toshiro", nil ],
       [ "another studio's figure in other letters", "Other Works 1:6 米拉", nil ],
       [ "what the title has before the name", "Nimbus Studio 1:6 Made-up Saga", :title_order ],
-      [ "a part of what the title has before the name", "Nimbus Studio 1:6 Saga", nil ]
+      [ "a part of what the title has before the name", "Nimbus Studio 1:6 Saga", :franchise_card ],
+      [ "the franchise as one word", "Nimbus Studio 1:6 MadeupSaga", :franchise_card ],
+      [ "a part of the franchise beside what a card says of the listing", "Nimbus Studio 1:6 Saga PVC with LED Licensed", :franchise_card ],
+      [ "nothing but what a card says of the listing", "Nimbus Studio 1:6 with LED Licensed", nil ],
+      [ "a part of the franchise and another word", "Nimbus Studio 1:6 Saga Tavi", nil ],
+      [ "a part of the franchise under another studio", "Other Works 1:6 Saga", nil ],
+      [ "a part of the franchise beside other letters", "Nimbus Studio 1:6 Saga 米拉", :unnamed_card ],
+      [ "other letters in a tag before the studio", "【预定】Nimbus Studio 1:6 Tavi", :unnamed_card ],
+      [ "other letters beside a word in a tag before the studio", "【Early 预定】Nimbus Studio 1:6 Tavi", :unnamed_card ],
+      [ "a name spelled alike behind a tag that is no state the code knows", "【Early Bird】Nimbus Studio 1:6 Mirabell", :name_alike ]
     ].each do |what, card, expected|
       it("#{what}: #{expected || 'none'}") { expect(doubt(card)).to eq(expected) }
     end
@@ -202,8 +288,8 @@ RSpec.describe OlderProducts::Fit do
       end
     end
 
-    it "takes what stands before the name for the franchise where the caller knows it as one, or the title has nothing there" do
-      expect(doubt("Nimbus Studio 1:6 Made-up Saga", franchise: true)).to be_nil
+    it "takes a card with what stands before the name for one of the series alone where the caller knows that as a franchise, and for nothing where the title has nothing there" do
+      expect(doubt("Nimbus Studio 1:6 Made-up Saga", franchise: true)).to eq(:franchise_card)
       expect(doubt("Nimbus Studio 1:6 Tavi", title: "Mirabel | by Nimbus Studio")).to be_nil
     end
 
@@ -237,6 +323,16 @@ RSpec.describe OlderProducts::Fit do
                                          studio: %w[ling vale], openings: %w[lingvale], letters: "lingvalestudiotaviorn", foreign: false)
       expect(described_class.read("Ling Vale Tavi")).to have_attributes(studio: %w[ling vale tavi], openings: %w[ling lingvale lingvaletavi])
       expect([ described_class.read("Nimbus 米拉").foreign, described_class.read("Nimbus × Müra 1:6").foreign ]).to eq([ true, false ])
+    end
+
+    it "takes the tag a card begins with out as a whole, and keeps the words of one that is no state the code knows apart" do
+      state, tag = [ "【PRE-ORDER】", "【Early Bird】" ].map { |first| described_class.read("#{first}Ling Vale Studio 1:6 Tavi 【Blue】") }
+
+      expect(state).to have_attributes(tag: [], words: %w[ling vale studio tavi blue], scales: %w[1:6], studio: %w[ling vale])
+      expect(tag).to eq(state.with(tag: %w[early bird], title: tag.title))
+      expect(described_class.read("【Early Bird 1:4】Ling Vale Studio Tavi")).to have_attributes(tag: %w[early bird], scales: %w[1:4], words: %w[ling vale studio tavi])
+      expect(described_class.read("【Ling Vale Studio】Tavi")).to have_attributes(tag: [], words: %w[ling vale studio tavi])
+      expect(described_class.read("【Early Bird】")).to have_attributes(tag: [], words: %w[early bird])
     end
 
     it "says whether a studio can be read: not where the title begins with another script, or has no Latin letter or digit" do
