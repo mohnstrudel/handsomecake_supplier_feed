@@ -234,15 +234,15 @@ RSpec.describe Imports::Automation::Drafts do
           SuccessorCandidate.create!(prepared_product: create(:prepared_product), successor: proposed)
           named = ready(5)
           named.variants.each { |variant| variant.update_columns(field_origins: variant.field_origins.merge("edition" => "model")) }
-          studio = ready(9)
+          studio = ready(9, studio: "Dragn Studio")
 
           run = automate
 
           expect(shop.mutations).to be_empty
           expect(attempts).to be_empty
           expect(run.counts).to include("drafts_created" => 0, "drafts_waiting" => 0)
-          expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).summary["waiting"]).to include("successor_open" => 1, "variant_values_from_model" => 1, "draft_would_lack" => 1)
-          expect(scheduled.where(prepared_product: studio).last.notes.map { |note| note["code"] }).to include("studio_to_create")
+          expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).summary["waiting"]).to include("successor_open" => 1, "variant_values_from_model" => 1, "studio_alike" => 1)
+          expect(scheduled.where(prepared_product: studio).last.notes.map { |note| note["code"] }).to include("studio_to_create", "studio_alike")
         end
 
         it "takes a value a model named under the owner's switch, and one a person set" do
@@ -514,6 +514,220 @@ RSpec.describe Imports::Automation::Drafts do
           expect(run).to have_attributes(write_stop: "write_blocked")
           expect(a_request(:any, /fanaticanimestore/)).not_to have_been_made
           expect(SyncRun.count).to eq(0)
+        end
+      end
+
+      # The scheduled run creates a studio the shop lacks, with its product (owner, 2026-12-27, #159).
+      describe "a studio the shop does not have" do
+        def entries = shop.sent("CreateEntry").map { |input| input.dig("metaobject", "fields", 0, "value") }
+        def manufacturers = shop.products.values.map { |product| product["metafields"]["nodes"].detect { |field| field["key"] == "manufacturer" }["value"] }
+        def reason(prepared) = with_env(released) { Imports::Automation::DraftCheck.new.verdicts.to_h[prepared.id]&.code }
+        # An entry a person creates in the shop after the run's dry runs, before the drafts.
+        def meanwhile(name)
+          allow_any_instance_of(Imports::Automation::DraftCheck).to receive(:candidates).and_wrap_original do |original|
+            shop.add_entry("vendor_manufacturer", name) if shop.entries.none? { |entry| entry["displayName"] == name }
+            original.call
+          end
+        end
+
+        it "is created with its name, right before the product, after the shop's studios were read anew" do
+          open_shop
+          listing(1, studio: "Wonder Moon Studio")
+
+          run = automate
+
+          expect(run).to have_attributes(status: "done", write_stop: nil)
+          expect(run.counts).to include("drafts_created" => 1, "drafts_left" => 0)
+          expect(operations.first(2)).to eq(%w[CreateEntry CreateProduct])
+          expect(shop.sent("CreateEntry").sole).to eq("metaobject" => {
+            "type" => "vendor_manufacturer", "fields" => [ { "key" => "name", "value" => "Wonder Moon Studio" } ], "capabilities" => { "publishable" => { "status" => "ACTIVE" } }
+          })
+          expect(manufacturers).to eq([ shop.entries.last["id"] ])
+          # Once before the attempt, and once more as the last request before the creation.
+          names = shopify_operations
+          expect(names.count("PushEntries")).to eq(2)
+          expect(names[names.index("CreateEntry") - 1]).to eq("PushEntries")
+          expect(attempts.sole.status).to eq("done")
+        end
+
+        it "is one entry for two products of it: the second takes the first one's, in the same run, and keeps its attempt until then" do
+          open_shop
+          listing(1, studio: "Wonder Moon Studio")
+          listing(2, studio: "Wonder Moon Studio")
+
+          run = automate
+
+          expect(entries).to eq([ "Wonder Moon Studio" ])
+          expect(run).to have_attributes(status: "done", write_stop: nil)
+          expect(run.counts).to include("drafts_created" => 2, "drafts_blocked" => 0, "drafts_left" => 0)
+          expect(manufacturers.uniq).to eq([ shop.entries.last["id"] ])
+          expect(attempts.map(&:status)).to eq(%w[done done])
+          expect(attempts.last.preview.steps.map { |step| step["name"] }).not_to include("create_entry")
+        end
+
+        it "is one entry for two products of it in two runs" do
+          open_shop
+          listing(1, studio: "Wonder Moon Studio")
+          listing(2, studio: "Wonder Moon Studio")
+
+          2.times { automate("IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "1") }
+
+          expect(entries).to eq([ "Wonder Moon Studio" ])
+          expect(attempts.map(&:status)).to eq(%w[done done])
+        end
+
+        it "waits for a person where the shop has one with nearly the same name, also one the run itself has just created" do
+          open_shop
+          older = ready(1, studio: "Badger (BGX) Studio")
+          listing(2, studio: "Badger Studio")
+
+          run = automate
+
+          expect(entries).to eq([ "Badger Studio" ])
+          expect(run.counts).to include("drafts_created" => 1, "drafts_left" => 1)
+          expect(attempts.pluck(:prepared_product_id)).not_to include(older.id)
+          expect(reason(older)).to eq("studio_alike")
+          # A person who says it is another studio pushes it: nothing keeps them from it.
+          push = Shopify::Push.new(by: person, client: shopify_client(allow_mutations: true), seal: Seal::Client.new(token: nil), write: true).call(older)
+          expect(push.status).to eq("done")
+          expect(entries).to eq([ "Badger Studio", "Badger (BGX) Studio" ])
+        end
+
+        it "is the shop's own where a person created it meanwhile: found before the attempt, and none is created" do
+          open_shop
+          listing(1, studio: "Wonder Moon Studio")
+          meanwhile("Wonder-Moon Studio")
+
+          run = automate
+
+          expect(entries).to be_empty
+          expect(run.counts).to include("drafts_created" => 1)
+          expect(manufacturers).to eq([ shop.entries.last["id"] ])
+          expect(ShopReference.find_by!(shop_id: shop.entries.last["id"]).data).to eq("created_by_import" => false)
+        end
+
+        it "waits where one with nearly the same name was created meanwhile: nothing is sent, no attempt is used" do
+          open_shop
+          prepared = ready(1, studio: "Wonder Moon Studio")
+          meanwhile("Wonder Mon Studio")
+
+          run = automate
+
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+          expect(run).to have_attributes(status: "done", write_stop: nil)
+          expect(run.counts).to include("drafts_left" => 1, "drafts_waiting" => 0)
+          expect(reason(prepared)).to eq("studio_alike")
+        end
+
+        it "is not created where the shop's studios are not read to the end: no attempt is used, and other products go on" do
+          open_shop
+          first = ready(2, studio: "Wonder Moon Studio")
+          second = ready(3, studio: "Silver Otter Studio")
+          other = ready(1)
+          cut = shopify_ok({ "metaobjects" => { "nodes" => [], "pageInfo" => nil } })
+          endless = shopify_ok({ "metaobjects" => ShopifyHelpers.page([ ShopifyHelpers.entry(1, "a", "A") ], more: true, cursor: "again") })
+          [ cut, endless ].each_with_index do |answer, index|
+            shop.respond("PushEntries", answer)
+            shopify_requests.clear
+            run = automate
+
+            expect(entries).to be_empty
+            expect(codes(run).count("studios_not_read")).to eq(1)
+            expect(run).to have_attributes(status: "done", write_stop: nil)
+            expect(run.counts).to include("drafts_left" => 2, "drafts_created" => index.zero? ? 1 : 0)
+            # Once a run: the second product with a new studio does not ask again.
+            expect(shopify_operations.count("PushEntries")).to eq(index.zero? ? 1 : 40)
+          end
+          expect(attempts.map(&:prepared_product_id)).to eq([ other.id ])
+
+          shop.respond("PushEntries", nil)
+          automate
+          expect(attempts.map(&:prepared_product_id)).to match_array([ other.id, first.id, second.id ])
+        end
+
+        it "is not created where the shop fails while they are read: the run sends nothing further, and no attempt is used" do
+          open_shop
+          listing(1, studio: "Wonder Moon Studio")
+          shop.respond("PushEntries", shopify_denied("metaobjects", "read_metaobjects"))
+
+          run = automate
+
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+          expect(run).to have_attributes(status: "blocked", shop_stop: "shop_refused")
+        end
+
+        it "is not created where one was found right before the request: the write is blocked, and says which" do
+          open_shop
+          listing(1, studio: "Wonder Moon Studio")
+          asked = 0
+          # The dry run asks for the type once, and the write once more before it reads the studios.
+          shop.on("PushEntryType") { shop.add_entry("vendor_manufacturer", "Wonder Moons Studio") if (asked += 1) == 2 }
+
+          run = automate
+
+          expect(shop.mutations).to be_empty
+          expect(writes.sole).to have_attributes(status: "blocked")
+          expect(writes.sole.blockers.sole).to include("code" => "studio_in_shop", "detail" => "The shop has \"Wonder Moons Studio\", read right before \"Wonder Moon Studio\" was to be created. Nothing was sent.")
+          expect(run).to have_attributes(write_stop: "write_blocked", status: "done")
+        end
+
+        it "is not created where the reading right before the request does not end: the write is blocked, and says so" do
+          open_shop
+          listing(1, studio: "Wonder Moon Studio")
+          asked = 0
+          shop.respond("PushEntries") { shopify_ok({ "metaobjects" => { "nodes" => [], "pageInfo" => ((asked += 1) == 1 ? { "hasNextPage" => false } : nil) } }) }
+
+          automate
+
+          expect(shop.mutations).to be_empty
+          expect(writes.sole.blockers.sole).to include("code" => "studio_in_shop", "detail" => a_string_starting_with("The shop's list of studios came without its end"))
+          expect(PlainWords::Pushes.call(writes.sole.blockers).sole.sentences.join(" ")).to start_with("The scheduled run could not read the shop's studios to the end, so it created none and sent nothing.")
+        end
+
+        it "stays where its product then failed, named in the push, and no later push creates it again" do
+          open_shop
+          prepared = ready(1, studio: "Wonder Moon Studio")
+          shop.refuse("CreateProduct", "Title is invalid")
+
+          run = automate
+
+          expect(run.write_stop).to eq("write_failed")
+          expect(attempts.sole.status).to eq("failed")
+          expect(writes.sole.steps.first).to include("name" => "create_entry", "status" => "ok", "variables" => { "metaobject" => a_hash_including("fields" => [ { "key" => "name", "value" => "Wonder Moon Studio" } ]) })
+
+          shop.accept("CreateProduct")
+          push = Shopify::Push.new(by: person, client: shopify_client(allow_mutations: true), seal: Seal::Client.new(token: nil), write: true).call(prepared)
+          expect(push.status).to eq("done")
+          expect(entries).to eq([ "Wonder Moon Studio" ])
+          expect(manufacturers).to eq([ shop.entries.last["id"] ])
+        end
+
+        it "waits before an attempt where the app may not create entries" do
+          open_shop(scopes: Shopify::Scopes::INSPECTION + Shopify::Scopes::WRITING)
+          prepared = ready(1, studio: "Wonder Moon Studio")
+          automate
+          expect(reason(prepared)).to eq("draft_would_lack")
+          expect(scheduled.last.notes.map { |note| note["code"] }).to include("scopes_missing")
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+        end
+
+        it "waits before an attempt where the shop's entries need more than a name" do
+          open_shop
+          shop.required_fields = %w[country]
+          prepared = ready(1, studio: "Wonder Moon Studio")
+
+          automate
+
+          expect(scheduled.last).to have_attributes(dry_run: true)
+          expect(scheduled.last.steps.detect { |step| step["name"] == "create_entry" }).to include("status" => "failed", "errors" => [ { "message" => a_string_including("more than a name (country)") } ])
+          # Its dry run would not create it: no candidate of the run (DraftCheck#candidates).
+          expect(prepared.reload.state).to eq("ready")
+          expect(with_env(released) { Imports::Automation::DraftCheck.new.candidates }).to be_empty
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
         end
       end
 

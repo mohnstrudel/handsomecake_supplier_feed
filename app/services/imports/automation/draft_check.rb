@@ -26,7 +26,7 @@ module Imports
       # names that too.
       CODES = %w[
         not_ready side_waited_out old_at_first_sight in_shop attempted person_at person_write_failed successor_open variant_values_from_model
-        version_lines_from_model no_dry_run dry_run_blocked not_a_creation step_not_planned draft_would_lack preparation_due side_distance
+        version_lines_from_model no_dry_run dry_run_blocked not_a_creation step_not_planned draft_would_lack studio_alike preparation_due side_distance
       ].freeze
       # A side product that waited out its 14 days: the run creates it no
       # more, and a person decides (owner, 2026-12-23: "Und aus der
@@ -37,6 +37,9 @@ module Imports
       WAITED_OUT = "side_waited_out".freeze
       # A side product whose turn has not come: the run passes it over.
       DISTANCE = "side_distance".freeze
+      # Its studio is new, and the shop has one with nearly the same name
+      # (Shopify::StudioNames, #159): a refusal, and the note it rests on.
+      STUDIO_ALIKE = "studio_alike".freeze
       # What #candidates leaves out, never counted as waiting and no filter.
       # They are asked again under the lock: the run's own dry run may read
       # the listing again, which may date its first picture (#114).
@@ -47,6 +50,7 @@ module Imports
         "person_at" => "somebody is working on it", "person_write_failed" => "your last push failed", "successor_open" => "maybe in the shop already", "preparation_due" => "has to be prepared again",
         "variant_values_from_model" => "the AI chose an edition or colour", "version_lines_from_model" => "the AI says what a letter stands for", "no_dry_run" => "no dry run yet", "dry_run_blocked" => "something is in the way",
         "not_a_creation" => "its dry run would not create it", "step_not_planned" => "its dry run is not complete", "draft_would_lack" => "the draft would lack something",
+        STUDIO_ALIKE => "its studio may be in the shop under another spelling",
         WAITED_OUT => "side product that waited #{Spacing::WAIT_LIMIT.in_days.to_i} days, yours to decide", DISTANCE => "side product, its turn has not come"
       }.freeze
       # Only for the writer: the dry run is not the run's own and fresh.
@@ -55,18 +59,20 @@ module Imports
       # The notes of a dry run that a draft may be created with (owner,
       # 2026-12-15, #28): an allow-list, so that a note added later waits
       # until somebody decided about it. Do not add a code without the
-      # owner's word (AGENTS.md).
-      NOTES_THAT_PASS = %w[selling_plan_through_seal other_statue_in_shop].freeze
+      # owner's word (AGENTS.md). studio_to_create: the run creates the
+      # studio with the product (owner, 2026-12-27, #159).
+      NOTES_THAT_PASS = %w[selling_plan_through_seal other_statue_in_shop studio_to_create].freeze
       # Every other note Shopify::ProductPlan, Shopify::Completion and
       # Shopify::Push know of: the draft would lack something, it would not
-      # get its instalment plan by itself, a write would be refused, an entry
-      # of the shop would be created (decision E), a new listing is sold
-      # out, the shop has another product beside the linked one that may be
-      # this statue (similar_beside_link, #104), or a note only a write or a
-      # run of another kind makes. Each holds the product back for a person.
+      # get its instalment plan by itself, a write would be refused, the
+      # studio to be created may be in the shop under another spelling
+      # (studio_alike, a reason of its own), a new listing is sold out, the
+      # shop has another product beside the linked one that may be this
+      # statue (similar_beside_link, #104), or a note only a write or a run
+      # of another kind makes. Each holds the product back for a person.
       NOTES_THAT_WAIT = %w[
         translation_missing metafield_undefined metafield_type metafield_choice product_type_open warehouse_location_open
-        selling_plan_group_missing selling_plan_by_hand scopes_missing studio_to_create starting_stock_zero
+        selling_plan_group_missing selling_plan_by_hand scopes_missing studio_alike starting_stock_zero
         variant_not_in_shop own_sku_replaced assumption_not_added image_failed images_processing
         still_missing differs_after_write stock_not_recorded already_active channels_pending similar_beside_link
         version_lines_in_shop version_lines_not_added version_lines_removed version_lines_release_outdated version_lines_not_confirmed description_rewritten
@@ -334,8 +340,10 @@ module Imports
         open = preview.steps_after_readings.reject { |step| step["status"] == "planned" }
         return refuse("step_not_planned", "The last check of the shop was incomplete. Press \"Read the shop (dry run)\".") if open.any?
 
-        lacking = preview.notes.reject { |problem| NOTES_THAT_PASS.include?(problem["code"]) }
-        refuse("draft_would_lack", "The draft would not be complete: #{Automation.in_words(lacking)}. Look at it and push it yourself.") if lacking.any?
+        alike, lacking = preview.notes.reject { |problem| NOTES_THAT_PASS.include?(problem["code"]) }.partition { |problem| problem["code"] == STUDIO_ALIKE }
+        return refuse("draft_would_lack", "The draft would not be complete: #{Automation.in_words(lacking + alike)}. Look at it and push it yourself.") if lacking.any?
+
+        refuse(STUDIO_ALIKE, PlainWords::Pushes.call(alike).sole.sentences.join(" ")) if alike.any?
       end
 
       # A product that waited out its days and is a person's since: it had a

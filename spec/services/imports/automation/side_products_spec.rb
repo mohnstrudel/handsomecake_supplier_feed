@@ -196,13 +196,12 @@ RSpec.describe "The scheduled run and side products" do
         rule_in_force
         side_went_out
         lacking = side(1)
-        # The shop has no entry for its studio: the draft would lack something, and a person looks first.
-        lacking.update_columns(studio: "Studio Unknown")
-        ShopReference.where(name: "Studio 1").delete_all
+        # The shop has a studio of nearly the same name: a person looks first.
+        lacking.update_columns(studio: "Dragn Studio")
 
         run = automate
 
-        expect(verdict(lacking)).to be_in(%w[dry_run_blocked draft_would_lack])
+        expect(verdict(lacking)).to eq("studio_alike")
         expect(run.counts).to include("drafts_created" => 0, "drafts_spaced" => 0)
         expect(DraftWait.count).to eq(0)
       end

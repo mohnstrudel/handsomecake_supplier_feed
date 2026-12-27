@@ -36,6 +36,9 @@ module Shopify
   #    lines of the letters (the step "version_lines") while they are due
   #    for a product that would be created.
   # 3. An entry the shop lacks and the import may create (a studio).
+  #    may_create_entry: what may keep a write from creating it, asked right
+  #    before the request (the scheduled run, which reads the shop's studios
+  #    anew: Imports::Automation::Writer, #159). A person's push has none.
   # 4. A product the shop does not have is created as a draft, with its
   #    variants, starting stock and metafields, and linked at once.
   # 5. What the shop's product then lacks is added (Shopify::Completion):
@@ -95,7 +98,7 @@ module Shopify
 
     def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, replace_own_skus: false, activate: false, maintain: false,
                    now: -> { Time.current }, sleeper: Http::Client.default_sleeper, supplier_reader: Maintenance.method(:read_listings), may_read: nil,
-                   may_read_references: nil, values: true)
+                   may_read_references: nil, may_create_entry: nil, values: true)
       @by = by.to_s.strip.presence or raise ArgumentError, "A push needs a name."
       raise ReadOnlyError, "A write needs a client that was built to write. Nothing was sent." if write && client.read_only?
       raise ArgumentError, "A run activates a draft or replaces SKUs, not both." if activate && replace_own_skus
@@ -111,6 +114,7 @@ module Shopify
       @supplier_reader = supplier_reader
       @may_read = may_read
       @may_read_references = may_read_references
+      @may_create_entry = may_create_entry
       @now = now
       @sleeper = sleeper
     end
@@ -177,7 +181,7 @@ module Shopify
       return finish("blocked", plan) if blocked?
 
       plan = create_entries(plan) if plan.creates.any?
-      return finish(failed? ? "failed" : "blocked", plan) if failed? || plan.blocked?
+      return finish(failed? ? "failed" : "blocked", plan) if failed? || plan.blocked? || blocked?
 
       plan = create_product(plan) if plan.target.nil?
       return finish("failed", plan) if failed?
@@ -409,13 +413,18 @@ module Shopify
           next
         end
 
+        if @write && (reason = @may_create_entry&.call(entry))
+          blocker("studio_in_shop", reason)
+          next
+        end
+
         created = mutate("create_entry", Mutations::CREATE_ENTRY, { "metaobject" => Mutations.entry_input(entry["type"], entry["name"], definition) }, "metaobjectCreate")
         next unless created
 
         node = created["metaobject"]
         References.add_entry(type: entry["type"], shop_id: node["id"], handle: node["handle"], name: node["displayName"].presence || entry["name"], now: @now.call)
       end
-      @write && !failed? ? build_plan : plan
+      @write && !failed? && !blocked? ? build_plan : plan
     end
 
     # The draft, and at once the row that says the shop has it: from here on

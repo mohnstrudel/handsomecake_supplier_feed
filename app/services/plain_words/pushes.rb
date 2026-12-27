@@ -23,6 +23,7 @@ module PlainWords
       "scale_not_in_shop" => "Scale not in the shop", "edition_not_in_shop" => "Edition not in the shop", "color_not_in_shop" => "Colour not in the shop",
       "franchise_not_in_shop" => "Franchise not in the shop", "warehouse_location_not_in_shop" => "Warehouse location not in the shop",
       "no_sales_channel" => "No sales channel", "stock_location_unclear" => "Location of the stock not clear", "shop_product_missing" => "No longer in the shop",
+      "studio_in_shop" => "Studio found in the shop",
       "scopes_missing" => "The app lacks a permission", "preview_outdated" => "Something changed since the dry run",
       # In the way of an activation.
       "nothing_to_activate" => "Not in the shop yet", "nothing_to_maintain" => "Not in the shop yet", "not_created_by_import" => "Not created by the app",
@@ -33,7 +34,7 @@ module PlainWords
       # Notes.
       "starting_stock_zero" => "Starts with stock 0", "other_statue_in_shop" => "Another statue in the shop", "similar_beside_link" => "Another product looks like this one",
       "product_type_open" => "No product type", "metafield_undefined" => "A field the shop does not have", "metafield_type" => "A field of another kind",
-      "metafield_choice" => "A value the shop does not offer", "studio_to_create" => "New studio", "warehouse_location_open" => "No warehouse location",
+      "metafield_choice" => "A value the shop does not offer", "studio_to_create" => "New studio", "studio_alike" => "Studio maybe in the shop already", "warehouse_location_open" => "No warehouse location",
       "translation_missing" => "Translation missing", "selling_plan_group_missing" => "No instalment plan", "selling_plan_through_seal" => "Instalment plan through Seal",
       "selling_plan_by_hand" => "Instalment plan by hand", "variant_not_in_shop" => "Variant not in the shop", "own_sku_replaced" => "SKU replaced",
       "assumption_not_added" => "An assumed value is not added",
@@ -52,6 +53,7 @@ module PlainWords
     }.freeze
 
     RELEASE_ANEW = "If you want them there, take the release back under \"What the letters stand for\" and release them again.".freeze
+    SAME_STUDIO = "If it is the same studio, write it in the field \"Studio / manufacturer\" as the shop does, and save. If it is another one, push the product yourself: that creates the studio.".freeze
     KINDS = { "scale" => "scale", "edition" => "edition", "color" => "colour" }.freeze
     # What the shop has or lacks, by the names Shopify::Completion gives them.
     FIELDS = {
@@ -224,6 +226,12 @@ module PlainWords
       say("The shop does not allow the app to do everything this needs#{" (missing: \"#{scopes}\")" if scopes}.", @c.then_again("Approve the app's new version in Shopify"))
     end
 
+    def studio_in_shop(details)
+      names = details.filter_map { |detail| detail[/\AThe shop has (.+), read right before/m, 1] }
+      say(names.any? ? "Just before the scheduled run created the studio, it found #{names.first} in the shop, so nothing was sent." : "The scheduled run could not read the shop's studios to the end, so it created none and sent nothing.",
+          names.any? ? SAME_STUDIO : push_it)
+    end
+
     def preview_outdated(_) = say("Something changed after the dry run, so nothing was written.", @c.again_and_write)
 
     # --- in the way of an activation
@@ -312,6 +320,14 @@ module PlainWords
     def studio_to_create(details)
       name = details.first[/\A"(.+)" is not among/m, 1]
       say("The shop does not have the studio#{" \"#{name}\"" if name} yet. It is created together with the product.")
+    end
+
+    # The name of the studio stands before the words of the stored text: a name may have quotation marks of its own.
+    def studio_alike(details)
+      names = details.filter_map { |detail| detail[/\AThe shop has the studio "(.+?)", which may be "/m, 1] }.uniq
+      return say("The shop may have this studio already, written a little differently.", SAME_STUDIO) if names.empty?
+
+      say("The shop has #{names.one? ? 'the studio' : 'the studios'} #{PlainWords.quoted(names)}. #{names.one? ? 'That' : 'One of them'} may be the studio of this product, written a little differently.", SAME_STUDIO)
     end
 
     def warehouse_location_open(_) = say("The app does not know where the goods are (in production, or in a warehouse), so it leaves this empty.")

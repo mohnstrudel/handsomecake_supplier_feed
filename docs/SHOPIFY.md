@@ -604,7 +604,9 @@ person reads", under [In the admin interface](#in-the-admin-interface)):
 | `title_missing`, `description_missing`, `no_variant`, `sku_missing`, `price_missing`, `cost_missing`, `no_image` | yes | The prepared product lacks something. A variant from 1000 USD on has a cost per item once a person entered its shipping, where the price rules name none (owner, 2026-12-11): until then `cost_missing` says so and what to do ([`IMPORT.md`](IMPORT.md), "Prices"). |
 | `option_value_missing`, `variants_indistinct` | yes | A variant has no value for an option another variant has, or two variants have the same values. |
 | `franchise_not_in_shop`, `studio_missing`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. A franchise's entry is created by a person's "Confirm" on the page "Franchises" ([A franchise's entry](#a-franchises-entry)), never by a plan or a push. Since #73 edition, colour and scale are proposed and taken from the shop's entries, so for them this arises only where an entry is gone from a later reading or a person's value was saved without a reading. |
-| `studio_to_create` | no | The shop has no entry for the studio. This one kind of entry the import may create (owner, 2026-12-08): the plan lists it under `creates`, and the `manufacturer` metafield waits for it (`pending`). |
+| `studio_to_create` | no | The shop has no entry for the studio. This one kind of entry a push may create (owner, 2026-12-08), the scheduled run's included (owner, 2026-12-27, #159): the plan lists it under `creates`, and the `manufacturer` metafield waits for it (`pending`). |
+| `studio_alike` | no | Beside `studio_to_create`: the shop has a studio of nearly the same name, which the detail names (see [A studio under another spelling](#a-studio-under-another-spelling)); one note per studio. A person's push goes on as without it; the scheduled run leaves the product to a person. |
+| `studio_in_shop` | yes | Raised by the scheduled run's write, not the plan: the shop's studios, read anew right before the entry was to be created, have the studio or one of nearly the same name, or were not read to the end. Nothing was sent. |
 | `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
 | `stock_undecided` | yes | The supplier's listing of a variant is unknown or closed: no starting stock can be given. A listing that is unknown only because its last reading is too old is read again by the push itself before the plan is built (see [The starting stock](#the-starting-stock)); the detail says what became of that reading and what a person can do ("Re-fetch details" on the listing's page). |
 | `preparation_due` | yes | Raised by the push, not the plan: it read a listing again for the starting stock, and the preparation is due again for it (`Imports::Pipeline#due_step`); or it would create the product while a step whose result is sent with the creating write would run (`Imports::Pipeline#due_for_creation`: the lines that say what the variants' letters stand for, #117, which nothing adds to a product the shop has; the content review, #120, while a picture is not the reviewed file or the listing's images changed), or it would send the images to a product the shop has without one while the content review would run. Nothing is created or sent; a person prepares the product again and reads the shop again. |
@@ -619,6 +621,29 @@ person reads", under [In the admin interface](#in-the-admin-interface)):
 | `product_type_open` | no | Product type, or product type and category, could not be decided; the note says why. |
 | `selling_plan_through_seal` | no | The group belongs to Seal: the product gets into it through Seal's API. |
 | `selling_plan_by_hand`, `selling_plan_group_missing` | no | The instalment plan cannot be assigned by this app. |
+
+### A studio under another spelling
+
+The supplier writes a studio's name with typing errors and variants, and a
+second entry for a studio the shop has is work to undo. So a plan that
+would create a studio compares its name with the name of every studio of
+the shop (`Shopify::StudioNames`, #159; as built, not the owner's words).
+Code decides, without a model, a score or a setting. Two names are nearly
+the same where one of these holds; the examples are invented:
+
+| Rule | Nearly the same | Not |
+| --- | --- | --- |
+| The same key without words such as "Studio" (`Imports::Names.studio_key`) | "JacksHat", "JacksHat Studio" | "Dream Studio", "Discovery Dream Studio" |
+| The same once what stands in brackets is left out | "Badger Studio", "Badger (BGX) Studio" | |
+| One letter more, less or other, or two neighbours swapped, where both keys have at least five letters | "BanLia", "BonLia"; "Real Wrold Studio", "Real World Studio" | "HB Studio", "HC Studio"; "Cop", "Cosh"; "Black Studio", "BlackCat Studio" |
+| Two collaborations with a studio in common | "Alpha Studios & True Works", "Alpha Studios x TWS" | "Alpha Studio", "Alpha Studios x TWS" |
+
+A name that differs only in spaces, hyphens, case or accents is the shop's
+entry itself and is used. A name that is nearly the same is never used by
+itself: a person corrects the field "Studio / manufacturer", or pushes the
+product, which creates the studio. The scheduled run compares once more
+with the shop's studios as they are at that moment
+(`Shopify::StudioCheck`; [`IMPORT.md`](IMPORT.md), "The drafts").
 
 ## Products the shop already has
 
@@ -967,7 +992,7 @@ Decided by the owner on 2026-12-08:
 | Decision | State |
 | --- | --- |
 | A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | Linked and planned (see [Products the shop already has](#products-the-shop-already-has)); written by the push; first done on 2026-12-08 for four products. |
-| A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Planned and built into the push; first done on 2026-12-08 (one studio). |
+| A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Planned and built into the push; first done on 2026-12-08 (one studio). Since 2026-12-27 (#159) the scheduled run does it too, for the drafts it creates; not run against the live shop yet. |
 | The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Built into the push and exercised once (2026-12-08, one product): the product joined Shopify's group within seconds and nothing else in the group changed. |
 | The starting stock is always 2, also where the supplier has goods in stock and states no quantity. To be refined later. | Refined by the stock rule of the same day (below). |
 | The stock rule: two on offer while the supplier delivers, refilled at 0 and not earlier; a purchase of X units is the new two, sales before it count against it; the supplier's stated number caps a refill, a number it does not state is not 0; sold out at the supplier is 0; a closed pre-order or a gone listing is not sold out (replaced on 2026-12-11, confirmed 2026-12-13: closed and gone are like sold out); nobody changes the stock by hand in the shop. | `Stock::Policy` and the maintenance run (see [Stock](#stock)); not run against the live shop yet. |
@@ -1109,7 +1134,7 @@ What a push does, in this order:
 | `references` | queries | Where the shop's references are missing or older than 24 hours, for every kind of run: they are read again first (see [Read again by a push](#read-again-by-a-push)). Where they still are afterwards, the run ends `blocked`, and nothing else is read or sent. |
 | `listings` | the supplier's listing, through the synchronisation | For a product the push would create: the listings whose last reading is too old for the starting stock are read again first, each once, a dry run included (see [The starting stock](#the-starting-stock)). Not a request to the shop. |
 | The plan | queries | Whatever blocks the plan ends the push (`blocked`); nothing is sent. The app's scopes are checked first, so that no write begins that would be refused halfway. A listing read again that leaves the preparation due ends it too (`preparation_due`), and so does a creation while the lines of the variants' letters are due. |
-| `create_entry` | `metaobjectCreate` | A studio the shop lacks: its name and nothing else, visible. Not created when the shop's entries need more than a name. |
+| `create_entry` | `metaobjectCreate` | A studio the shop lacks: its name and nothing else, visible. Not created when the shop's entries need more than a name. The scheduled run reads the shop's studios anew right before it (queries, one per 250 studios) and stops where one is the studio or may be (`studio_in_shop`). |
 | `create_product` | `productSet` without an identifier | A new product only: a **draft** with Shopify's standard category, options, variants (SKU, price, cost, tracked, not oversold), the starting stock and the metafields. The row in `shop_products` is written at once. The step records the category's full name (`about`), which its line shows with the product type. |
 | What the product lacks | | `Shopify::Completion` against the product as it is now; for a product the shop already had, this is the whole push. |
 | `product_fields`, `images` | `productUpdate` | An empty description, vendor or type; the approved images for a product without any. Shopify fetches the images from the supplier's URLs. |
@@ -3510,6 +3535,7 @@ specs hold this table against the code), for a dry run of a push:
 | `no_sales_channel` | No sales channel | The app knows no sales channel of the shop. Press "Read the shop's entries again" under "Variants & pricing". |
 | `stock_location_unclear` | Location of the stock not clear | The app cannot tell where the stock belongs. It needs exactly one active location of your own. Check the locations in Shopify (Settings, Locations), then press "Read the shop's entries again" under "Variants & pricing". |
 | `shop_product_missing` | No longer in the shop | This product is no longer in the shop. The app does not create it a second time. If it was deleted on purpose, press "Exclude from the import" under "More". |
+| `studio_in_shop` | Studio found in the shop | Just before the scheduled run created the studio, it found "BonLia" in the shop, so nothing was sent. If it is the same studio, write it in the field "Studio / manufacturer" as the shop does, and save. If it is another one, push the product yourself: that creates the studio. |
 | `scopes_missing` | The app lacks a permission | The shop does not allow the app to do everything this needs (missing: "write_products"). Approve the app's new version in Shopify, then press "Read the shop (dry run)". |
 | `preview_outdated` | Something changed since the dry run | Something changed after the dry run, so nothing was written. Press "Read the shop (dry run)". If it finds something to write, press "Push into the shop…" and confirm. |
 | `nothing_to_activate` | Not in the shop yet | The shop does not have this product yet. Press "Read the shop (dry run)". If it finds something to write, press "Push into the shop…" and confirm. |
@@ -3532,6 +3558,7 @@ specs hold this table against the code), for a dry run of a push:
 | `metafield_type` | A field of another kind | In the shop this field is of another kind: "scale". It is left out. |
 | `metafield_choice` | A value the shop does not offer | The shop does not offer "Polystone" for the field "material", so it is left out. |
 | `studio_to_create` | New studio | The shop does not have the studio "Draft Studio" yet. It is created together with the product. |
+| `studio_alike` | Studio maybe in the shop already | The shop has the studio "BonLia". That may be the studio of this product, written a little differently. If it is the same studio, write it in the field "Studio / manufacturer" as the shop does, and save. If it is another one, push the product yourself: that creates the studio. |
 | `warehouse_location_open` | No warehouse location | The app does not know where the goods are (in production, or in a warehouse), so it leaves this empty. |
 | `translation_missing` | Translation missing | There is no French text. Customers read the English one. |
 | `selling_plan_group_missing` | No instalment plan | The shop has no instalment plan "Partial Payments", so the product gets none. |

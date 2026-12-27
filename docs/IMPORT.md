@@ -2924,8 +2924,9 @@ person chose where the remaining franchise has none.
 
 While the switch is off, "Confirm" works as it did and its message says
 what is left to do: the entry is created in Shopify (Content, Metaobjects)
-and the shop's entries are read again. The scheduled run creates no entry
-in any stage. What it does with the first product of a franchise a person
+and the shop's entries are read again. The scheduled run creates no
+franchise's entry in any stage; the one kind of entry it creates is the
+studio of a new product ("The drafts"). What it does with the first product of a franchise a person
 confirmed and filed is what it does with every product: as built, not the
 owner's words, such a product is created as a draft where nothing else
 stands in its way, since the person decided the franchise and its
@@ -3216,7 +3217,7 @@ What a dry run costs the shop, in queries (no mutation is ever sent):
 | A run with nothing due | none |
 | A run with dry runs due | 1 (the scopes the app was granted: whether the shop answers) |
 | The references, about once a day, at most once a run | those of `bin/rails shopify:references` |
-| A dry run of a new product | 1 (scopes) + up to 3 (its SKUs, its title, its studio and character) + 1 per entry it would create (a studio the shop lacks) |
+| A dry run of a new product | 1 (scopes) + up to 3 (its SKUs, its title, its studio and character) + 1 per entry it would create (a studio the shop lacks). Before the draft of such a studio is written, and once more in the write: 1 per 250 studios of the shop |
 | A dry run of a product the shop has | the same, + its state: 2 (the product, the first page of its images), + 1 per further page of images, + 1 per language it is translated into |
 | A pre-order whose plan belongs to Seal | + Seal's rules, page by page until a page brings nothing new, and the rule: GET requests only |
 
@@ -3270,7 +3271,8 @@ a person:
 | `dry_run_blocked` | Its dry run found something in the way (`sku_in_shop`, `title_in_shop`, `similar_in_shop`, also where the shop has the statue under a shorter or differently written name, #104; `stock_undecided`, `preparation_due`, an entry the shop lacks, …). |
 | `not_a_creation` | Its dry run would not create it. |
 | `step_not_planned` | A step of its dry run could not be planned: Seal without exactly one rule of the name, a group this app cannot fill, or Seal could not be asked. |
-| `draft_would_lack` | Its dry run noted something other than `selling_plan_through_seal` and `other_statue_in_shop` (`DraftCheck::NOTES_THAT_PASS`, an allow-list): a missing translation, metafield, type or warehouse location, an instalment plan a person adds, a missing scope, a studio the shop lacks (decision E), a new listing that is sold out, or any note added later. |
+| `draft_would_lack` | Its dry run noted something other than `selling_plan_through_seal`, `other_statue_in_shop` and `studio_to_create` (`DraftCheck::NOTES_THAT_PASS`, an allow-list): a missing translation, metafield, type or warehouse location, an instalment plan a person adds, a missing scope (`write_metaobjects` for a new studio included), a new listing that is sold out, or any note added later. |
+| `studio_alike` | Its studio is new, and the shop has one of nearly the same name ("A new studio" below). The sentence names the shop's studio. |
 | `preparation_due` | A step whose result is sent with the creating write would run now (`Imports::Pipeline#due_for_creation`: the lines of the letters, #117; the content review, #120, where a step found a picture that is not the reviewed file or the listing's images changed): the run prepares the product first and creates nothing without what the step writes. Asked for a product nothing else but its turn (the row below) holds back; a dry run made while the step is due is blocked for the same and shows as `dry_run_blocked`. |
 | `side_distance` | It is a side product whose turn has not come: the run passes it over, and creates it once three main products went out or a day passed ("The distance of side products"). |
 
@@ -3289,6 +3291,45 @@ stock, links it at once (`shop_products`, `linked_by: "scheduled run"`) and
 reads it back. The write asks the supplier nothing: the dry run before it
 read the listing where that was due; a reading that became too old in
 between leaves the stock undecided and the write blocked.
+
+**A new studio.** A studio the shop lacks is created with its product, as a
+person's push creates it: its name and nothing else, right before the
+product (owner, 2026-12-27, #159: "Ja, Automatik soll fehlende Studios
+selbst anlegen"; until then such a product waited, decision E of #28). No
+other kind of entry is created. How the run keeps from creating a second
+entry for one studio is as built, not the owner's words:
+
+* **A name that is nearly the same waits for a person** (`studio_alike`).
+  The supplier's names carry typing errors and variants. What counts as
+  nearly the same is a rule of code (`Shopify::StudioNames`;
+  [`SHOPIFY.md`](SHOPIFY.md), "A studio under another spelling"). If it is
+  the same studio, a person writes the shop's spelling into the field
+  "Studio / manufacturer"; if it is another one, they push the product, and
+  that creates the studio.
+* **The shop's studios are read anew** (`Shopify::StudioCheck`), every one,
+  to the last page, since the stored reading may be hours old: before the
+  attempt's row, and again as the last request before the entry is created.
+  What the first reading finds is kept in the stored references, and the
+  product gets a new dry run: where the shop has the studio by now, that
+  dry run takes it and the product is created in the same run; where the
+  shop has one of nearly the same name, the product waits. Neither uses the
+  product's attempt. What only the second reading finds, seconds later,
+  blocks the write (`studio_in_shop`), and the attempt is used.
+* **A list that is not read to its end creates nothing**: the products with
+  a new studio are left (`drafts_left`, the run's note `studios_not_read`)
+  and taken again by the next run, and the others go on. Where the shop
+  refuses or fails, the run sends it nothing further (`shop_stopped`). No
+  attempt is used.
+* **Two products of one new studio** share one entry. The first one's push
+  creates it. The dry run of the second no longer says what a push would
+  do, so the run makes it anew before the attempt's row
+  (`Drafts#outdated?`; the same holds whatever else changed the plan): it
+  is created in the same run, or, where a limit is reached, in the next.
+* **An entry whose product then failed stays** in the shop and in the stored
+  references, and the push's step `create_entry` names it. The next push of
+  a product of that studio, a person's or the run's, takes it.
+* **The app without the scope `write_metaobjects`**, or a type of entry that
+  needs more than a name, shows in the dry run: no attempt is made.
 
 **The limits.** At most `IMPORT_AUTOMATION_DRAFTS_PER_RUN` (3) a run and
 `IMPORT_AUTOMATION_DRAFTS_PER_DAY` (10) a business day
@@ -3812,7 +3853,8 @@ activations stopped, `activation_errors` the products whose activation
 broke off with an error, `ai_cost_usd` what the run's model calls cost (`BigDecimal`), and
 the notes say it in sentences, also why no further listing was read
 (`reading_limit`, `reading_refused`, `reading_busy`, `reading_held_back`), or
-that the shop's products were not read completely (`shop_not_read`).
+that the shop's products (`shop_not_read`) or its studios
+(`studios_not_read`) were not read completely.
 The page of the scheduled runs (`/admin/import_runs`) shows the listings
 read and why the readings ended. Nothing of a prompt, a supplier's text or
 a credential is in the row or the log. The events are
@@ -3820,7 +3862,8 @@ a credential is in the row or the log. The events are
 `…_refused`, `…_failed`, `…_dry_runs_stopped`, `…_reading_stopped`,
 `…_off`, and for the drafts `import.automation_draft` (the run, the
 product, the status and the steps), `import.automation_drafts_stopped` (the
-code), `import.automation_draft_unknown`, `import.automation_stop` and
+code), `import.automation_draft_unknown`, `import.automation_studio_found`
+(the run, the product and how many), `import.automation_stop` and
 `import.automation_stop_released` (the stop's row), and for the stock
 `import.automation_stock` (the run, the product, the status and the steps'
 names and statuses), `import.automation_stock_stopped` (the code) and
@@ -3846,8 +3889,8 @@ Write to the shop or to Seal, but for the drafts of the stages `drafts` and
 `activate`, the activations of the stage `activate` and the stock under
 `IMPORT_AUTOMATION_STOCK`; in the drafts, complete a product, activate one,
 keep the stock, write a price or a discount, replace
-a SKU, create an entry of the shop, attempt a product twice, or try a write
-again; push in the stage `dry_run`; activate outside the stage `activate`,
+a SKU, create an entry of the shop other than the studio of the product it
+creates, attempt a product twice, or try a write again; push in the stage `dry_run`; activate outside the stage `activate`,
 or a product that is not a draft the run created itself; archive a product
 or set one back to a draft; in an activation, send anything but the status;
 keep the stock without
@@ -4135,7 +4178,7 @@ in the code and has tests; a different decision is a small change.
 | B: a product whose edition or colour a model named waits for a person until `IMPORT_AUTOMATION_MODEL_VARIANTS` is on (owner, 2026-12-15). As built, the same switch holds back a product with a line a model read from the photos (#117). | `Imports::Automation::DraftCheck` (`variant_values_from_model`, `version_lines_from_model`) |
 | C: the owner learns of a draft from the daily report and the page of the scheduled runs; no mail of its own (owner, 2026-12-15). | `Reports::Daily::Content#scheduled_drafts` |
 | D: the stage `drafts` creates and does nothing else; a draft it left unfinished, and a product the shop has, are a person's push (owner, 2026-12-15). | `Imports::Automation::DraftCheck` (`in_shop`, `attempted`) |
-| E: a studio the shop lacks waits for a person; the scheduled run creates no entry of the shop (owner, 2026-12-15). | `Imports::Automation::DraftCheck::NOTES_THAT_PASS` (`studio_to_create` waits) |
+| E: a studio the shop lacks is created by the scheduled run with its product, and no other kind of entry (owner, 2026-12-27, #159; until then it waited for a person: owner, 2026-12-15). As built, a studio of nearly the same name in the shop makes the product wait. | `Imports::Automation::DraftCheck::NOTES_THAT_PASS` (`studio_to_create`), `studio_alike`, `Shopify::StudioNames`, `Shopify::StudioCheck` |
 | #30 A: the scheduled run keeps the stock once the owner switches `IMPORT_AUTOMATION_STOCK` on; 10 a run and 40 a business day, counted by attempts; a cut is not counted against the day; the first live run uses 1 and 1 (owner, 2026-12-16). | `FeedSettings.import_automation_stock_per_run`, `…_per_day`, `Imports::Automation::Maintenances#gate_code` |
 | #30 B: part 1 keeps the stock alone (`values: false`); prices, cost, warehouse location and discounts follow under a switch of their own (owner, 2026-12-16). | `Imports::Automation::Writer` |
 | #30 C: the stock runs in every stage but `off` (owner, 2026-12-16). | `FeedSettings.import_automation_keeps_stock?` |
