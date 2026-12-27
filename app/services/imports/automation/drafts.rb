@@ -30,6 +30,17 @@ module Imports
     # Shopify::Push as it is, told which dry run it rests on (confirms:), so
     # that the push checks it again under the lock (Shopify::Preview).
     #
+    # A product of a studio the shop lacks is created with the studio's
+    # entry, and with no other kind of entry (owner, 2026-12-27, #159: "Ja,
+    # Automatik soll fehlende Studios selbst anlegen"). Before the attempt's
+    # row the shop's studios are read anew (Shopify::StudioCheck): where the
+    # shop has the studio by now, the product gets a new dry run, which
+    # takes the shop's entry; where it has one that may be the studio under
+    # another spelling, the new dry run says so and the product waits for a
+    # person. A dry run the plan has moved on from, because the product
+    # before it brought the studio they share, is made anew as well. None of
+    # this costs a product its attempt.
+    #
     # One attempt per product, ever: its scheduled_drafts row is committed
     # before anything is sent and gets its outcome in an ensure. A process
     # that dies during a write leaves the row open; the next run closes it as
@@ -163,14 +174,7 @@ module Imports
           found = @check.refusal(prepared, prepared.shop_pushes.order(:id).last)
           next spaced(prepared, found) if found
 
-          preview = own_dry_run(prepared)
-          next left(prepared) if preview.nil? || !this_run?(preview)
-
-          # Asked again before the attempt's row, from the database: a
-          # person may have pushed a side product while the dry run was made.
-          found = @check.write_refusal(prepared.reload, preview)
-          next spaced(prepared, found) || left(prepared) if found
-          next if gate
+          preview = settled_dry_run(prepared) or next
 
           write_once(prepared, preview)
         end
@@ -178,17 +182,75 @@ module Imports
         left(prepared)
       end
 
+      # The dry run the write rests on: the run's own, that nothing holds
+      # and whose new studio the shop does not have. nil where the product
+      # was left or passed over, or a gate holds. A studio found just now
+      # gives it one more dry run, which knows it.
+      def settled_dry_run(prepared)
+        2.times do
+          preview = own_dry_run(prepared)
+          break if preview.nil? || !this_run?(preview)
+
+          # Asked again before the attempt's row, from the database: a
+          # person may have pushed a side product while the dry run was made.
+          found = @check.write_refusal(prepared.reload, preview)
+          return if found && spaced(prepared, found)
+          break if found
+          return if gate
+
+          studio = new_studio(preview)
+          break if studio == :unread
+          # And once more: that reading takes its time, and a person may have pressed the stop meanwhile.
+          return if gate
+          return preview if studio == :new
+        end
+        left(prepared)
+        nil
+      end
+
+      # Whether the studio the dry run would create is new in the shop, read
+      # anew: :new, also where it would create none; :found, where the shop
+      # has it or one that may be it, which the stored references know from
+      # now on; :unread, where the shop's studios could not be read. After
+      # an unread list the run creates no studio any more.
+      def new_studio(preview)
+        entry = preview.steps.detect { |step| step["name"] == "create_entry" }&.dig("variables", "metaobject") or return :new
+        client = @dry_runs.reading_client unless @studios_unread
+        return :unread unless client
+
+        found = Shopify::StudioCheck.call(client: client, type: entry["type"], name: entry.dig("fields", 0, "value"), now: @now.call)
+        EventLog.info("import.automation_studio_found", run: @run.id, prepared_product: preview.prepared_product_id, found: found.size) if found.any?
+        found.any? ? :found : :new
+      rescue Shopify::EntryReading::Incomplete => e
+        @studios_unread = true
+        @run.note("studios_not_read", "The shop's list of studios #{e.message}: no product with a new studio was created. The next run reads it again.")
+        :unread
+      rescue Shopify::Error => e
+        @dry_runs.shop_failed(e)
+        :unread
+      end
+
       # The latest push where it is a dry run of this run, made at most FRESH
       # ago; otherwise one made now, at most the run's limit of them. One of
       # an earlier run, however young, is not taken: the write rests on what
-      # this run read.
+      # this run read. Nor is one the plan has moved on from since: the write
+      # would be blocked on it, and the attempt gone.
       def own_dry_run(prepared)
         latest = prepared.shop_pushes.order(:id).last
-        return latest if latest&.dry_run? && Automation.scheduled?(latest) && latest.created_at >= @now.call - FRESH && this_run?(latest)
+        return latest if latest&.dry_run? && Automation.scheduled?(latest) && latest.created_at >= @now.call - FRESH && this_run?(latest) && !outdated?(prepared, latest)
         return nil if @made >= @run.batch_limit
 
         @made += 1
         @dry_runs.make_for(prepared)
+      end
+
+      # Whether the plan, built from the database now, would write something
+      # else than the dry run planned, or notes something it did not note.
+      def outdated?(prepared, latest)
+        return false unless latest.planned?
+
+        plan = Shopify::ProductPlan.call(prepared, now: @now.call)
+        Shopify::Preview.changed?(latest, plan) || (plan.notes.map(&:code) - latest.notes.map { |note| note["code"] }).any?
       end
 
       def this_run?(push) = push.created_at >= @run.started_at

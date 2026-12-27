@@ -509,13 +509,15 @@ RSpec.describe Franchises::ShopEntry do
   it "sends no other mutation than the creation of an entry, whatever comes of it" do
     source = Rails.root.join("app/services/franchises/shop_entry.rb").read
 
-    expect(source.scan(/Mutations::([A-Z_]+)/).flatten.uniq).to eq(%w[GRANTED_SCOPES ENTRY_TYPE ENTRIES CREATE_ENTRY ENTRY])
+    expect(source.scan(/Mutations::([A-Z_]+)/).flatten.uniq).to eq(%w[GRANTED_SCOPES ENTRY_TYPE CREATE_ENTRY ENTRY])
     expect(source.scan("Mutations::CREATE_ENTRY").size).to eq(1)
     expect([ Shopify::Mutations::GRANTED_SCOPES, Shopify::Mutations::ENTRY_TYPE, Shopify::Mutations::ENTRIES, Shopify::Mutations::ENTRY ]).to all(satisfy { |document| Shopify::Document.read_only?(document) })
     expect(Shopify::Document.operations(Shopify::Mutations::CREATE_ENTRY)).to eq(%w[mutation])
     expect(Shopify::Mutations::CREATE_ENTRY).to include("metaobjectCreate")
-    # Nothing here sends again: the one loop is over the pages of the reading.
-    expect(source).not_to match(/\b(?:retry|redo|loop|while|until)\b/)
-    expect(source.scan(/\.times\b|\.each\b/)).to eq(%w[.times])
+    # Nothing here sends again: the one loop is over the pages of the reading (Shopify::EntryReading), which sends the one query.
+    reading = Rails.root.join("app/services/shopify/entry_reading.rb").read
+    expect(reading.scan(/Mutations::([A-Z_]+)/).flatten).to eq(%w[ENTRIES])
+    expect([ source, reading ]).to all(satisfy { |text| !text.match?(/^(?!\s*#).*\b(?:retry|redo|loop|while|until)\b/) })
+    expect([ source, reading ].map { |text| text.scan(/\.times\b|\.each\b/) }).to eq([ [], %w[.times] ])
   end
 end

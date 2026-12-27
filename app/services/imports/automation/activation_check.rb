@@ -57,7 +57,7 @@ module Imports
       # Shopify::Push know of: the plan may have changed since the draft was
       # created, and a draft that would lack something is not what was
       # planned. Each holds the draft back for a person.
-      NOTES_THAT_WAIT = DraftCheck::NOTES_THAT_WAIT
+      NOTES_THAT_WAIT = (DraftCheck::NOTES_THAT_WAIT + %w[studio_to_create]).freeze
 
       # What a dry run of the scheduled run was blocked for without reading
       # the shop's product: no reason to leave the draft to a person.

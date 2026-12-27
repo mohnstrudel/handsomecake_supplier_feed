@@ -172,6 +172,17 @@ module Shopify
       def add_entry(type:, shop_id:, handle:, name:, created: true, now: Time.current)
         ShopReference.create!(kind: "entry", reference_type: type, shop_id: shop_id, handle: handle, name: name, name_key: key(name), data: { ADDED => created }, read_at: now)
       end
+
+      # An entry a reading of its own found in the shop (StudioCheck): added
+      # where the stored reading lacks it, and called what the shop calls it
+      # now where it was renamed since.
+      def keep_entry(type:, shop_id:, handle:, name:, now: Time.current)
+        row = ShopReference.find_by(shop_id: shop_id) or return add_entry(type: type, shop_id: shop_id, handle: handle, name: name, created: false, now: now)
+        row.update!(handle: handle, name: name, name_key: key(name))
+      rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
+        # A reading in another process may have stored it in between: then it is known, which is all that was wanted.
+        raise unless ShopReference.exists?(shop_id: shop_id)
+      end
     end
 
     # rows: a reading of one's own; without them the stored rows, loaded for
@@ -189,7 +200,7 @@ module Shopify
         row.freeze
         row.attributes.each_value { |value| deep_freeze(value) }
       end
-      [ @rows, by_kind, entries_by_type, entries_by_key ].each { |grouped| deep_freeze(grouped) }
+      [ @rows, by_kind, entries_by_type, entries_by_key, studio_names ].each { |grouped| deep_freeze(grouped) }
       super
     end
 
@@ -251,6 +262,17 @@ module Shopify
     # metafield names it.
     def franchise_type = definition("franchise")&.data&.dig("points_to")
 
+    # The kind of entry the shop's studios are, as the definition of its metafield names it.
+    def studio_type = definition("manufacturer")&.data&.dig("points_to")
+
+    # The shop's studios that may be this one under another spelling:
+    # [ [ entry, what is alike ], … ] (StudioNames). A studio the shop has
+    # by this name is .entry's to find.
+    def studios_alike(name)
+      mine = StudioNames.read(name)
+      studio_names.filter_map { |row, read| StudioNames.alike(mine, read)&.then { |why| [ row, why ] } }
+    end
+
     # The shop's entry of a franchise of the directory: the one it is
     # linked to, else the one of its name.
     def franchise_entry(franchise)
@@ -276,6 +298,8 @@ module Shopify
     def entries_by_type = @entries_by_type ||= @rows.select(&:entry?).group_by(&:reference_type)
     def entries_by_key = @entries_by_key ||= entries_by_type.transform_values { |rows| rows.group_by(&:name_key) }
     def keys_of(type) = entries_by_key.fetch(type, {})
+    # Every studio with its name as it is compared, read once: a run and the lists ask for many products.
+    def studio_names = @studio_names ||= entries(studio_type).map { |row| [ row, StudioNames.read(row.name) ] }
     def by_kind = @by_kind ||= @rows.group_by(&:kind)
 
     def deep_freeze(value)
