@@ -136,7 +136,7 @@ it works.
 | `app/views/layouts/admin.html.erb`, `admin_login.html.erb`, `app/views/admin/shared/`, `app/helpers/admin/navigation_helper.rb`, `icon_helper.rb`, `app/javascript/controllers/sidebar_controller.js`, `flash_controller.js`, `submit_controller.js` | The frame of every admin page: the rail (`_sidebar`, `_profile` with the choice of the ground, `_logo`), the bar at the foot of a narrow screen and its drawer (`_phonebar`), the flash, the page header and the pagination; `Admin::NavigationHelper` (the entries and which page marks which), `Admin::IconHelper` (the icons, inline SVG from a constant); the three controllers of the frame. |
 | `app/controllers/admin/grounds_controller.rb`, `AdminUser::GROUNDS` | The ground of the admin interface (Cream, Sage or Mist), a person's own choice in the profile panel, on their row of `admin_users`. |
 | `docs/design/` | The preview of the look (`docket.html`, made-up data, opened from the disk), the owner's two earlier mockups, the tokens and components (`README.md`), and the licences of the font and the icons (`LICENSES.md`). |
-| `app/services/admin/` | What the lists and the dashboard of the admin interface read, from the database alone: `ImportList` and `CatalogList` (a list's filters in one object, which gives its rows, the numbers of its tabs within the other filters, its chips and the values its addresses carry), `ShopLinks` (whether a listing or a prepared product is in the shop, as a lookup for a page and as a filter, and whether the import excluded it, for the size of its picture), `ShopNumbers` (the dashboard's numbers of the shop and the import: in the shop, the states, what waits for a person, the time of the stock's last reading), `CatalogNumbers` (its numbers of the supplier's listings), `AttentionNames` (the first three names behind each reason of "Waits for a person", from the reason's own list), `AutomationNumbers` (how much of the scheduled run's limits of the business day is used, for the dashboard and the page of the scheduled runs), `StatusLine` (the last synchronisation, scheduled run and reading of the shop's stock, and whether each is out of date by the rule of `Ops::Check.too_old_after`; the daily report names its out-of-date feeds through it), `Page` (which page of a list is shown, for every list of the admin interface). They take the status by the rules of the section "Shop" (`ShopPush.latest_states`, `#status_of`); `Product` gets no association to the import layer, and nothing here reaches the API, the feeds or the MCP endpoint. |
+| `app/services/admin/` | What the lists and the dashboard of the admin interface read, from the database alone: `ImportList` and `CatalogList` (a list's filters in one object, which gives its rows, the numbers of its tabs within the other filters, its chips and the values its addresses carry), `ShopLinks` (whether a listing or a prepared product is in the shop, as a lookup for a page and as a filter, and whether the import excluded it, for the size of its picture), `ShopOutlook` (what a list says of a prepared product that is not in the shop: its state or hold, and for a ready one whether the scheduled run goes on by itself, "Planned", or it waits for a person, as `Imports::Automation::DraftCheck` says it; a lookup for a page and the filters `planned` and `waits`), `ShopNumbers` (the dashboard's numbers of the shop and the import: in the shop, the states, what waits for a person, the time of the stock's last reading), `CatalogNumbers` (its numbers of the supplier's listings), `AttentionNames` (the first three names behind each reason of "Waits for a person", from the reason's own list), `AutomationNumbers` (how much of the scheduled run's limits of the business day is used, for the dashboard and the page of the scheduled runs), `StatusLine` (the last synchronisation, scheduled run and reading of the shop's stock, and whether each is out of date by the rule of `Ops::Check.too_old_after`; the daily report names its out-of-date feeds through it), `Page` (which page of a list is shown, for every list of the admin interface). They take the status by the rules of the section "Shop" (`ShopPush.latest_states`, `#status_of`); `Product` gets no association to the import layer, and nothing here reaches the API, the feeds or the MCP endpoint. |
 | `app/controllers/feeds_controller.rb`, `app/services/feeds/` | RSS and JSON Feed. |
 | `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
 | `app/mailers/`, `config/initializers/mail.rb` | Outgoing mail (SMTP settings from `FeedSettings`; the credentials from the environment). |
@@ -2637,10 +2637,19 @@ Read `docs/design/README.md` first.
   small), both at the supplier's address (rule 5). Its layout is the stylesheet's:
   one table with its roles written out, laid out as a table, as blocks or
   as cards, and the choice of list or grid is kept in the browser, never on
-  the server. Nothing on a list writes to the shop, makes a decision or
-  starts a run: the forms Shop import had (the stop, its release, "Read the
-  shop's stock") post what they posted. A rebuilt file names no colour of
-  Tailwind's palette.
+  the server. What a list says of a prepared product that is not in the shop
+  is `Admin::ShopOutlook`'s (#158), and for a ready one the verdict is
+  `Imports::Automation::DraftCheck`'s, never worked out a second way.
+  "Planned" stands only where the run would create the product or what holds
+  it ends without a person (`DraftCheck::BY_ITSELF`, an allow-list: a reason
+  added later waits for a person until it is named there), not where a
+  reason a person has to settle stands behind that one
+  (`DraftCheck#line_verdicts`), and never while the run creates no products
+  (`DraftCheck.resting`). No run and no writer reads what the lists say, and
+  the queries do not grow with the rows of a page. Nothing on a list writes
+  to the shop, makes a decision or starts a run: the forms Shop import had
+  (the stop, its release, "Read the shop's stock") post what they posted. A
+  rebuilt file names no colour of Tailwind's palette.
 * **The product page arranges, its forms are today's** (#77, PR 4). The
   head of a product reads the database only (`Admin::ProductHead`), and its
   three words about the work are `Admin::ProductHelper`'s: "Analysis

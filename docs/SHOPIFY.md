@@ -3380,23 +3380,53 @@ and can be removed.
 whether each listing is in the shop: a green bag when the prepared product
 it belongs to has a link, whatever its latest push left open, and a grey one
 when it has none or the listing was never prepared. A draft is green too.
-A word stands beside the bag ("Active", "Draft", "Archived", "In shop"
-while no push has read the status, "Not in shop", "Not prepared").
+A word stands beside the bag: "Active", "Draft", "Archived" or "In shop"
+(while no push has read the status) of a product of the shop, "Not
+prepared", and of a prepared listing that is not in the shop what happens
+next (the table below, #158).
 The mark's tooltip, which is also its text for screen readers, gives the
 status the shop's product had when a push last read it, with the time, and
-whether the import created the product or the shop had it; the mark of a
+whether the import created the product or the shop had it; of one that is
+not in the shop it says the word and why as one sentence. The mark of a
 prepared listing leads to this section. The filter "In the shop" leaves the
-listings that are in it, or those that are not. The list reads this for its
-page from the database in two queries (`Admin::ShopLinks`), by the rules of
-this section (`ShopPush.latest_state`, `ShopPush#status_of`), and asks the
-shop nothing.
+listings that are in it ("Yes"), those that are not ("No"), and of these the
+planned ones and those that are ready and wait for you. The list reads the
+links for its page from the database in two queries (`Admin::ShopLinks`), by
+the rules of this section (`ShopPush.latest_state`, `ShopPush#status_of`),
+and asks the shop nothing.
+
+**What happens next with a product that is not in the shop** (#158;
+`Admin::ShopOutlook`), the same words in the supplier catalog, in Shop import
+and on the product's page:
+
+| Word | When | The line under it |
+| --- | --- | --- |
+| Planned | It is ready, and the scheduled run creates it as a draft by itself, or what holds it ends without a person | nothing, or what it waits for: "No dry run yet", "Somebody is working on it", "Side product, its turn has not come", "Has to be prepared again" |
+| Ready, waits for you | It is ready, and the scheduled run does not create it by itself | why, with what stands in the way by name: "Maybe in the shop already", "Translation missing", "Scheduled run: its stage creates none", "Listed before the scheduled run's first day" |
+| In review | A person has to look at it | nothing: Shop import names the reason |
+| Paused | A person paused it | nothing |
+| Excluded | The import or a person excluded it | why, in the supplier catalog; Shop import names it under "Open" |
+| Joined | It went into another product of the shop | nothing |
+| In preparation | It is new, or a step of its preparation waits | nothing |
+| Failed | A step of its preparation failed | nothing |
+
+"Planned" stands only where `Imports::Automation::DraftCheck`, which decides
+for the run, says so ([`IMPORT.md`](IMPORT.md), "What the lists say of a ready
+product"): not on a product the database says a person has to settle
+something for, and on none at all while the run creates no products. The
+run reads the shop and the listing again before it writes; what it finds then
+changes the word. The words are read from the database, for a page of 5 rows
+and of 100 with the same number of queries.
 
 **Shop import** (`/admin/imports`) says the same of each prepared product in
 its column "Shop" (#77, PR 3): the shop's status when a push last read it
-("Active", "Draft", "Archived", "In shop, status not read"), or "Not in
-shop"; "Something open" where the latest push of a product in the shop left
-something open; and what the latest dry run would do ("Dry run: would
-create", and so on). It reads them for its page by the same rules:
+("Active", "Draft", "Archived", "In shop, status not read"), or what happens
+next, in the words above; "Something open" where the latest push of a product
+in the shop left something open; and what the latest dry run would do ("Dry
+run: would create", and so on), but not "something in the way" where the line
+before names it already. Its filter "Shop" has "Not in the shop: planned" and
+"Not in the shop: ready, waits for you" too, and the two lists hand them to
+each other. It reads the links and the dry runs for its page by the same rules:
 `Admin::ShopLinks.for_prepared` (two queries: the links and the latest
 readings), `.open_among` (one query, the filter "open"), and
 `.dry_run_verdicts` (one query per verdict), and asks the shop nothing. A

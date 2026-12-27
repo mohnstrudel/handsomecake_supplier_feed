@@ -760,8 +760,9 @@ shop" with "Read the shop's stock". Then the list: a search, the states as
 tabs whose numbers are what a click lists within the other filters, and in
 "More filters" the hold (`joined` included), whether a successor is
 proposed, whether the letters are not explained in the shop (see "Products
-the shop has"), and whether the product is in the shop or what its latest dry run
-says (see [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"); every
+the shop has"), and whether the product is in the shop, what its latest dry run
+says, or, of the ready ones the shop does not have, whether they are planned
+or wait for you (see [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"); every
 filter that is set is a chip that removes it. The filters, the counts and
 the chips come from one reader, `Admin::ImportList`. A row shows the one
 reason that is open first (what is missing or undecided before a doubt a
@@ -3273,6 +3274,40 @@ a person:
 | `draft_would_lack` | Its dry run noted something other than `selling_plan_through_seal` and `other_statue_in_shop` (`DraftCheck::NOTES_THAT_PASS`, an allow-list): a missing translation, metafield, type or warehouse location, an instalment plan a person adds, a missing scope, a studio the shop lacks (decision E), a new listing that is sold out, or any note added later. |
 | `preparation_due` | A step whose result is sent with the creating write would run now (`Imports::Pipeline#due_for_creation`: the lines of the letters, #117; the content review, #120, where a step found a picture that is not the reviewed file or the listing's images changed): the run prepares the product first and creates nothing without what the step writes. Asked for a product nothing else but its turn (the row below) holds back; a dry run made while the step is due is blocked for the same and shows as `dry_run_blocked`. |
 | `side_distance` | It is a side product whose turn has not come: the run passes it over, and creates it once three main products went out or a day passed ("The distance of side products"). |
+
+**What the lists say of a ready product** the shop does not have (#158;
+`Admin::ShopOutlook`) follows from the same check. It is "Planned" where
+nothing holds it, or only what ends without a person:
+`DraftCheck::BY_ITSELF`, which is `no_dry_run` (the run makes one),
+`preparation_due` (the run prepares it), `side_distance` (its turn comes, or
+after 14 days it is a person's) and `person_at` (it lapses after minutes).
+For every other code it is "Ready, waits for you", with why. The list is an
+allow-list: a code that is added later waits for a person until it is named
+there. As built, not the owner's words:
+
+* `DraftCheck.resting` is asked first. While the run creates no product (its
+  stage, no shop named, an administrator's stop, no first day) no product is
+  planned, and each names that as why.
+* The lists read `DraftCheck#line_verdicts`: the walk of `#verdicts`, and
+  after it every other ready product of a listing the run takes, one without a
+  dry run or whose latest would not create it. They come last, so that they
+  stand in no side product's way.
+* `person_at` and `no_dry_run` can hide what a person has to settle: a dry run
+  a person made minutes ago is "somebody is working on it" also where it found
+  the SKU in the shop. For these two the lists name what the database says
+  already behind them. The run's own walk and the pages that count by it name
+  the first reason, as before.
+* A ready product the run never takes, because its listing is from before the
+  first day, was old at first sight or is gone, says so (`DraftCheck::APART`).
+* No run and no writer reads any of this.
+
+What the word does not know: that Shopify's or Seal's credentials are
+missing or the shop refused, how many products the run's limits leave for the
+next run, that a write of the day failed (`doubt_today`), and that a listing
+closed since the product was prepared, which the run's own dry run finds. And
+some of what blocks a dry run the run settles by itself later (a stock that
+was undecided because no reading was fresh): such a product waits for you
+until then.
 
 The write rests on a dry run of this run: the product's latest push where
 this run made it, at most 10 minutes ago (`Drafts::FRESH`), never one of an
