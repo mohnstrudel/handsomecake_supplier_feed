@@ -107,6 +107,8 @@ module OlderProducts
     Verdict = Data.define(:product, :klass, :reason, :by, :basis, :card, :decision, :vendor_decision, :others, :unseen, :classes) do
       def candidates = %w[not_suppliers left_out].include?(klass) ? [] : classes.candidates(product)
       def fitting = classes.fits(product).map(&:external_id)
+      # The cards the page sets beside the product: the one it is, else the candidates.
+      def shown_cards = klass == "still_listed" ? [ card ].compact : candidates
       # The other cards of the studio that are near, beside the card the code found.
       def beside = by_code? ? classes.near(product) - [ card, pre_order ] : []
       # The pre-order of the same statue, where the in-stock listing counts before it (Classes#pair); or nil.

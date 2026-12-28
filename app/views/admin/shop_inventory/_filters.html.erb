@@ -24,7 +24,7 @@
     </label>
   <% end %>
   <label class="field-label">Sort by
-    <%= form.select :sort, options_for_select(Admin::InventoryList::SORT_WORDS.invert, @list.sort), {}, class: "field mt-1 block" %>
+    <%= form.select :sort, options_for_select(@list.sort_words.invert, @list.sort), {}, class: "field mt-1 block" %>
   </label>
   <%= form.submit "Apply", name: nil, class: "btn btn-secondary" %>
 <% end %>

@@ -8,6 +8,8 @@ module Images
   class UnsupportedFormatError < Error; end
   # libvips is missing or could not read or write the file.
   class ProcessingError < Error; end
+  # A picture that should be small is not (Images::SmallFile).
+  class TooLargeError < Error; end
 
   # A fetched file is not the one the content review approved
   # (Images::ReviewedFile): it is not shown to a model, and the review of
