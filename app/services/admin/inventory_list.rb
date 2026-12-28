@@ -123,7 +123,7 @@ module Admin
     def page(number)
       page = Page.of(number, total: size, per_page: PER_PAGE)
       @pagination = page.to_h
-      groups(@sort == PICTURE_ORDER ? ids_by_pictures(page.offset) : ordered(tabbed(filtered, @tab), SORTS.fetch(@sort)).limit(PER_PAGE).offset(page.offset).pluck(:shopify_product_id))
+      groups(@sort == PICTURE_ORDER ? ids_by_pictures(page.offset) : ordered(tabbed(filtered, @tab), @sort).limit(PER_PAGE).offset(page.offset).pluck(:shopify_product_id))
     end
 
     # Of the page last asked for.
@@ -215,7 +215,7 @@ module Admin
     def by_pictures? = @tab == "not_clear"
     def default_sort = by_pictures? ? PICTURE_ORDER : "title"
 
-    def ordered(scope, order) = scope.group(:shopify_product_id).order(Arel.sql("#{order}, shopify_product_id ASC"))
+    def ordered(scope, sort) = scope.group(:shopify_product_id).order(Arel.sql(SORTS.fetch(sort)), :shopify_product_id)
     def products_on_offer = items.where("available > 0").distinct.pluck(:shopify_product_id).to_set
 
     # The products of the page that starts at this place, in the order
@@ -225,7 +225,7 @@ module Admin
       on_offer = products_on_offer
       page = offset...(offset + PER_PAGE)
       start = 0
-      parts = ordered(tabbed(filtered, @tab), SORTS.fetch("title")).pluck(:shopify_product_id).partition { |id| on_offer.include?(id) }.map do |ids|
+      parts = ordered(tabbed(filtered, @tab), "title").pluck(:shopify_product_id).partition { |id| on_offer.include?(id) }.map do |ids|
         places = start...(start += ids.size)
         [ ids, places.any? && places.overlap?(page) ]
       end
