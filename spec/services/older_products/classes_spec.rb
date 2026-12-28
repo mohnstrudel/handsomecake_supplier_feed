@@ -738,10 +738,9 @@ RSpec.describe OlderProducts::Classes do
     end
 
     it "says nothing past a card with the franchise alone, nor of a listing that fits: that one is still listed" do
-      directory = { "madeupsaga" => [ "Mira" ], "made-up-saga" => [ "Mira" ], "made up saga" => [ "Mira" ] }
       nothing_of(vale)
       card, = cards("【PRE-ORDER】Other Works 1:6 Made-up Saga")
-      expect(answer(vale, franchises: directory.merge(Imports::Names.title_key("Made-up Saga") => [ "Mira" ]))).to eq(%w[not_clear franchise_card])
+      expect(answer(vale, franchises: { Imports::Names.title_key("Made-up Saga") => [ "Mira" ] })).to eq(%w[not_clear franchise_card])
 
       card.update!(title: "【PRE-ORDER】Other Works 1:6 Mira")
       expect(answer(vale)).to eq(%w[still_listed one_card])
@@ -787,8 +786,8 @@ RSpec.describe OlderProducts::Classes do
       nothing_of(both, at: 10.days.ago)
       expect(answer(both)).to eq(%w[no_longer_listed nothing_listed])
 
-      cards("【PRE-ORDER】Third Works 1:6 Kal")
-      expect(verdict(both)).to have_attributes(klass: "not_clear", reason: "studio_unknown", nothing_listed_ended: have_attributes(name: "Third Works"))
+      cards("【PRE-ORDER】Third Works Kal")
+      expect(verdict(both)).to have_attributes(klass: "not_clear", reason: "studio_unknown", nothing_listed_ended: have_attributes(name: "【PRE-ORDER】Third Works Kal"))
     end
 
     it "says nothing without a basis, and counts again with the next" do
@@ -884,18 +883,36 @@ RSpec.describe OlderProducts::Classes do
       expect(verdict(of("Mira | Limited"))).to have_attributes(known_as: nil, vendor_decision: word)
     end
 
+    it "is in the signature of a product, also where its class and its cards stay the same" do
+      cards("【PRE-ORDER】Nimbus Studio 1:6 Tavi", "【PRE-ORDER】Zephyr Works 1:6 Mira 2.0")
+      before = verdict(of("Mira | by Zephyr Works"))
+      known_as
+      after = verdict(of("Mira | by Zephyr Works"))
+
+      expect([ after.klass, after.reason, after.candidates.map(&:external_id) ]).to eq([ before.klass, before.reason, before.candidates.map(&:external_id) ])
+      expect(after.signature).not_to eq(before.signature)
+    end
+
+    it "leaves a card of a studio written almost like the one named in doubt" do
+      cards("【PRE-ORDER】Nimbus Art Studio 1:6 Tavi", "【PRE-ORDER】Black Nimbus Works 1:6 Mira")
+      known_as(studio: "Nimbus Art Studio")
+
+      expect(answer(of("Mira | by Zephyr Works"))).to eq(%w[not_clear studio_alike])
+    end
+
     it "ends a decision made before it, where the studio has a listing the person was not shown, and leaves one that was made beside it" do
       product = of("Mira | by Zephyr Works")
-      cards({ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga" => :before }, "【PRE-ORDER】Nimbus Studio 1:6 Tavi")
-      CatalogCard.update_all(last_seen_at: newer.completed_at)
+      directory = { Imports::Names.title_key("Made-up Saga") => [ "Mira" ] }
+      card, = cards("【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga", "【PRE-ORDER】Nimbus Studio 1:6 Tavi")
       decide(product, "none", created_at: 2.hours.ago)
-      expect(answer(product)).to eq(%w[no_longer_listed decided])
+      expect(card.created_at).to be < 2.hours.ago
+      expect(answer(product, franchises: directory)).to eq(%w[no_longer_listed decided])
 
       known_as(at: 1.hour.ago)
-      expect(answer(product)).to eq(%w[not_clear new_card])
+      expect(answer(product, franchises: directory)).to eq(%w[not_clear new_card])
 
-      decide(product, "none", candidates: verdict(product).candidates)
-      expect(answer(product)).to eq(%w[no_longer_listed decided])
+      decide(product, "none")
+      expect(answer(product, franchises: directory)).to eq(%w[no_longer_listed decided])
     end
 
     it "is nothing for products without a vendor, and ends with the word that takes it back" do

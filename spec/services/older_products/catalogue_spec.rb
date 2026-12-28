@@ -109,7 +109,8 @@ RSpec.describe OlderProducts::Catalogue do
 
       expect(found.values.map { |studio| [ studio.key, studio.name, studio.cards ] }).to eq([ [ "bellworks", "Bell Works", 0 ], [ "nimbus", "Nimbus Studio", 2 ] ])
       expect(found["nimbus"].first_seen_at).to eq(before.completed_at)
-      expect([ catalogue.first_seen("nimbus"), catalogue.first_seen("bellworks"), catalogue.first_seen("vale") ]).to eq([ before.completed_at, before.completed_at, nil ])
+      expect([ before, older ].map { |walk| catalogue.nameless_since(walk.completed_at).map(&:external_id) }).to eq([ [ "5" ], [ "5" ] ])
+      expect(catalogue.nameless_since(newer.completed_at)).to eq([])
       expect(found.keys).to all(satisfy { |key| catalogue.known?(key) })
     end
   end

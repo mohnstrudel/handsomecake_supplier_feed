@@ -99,14 +99,11 @@ module OlderProducts
     def card(external_id) = basis? ? by_id[external_id.to_s] : nil
 
     # Whether a walk ever kept a card that begins with this studio's key.
-    def known?(key) = ever.key?(key)
+    def known?(key) = ever.include?(key)
 
     # The cards first seen after a time whose title does not say where the
     # studio's name ends (Fit.studio_name): #studios has them under no name.
     def nameless_since(time) = (all + gone).select { |card| card.first_seen_at&.after?(time) && Fit.studio_name(card.title).nil? }
-
-    # When a card that begins with this studio's key was first seen, or nil.
-    def first_seen(key) = ever[key]
 
     # { a studio's key => Studio }, of every card a walk ever kept and every
     # listing the synchronisation met: what a person chooses from, by name.
@@ -136,12 +133,7 @@ module OlderProducts
 
     def by_id = @by_id ||= current.index_by(&:external_id)
 
-    # { a studio's key => when a card that begins with it was first seen }
-    def ever
-      @ever ||= (all + gone).each_with_object({}) do |card, keys|
-        card.reading.prefixes.each { |key| keys[key] = [ keys[key], card.first_seen_at ].compact.min }
-      end
-    end
+    def ever = @ever ||= (all + gone).flat_map { |card| card.reading.prefixes }.to_set
 
     def all = read.first
     # The listings without a card whose page was found gone.

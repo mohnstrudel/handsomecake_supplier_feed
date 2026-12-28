@@ -342,7 +342,7 @@ RSpec.describe OlderProducts::Fit do
       [ "by Nimbus × Vale Studio", "Nimbus × Vale Studio", "Nimbus Studio" ] => [], [ "Nimbuz Studio", "Nimbuz Studio", "Nimbus Studio" ] => [],
       [ "by Nimbus Studio", "Nimbuz Studio", "Nimbus Studio" ] => [],
       [ "by Nimbuz Studio (EX Version)", "Nimbuz Studio", "Nimbus Studio" ] => %w[ex], [ "by Nimbus Studio (EX Version)", "Nimbuz Studio", "Nimbus Studio" ] => %w[ex],
-      [ "by Nimbus Studio 2.0", "Nimbuz Studio", "Nimbus Studio" ] => %w[2 0], [ "by Nimbus EX", "Nimbus EX", "Nimbus Studio" ] => %w[ex], [ "by Nimbuz Bust Studio", "Nimbuz Bust Studio", "Nimbus Studio" ] => %w[bust],
+      [ "by Nimbus Studio 2.0", "Nimbuz Studio", "Nimbus Studio" ] => %w[2 0], [ "by Nimbus EX", "Nimbus EX", "Nimbus Studio" ] => %w[ex], [ "by Nimbus Studio", "Nimbuz EX", "Nimbus Studio" ] => %w[ex], [ "by Nimbuz Bust Studio", "Nimbuz Bust Studio", "Nimbus Studio" ] => %w[bust],
       [ "by Bust Work", "Bust Work", "Bust Works" ] => [], [ "by Nimbuz Studio with LED", "Nimbuz Studio", "Nimbus Studio" ] => []
     }.each do |(last, vendor, known_as), beside|
       it "compares “… | #{last}” of the vendor “#{vendor}” as #{known_as}, with #{beside.inspect} beside it" do

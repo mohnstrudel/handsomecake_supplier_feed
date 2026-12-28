@@ -904,6 +904,13 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(fields(tab: "said").keys).to eq([ "Other Works" ])
     end
 
+    it "has a vendor said to be another studio under the others, not under those the catalogue lacks: that is settled" do
+      catalogue_card("【PRE-ORDER】Vale Art Studio 1:6 Vale 2.0", id: 112, walk: walks.last)
+      say({ "Other Works" => "studio:Vale Art Studio" })
+
+      expect([ fields(tab: "unknown").keys, fields(tab: "unclear").keys, fields(tab: "said").keys ]).to match([ [], contain_exactly("Nimbus Studio", "Other Works"), [ "Other Works" ] ])
+    end
+
     it "keeps a vendor a word stands for on the page while the reading has no product of it" do
       say({ "Other Works" => "not_suppliers" })
       ShopInventoryReading.current.update_columns(state: "replaced")

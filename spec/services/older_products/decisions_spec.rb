@@ -208,6 +208,7 @@ RSpec.describe OlderProducts::Decisions do
       expect(result.saved.map { |row| [ row.vendor, row.word, row.not_suppliers, row.decided_by, row.created_at ] })
         .to eq([ [ "Other Works", "not_suppliers", true, "anna@example.com", now ], [ "Nimbus Studio", "not_suppliers", true, "anna@example.com", now ] ])
       expect([ result.changed, result.refused ]).to eq([ [], [] ])
+      expect(say({ "Other Works" => "not_suppliers" })).to have_attributes(saved: [], refused: [ "Other Works" ])
       expect(classes.counts).to include("not_suppliers" => 5)
     end
 

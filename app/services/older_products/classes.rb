@@ -252,9 +252,6 @@ module OlderProducts
 
     # The studio written like the subject's whose first card came after the word, or nil.
     def appeared(subject, word)
-      key = subject.keys.find { |one| @catalogue.first_seen(one)&.after?(word.created_at) }
-      return @catalogue.studios[key] || Catalogue::Studio.new(key: key, name: key, cards: 1, first_seen_at: @catalogue.first_seen(key)) if key
-
       @catalogue.studios.values.find { |studio| studio.first_seen_at&.after?(word.created_at) && like?(studio, subject) } ||
         nameless_since(word.created_at).find { |card| Fit.alike?(card.reading, subject) }&.then { |card| Catalogue::Studio.new(key: nil, name: card.title, cards: 1, first_seen_at: card.first_seen_at) }
     end
