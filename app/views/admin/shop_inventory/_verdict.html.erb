@@ -1,22 +1,24 @@
-<%# locals: (group:, deciding:, twice: false) -%>
+<%# locals: (group:, deciding:, pictures: nil, twice: false) -%>
 <%# What the comparison says of one older product (OlderProducts::Classes::Verdict): its class and why. Under one of the comparison's tabs (deciding) also the
     listings of the catalogue beside it and what a person can choose for it; under another tab a link to the product under its class's tab. The choices are fields
     of the page's one form (form="decisions"); nothing is preselected but "not decided" and "keep it as it is", which save nothing. A listing's picture and address
     are the supplier's, as its card stored them (rule 5). Where the in-stock listing counts before a pre-order of the same
     statue, that pre-order is named below it. Beside the listing the code found, the other listings of the studio that share a part of the title are named,
     folded: they did not hold it back, and a person may look at them. A listing that belongs to another product cannot be chosen: its place says whose it is. twice: the last save
-    left this product alone, because its listing was chosen for another product in the same save. -%>
+    left this product alone, because its listing was chosen for another product in the same save. pictures: what the stored fingerprints say
+    (OlderProducts::Pictures; #165), under those tabs: the product's first three pictures in the shop, at the shop's own addresses, and beside each listing
+    whether it shows one of them, in words. They decide nothing. A click on a picture opens both sides large (_pair, compare_controller.js). -%>
 <%
   verdict = group.verdict
   number = verdict.product.id[/\d+\z/]
   name = "choice[#{number}]"
   choice = "inline-flex items-start gap-2 max-sm:min-h-11 max-sm:items-center"
-  cards = verdict.klass == "still_listed" ? [ verdict.card ].compact : verdict.candidates
-  cards = [] unless deciding
+  cards = deciding ? verdict.shown_cards : []
+  own = deciding ? pictures.of(verdict.product.id) : []
   choosing = deciding && verdict.klass == "not_clear"
   open = choosing && !(verdict.reason == "no_basis" && verdict.decision)
 %>
-<div class="space-y-2 text-sm" data-verdict="<%= verdict.klass %>" data-reason="<%= verdict.reason %>">
+<div class="space-y-2 text-sm" data-verdict="<%= verdict.klass %>" data-reason="<%= verdict.reason %>"<% if deciding %> data-controller="compare"<% end %>>
   <p><%= older_class_badge(verdict.klass) %> <span data-cell="why"><%= older_reason(verdict, taken_in: group.taken_in?) %></span>
     <% unless deciding || verdict.klass == "not_suppliers" %>
       <%= link_to verdict.klass == "not_clear" ? "Decide on this product" : "Show this product under “#{Admin::InventoryList::CLASS_WORDS.fetch(verdict.klass)}”",
@@ -27,14 +29,32 @@
     <p class="note note-review" data-cell="twice">Not saved: you chose the same listing for this product and for another one. A listing belongs to one product only. Choose it for the right one, and something else for the other.</p>
   <% end %>
 
+  <% if own.any? %>
+    <div data-cell="shop-pictures">
+      <p class="text-xs text-muted">In your shop</p>
+      <ul class="mt-1 flex flex-wrap items-center gap-2" aria-label="The product's pictures in your shop">
+        <% own.first(3).each_with_index do |picture, index| %>
+          <li><%= render layout: "admin/shop_inventory/opener", locals: { own: index, label: "Your #{picture.position.ordinalize} picture, large" } do %><%= render "admin/shared/thumbnail", url: picture.url %><% end %></li>
+        <% end %>
+        <% if own.size > 3 %><li><button type="button" class="btn btn-secondary btn-sm" data-action="compare#open" data-compare-own-param="3"><%= own.size - 3 %> more</button></li><% end %>
+      </ul>
+    </div>
+  <% end %>
+
   <% if cards.any? %>
     <ul class="space-y-2" aria-label="Listings of the supplier's catalogue">
-      <% cards.each do |card| %>
+      <% cards.each_with_index do |card, index| %>
+        <% mark = pictures.mark(verdict.product.id, card) %>
         <li class="flex items-start gap-3" data-card="<%= card.external_id %>">
-          <%= render "admin/shared/thumbnail", url: card.thumbnail_url %>
+          <% if card.thumbnail_url.present? %>
+            <%= render layout: "admin/shop_inventory/opener", locals: { listing: index, own: own.index(mark.picture), label: "The picture of “#{card.title.presence || "listing #{card.external_id}"}”, large" } do %><%= render "admin/shared/thumbnail", url: card.thumbnail_url %><% end %>
+          <% else %>
+            <%= render "admin/shared/thumbnail", url: nil %>
+          <% end %>
           <span class="min-w-0">
             <span class="block font-medium"><%= external_link(card.title.presence || "Listing #{card.external_id}", card.url, class: "underline") %></span>
             <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+              <span data-picture="<%= mark.kind %>"><%= picture_mark(mark) %></span>
               <% if verdict.fitting.include?(card.external_id) %><%= badge "fits the whole title", :good %><% end %>
               <% if verdict.unseen.include?(card.external_id) %><%= badge "new", :warn %><% end %>
               <% if card_state(card).present? %><span><%= card_state(card) %></span><% end %>
@@ -84,4 +104,6 @@
       <label class="<%= choice %>"><%= radio_button_tag name, "", true, id: nil, form: "decisions", class: "shrink-0 sm:mt-1" %> <%= open ? "Not decided yet" : "Keep it as it is" %></label>
     </fieldset>
   <% end %>
+
+  <% if own.any? || cards.any? %><%= render "admin/shop_inventory/pair", verdict: verdict, own: own, cards: cards, pictures: pictures %><% end %>
 </div>

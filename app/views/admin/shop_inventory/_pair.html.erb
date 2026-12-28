@@ -1,0 +1,56 @@
+<%# locals: (verdict:, own:, cards:, pictures:) -%>
+<%# The large view of one product (#165): its pictures in the shop at the left, the pictures of the listings beside it at the right, one of each at a time, on
+    a phone as well. Every figure is written here and loads when it is shown; compare_controller.js shows and hides them. Each side has its own "Previous" and
+    "Next", above the pictures, which have one fixed height, so that nothing moves. The addresses are the stored ones (rule 5): the shop's small rendition and
+    the card's picture. -%>
+<%
+  title = verdict.product.title
+  sides = [
+    { side: "own", heading: "In your shop", target: "own", many: own.size > 1, up: "compare#previousOwn", down: "compare#nextOwn", what: "picture of your shop" },
+    { side: "listing", heading: "At the supplier", target: "listing", many: cards.size > 1, up: "compare#previousListing", down: "compare#nextListing", what: "listing" }
+  ]
+%>
+<dialog class="lightbox" aria-label="Pictures of “<%= title %>”" data-compare-target="dialog" data-action="close->compare#closed keydown->compare#key">
+  <div class="mb-3 flex items-start justify-between gap-3">
+    <p class="line-clamp-2 min-w-0 text-sm font-semibold text-ink"><%= title %></p>
+    <button type="button" class="btn btn-secondary btn-sm shrink-0" data-action="compare#close" autofocus><%= icon "x" %>Close</button>
+  </div>
+  <div class="grid grid-cols-2 gap-3 sm:gap-5">
+    <% sides.each do |side| %>
+      <section class="min-w-0" aria-label="<%= side[:heading] %>" data-side="<%= side[:side] %>">
+        <div class="flex min-h-9 flex-wrap items-center justify-between gap-2 max-sm:min-h-20 max-sm:content-start">
+          <h3 class="label-text"><%= side[:heading] %></h3>
+          <% if side[:many] %>
+            <span class="flex gap-1.5">
+              <button type="button" class="btn btn-secondary btn-sm" data-action="<%= side[:up] %>" aria-label="Previous <%= side[:what] %>"><%= icon "chevron-left" %></button>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="<%= side[:down] %>" aria-label="Next <%= side[:what] %>"><%= icon "chevron-right" %></button>
+            </span>
+          <% end %>
+        </div>
+        <div class="mt-2" aria-live="polite">
+          <% if side[:side] == "own" %>
+            <% if own.empty? %><p class="text-sm text-muted">The shop's pictures of this product were not read yet, or it has none.</p><% end %>
+            <% own.each_with_index do |picture, index| %>
+              <figure data-compare-target="own"<%= " hidden" if index.positive? %>>
+                <%= picture.url ? image_tag(picture.url, alt: "Your #{picture.position.ordinalize} picture of “#{title}”", loading: "lazy", referrerpolicy: "no-referrer", class: "h-[52vh] w-full bg-subtle max-sm:h-[36vh]") : tag.span("", class: "block h-[52vh] bg-subtle max-sm:h-[36vh]") %>
+                <figcaption class="mt-2 text-sm text-muted">Picture <%= picture.position %> of <%= own.size %></figcaption>
+              </figure>
+            <% end %>
+          <% else %>
+            <% if cards.empty? %><p class="text-sm text-muted">No listing stands beside this product.</p><% end %>
+            <% cards.each_with_index do |card, index| %>
+              <% mark = pictures.mark(verdict.product.id, card) %>
+              <% name = card.title.presence || "Listing #{card.external_id}" %>
+              <figure data-compare-target="listing" data-own="<%= own.index(mark.picture) %>"<%= " hidden" if index.positive? %>>
+                <%= card.thumbnail_url.present? ? image_tag(card.thumbnail_url, alt: "Picture of the listing “#{name}”", loading: "lazy", referrerpolicy: "no-referrer", class: "h-[52vh] w-full bg-subtle max-sm:h-[36vh]") : tag.span("", class: "block h-[52vh] bg-subtle max-sm:h-[36vh]") %>
+                <figcaption class="mt-2 text-sm text-muted"><span class="block text-ink"><%= external_link(name, card.url, class: "underline") %></span>
+                  <span class="mt-1 block<%= " font-semibold text-ink" if mark.found? %>"><%= picture_words(mark) %></span><% if cards.size > 1 %><span class="mt-1 block">Listing <%= index + 1 %> of <%= cards.size %></span><% end %></figcaption>
+              </figure>
+            <% end %>
+          <% end %>
+        </div>
+      </section>
+    <% end %>
+  </div>
+  <% if own.size > 1 || cards.size > 1 %><p class="mt-3 text-xs text-muted max-sm:hidden">Keys: left and right change the listing, up and down your picture.</p><% end %>
+</dialog>
