@@ -92,7 +92,7 @@ are ignored.
 | Creating and maintaining products | `write_products`, `write_inventory`, `write_publications`, `write_translations`, `write_purchase_options` |
 | Optional: creating a studio entry the shop does not have (with a product), or the entry of a franchise a person confirmed ([A franchise's entry](#a-franchises-entry)) | `write_metaobjects` |
 | Keeping the stock: reading the levels and the webhook `inventory_levels/update`, writing stock, price, compare-at price and cost | `read_inventory`, `write_inventory`, `write_products` (all in the rows above) |
-| The page "Shop inventory": every variant with its product and its numbers at the stock location | `read_products`, `read_inventory`, `read_locations` (all in the first row) |
+| The page "Shop inventory": every variant with its product and its numbers at the stock location; the addresses of the older products' pictures | `read_products`, `read_inventory`, `read_locations` (all in the first row) |
 
 A write scope includes reading the same resource. The lists are
 `Shopify::Scopes`; the inspection compares them with what the shop granted and
@@ -2792,6 +2792,99 @@ listings and the choices. `Admin::OlderProductsHelper` has the sentences.
   card's title, which also holds the first words of the figure's name.
 * A choice that is not saved is lost when the page is left.
 
+### The pictures of the comparison
+
+The first pull request of
+[#165](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/165).
+The owner asked on 2026-12-28 that the photos of the products that are not
+clear are compared, and that what is left goes into a list for a person. This
+part reads the pictures and shows them: **no picture gives a product a class**
+yet, and nothing is chosen because of one. The rest of this section is as
+built.
+
+**What is compared.** The one picture a listing's card shows in the
+supplier's catalogue, with every picture of the shop's product. Each is
+turned into a visual fingerprint (`Images::Fingerprint`, the one the
+successor listings use), and two are the same picture where
+`Fingerprint#alike?` says so, with its limits as they are: the same photo
+saved again. No model sees a picture, and there is no score.
+
+**What it says and what it does not.** The same picture says which figure a
+listing shows. It does not say which version, edition or size: a supplier
+shows one photo for several. "Another picture" says nothing about the figure:
+many a listing shows a newer photograph of the same one.
+
+| Beside a listing | Means |
+| --- | --- |
+| "Same picture as your 3rd" | The card's picture is the product's third in the shop. |
+| "Showed your 3rd picture before" | The card shows another picture now; the one it showed when the app read it earlier is the product's third. |
+| "Another picture" | Every picture of both sides was read, and none is the same. |
+| "Pictures not read yet" | The card's picture, or one of the product's, was not read yet. |
+| "Pictures cannot be compared" | One of them could not be read, or has too little in it to compare (a flat graphic), and none of the others is the same. |
+| "The listing has no picture" | The card has none. |
+
+**Three tables** (`shop_pictures`, `shop_picture_readings`, `card_pictures`)
+keep addresses and fingerprints, never a picture. A file lies in a temporary
+file while it is read and is gone after that (`Images::SmallFile`: at most
+4 MB and 6 million pixels, each address asked for once).
+
+**The shop's pictures** are read when a person presses "Read the shop's
+pictures" (`shop_picture_readings`: who, for which shop; one at a time).
+`ShopPicturesJob`
+
+* asks the shop's API for the addresses of every picture of the compared
+  products, 50 products a query, each product to its last picture
+  (`Shopify::Pictures`, queries only, with a client built to read; tried on
+  2026-12-28: about two points a product of the shop's 2,000). The address is
+  a small rendition the API itself names, at most 512 pixels a side.
+  A reading that is not complete is an error and keeps nothing;
+* then asks Shopify's picture server (`cdn.shopify.com`, the only host its
+  client knows, and it is sent no credential) for one picture after the
+  other, at most five a second: first those of the products that are not
+  clear, those with units on offer before the others;
+* works in slices of three minutes, each a job of its own behind every other
+  job that waits, so that nothing in the application waits for it. A slice
+  that is cut off by a deploy or a restart is made up for five minutes after
+  it began. Two never read at once;
+* stops at a refusal (HTTP 401, 403, 429, 451) or where the server does not
+  answer ten times in a row, and says so on the page. What was read is kept:
+  the next press goes on from there, reads only pictures that are new or
+  changed, and tries the ones that failed again, last.
+
+Nothing schedules it. A product added to the shop, or a new picture of one,
+is known after the next press.
+
+**The cards' pictures** are read by the hourly `suppliers:sync` entry, as the
+last thing it does (`Synchronization::CardPictures`): after its own run, the
+slice of the catalogue walk and the listings asked for the stock, for at most
+five minutes and never past minute 25, under the supplier's lock, one request
+at a time with the interval, the allow-list and the robots policy of the
+supplier. Each stored address is asked for once, as it is. A picture that did
+not answer is tried again a day later, three times in all; one that is gone
+or is no picture is not. So a full catalogue takes about ten to twelve hours
+once, those beside products that are not clear first; after that an hour has
+a handful. A refusal ends it, is recorded as a run of the synchronisation
+(`trigger` "card_pictures") and holds everything back that waits for the
+supplier's word, until a synchronisation has gone through.
+
+**On the page.** A panel "Pictures": how many of both sides were read, why
+others could not be, where a reading stands, and the button. Under the tabs
+of the classes, each product shows its first three pictures and says beside
+each listing what its picture is. A click on a picture opens both sides large,
+one of each at a time: left and right change the listing, up and down the
+product's picture, Escape closes. A listing that shows one of the product's
+pictures opens beside that one. The tab "Not clear" has an order of its own:
+products with units on offer first, and of each those whose picture a listing
+beside them shows; the other orders can be chosen.
+
+**Limits, as built.** The pictures the browser shows come from the shop's and
+the supplier's servers at the stored addresses. The shop's own were never
+through the import's content review: they are the pictures the shop publishes,
+shown to a signed-in administrator on this page alone. A shop picture that is not at
+`cdn.shopify.com` is neither read nor shown. What one picture shown by many
+listings means (a studio's banner) is not looked at yet: the mark says that
+the pictures are the same, and a person sees the rest.
+
 ### The stock file
 
 The third pull request of the revised plan of
@@ -4198,6 +4291,9 @@ For the stock:
   whose first three steps are built: the reading of the shop's whole
   inventory ([The shop's inventory](#the-shops-inventory)), the comparison
   with the catalogue, and [the stock file](#the-stock-file).
+* **The pictures as a reason for a class** (#165): they are read and shown
+  ([The pictures of the comparison](#the-pictures-of-the-comparison)) and
+  decide nothing.
 * **For the stock file:** a list of the products no longer listed for eBay,
   whose listings keep their quantity whatever the file says; the shop's
   "continue selling" and "track quantity", which a person changes in
