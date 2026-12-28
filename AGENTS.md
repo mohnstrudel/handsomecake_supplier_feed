@@ -2121,6 +2121,22 @@ Read `docs/SHOPIFY.md` first.
   As built, one case stays `near_cards`: the fitting card is sold out or
   closed (`out_of_stock`, or a button the app does not know) and a near card
   that is not sold out names the whole figure (`Classes#passed_over?`).
+  Where exactly two cards fit, a pre-order and an in-stock listing of the
+  same statue, the in-stock one is the card (`Classes#pair`): in stock
+  always comes before pre-order for the same statue (owner, 2026-12-27, on
+  #162), whether the pre-order is open or closed, whichever is newer, and
+  also while the in-stock one is sold out (the stock is then 0 as long as
+  there are no units of the owner's own). As built: the first tag of each
+  title says which of the two it is and nothing else (`Fit.state`); both say
+  the same words and the same scales beyond `Fit::LISTING_WORDS`
+  (`Fit.same?`), so that the franchise, a material or a scale on one of them
+  only leaves the choice to a person; neither card fits or belongs to
+  another product of the shop; the later walk, or something since, saw the
+  in-stock one; `Classes#passed_over?` never counts the pair's own
+  pre-order, and still counts another version on sale; and a product that
+  was taken in with the pre-order stays "not clear", since the import reads
+  that listing. The page names the pre-order beside the card. A person who
+  chose the pre-order keeps it.
   Also as #162 plans it: the tag a card begins with is its state, whatever
   it says (`Fit.first_tag`); "with LED" and "Licensed" (`Fit::LISTING_WORDS`;
   owner, 2026-12-27) and a material both titles name leave nothing over; the
@@ -2162,8 +2178,8 @@ Read `docs/SHOPIFY.md` first.
     save of the vendors that writes a tick the person did not change;
   * a word that goes on counting after its basis changed, or a lapse that
     changes the row;
-  * a card for a product chosen by code beyond the one that fits alone,
-    or a card chosen for two products: one save that does it writes neither,
+  * a card for a product chosen by code beyond the one that fits alone and
+    the in-stock one of a pair (`Classes#pair`), or a card chosen for two products: one save that does it writes neither,
     and a card another product has is not offered;
   * a card whose studio cannot be read left unnamed on the page, or a part
     of a franchise, or one that may be a figure, taken for nothing on a card;
@@ -2185,7 +2201,15 @@ Read `docs/SHOPIFY.md` first.
     passed over for "still listed";
   * a tag taken out of a card that is not its first, or a change of
     `Imports::Successors::Titles::STATE` for the comparison;
-  * "still listed" where two cards fit;
+  * "still listed" where two cards fit, other than the in-stock listing of
+    a pair: not of two pre-orders, two in-stock listings or three cards, nor
+    where the scales differ, a word other than `Fit::LISTING_WORDS` is on
+    one of them only, or a tag does not say plainly which it is;
+  * a pre-order chosen by code before an in-stock listing of the same
+    statue, or a condition on the pair that the pre-order is closed, that
+    the in-stock listing is the newer one or that it can be bought;
+  * the pre-order of a pair as another product's card by code, or a
+    person's choice of it changed;
   * a vendor compared as another studio by a list in the code or a likeness
     of names: only where the catalogue knows exactly one of the vendor and
     the title's studio; or "no longer listed" by code of such a product;

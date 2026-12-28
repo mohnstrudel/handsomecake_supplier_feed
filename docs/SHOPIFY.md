@@ -2566,13 +2566,47 @@ that studio ("Nimbus Studio EX"). Where the last part names another studio
 altogether, what stands after its "Studio" counts. Both known, neither known, or no vendor:
 `studio_differs`, and nothing is compared.
 
+**A pre-order and an in-stock listing of the same statue**
+(`Classes#pair`, #162). In stock always comes before pre-order for the same
+statue (owner, 2026-12-27): the supplier often lists a figure as a pre-order
+first and in stock later, under the same title, and both cards fit. The
+in-stock listing is then the product's card, whether the pre-order is open or
+closed, whichever of the two is newer, and also while the in-stock one is
+sold out: the stock rule then makes the stock 0, as long as there are no
+units of the owner's own. As built, this holds where
+
+* exactly two cards fit the title;
+* the tag one title begins with says pre-order and that of the other in
+  stock, and nothing else (`Fit.state`): a misspelt tag or "【Sold out】" does
+  not say which;
+* both say the same words and the same scales beyond "with LED" and
+  "Licensed" (`Fit.same?`): the franchise, a material or a scale on one of
+  them only is a difference;
+* neither fits another product of the shop, and neither belongs to one: the
+  two are one statue, so the other product may be it (`card_for_several`,
+  `card_taken`). For the same reason no other product gets the pre-order by
+  code: it still fits this one;
+* the later walk saw the in-stock listing, or something since did
+  (`card_missed`); nothing is asked of the pre-order. An in-stock listing
+  that neither walk saw is no card any more, and the pre-order fits alone;
+* no other version is on sale while the in-stock listing cannot be bought
+  (`near_cards`). The pair's own pre-order is no other version and never
+  counts there, open or not;
+* the product was not taken in with the pre-order already. Then a person
+  confirmed that listing and the import reads it, so the product stays
+  `several_cards`.
+
+The page names the pre-order beside the chosen listing. A person who chose
+the pre-order keeps it. Two pre-orders, two in-stock listings, listings per
+scale and three cards that fit are a person's.
+
 **The classes.**
 
 | Class | When |
 | --- | --- |
 | Not this supplier's | A person ticked the product's vendor on the vendors' page. Never the code. |
 | Left out | A person left the product out. Never the code. |
-| Still listed | Exactly one card fits; that card fits no other product of the shop (kept and linked ones included), belongs to none (the import linked its listing to a product of the shop, or a person chose it for another product), and the later walk saw it too, or something since. Other cards of the studio may be near: they do not fit, so such a card and this title do not say the same (one says more, less or something else: a "2.0", a second figure, another scale), and none holds it back (#162), but for the case of `near_cards` below. The page names them, folded, beside the one that fits. Or a person said which card it is. |
+| Still listed | Exactly one card fits; that card fits no other product of the shop (kept and linked ones included), belongs to none (the import linked its listing to a product of the shop, or a person chose it for another product), and the later walk saw it too, or something since. Other cards of the studio may be near: they do not fit, so such a card and this title do not say the same (one says more, less or something else: a "2.0", a second figure, another scale), and none holds it back (#162), but for the case of `near_cards` below. The page names them, folded, beside the one that fits. Or exactly two cards fit, a pre-order and an in-stock listing of the same statue: the in-stock one (above). Or a person said which card it is. |
 | No longer listed | The catalogue shows no card of the studio that is near, and none that leaves a doubt; a walk has ever kept a card of that studio under this spelling; and a reading of the shop found the product before the older of the two walks began. Or a person said so. |
 | Not clear | Everything else, with its reason. |
 
@@ -2581,11 +2615,11 @@ filter "Why not clear" names it:
 
 | Reason | What it means |
 | --- | --- |
-| `near_cards` | A card of the studio is near and none fits: another version, edition, scale or theme, or a first version beside its "2.0", from either side. Or, as built, one card fits and is sold out or closed (`out_of_stock`, or a button the app does not know), while a near card that is not sold out names every word of the figure's name (`Classes#passed_over?`): "Mira" as a closed pre-order beside "Mira A version" in stock. The product may be either listing, and the page says so. A fitting card that says "Choose Options" is not taken for sold out. |
-| `several_cards` | More than one card fits the title (a pre-order and the in-stock listing of one figure, say). |
-| `card_for_several` | The one card that fits also fits another product of the shop. |
-| `card_taken` | The one card that fits belongs to another product already; the page names that product. |
-| `card_missed` | One card fits, but whether the catalogue still shows it is in doubt (above). |
+| `near_cards` | A card of the studio is near and none fits: another version, edition, scale or theme, or a first version beside its "2.0", from either side. Or, as built, one card fits and is sold out or closed (`out_of_stock`, or a button the app does not know), while a near card that is not sold out names every word of the figure's name (`Classes#passed_over?`): "Mira" as a closed pre-order beside "Mira A version" in stock. The product may be either listing, and the page says so. A fitting card that says "Choose Options" is not taken for sold out. Of a pair the in-stock listing is asked, and the pair's own pre-order is no such near card. |
+| `several_cards` | More than one card fits the title, and they are no pair of a pre-order and an in-stock listing of the same statue (above): two pre-orders, a listing per scale, three cards. |
+| `card_for_several` | The one card that fits, or a card of the pair, also fits another product of the shop. |
+| `card_taken` | The one card that fits, or a card of the pair, belongs to another product already; the page names that product. |
+| `card_missed` | One card fits, or the in-stock one of a pair would count, but whether the catalogue still shows it is in doubt (above). |
 | `name_alike` | A card of the studio has a word that differs from one of the name's in one letter, or in the order of its letters ("Orrin" and "Orren"). From four letters on; digits have to be the same ("Unit18" and "Unit17" are two). Or the two differ in the length of their vowels: "ou" and "oo" are compared as "o" and "uu" as "u" (`Fit.fold`: "Toshiro" and "Toushirou", "Jotaro Kujo" and "Joutarou Kuujou"). |
 | `studio_alike` | A card shares a word of the title, and its studio is written almost like the product's: one letter differs, one begins with the other, their first word is the same, or the studio stands further back on the card ("Vale × Nimbus Studio Mira"). |
 | `title_order` | A card of the studio names what the shop's title has before the name, where the franchise belongs, and the directory of franchises does not know that as one: the title may be written the wrong way round. |
@@ -2678,7 +2712,11 @@ listings and the choices. `Admin::OlderProductsHelper` has the sentences.
 * "with LED" is taken for nothing also where the supplier listed a figure
   again with lighting and the listing without it is gone: the shop's product
   is then paired with the newer listing. Where both are shown, both fit, and
-  a person says which.
+  a person says which, but where one is a pre-order and the other in stock:
+  then the in-stock listing counts (above).
+* A product taken in with a pre-order goes on with that listing when the
+  supplier lists the figure in stock under another address: nothing moves the
+  link, and the product is `several_cards` until its stock is taken over.
 * One listing for a whole series can be the listing of one product of the
   shop only; its other figures can be left out.
 * A person chooses among the cards shown. A listing that shares no word
