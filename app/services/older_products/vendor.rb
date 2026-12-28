@@ -37,8 +37,12 @@ module OlderProducts
     # The products "the supplier lists nothing of this studio" would make "no
     # longer listed" if a person said it now: those whose studio the catalogue
     # never showed under any spelling the code reads. None while the vendor is
-    # said to be another studio.
-    def unlisted = @unlisted ||= word == "known_as" ? [] : unclear.select { |row| row.verdict.reason == "studio_unknown" }
+    # said to be another studio, and none that has a listing beside it of a
+    # studio the vendor was once said to be: that one is a decision of its own.
+    def unlisted = @unlisted ||= word == "known_as" ? [] : unclear.select { |row| row.verdict.reason == "studio_unknown" && row.verdict.candidates.empty? }
+    # The listing that may be of this studio all the same, for a product of
+    # these: a person looks at it before the word is said (Classes#listing_like). Or nil.
+    def listing(row) = (@listings ||= {})[row.id] ||= @classes.listing_like(row.verdict.product)
     # Those that word makes "no longer listed" now.
     def said_unlisted = @said_unlisted ||= rows.select { |row| row.verdict.reason == "nothing_listed" }
 
@@ -59,7 +63,8 @@ module OlderProducts
     # What the page showed of the vendor: a save that finds another signature leaves it alone.
     def signature
       shown = rows.map { |row| [ row.id, row.title, row.units, row.verdict.klass, row.verdict.reason ].join(" ") }.sort
-      Digest::SHA256.hexdigest([ name, @latest&.id, *offers.map(&:key), *shown ].join("\n"))[0, 24]
+      listings = unlisted.filter_map { |row| listing(row)&.then { |card| [ row.id, card.external_id, card.title ].join(" ") } }.sort
+      Digest::SHA256.hexdigest([ name, @latest&.id, *offers.map(&:key), *shown, *listings ].join("\n"))[0, 24]
     end
 
     private

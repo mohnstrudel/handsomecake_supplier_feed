@@ -2697,13 +2697,20 @@ holds:
   or leaves a doubt gives its own reason, whether it was there before the
   word or came after it, and so does a title that names another studio or
   none;
-* the catalogue has shown no card first seen after the word of this
-  studio, of a part of a collaboration ("A × B"), or of a studio written
-  alike (`Fit.alike?`; `Classes#nothing_listed_ended`). A studio written alike
-  that was there before was offered beside the choice and ends nothing. A new
-  card whose title does not say where the studio's name ends is asked by all
-  its words;
+* the catalogue has shown no card first seen after the word that may be of
+  this studio (`Classes#appeared`): one that names the studio, or a part of a
+  collaboration ("A × B"), anywhere in its title, or one of a studio written
+  alike (`Fit.alike?`). A studio written alike that was there before was
+  offered beside the choice, and its later cards end nothing;
+* no card is near the product, or leaves a doubt, under a studio the vendor
+  was once said to be (`Classes#former`);
 * the two complete walks are there.
+
+Where such a listing ended the word, the page names it beside each product
+concerned before the word can be said again, and so it does for a listing
+that has the studio's name anywhere in its title (`Classes#listing_like`). The
+listing is part of what a save checks. Said again, the word passes over that
+listing.
 
 *"At the supplier this studio is …"* takes a studio the catalogue knows
 (`Catalogue#studios`, named as most of its cards write it); the server
@@ -2742,6 +2749,7 @@ shop and no walk changes a row. What the code checks at every request:
 | A card of the studio is near that was not among those the person was shown, or had another title then | "Not clear" (`new_card`), the card marked "new". This also ends a "none", for which a card that leaves a doubt counts too: the listing may be back. Not a card that only the rules of #162 show beside the product and that the catalogue had when the person decided (`Classes#overlooked?`): one with the franchise alone, or one whose first tag hid its studio. The word was given while it was there, and stands as it did. |
 | The basis is gone | "Not clear" (`no_basis`); the word counts again with the next basis. |
 | A person says of the vendor which studio it is at the supplier | A word given before is asked again against that studio's cards: "not clear" (`new_card`) where one is near, or, for a "none", leaves a doubt. |
+| That word about the vendor is changed or taken back | The cards of every studio the vendor was ever said to be go on being asked (`Classes#unseen`, `#former`; the vendor by letters and digits), so that a "none" a listing ended does not come back past it. They stand beside the product, and the word counts again once the person was shown them and repeats it. The code compares nothing with them. |
 | A card that was shown and not chosen goes; another figure of the studio appears | Nothing: the word counts. |
 
 "Left out", "not this supplier's" and "at the supplier this studio is …"
@@ -2767,6 +2775,10 @@ listings and the choices. `Admin::OlderProductsHelper` has the sentences.
   a person says of the vendor which studio it is there. That
   word alone never makes a product "no longer listed": what is not found at
   that studio is decided product by product.
+* A listing that was there before "the supplier lists nothing of this studio"
+  was said, and whose title the supplier changes to a studio written alike
+  afterwards, does not end that word: it is not new. It does where it is near
+  the product or leaves a doubt.
 * The list of studios lacks those whose cards say neither a scale nor a
   "Studio" after the name: the code cannot tell there where the name ends.
 * "with LED" is taken for nothing also where the supplier listed a figure

@@ -768,8 +768,65 @@ RSpec.describe OlderProducts::Classes do
 
         cards(card)
         expect(verdict(vale)).to have_attributes(klass: expected.first, reason: expected.last, by: "code")
-        expect(verdict(vale).nothing_listed_ended).to be_a(OlderProducts::Catalogue::Studio) if expected.last == "studio_unknown"
+        expect(verdict(vale).nothing_listed_ended).to have_attributes(title: card) if expected.last == "studio_unknown"
       end
+    end
+
+    # The studio stands behind the figure, or beside a studio the catalogue had: no studio of that name is on the list of studios.
+    [ "【PRE-ORDER】Made-up Saga Orrin 1:6 Other Works Studio", "【PRE-ORDER】Orrin 1:6 × Other Works", "【PRE-ORDER】Nimbus Studio × Other Works 1:6 Kal", "【PRE-ORDER】Orrin by Other Works 1:4" ].each do |card|
+      it "no longer counts once the catalogue shows “#{card}”, wherever the studio stands on it" do
+        cards({ "【PRE-ORDER】Nimbus Studio 1:6 Orrin" => :before })
+        nothing_of(vale, at: 10.days.ago)
+        expect(answer(vale)).to eq(%w[no_longer_listed nothing_listed])
+
+        cards(card)
+        expect(verdict(vale)).to have_attributes(klass: "not_clear", reason: "studio_unknown", nothing_listed_ended: have_attributes(title: card))
+      end
+    end
+
+    it "names the listing that ended it, or that may be of the studio, before it is said again" do
+      second = older_product(2, "Made-up Saga - Kal | by Other Works", vendor: "Other Works")
+      cards({ "【PRE-ORDER】Nimbus Studio 1:6 Orrin" => :before })
+      like = ->(product) { classes(vale, second).listing_like(product)&.title }
+      expect(like.(vale)).to be_nil
+
+      nothing_of(vale, at: 10.days.ago)
+      cards("【PRE-ORDER】Other Work Studio 1:6 Orrin")
+      expect([ like.(vale), like.(second) ]).to eq([ "【PRE-ORDER】Other Work Studio 1:6 Orrin" ] * 2)
+
+      VendorDecision.create!(vendor: "Other Works", word: "taken_back", decided_by: "ben@example.com")
+      expect(like.(vale)).to eq("【PRE-ORDER】Other Work Studio 1:6 Orrin")
+
+      nothing_of(vale)
+      expect([ like.(vale), like.(second) ]).to eq([ nil, "【PRE-ORDER】Other Work Studio 1:6 Orrin" ])
+      expect(answer(vale, second)).to eq(%w[no_longer_listed nothing_listed])
+
+      VendorDecision.delete_all
+      expect(like.(vale)).to be_nil
+      cards({ "【PRE-ORDER】Rook 1:6 × Other Works" => :before })
+      CatalogCard.last.update!(last_seen_at: newer.completed_at)
+      expect(like.(vale)).to eq("【PRE-ORDER】Rook 1:6 × Other Works")
+    end
+
+    it "does not count past a listing of a studio the vendor was once said to be" do
+      cards({ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" => :before })
+      VendorDecision.create!(vendor: "Other Works", word: "known_as", known_as: "Nimbus Studio", decided_by: "anna@example.com", created_at: 12.days.ago)
+      nothing_of(vale, at: 10.days.ago)
+      expect(answer(vale)).to eq(%w[no_longer_listed nothing_listed])
+
+      card, = cards("【PRE-ORDER】Nimbus Studio 1:6 Mira")
+      expect(verdict(vale)).to have_attributes(klass: "not_clear", reason: "studio_unknown", nothing_listed_ended: have_attributes(external_id: card.external_id), candidates: [ have_attributes(external_id: card.external_id) ])
+    end
+
+    it "reads the studio's name of each card once, however many vendors it was said of" do
+      products = (1..6).map { |number| older_product(number, "Made-up Saga - Mira | by Unheard#{number} Works", vendor: "Unheard#{number} Works") }
+      products.each_with_index { |product, index| nothing_of(product, at: (10 - index).days.ago) }
+      shown = cards(*(1..5).map { |number| "【PRE-ORDER】Nimbus#{number} Studio 1:6 Orrin" }, "【PRE-ORDER】Nameless Orrin")
+      allow(OlderProducts::Fit).to receive(:studio_name).and_call_original
+
+      expect(classes(*products).counts["no_longer_listed"]).to eq(6)
+      # Once for the studio's key, once for its name.
+      expect(OlderProducts::Fit).to have_received(:studio_name).at_most(2 * shown.size).times
     end
 
     it "counts beside a studio written alike that the catalogue had when it was said, whatever that one lists later that is not near" do
@@ -784,10 +841,11 @@ RSpec.describe OlderProducts::Classes do
       both = older_product(1, "Made-up Saga - Mira | by Other Works × Third Works", vendor: "Other Works × Third Works")
       cards({ "【PRE-ORDER】Other Works 1:6 Orrin" => :before })
       nothing_of(both, at: 10.days.ago)
+      cards("【PRE-ORDER】Other Works 1:6 Kal")
       expect(answer(both)).to eq(%w[no_longer_listed nothing_listed])
 
       cards("【PRE-ORDER】Third Works Kal")
-      expect(verdict(both)).to have_attributes(klass: "not_clear", reason: "studio_unknown", nothing_listed_ended: have_attributes(name: "【PRE-ORDER】Third Works Kal"))
+      expect(verdict(both)).to have_attributes(klass: "not_clear", reason: "studio_unknown", nothing_listed_ended: have_attributes(title: "【PRE-ORDER】Third Works Kal"))
     end
 
     it "says nothing without a basis, and counts again with the next" do
@@ -945,6 +1003,63 @@ RSpec.describe OlderProducts::Classes do
 
       decide(product, "none")
       expect(answer(product, franchises: directory)).to eq(%w[no_longer_listed decided])
+    end
+
+    # A "none" a listing ended must not come back as "no longer listed" because the word about the vendor went: the listing is there all the same.
+    describe "that is changed or taken back after a listing ended a person's “none”" do
+      let(:product) { of("Mira | by Zephyr Works") }
+      let!(:mira) do
+        cards({ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" => :before }, { "【PRE-ORDER】Vale Works 1:6 Tavi" => :before })
+        known_as(at: 3.days.ago)
+        decide(product, "none", created_at: 2.days.ago)
+        expect(answer(product)).to eq(%w[no_longer_listed decided])
+        cards("【PRE-ORDER】Nimbus Studio 1:6 Mira").first.tap { expect(answer(product)).to eq(%w[not_clear new_card]) }
+      end
+
+      def takes_back(vendor = "Zephyr Works", word: "taken_back", **more) = VendorDecision.create!(vendor: vendor, word: word, decided_by: "ben@example.com", **more)
+
+      {
+        "is taken back" => ->(spec) { spec.takes_back },
+        "is changed to another studio" => ->(spec) { spec.takes_back(word: "known_as", known_as: "Vale Works") },
+        "gives way to “nothing of this studio”" => ->(spec) { spec.takes_back(word: "nothing_listed", products: [ { "id" => spec.product.id, "title" => "A" } ]) },
+        "gives way to “not this supplier's”, and that is taken back" => ->(spec) { spec.takes_back(word: "not_suppliers") && spec.takes_back }
+      }.each do |what, change|
+        it "stays “not clear” where the word #{what}, with the listing beside it" do
+          change.call(self)
+
+          expect(verdict(product)).to have_attributes(klass: "not_clear", reason: "new_card", unseen: [ mira.external_id ], unseen_studio: "Nimbus Studio", candidates: [ have_attributes(external_id: mira.external_id) ])
+        end
+      end
+
+      it "stays “not clear” where the shop writes the vendor with other spaces or signs, which no word is about" do
+        expect(verdict(product.with(vendor: "Zephyr-Works"))).to have_attributes(klass: "not_clear", reason: "new_card")
+      end
+
+      it "counts again once the person was shown the listing and says it again, whatever becomes of the word then" do
+        takes_back
+        decide(product, "none", candidates: verdict(product).candidates)
+        expect(answer(product)).to eq(%w[no_longer_listed decided])
+
+        known_as
+        expect(answer(product)).to eq(%w[no_longer_listed decided])
+        takes_back
+        expect(answer(product)).to eq(%w[no_longer_listed decided])
+      end
+
+      it "leaves a “none” alone that no listing of any studio named for the vendor is near" do
+        mira.update!(title: "【PRE-ORDER】Nimbus Studio 1:6 Kal")
+        takes_back
+
+        expect(verdict(product)).to have_attributes(klass: "no_longer_listed", reason: "decided", candidates: [])
+      end
+
+      it "leaves the code's own comparison to the vendor's name: the listing is shown, and chosen by a person only" do
+        OlderProductDecision.delete_all
+        expect(answer(product)).to eq(%w[still_listed one_card])
+
+        takes_back
+        expect(verdict(product)).to have_attributes(klass: "not_clear", reason: "studio_unknown", fitting: [], former: [ have_attributes(external_id: mira.external_id) ])
+      end
     end
 
     it "is nothing for products without a vendor, and ends with the word that takes it back" do

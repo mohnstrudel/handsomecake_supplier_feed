@@ -645,7 +645,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       open_page(tab: "not_clear")
       expect(answer(2)).to eq(%w[not_clear new_card])
-      expect(why(2)).to end_with("Since then the catalogue shows a similar listing that was not there when it was made, or that had another title (marked “new”), so the decision no longer counts. Choose again.")
+      expect(why(2)).to end_with("Since then the app found a similar listing you were not shown when you decided, or that had another title then (marked “new”), so the decision no longer counts. Choose again.")
       expect(verdict(2).css("[data-card]").to_h { |card| [ card["data-card"], card.css(".badge").map { |badge| badge.text.squish } ] }).to eq(
         "106" => [ "fits the whole title", "new" ], "102" => [], "103" => []
       )
@@ -784,17 +784,79 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       open_page(tab: "no_longer_listed")
       expect(answer(4)).to eq(%w[no_longer_listed nothing_listed])
-      expect(why(4)).to eq("Said on the vendors' page (anna@example.com, 2026-12-24 10:00 UTC): the supplier lists nothing of this studio. The catalogue has never shown a listing under this name, so that counts for this product. If it was a mistake, take it back on the vendors' page.")
+      expect(why(4)).to eq("Said on the vendors' page (anna@example.com, 2026-12-24 10:00 UTC): the supplier lists nothing of this studio. No listing of the catalogue begins with this studio's name, so that counts for this product. If it was a mistake, take it back on the vendors' page.")
       expect(choices(4).keys).to eq([ "left_out", "" ])
 
       travel 1.hour
       catalogue_card("【PRE-ORDER】Other Work Studio 1:6 Orrin", id: 110, walk: walks.last, created_at: Time.current)
       open_page(tab: "not_clear")
-      expect(why(4)).to start_with("Said on the vendors' page (anna@example.com, 2026-12-24 10:00 UTC): the supplier lists nothing of this studio. It no longer counts for this product, because the catalogue shows “Other Work Studio” since then, which may be this studio. The catalogue has never shown")
+      expect(why(4)).to start_with("Said on the vendors' page (anna@example.com, 2026-12-24 10:00 UTC): the supplier lists nothing of this studio. It no longer counts for this product, because the catalogue shows “【PRE-ORDER】Other Work Studio 1:6 Orrin” since then, which may be of this studio. The catalogue has never shown")
 
       open_vendors
       expect(offered("Other Works").keys).to eq([ "not_suppliers", "nothing_listed", "studio:Other Work Studio", "studio", "taken_back", "" ])
       expect(offered("Other Works")["studio:Other Work Studio"]).to eq("At the supplier this studio is “Other Work Studio” 1 listing")
+    end
+
+    it "names the listing that ended “nothing of this studio” before it is said again, and saves nothing where that listing is another by then" do
+      say({ "Other Works" => "nothing_listed" })
+      travel 1.hour
+      card = catalogue_card("【PRE-ORDER】Orrin 1:6 × Other Works", id: 110, walk: walks.last, created_at: Time.current)
+      shown = fields
+
+      expect(cell("Other Works", "unclear")).to start_with("The catalogue has a listing that may be of this studio. It is named below: open it first. This product would become “No longer listed” if you say")
+      expect(named_products("Other Works", "unlisted")).to eq([ "Made-up Saga - Vale | by Other Works 2 units on offer May be of this studio: 【PRE-ORDER】Orrin 1:6 × Other Works" ])
+      expect(vendor("Other Works").at_css("[data-cell='listing'] a")["href"]).to eq(card.url)
+
+      card.update!(title: "【PRE-ORDER】Orrin Deluxe 1:6 × Other Works")
+      say({ "Other Works" => "nothing_listed" }, page: shown)
+      expect(flash_text).to start_with("“Other Works” was not saved: what the page showed of it had changed")
+
+      say({ "Other Works" => "nothing_listed" })
+      open_page(tab: "no_longer_listed")
+      expect(answer(4)).to eq(%w[no_longer_listed nothing_listed])
+    end
+
+    it "keeps a “none” from coming back past a listing when the word about the vendor is taken back or changed" do
+      catalogue_card("【PRE-ORDER】Vale Art Studio 1:6 Kal", id: 112, walk: walks.last)
+      say({ "Other Works" => "studio:Nimbus Studio" })
+      open_page(tab: "not_clear", q: "Other Works")
+      decide(4 => "none")
+      open_page(tab: "no_longer_listed")
+      expect(answer(4)).to eq(%w[no_longer_listed decided])
+
+      travel 1.hour
+      catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Vale", id: 113, walk: walks.last, created_at: Time.current)
+      open_page(tab: "not_clear", q: "Other Works")
+      expect(answer(4)).to eq(%w[not_clear new_card])
+      expect(why(4)).to end_with("Since then the app found a similar listing you were not shown when you decided, or that had another title then (marked “new”), so the decision no longer counts. Choose again.")
+
+      [ "taken_back", "studio:Vale Art Studio", "taken_back" ].each do |word|
+        travel 1.hour
+        say({ "Other Works" => word })
+        open_page(tab: "not_clear", q: "Other Works")
+        expect(answer(4)).to eq(%w[not_clear new_card]), word
+        expect(why(4)).to end_with("On the vendors' page this studio was once said to be “Nimbus Studio”. That studio has a similar listing you were not shown when you decided (marked “new”), so the decision no longer counts. Choose again.")
+        expect(choices(4).keys).to include("card:113", "none")
+      end
+
+      decide(4 => "none")
+      open_page(tab: "no_longer_listed")
+      expect(answer(4)).to eq(%w[no_longer_listed decided])
+    end
+
+    it "says that the studio named has a listing only where the new one is of it" do
+      open_page(tab: "not_clear", q: "Other Works")
+      decide(4 => "none")
+      travel 1.hour
+      catalogue_card("【PRE-ORDER】Vale Art Studio 1:6 Kal", id: 112, walk: walks.last)
+      say({ "Other Works" => "studio:Vale Art Studio" })
+      card = catalogue_card("【PRE-ORDER】Other Works 1:6 Vale", id: 113, walk: walks.last, created_at: Time.current)
+      open_page(tab: "not_clear", q: "Other Works")
+      expect(why(4)).to end_with("Since then the app found a similar listing you were not shown when you decided, or that had another title then (marked “new”), so the decision no longer counts. Choose again.")
+
+      card.update!(title: "【PRE-ORDER】Vale Art Studio 1:6 Vale")
+      open_page(tab: "not_clear", q: "Other Works")
+      expect(why(4)).to end_with("Since then you said that at the supplier this studio is “Vale Art Studio”. That studio has a similar listing you were not shown when you decided (marked “new”), so the decision no longer counts. Choose again.")
     end
 
     it "says why the word does not count for a product that came to the shop later, and for one with a listing near" do

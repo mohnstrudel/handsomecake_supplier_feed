@@ -101,16 +101,21 @@ module OlderProducts
     # Whether a walk ever kept a card that begins with this studio's key.
     def known?(key) = ever.include?(key)
 
-    # The cards first seen after a time whose title does not say where the
-    # studio's name ends (Fit.studio_name): #studios has them under no name.
-    def nameless_since(time) = (all + gone).select { |card| card.first_seen_at&.after?(time) && Fit.studio_name(card.title).nil? }
+    # The cards and listings first seen after a time, the earliest first.
+    def met_since(time) = by_first_seen.bsearch_index { |card| card.first_seen_at > time }.then { |from| from ? by_first_seen[from..] : [] }
+
+    # The key of the studio a card's title names (Fit.studio_name), "" where it does not say where the name ends.
+    def studio_key(card) = (@studio_keys ||= {}.compare_by_identity)[card] ||= Imports::Names.studio_key(Fit.studio_name(card.title))
+
+    # A card the catalogue shows that has this studio's name anywhere in its title, or nil.
+    def naming(key) = ((@naming ||= {})[key] ||= [ (current.find { |card| Fit.names_studio?(card.reading, [ key ]) } if basis? && key.present?) ]).first
 
     # { a studio's key => Studio }, of every card a walk ever kept and every
     # listing the synchronisation met: what a person chooses from, by name.
     def studios
       @studios ||= begin
         shown = basis? ? current.to_set(&:external_id) : Set.new
-        (all + gone).group_by { |card| Imports::Names.studio_key(Fit.studio_name(card.title)) }.select { |key, _| key.present? && known?(key) }.to_h do |key, cards|
+        (all + gone).group_by { |card| studio_key(card) }.select { |key, _| key.present? && known?(key) }.to_h do |key, cards|
           names = cards.map { |card| Fit.studio_name(card.title) }.tally
           name = names.min_by { |written, count| [ -count, written ] }.first
           [ key, Studio.new(key: key, name: name, cards: cards.count { |card| shown.include?(card.external_id) }, first_seen_at: cards.filter_map(&:first_seen_at).min) ]
@@ -134,6 +139,8 @@ module OlderProducts
     def by_id = @by_id ||= current.index_by(&:external_id)
 
     def ever = @ever ||= (all + gone).flat_map { |card| card.reading.prefixes }.to_set
+
+    def by_first_seen = @by_first_seen ||= (all + gone).select(&:first_seen_at).sort_by { |card| [ card.first_seen_at, card.external_id ] }
 
     def all = read.first
     # The listings without a card whose page was found gone.

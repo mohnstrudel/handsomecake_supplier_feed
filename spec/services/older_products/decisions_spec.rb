@@ -230,6 +230,17 @@ RSpec.describe OlderProducts::Decisions do
       expect(classes.ids("no_longer_listed")).to include(vale.id, kal.id, "gid://shopify/Product/6")
     end
 
+    it "leaves a product out of it that a listing stands beside, of a studio the vendor was once said to be" do
+      say({ "Other Works" => "studio:Nimbus Studio" })
+      catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Vale", id: 201, walk: walks.last)
+      travel 1.hour
+      say({ "Other Works" => "taken_back" })
+
+      expect(klass(vale)).to eq(%w[not_clear studio_unknown])
+      expect(say({ "Other Works" => "nothing_listed" }).saved.sole.products.pluck("id")).to eq([ kal.id ])
+      expect(klass(vale)).to eq(%w[not_clear studio_unknown])
+    end
+
     it "leaves the products out of it that a person decided about" do
       save(vale.id => "left_out")
 
