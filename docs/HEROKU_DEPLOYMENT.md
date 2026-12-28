@@ -1348,11 +1348,21 @@ the supplier's catalogue").
   "Not clear" ("Newer than the catalogue's readings") until two further
   complete walks, or a person's decision.
 * **Until two walks are complete** every older product is "Not clear" and
-  the panel says what is missing. Vendors can be ticked and products left
+  the panel says what is missing. Vendors can be marked as not this supplier's and products left
   out already.
 * **The basis lasts 30 days** from the older walk's end; the panel names
   the day. After it the code says nothing until the catalogue was read
   again; decisions are kept and count again then.
+
+**After the deploy of #162, the words about a vendor.** The release phase
+runs one migration: three columns of `vendor_decisions` (`word`, `known_as`,
+`products`). Rows that exist keep their meaning, and the version before goes
+on reading and writing the table while the release runs. Do not roll the code
+back past it once one of the two further words was said: the version before
+takes such a vendor for one nothing was said of. Nothing is to be set. The
+page "Shop inventory" gets the button "Vendors: say it once for all their
+products". After saving, look through "No longer listed" again before a stock
+file is made ([`SHOPIFY.md`](SHOPIFY.md), "One word per vendor").
 
 **After the deploy of #51, the stock file.** The release phase runs one
 migration: four empty tables (`inventory_files`, `inventory_file_rows`,

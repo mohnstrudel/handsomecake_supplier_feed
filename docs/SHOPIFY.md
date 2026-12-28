@@ -2605,10 +2605,10 @@ scale and three cards that fit are a person's.
 
 | Class | When |
 | --- | --- |
-| Not this supplier's | A person ticked the product's vendor on the vendors' page. Never the code. |
+| Not this supplier's | A person said so of the product's vendor on the vendors' page. Never the code. |
 | Left out | A person left the product out. Never the code. |
 | Still listed | Exactly one card fits; that card fits no other product of the shop (kept and linked ones included), belongs to none (the import linked its listing to a product of the shop, or a person chose it for another product), and the later walk saw it too, or something since. Other cards of the studio may be near: they do not fit, so such a card and this title do not say the same (one says more, less or something else: a "2.0", a second figure, another scale), and none holds it back (#162), but for the case of `near_cards` below. The page names them, folded, beside the one that fits. Or exactly two cards fit, a pre-order and an in-stock listing of the same statue: the in-stock one (above). Or a person said which card it is. |
-| No longer listed | The catalogue shows no card of the studio that is near, and none that leaves a doubt; a walk has ever kept a card of that studio under this spelling; and a reading of the shop found the product before the older of the two walks began. Or a person said so. |
+| No longer listed | The catalogue shows no card of the studio that is near, and none that leaves a doubt; a walk has ever kept a card of that studio under this spelling; and a reading of the shop found the product before the older of the two walks began. Or a person said so, of the product or, where the catalogue has never shown the studio, of the vendor (below). |
 | Not clear | Everything else, with its reason. |
 
 Why a product is not clear, as the page says it in a sentence and as the
@@ -2626,10 +2626,10 @@ filter "Why not clear" names it:
 | `title_order` | A card of the studio names what the shop's title has before the name, where the franchise belongs, and the directory of franchises does not know that as one: the title may be written the wrong way round. |
 | `franchise_card` | A card of the studio names the franchise of the shop's title, or a part of it, and nothing else but what a card says of the listing ("Nimbus Studio 1:6 Made-up Saga" for "Made-up Saga - Mira"; #162): one listing may sell the figures of the series as its options. Where the directory does not know the franchise and the card has all of it, the reason is `title_order`. A person opens the listing. The code never chooses such a card. |
 | `unnamed_card` | A card of the studio does not say in Latin letters which figure it shows. |
-| `studio_unknown` | No walk has ever kept a card under this spelling of the studio: the supplier removed everything of it, or writes it differently. The code cannot tell which, so it does not say "no longer listed". |
+| `studio_unknown` | No walk has ever kept a card under this spelling of the studio: the supplier removed everything of it, or writes it differently. The code cannot tell which, so it does not say "no longer listed". A person can, for all products of the vendor at once (below). |
 | `new_in_shop` | The product was first read from the shop after the older walk began: its listing may be newer than the walks and on no card yet. For a card, the walk's rule asks the same (`known_since`). |
 | `title_form` | The title's last part names no studio ("… \| Limited"), or the name has no Latin letter or digit. |
-| `studio_differs` | The vendor and the studio the title names differ, and the catalogue knows both or neither, or knows one and shows nothing of it that is near or leaves a doubt (above). Or the product has no vendor. |
+| `studio_differs` | The vendor (or the studio a person said it is at the supplier) and the studio the title names differ, and the catalogue knows both or neither, or knows one and shows nothing of it that is near or leaves a doubt (above). Or the product has no vendor. |
 | `no_basis` | The catalogue was not read completely twice within 30 days. |
 | `title_changed`, `card_gone`, `card_renamed`, `card_taken`, `new_card` | A person decided, and what the decision rested on changed (below). |
 
@@ -2647,14 +2647,8 @@ relied on, and leaves a product out that is among them
 (`OlderProducts::Decisions`, the one writer; rows are only added, and the
 latest of a product or a vendor holds):
 
-* *Vendors*, on the vendors' page (`/admin/shop_inventory/vendors`): the
-  vendors of the compared products with their number of products and how
-  many cards the catalogue shows under the name ("nothing under this name"
-  where no walk ever kept one). A tick says "not this supplier's"; one save
-  writes a row for each vendor whose tick the person changed, a removed tick
-  included. The form carries each tick as the page showed it, so that a page
-  opened earlier does not take back what somebody else said since.
-  No code ticks a vendor, and nothing is preselected.
+* *Vendors*, on the vendors' page (`/admin/shop_inventory/vendors`): one
+  word for all products of a vendor. See "One word per vendor" below.
 * *Products*, under the tabs of the classes, 50 a page with one save: for a
   product that is not clear, "It is this listing" beside each card that is
   near or leaves a doubt (with the card's title, picture and address, all
@@ -2678,6 +2672,63 @@ latest of a product or a vendor holds):
   chooses a card for two products, neither of the two is saved, both rows
   say why, and the other rows of the page are saved.
 
+**One word per vendor** (#162, pull request 3; `VendorDecision::WORDS`,
+`OlderProducts::Vendor`). A word about the product itself comes first, also
+one that stopped counting.
+
+| Word | What it does |
+| --- | --- |
+| Not this supplier's | The vendor's products are not compared. |
+| The supplier lists nothing of this studio | The products the page names with it are "no longer listed", by a person (`nothing_listed`). |
+| At the supplier this studio is … | The vendor's products are compared as that studio's, by every rule above: they can become "still listed", "not clear" for another reason, or "no longer listed" by the code. |
+| Take it back | The word before no longer holds. |
+
+*"The supplier lists nothing of this studio"* sets stock to 0 through the
+stock file, so it is asked last and says little. That it is one word for
+all of a vendor's products is as built: question 3 of #162 is not
+answered by the owner. It counts for a product only where all of this
+holds:
+
+* the page named the product with it, with its units, when it was saved
+  (`vendor_decisions.products`). A product that came to the shop later
+  keeps `studio_unknown`, and the page offers the word again for it;
+* the reason would be `studio_unknown` on today's basis. A card that is near
+  or leaves a doubt gives its own reason, whether it was there before the
+  word or came after it, and so does a title that names another studio or
+  none;
+* the catalogue has shown no card first seen after the word of this
+  studio, of a part of a collaboration ("A × B"), or of a studio written
+  alike (`Fit.alike?`; `Classes#nothing_listed_ended`). A studio written alike
+  that was there before was offered beside the choice and ends nothing. A new
+  card whose title does not say where the studio's name ends is asked by all
+  its words;
+* the two complete walks are there.
+
+*"At the supplier this studio is …"* takes a studio the catalogue knows
+(`Catalogue#studios`, named as most of its cards write it); the server
+refuses any other, and the vendor's own name. The page offers up to five
+studios written like the vendor's, the most alike first, as choices of their
+own, and every studio in a list to type into. Nobody chooses one but the
+person. As built: the vendor's own words then are the studio's name in the
+shop, but for those that tell two statues apart (`Fit::APART`: "Nimbus EX"
+still says an edition); cards under the vendor's own name count as well; a
+product whose title names a third studio follows the rule for "Vendor and
+title name different studios", with the studio the person named in the
+vendor's place; a "none" a person said of a product before stops counting
+where a card of that studio is near or leaves a doubt (`new_card`).
+
+*The page* shows 50 vendors with one save, those first whose products that
+are not clear have the most units on offer. Tabs: "Not on the catalogue",
+"Others with products not clear", "Decided". Per vendor: how many products it
+has, how many are not clear, with how many units, and how many cards the
+catalogue shows under the name; the products "nothing of this studio" would
+touch, always in full with their units; the others that are not clear, folded,
+each with its reason. Nothing is chosen beforehand. The form carries a
+signature of each vendor as shown (its products with title, units, class
+and reason, the studios offered, the latest word); the save works them out
+again under a lock, writes one row for each vendor something was chosen for,
+leaves a vendor alone that is another by then, and names it in the answer.
+
 **A decision stays, and counts while its basis holds.** No reading of the
 shop and no walk changes a row. What the code checks at every request:
 
@@ -2689,10 +2740,13 @@ shop and no walk changes a row. What the code checks at every request:
 | The chosen card was chosen for another product too, or the import linked its listing | "Not clear" (`card_taken`), for each product concerned. |
 | A card of the studio is near that was not among those the person was shown, or had another title then | "Not clear" (`new_card`), the card marked "new". This also ends a "none", for which a card that leaves a doubt counts too: the listing may be back. Not a card that only the rules of #162 show beside the product and that the catalogue had when the person decided (`Classes#overlooked?`): one with the franchise alone, or one whose first tag hid its studio. The word was given while it was there, and stands as it did. |
 | The basis is gone | "Not clear" (`no_basis`); the word counts again with the next basis. |
+| A person says of the vendor which studio it is at the supplier | A word given before is asked again against that studio's cards: "not clear" (`new_card`) where one is near, or, for a "none", leaves a doubt. |
 | A card that was shown and not chosen goes; another figure of the studio appears | Nothing: the word counts. |
 
-"Left out" and a vendor's word rest on nothing of the catalogue and stand
-whatever changes, until a person takes them back. A word that no longer
+"Left out", "not this supplier's" and "at the supplier this studio is …"
+rest on nothing of the catalogue and stand whatever changes, until a person
+takes them back; "the supplier lists nothing of this studio" stops counting
+as described above, product by product. A word that no longer
 counts stays as a row, is shown with the reason, and is replaced only by
 the person's next word.
 
@@ -2708,8 +2762,12 @@ listings and the choices. `Admin::OlderProductsHelper` has the sentences.
 * A studio the supplier writes differently than the shop does is never
   matched by code: only where the title names it as the supplier writes it
   (or the vendor does, and the title not) is the product compared with its
-  cards. Its other products are `studio_alike` or `studio_unknown`,
-  decided product by product. There is no word for a whole studio.
+  cards. Its other products are `studio_alike` or `studio_unknown`, until
+  a person says of the vendor which studio it is there. A wrong studio named
+  there can make its products "no longer listed": the page says so, and the
+  tab "Decided" shows what became of them.
+* The list of studios lacks those whose cards say neither a scale nor a
+  "Studio" after the name: the code cannot tell there where the name ends.
 * "with LED" is taken for nothing also where the supplier listed a figure
   again with lighting and the listing without it is gone: the shop's product
   is then paired with the newer listing. Where both are shown, both fit, and
