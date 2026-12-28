@@ -1,0 +1,64 @@
+<%# locals: (vendor:, index:) -%>
+<%# One vendor of the vendors' page (OlderProducts::Vendor): its name with what the catalogue shows of it, its products that are not clear, and the words a person can
+    say of it. The products "the supplier lists nothing of this studio" would touch are always named in full, with their units, before the word is saved; the save
+    leaves the vendor alone if any of that changed since (Vendor#signature). -%>
+<%
+  field = ->(name) { "vendors[#{index}][#{name}]" }
+  about = tag.span(": #{vendor.name.presence || 'products without a vendor'}", class: "sr-only")
+  others = vendor.unclear - vendor.unlisted
+%>
+<tr role="row" data-vendor="<%= vendor.name %>">
+  <th role="rowheader" scope="row" class="text-left align-top font-medium">
+    <% if vendor.name.present? %><%= link_to vendor.name, admin_shop_inventory_path(tab: "older", vendor: vendor.name, anchor: "list"), class: "row-link underline [overflow-wrap:anywhere]" %><% else %><span class="text-muted">(products without a vendor)</span><% end %>
+    <span class="mt-0.5 block text-xs font-normal text-muted" data-cell="products"><%= pluralize(number_with_delimiter(vendor.rows.size), "older product") %>, <%= number_with_delimiter(vendor.unclear.size) %> not clear<% if vendor.unclear.any? %> with <%= units_on_offer(vendor.units) %><% end %></span>
+    <span class="mt-0.5 block text-xs font-normal text-muted" data-cell="catalogue"><%= vendor_on_catalogue(vendor) %></span>
+  </th>
+  <td role="cell" class="cell-wide" data-cell="unclear" data-label="Products that are not clear">
+    <% if vendor.unlisted.any? %>
+      <p>The catalogue has never shown this studio. <%= vendor.unlisted.one? ? "This product" : "These #{number_with_delimiter(vendor.unlisted.size)} products" %> would become “No longer listed” if you say that the supplier lists nothing of it:</p>
+      <%= render "admin/inventory_vendors/products", rows: vendor.unlisted, name: "unlisted", why: false %>
+    <% end %>
+    <% if others.any? %>
+      <details class="disclosure" data-cell="others">
+        <summary class="text-muted"><%= icon "chevron-right" %><%= pluralize(others.size, vendor.unlisted.any? ? "other product" : "product") %> not clear for another reason</summary>
+        <%= render "admin/inventory_vendors/products", rows: others, name: "others", why: true %>
+      </details>
+    <% end %>
+    <% if vendor.said_unlisted.any? %>
+      <details class="disclosure" data-cell="said">
+        <summary class="text-muted"><%= icon "chevron-right" %><%= pluralize(vendor.said_unlisted.size, "product") %> “No longer listed” because the supplier lists nothing of this studio</summary>
+        <%= render "admin/inventory_vendors/products", rows: vendor.said_unlisted, name: "said", why: false %>
+      </details>
+    <% end %>
+    <% if vendor.known_as && vendor.rows.any? %><p class="mt-1.5" data-cell="known-as">Compared with the listings of “<%= vendor.known_as %>”: <%= vendor_classes(vendor) %>.</p><% end %>
+    <% if vendor.unclear.empty? && vendor.said_unlisted.empty? && vendor.known_as.nil? %><span class="text-muted">None</span><% end %>
+  </td>
+  <td role="cell" class="cell-wide" data-cell="word" data-label="What you say">
+    <%= hidden_field_tag field["name"], vendor.name, id: nil %>
+    <%= hidden_field_tag field["seen"], vendor.signature, id: nil %>
+    <% if vendor.decision %><p class="mb-1" data-cell="said-by"><%= vendor_word(vendor.decision) %> <span class="text-xs text-muted"><%= said_by(vendor.decision) %></span></p><% end %>
+    <fieldset class="flex flex-col items-start gap-1">
+      <legend class="sr-only">What you say of <%= vendor.name.presence || "products without a vendor" %></legend>
+      <% unless vendor.word == "not_suppliers" %>
+        <label class="choice"><%= radio_button_tag field["word"], "not_suppliers", false, id: nil %> <span>Not this supplier's<%= about %></span></label>
+      <% end %>
+      <% if vendor.unlisted.any? %>
+        <label class="choice"><%= radio_button_tag field["word"], "nothing_listed", false, id: nil %> <span>The supplier lists nothing of this studio <span class="block text-xs text-muted"><%= pluralize(number_with_delimiter(vendor.unlisted.size), "product") %> with <%= units_on_offer(vendor.unlisted.sum(&:units)) %></span></span></label>
+      <% end %>
+      <% if vendor.name.present? && vendor.rows.any? %>
+        <% vendor.offers.first(Admin::OlderProductsHelper::OFFERED).each do |studio| %>
+          <% next if studio.name == vendor.known_as %>
+          <label class="choice"><%= radio_button_tag field["word"], "studio:#{studio.name}", false, id: nil %> <span>At the supplier this studio is “<%= studio.name %>” <span class="block text-xs text-muted"><%= studio.cards.positive? ? pluralize(number_with_delimiter(studio.cards), "listing") : "no listing now" %></span></span></label>
+        <% end %>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <label class="choice"><%= radio_button_tag field["word"], "studio", false, id: nil %> <span>At the supplier this studio is</span></label>
+          <%= text_field_tag field["studio"], nil, id: nil, list: "catalogue-studios", autocomplete: "off", maxlength: 200, placeholder: "Pick from the list", class: "field field-sm w-52 max-sm:min-h-11", "aria-label": "The studio's name at the supplier for #{vendor.name}" %>
+        </div>
+      <% end %>
+      <% if vendor.word %>
+        <label class="choice"><%= radio_button_tag field["word"], "taken_back", false, id: nil %> <span>Take it back: compare its products again</span></label>
+      <% end %>
+      <label class="choice"><%= radio_button_tag field["word"], "", true, id: nil %> <span><%= vendor.word || vendor.unclear.empty? ? "Keep it as it is" : "Not decided yet" %></span></label>
+    </fieldset>
+  </td>
+</tr>

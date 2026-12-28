@@ -175,7 +175,7 @@ RSpec.describe "The design tokens" do
     # With the comparison of the older products and the vendors' page (#51, the second pull request), and the stock file's pages (the third).
     views = Rails.root.glob("app/views/admin/{shop_inventory,inventory_vendors,inventory_files}/*.erb")
 
-    expect(views.size).to eq(17)
+    expect(views.size).to eq(19)
     expect(views.select { |file| file.read.match?(PALETTE) }.map { |file| file.basename.to_s }).to eq([])
   end
 

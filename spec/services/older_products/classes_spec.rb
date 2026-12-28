@@ -699,6 +699,237 @@ RSpec.describe OlderProducts::Classes do
     end
   end
 
+  # A person's further words about a vendor (#162). What sets a stock to 0 is "no longer listed": each case where the word must not lead there has an example.
+  describe "a vendor of whose studio the supplier lists nothing, as a person said" do
+    let(:vale) { older_product(1, "Made-up Saga - Mira | 1:6 Resin Statue | by Other Works", vendor: "Other Works") }
+
+    # The word, said of these products.
+    def nothing_of(*products, by: "anna@example.com", at: Time.current)
+      VendorDecision.create!(vendor: products.first.vendor, word: "nothing_listed", products: products.map { |product| { "id" => product.id, "title" => product.title } }, decided_by: by, created_at: at)
+    end
+
+    it "makes the products it was said of “no longer listed”, by a person, and none that was not among them" do
+      cards("【PRE-ORDER】Nimbus Studio 1:6 Tavi")
+      later = older_product(2, "Made-up Saga - Tavi | by Other Works", vendor: "Other Works")
+      expect(answer(vale)).to eq(%w[not_clear studio_unknown])
+      word = nothing_of(vale)
+
+      expect(verdict(vale, later)).to have_attributes(klass: "no_longer_listed", reason: "nothing_listed", by: "person", vendor_decision: word, decision: nil, candidates: [], nothing_listed_ended: nil)
+      expect(verdict(later, vale)).to have_attributes(klass: "not_clear", reason: "studio_unknown", by: "code", vendor_decision: word, nothing_listed_ended: :not_shown)
+      expect(answer(vale.with(id: "gid://shopify/Product/3", vendor: "Other Work"))).to eq(%w[not_clear studio_differs])
+      expect(answer(vale.with(title: "Made-up Saga - Mira 2.0 | by Other Works"))).to eq(%w[no_longer_listed nothing_listed])
+    end
+
+    # A card of the catalogue => why the product is not clear, with the word as without it.
+    {
+      "【PRE-ORDER】Other Works 1:6 Mira 2.0" => "near_cards", "【PRE-ORDER】Other Works 1:4 Mira" => "near_cards", "【Early Bird】OtherWorks Mira & Tavi" => "near_cards",
+      "【PRE-ORDER】Other Works 1:6 Mirra" => "name_alike", "【PRE-ORDER】Other Work 1:6 Mira" => "studio_alike", "【PRE-ORDER】Vale × Other Works 1:6 Mira" => "studio_alike",
+      "【PRE-ORDER】Other Works 1:6 Made-up Saga" => "title_order", "【PRE-ORDER】Other Works 米拉" => "unnamed_card"
+    }.each do |card, reason|
+      it "says nothing past the card “#{card}”, whether it was there before the word or came after it" do
+        cards(card)
+        nothing_of(vale)
+        expect(answer(vale)).to eq([ "not_clear", reason ])
+
+        VendorDecision.delete_all
+        nothing_of(vale, at: 10.days.ago)
+        expect(verdict(vale)).to have_attributes(klass: "not_clear", reason: reason, by: "code")
+      end
+    end
+
+    it "says nothing past a card with the franchise alone, nor of a listing that fits: that one is still listed" do
+      directory = { "madeupsaga" => [ "Mira" ], "made-up-saga" => [ "Mira" ], "made up saga" => [ "Mira" ] }
+      nothing_of(vale)
+      card, = cards("【PRE-ORDER】Other Works 1:6 Made-up Saga")
+      expect(answer(vale, franchises: directory.merge(Imports::Names.title_key("Made-up Saga") => [ "Mira" ]))).to eq(%w[not_clear franchise_card])
+
+      card.update!(title: "【PRE-ORDER】Other Works 1:6 Mira")
+      expect(answer(vale)).to eq(%w[still_listed one_card])
+    end
+
+    it "is not asked of a product whose title names no studio or another one, and not of one without a vendor" do
+      cards("【PRE-ORDER】Nimbus Studio 1:6 Tavi")
+      other = [ older_product(2, "Made-up Saga - Mira | Limited", vendor: "Other Works"), older_product(3, "Made-up Saga - Mira | by Third Works", vendor: "Other Works"),
+                older_product(4, "Made-up Saga - Mira | by Nimbus Studio", vendor: "Other Works") ]
+      nothing_of(vale, *other)
+
+      expect(other.map { |product| answer(product, vale) }).to eq([ %w[not_clear title_form], %w[not_clear studio_differs], %w[not_clear studio_differs] ])
+    end
+
+    # A card that appears after the word and names no figure like the product's: the studio is on the catalogue then.
+    {
+      "【PRE-ORDER】Other Works 1:6 Orrin" => %w[no_longer_listed no_card], "【PRE-ODRER】OTHER-WORKS Studio 1:6 Orrin" => %w[no_longer_listed no_card], "【IN-STOCK】OtherWorks Orrin" => %w[no_longer_listed no_card],
+      "【PRE-ORDER】Other Work Studio 1:6 Orrin" => %w[not_clear studio_unknown], "【PRE-ORDER】Vale × Other Works 1:6 Orrin" => %w[not_clear studio_unknown],
+      "【PRE-ORDER】Other Work Orrin" => %w[not_clear studio_unknown]
+    }.each do |card, expected|
+      it "no longer counts once the catalogue shows “#{card}”: #{expected.last}, by the code" do
+        nothing_of(vale, at: 10.days.ago)
+        cards("【PRE-ORDER】Nimbus Studio 1:6 Orrin")
+        expect(answer(vale)).to eq(%w[no_longer_listed nothing_listed])
+
+        cards(card)
+        expect(verdict(vale)).to have_attributes(klass: expected.first, reason: expected.last, by: "code")
+        expect(verdict(vale).nothing_listed_ended).to be_a(OlderProducts::Catalogue::Studio) if expected.last == "studio_unknown"
+      end
+    end
+
+    it "counts beside a studio written alike that the catalogue had when it was said, whatever that one lists later that is not near" do
+      cards({ "【PRE-ORDER】Other Work Studio 1:6 Orrin" => :before })
+      nothing_of(vale, at: 10.days.ago)
+      cards("【PRE-ORDER】Other Work Studio 1:6 Kal")
+
+      expect(answer(vale)).to eq(%w[no_longer_listed nothing_listed])
+    end
+
+    it "asks each part of a collaboration: one the catalogue had is no news, one that appears is" do
+      both = older_product(1, "Made-up Saga - Mira | by Other Works × Third Works", vendor: "Other Works × Third Works")
+      cards({ "【PRE-ORDER】Other Works 1:6 Orrin" => :before })
+      nothing_of(both, at: 10.days.ago)
+      expect(answer(both)).to eq(%w[no_longer_listed nothing_listed])
+
+      cards("【PRE-ORDER】Third Works 1:6 Kal")
+      expect(verdict(both)).to have_attributes(klass: "not_clear", reason: "studio_unknown", nothing_listed_ended: have_attributes(name: "Third Works"))
+    end
+
+    it "says nothing without a basis, and counts again with the next" do
+      nothing_of(vale)
+      older.update_columns(cards_not_kept: 1)
+      expect(answer(vale)).to eq(%w[not_clear no_basis])
+
+      older.update_columns(cards_not_kept: 0)
+      expect(answer(vale)).to eq(%w[no_longer_listed nothing_listed])
+    end
+
+    it "comes after a word about the product, also one that no longer counts" do
+      nothing_of(vale)
+      decide(vale, "left_out")
+      expect(answer(vale)).to eq(%w[left_out left_out])
+
+      decide(vale.with(title: "Made-up Saga - Tavi | by Other Works"), "none")
+      expect(answer(vale)).to eq(%w[not_clear title_changed])
+
+      decide(vale, "taken_back")
+      expect(answer(vale)).to eq(%w[no_longer_listed nothing_listed])
+    end
+
+    it "ends with the word that takes it back, and changes the signature of the product" do
+      before = verdict(vale).signature
+      nothing_of(vale)
+      said = verdict(vale).signature
+      VendorDecision.create!(vendor: "Other Works", word: "taken_back", decided_by: "ben@example.com")
+
+      expect(answer(vale)).to eq(%w[not_clear studio_unknown])
+      expect([ before == said, verdict(vale).signature == before, verdict(vale).vendor_decision ]).to eq([ false, true, nil ])
+    end
+  end
+
+  describe "a vendor that is another studio at the supplier, as a person said" do
+    # The vendor "Nimbuz Collectibles" of the shop is "Nimbus Studio" at the supplier; the code sees no likeness between "Zephyr Works" and it.
+    def known_as(vendor = "Zephyr Works", studio: "Nimbus Studio", at: Time.current) = VendorDecision.create!(vendor: vendor, word: "known_as", known_as: studio, decided_by: "anna@example.com", created_at: at)
+    def of(title, id: 1, vendor: "Zephyr Works") = older_product(id, "Made-up Saga - #{title}", vendor: vendor)
+
+    # [ what, the shop's title after the franchise, the cards of the catalogue, the class, the reason ]: each rule as it holds for a vendor the catalogue knows.
+    [
+      [ "one card fits", "Mira | 1:6 Resin Statue | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "still_listed", "one_card" ],
+      [ "the title names the supplier's name", "Mira | 1:6 Resin Statue | by Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "still_listed", "one_card" ],
+      [ "the title's last part has no “by”", "Mira | 1:6 Resin Statue | Zephyr Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "still_listed", "one_card" ],
+      [ "with LED, a misspelt tag, and the franchise on the card", "Mira | 1:6 Resin Statue | by Zephyr Works", [ "【PRE-ODRER】Nimbus 1:6 Made-up Saga Mira with LED" ], "still_listed", "one_card" ],
+      [ "a pre-order and its in-stock listing", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira" ], "still_listed", "in_stock_first" ],
+      [ "two pre-orders", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【PRE-ORDER】Nimbus Studio 1:4 Mira" ], "not_clear", "several_cards" ],
+      [ "a card that says more", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira 2.0" ], "not_clear", "near_cards" ],
+      [ "another scale", "Mira | 1:6 | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio 1:4 Mira" ], "not_clear", "near_cards" ],
+      [ "an edition after the studio", "Mira | by Zephyr Works (EX Version)", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "not_clear", "near_cards" ],
+      [ "an edition after the supplier's name", "Mira | by Nimbus Studio EX", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "not_clear", "near_cards" ],
+      [ "a name written almost the same", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Mirra" ], "not_clear", "name_alike" ],
+      [ "a card with the franchise alone", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga" ], "not_clear", "title_order" ],
+      [ "a card of a studio written almost like the supplier's", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio Tavi", "【PRE-ORDER】Nimbuz Studio 1:6 Mira" ], "not_clear", "studio_alike" ],
+      [ "a card of the vendor's own name", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio Tavi", "【PRE-ORDER】Zephyr Works 1:6 Mira" ], "not_clear", "near_cards" ],
+      [ "nothing near", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "no_longer_listed", "no_card" ],
+      [ "nothing near, and the title names the supplier's name and not the vendor", "Mira | by Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "studio_differs" ],
+      [ "a third studio in the title the catalogue does not know", "Mira | by Third Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "still_listed", "one_card" ],
+      [ "that, and nothing near", "Mira | by Third Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "studio_differs" ],
+      [ "a third studio in the title the catalogue knows", "Mira | by Third Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【PRE-ORDER】Third Works 1:6 Tavi" ], "not_clear", "studio_differs" ],
+      [ "no studio in the title", "Mira | Limited", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "not_clear", "title_form" ]
+    ].each do |what, title, listed, klass, reason|
+      it "goes through every rule: #{what} is #{klass}, #{reason}" do
+        cards(*listed)
+        known_as
+
+        expect(answer(of(title))).to eq([ klass, reason ])
+      end
+    end
+
+    it "takes the vendor's own words for the studio's name, but for one that tells two statues apart" do
+      cards("【PRE-ORDER】Nimbus Studio 1:6 Mira")
+      [ "Nimbus Collectibles", "Nimbus × Vale Studio", "Nimbus EX", "Nimbus Bust Studio" ].each { |vendor| known_as(vendor) }
+
+      expect([ "Nimbus Collectibles", "Nimbus × Vale Studio", "Nimbus EX", "Nimbus Bust Studio" ].map { |vendor| answer(of("Mira | by #{vendor}", vendor: vendor)) })
+        .to eq([ %w[still_listed one_card], %w[still_listed one_card], %w[not_clear near_cards], %w[not_clear near_cards] ])
+    end
+
+    it "asks the products of both spellings: a card that fits one of each is chosen for neither" do
+      cards("【PRE-ORDER】Nimbus Studio 1:6 Mira")
+      known_as
+      ours, theirs = of("Mira | by Zephyr Works"), of("Mira | by Nimbus Studio", id: 2, vendor: "Nimbus Studio")
+
+      expect([ answer(ours, theirs), answer(theirs, ours) ]).to eq([ %w[not_clear card_for_several] ] * 2)
+      expect(verdict(ours, theirs).others).to eq([ theirs ])
+    end
+
+    it "says what the product was compared as, and by whose word" do
+      cards("【PRE-ORDER】Nimbus Studio 1:6 Mira")
+      word = known_as
+
+      expect(verdict(of("Mira | by Zephyr Works"))).to have_attributes(known_as: "Nimbus Studio", compared_as: nil, vendor_decision: word, by: "code")
+      expect(verdict(of("Mira | Limited"))).to have_attributes(known_as: nil, vendor_decision: word)
+    end
+
+    it "ends a decision made before it, where the studio has a listing the person was not shown, and leaves one that was made beside it" do
+      product = of("Mira | by Zephyr Works")
+      cards({ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga" => :before }, "【PRE-ORDER】Nimbus Studio 1:6 Tavi")
+      CatalogCard.update_all(last_seen_at: newer.completed_at)
+      decide(product, "none", created_at: 2.hours.ago)
+      expect(answer(product)).to eq(%w[no_longer_listed decided])
+
+      known_as(at: 1.hour.ago)
+      expect(answer(product)).to eq(%w[not_clear new_card])
+
+      decide(product, "none", candidates: verdict(product).candidates)
+      expect(answer(product)).to eq(%w[no_longer_listed decided])
+    end
+
+    it "is nothing for products without a vendor, and ends with the word that takes it back" do
+      cards("【PRE-ORDER】Nimbus Studio 1:6 Mira")
+      known_as("")
+      expect(answer(of("Mira | by Nimbus Studio", vendor: ""))).to eq(%w[not_clear studio_differs])
+
+      known_as
+      VendorDecision.create!(vendor: "Zephyr Works", word: "taken_back", decided_by: "ben@example.com")
+      expect(answer(of("Mira | by Zephyr Works"))).to eq(%w[not_clear studio_unknown])
+    end
+  end
+
+  describe "the studios a person is offered" do
+    it "are those written like the vendor's, or a part of its name, and never the vendor's own" do
+      cards("【PRE-ORDER】Nimbus Studio 1:6 Tavi", "【PRE-ORDER】Nimbuz Studio 1:6 Tavi", "【PRE-ORDER】Vale Works 1:6 Tavi", "【PRE-ORDER】Third Works 1:6 Tavi", "【PRE-ORDER】Nimbus Art 1:6 Tavi")
+      offers = ->(vendor) { older_product(1, "Made-up Saga - Mira | by #{vendor}", vendor: vendor).then { |product| classes(product).studios_like([ product ]).map(&:name) } }
+
+      expect(offers.("Nimbuss Studio")).to eq([ "Nimbus Studio", "Nimbus Art" ])
+      expect(offers.("Nimbus Studio")).to eq([ "Nimbuz Studio", "Nimbus Art" ])
+      expect(offers.("Vale Works × Third Works")).to eq([ "Third Works", "Vale Works" ])
+      expect(offers.("Unheard Of")).to eq([])
+    end
+
+    it "come with the parts of the name first, then those written most like it" do
+      cards("【PRE-ORDER】Nimbus Art 1:6 Tavi", "【PRE-ORDER】Nimbus Studio 1:6 Tavi", "【PRE-ORDER】Nimbus Vale Works 1:6 Tavi", "【PRE-ORDER】Vale Works 1:6 Tavi", "【PRE-ORDER】Nimbos Studio 1:6 Tavi")
+      offers = ->(vendor) { older_product(1, "Made-up Saga - Mira | by #{vendor}", vendor: vendor).then { |product| classes(product).studios_like([ product ]).map(&:name) } }
+
+      expect(offers.("Nimbuss Vale Works").first).to eq("Nimbus Vale Works")
+      expect(offers.("Nimbuss × Vale Works").first).to eq("Vale Works")
+      expect(offers.("Nimbuss Studio").first).to eq("Nimbus Studio")
+    end
+  end
+
   describe "a product a person left out" do
     it "stays left out whatever the catalogue shows, whatever the title becomes, and without a basis" do
       card, = cards("【PRE-ORDER】Nimbus Studio 1:6 Mira")

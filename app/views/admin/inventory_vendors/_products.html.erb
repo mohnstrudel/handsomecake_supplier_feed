@@ -1,0 +1,8 @@
+<%# locals: (rows:, name:, why:) -%>
+<%# Products of a vendor with the units customers can buy of each, and, with why, the reason each is not clear. -%>
+<ul class="mt-1 space-y-1.5" data-products="<%= name %>">
+  <% rows.each do |row| %>
+    <li><%= link_to row.title, admin_shop_inventory_path(tab: row.verdict.klass, q: row.title, anchor: "list"), class: "underline [overflow-wrap:anywhere]" %>
+      <span class="block text-xs text-muted"><%= units_on_offer(row.units) %><% if why %> · <%= Admin::InventoryList::WHY_WORDS.fetch(row.verdict.reason) %><% end %></span></li>
+  <% end %>
+</ul>

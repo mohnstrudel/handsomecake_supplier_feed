@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_25_202000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -1572,7 +1572,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_202000) do
     t.boolean "not_suppliers", null: false
     t.string "decided_by", null: false
     t.datetime "created_at", null: false
+    t.string "word"
+    t.string "known_as"
+    t.jsonb "products", default: [], null: false
     t.index ["vendor", "id"], name: "index_vendor_decisions_on_vendor_and_id"
+    t.check_constraint "(NOT word::text IS DISTINCT FROM 'known_as'::text) = (known_as IS NOT NULL)", name: "vendor_decisions_known_as_names_a_studio"
+    t.check_constraint "jsonb_typeof(products) = 'array'::text AND (NOT word::text IS DISTINCT FROM 'nothing_listed'::text) = (products <> '[]'::jsonb)", name: "vendor_decisions_nothing_listed_names_its_products"
+    t.check_constraint "word IS NULL OR (word::text = 'not_suppliers'::text) = not_suppliers", name: "vendor_decisions_word_agrees"
+    t.check_constraint "word::text = ANY (ARRAY['not_suppliers'::character varying, 'nothing_listed'::character varying, 'known_as'::character varying, 'taken_back'::character varying]::text[])", name: "vendor_decisions_word_known"
   end
 
   add_foreign_key "admin_sessions", "admin_users", on_delete: :cascade

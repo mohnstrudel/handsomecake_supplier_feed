@@ -25,7 +25,8 @@ module OlderProducts
   #   no_longer_listed  the catalogue has shown the studio, no card it shows
   #                     of that studio is near the name, and none leaves a
   #                     doubt (Fit.doubt); or a person said that none of the
-  #                     cards is the product
+  #                     cards is the product, or that the supplier lists
+  #                     nothing of its studio (#nothing_listed?)
   #   not_clear         everything else
   #
   # What may later set a stock to 0 is no_longer_listed, so in doubt the
@@ -68,6 +69,15 @@ module OlderProducts
   #   no_basis       the catalogue has no basis now.
   # A product left out, and a vendor that is not this supplier's, rest on
   # nothing of the catalogue and stay whatever changes.
+  #
+  # Two further words are about a vendor (#162, as built; VendorDecision), and
+  # a word about the product comes before both, also one that lapsed:
+  #   known_as        the vendor is that studio at the supplier: its products
+  #                   are compared as that studio's, by every rule above
+  #   nothing_listed  the supplier lists nothing of the studio. It is asked last,
+  #                   where the reason would be studio_unknown, so no card that
+  #                   is near or leaves a doubt is passed over by it, and it
+  #                   says nothing without a basis (#nothing_listed?)
   class Classes
     CLASSES = %w[still_listed no_longer_listed not_clear left_out not_suppliers].freeze
     # Why a card leaves a doubt (Fit.doubt), the one that says most first.
@@ -86,7 +96,7 @@ module OlderProducts
     # that fit first, then those that leave a doubt. card: the card the
     # product is, where it is still listed. decision: the product's latest word, also where it no longer
     # counts (lapsed). vendor_decision: the word about its vendor that
-    # holds. others: the other products of the shop the card fits. unseen:
+    # stands, also where it says nothing of this product. others: the other products of the shop the card fits. unseen:
     # the IDs of the candidates the person was not shown as they are now.
     # basis: whether the catalogue has one, so that a card can be chosen.
     # pre_order: the other card where the code chose the in-stock one of a pair.
@@ -101,6 +111,10 @@ module OlderProducts
       def pre_order = (classes.pair(product)&.last if by_code?)
       # The studio the product is compared as, where the vendor and the studio its title names differ; or nil.
       def compared_as = classes.compared_as(product)
+      # The studio a person said the vendor is at the supplier, where the product is compared as that one; or nil.
+      def known_as = (vendor_decision.known_as if vendor_decision&.known_as? && classes.studio(product) == vendor_decision.known_as)
+      # Why "the supplier lists nothing of this studio" does not count for the product (Classes#nothing_listed_ended), or nil.
+      def nothing_listed_ended = classes.nothing_listed_ended(product)
 
       # Who has a card already, so that it cannot be chosen for this product (Owner), or nil.
       def owner(card) = classes.owner(card, product)
@@ -113,7 +127,7 @@ module OlderProducts
       # What the page showed of the product: a save that finds another
       # signature leaves the row alone.
       def signature
-        Digest::SHA256.hexdigest([ product.id, product.title, product.vendor, klass, reason, *candidates.map { |card| [ card.external_id, card.title ].join(" ") }.sort, decision&.id ].join("\n"))[0, 24]
+        Digest::SHA256.hexdigest([ product.id, product.title, product.vendor, klass, reason, *candidates.map { |card| [ card.external_id, card.title ].join(" ") }.sort, decision&.id, *vendor_decision&.id ].join("\n"))[0, 24]
       end
 
       # What the shop's title has before the name.
@@ -194,16 +208,69 @@ module OlderProducts
       cards if Fit.same?(*cards.map(&:reading), subjects.fetch(product.id)) && linked[cards.last.external_id] != product.id
     end
 
+    # The studio a product is compared as, or nil.
+    def studio(product) = subjects.fetch(product.id).studio
+
     # The studio the catalogue knows, where a product's vendor and the studio its title names differ and it knows exactly one of them.
     def compared_as(product) = subjects.fetch(product.id).then { |subject| subject.studio if subject.studio && differ?(subject) }
 
+    # Why a person's word that the supplier lists nothing of the vendor's studio
+    # does not count for a product whose studio the catalogue never showed, or
+    # nil (also without such a word):
+    #   :not_shown  the product was not among those the page showed with it;
+    #   a Studio    the catalogue has shown a card since of a studio written
+    #               like this one (Fit.alike?), or of a part of the
+    #               collaboration. One that was there when the person said it
+    #               was offered beside it.
+    def nothing_listed_ended(product)
+      word = standing_word(product)
+      return unless word&.nothing_listed?
+
+      if word.shown?(product.id)
+        subject = subjects.fetch(product.id)
+        (@appeared ||= {}).fetch([ word.id, subject.studios, subject.keys ]) { |key| @appeared[key] = appeared(subject, word) }
+      else
+        :not_shown
+      end
+    end
+
+    # The studios of the catalogue that may be the one of these products: a
+    # part of a collaboration, or one written almost alike (Fit.alike?). To
+    # offer to a person, never to compare with by code. The parts first, then
+    # those written most like it: the page shows the first few of them.
+    def studios_like(products)
+      found = products.map { |product| subjects.fetch(product.id) }.uniq { |subject| [ subject.studios, subject.keys ] }
+      own = products.map { |product| Imports::Names.studio_key(product.vendor) }
+      parts = found.flat_map(&:keys)
+      @catalogue.studios.values.select { |studio| own.exclude?(studio.key) && found.any? { |subject| like?(studio, subject) } }
+                .sort_by { |studio| [ parts.include?(studio.key) ? 0 : 1, own.map { |key| DidYouMean::Levenshtein.distance(key, studio.key) }.min, studio.name ] }
+    end
+
     private
+
+    def like?(studio, subject) = subject.keys.include?(studio.key) || Fit.alike?(Fit.read(studio.name), subject)
+
+    # The studio written like the subject's whose first card came after the word, or nil.
+    def appeared(subject, word)
+      key = subject.keys.find { |one| @catalogue.first_seen(one)&.after?(word.created_at) }
+      return @catalogue.studios[key] || Catalogue::Studio.new(key: key, name: key, cards: 1, first_seen_at: @catalogue.first_seen(key)) if key
+
+      @catalogue.studios.values.find { |studio| studio.first_seen_at&.after?(word.created_at) && like?(studio, subject) } ||
+        nameless_since(word.created_at).find { |card| Fit.alike?(card.reading, subject) }&.then { |card| Catalogue::Studio.new(key: nil, name: card.title, cards: 1, first_seen_at: card.first_seen_at) }
+    end
+
+    def nameless_since(time) = (@nameless_since ||= {})[time] ||= @catalogue.nameless_since(time)
+
+    # Whether that word gives the product its class.
+    def nothing_listed?(product) = standing_word(product)&.nothing_listed? && nothing_listed_ended(product).nil?
+
+    # The word about a product's vendor, unless it took the one before back.
+    def standing_word(product) = @vendors[product.vendor]&.then { |word| word unless word.taken_back? }
 
     def verdict_of(product) = (@worked_out ||= {})[product.id] ||= verdict(product)
 
     def verdict(product)
-      word = @vendors[product.vendor]
-      return build(product, "not_suppliers", :vendor, by: "person", vendor_decision: word) if word&.not_suppliers
+      return build(product, "not_suppliers", :vendor, by: "person") if standing_word(product)&.not_suppliers?
 
       decision = standing(product)
       return build(product, "left_out", :left_out, by: "person", decision: decision) if decision&.left_out?
@@ -244,7 +311,9 @@ module OlderProducts
       return build(product, "not_clear", doubts(product).map(&:last).min_by { |doubt| DOUBTS.index(doubt) }) if doubts(product).any?
       # The vendor is not the studio the title names: nothing says "no longer listed" of it.
       return build(product, "not_clear", :studio_differs) if differ?(subject)
-      return build(product, "not_clear", :studio_unknown) unless @catalogue.known?(subject.key)
+      unless @catalogue.known?(subject.key)
+        return nothing_listed?(product) ? build(product, "no_longer_listed", :nothing_listed, by: "person") : build(product, "not_clear", :studio_unknown)
+      end
       return build(product, "not_clear", :new_in_shop) unless product.first_read_at && product.first_read_at < @catalogue.since
 
       build(product, "no_longer_listed", :no_card)
@@ -292,10 +361,14 @@ module OlderProducts
     # begins with a tag that hid its studio and shares no whole word with the
     # title. The word was given beside it, and stands as it did.
     def overlooked?(card, doubt, decision, product)
-      return false if card.first_seen_at > decision.created_at
+      # Compared as another studio since, by a person's word: every card of that studio is new beside it.
+      return false if card.first_seen_at > decision.created_at || renamed_since?(decision, product)
 
       doubt == :franchise_card || (card.reading.tag.any? && !card.reading.spellings.intersect?(looked_for(subjects.fetch(product.id))))
     end
+
+    # Whether a person said after a decision which studio the product's vendor is at the supplier.
+    def renamed_since?(decision, product) = standing_word(product)&.then { |word| word.known_as? && word.created_at > decision.created_at } || false
 
     # Whether two titles of a card say the same: the listing's state is no
     # part of it. A first tag the code does not know as a state is: a word
@@ -305,10 +378,10 @@ module OlderProducts
       [ one.tag, one.words, one.scales.sort ] == [ other.tag, other.words, other.scales.sort ]
     end
 
-    def build(product, klass, reason, by: "code", decision: nil, vendor_decision: nil, card: nil, others: [], unseen: [])
+    def build(product, klass, reason, by: "code", decision: nil, card: nil, others: [], unseen: [])
       Verdict.new(
         product: product, klass: klass, reason: reason.to_s, by: by, basis: @catalogue.basis?, card: card,
-        decision: decision, vendor_decision: vendor_decision, others: others, unseen: unseen, classes: self
+        decision: decision, vendor_decision: standing_word(product), others: others, unseen: unseen, classes: self
       )
     end
 
@@ -324,16 +397,19 @@ module OlderProducts
     def subjects = @subjects ||= @products.to_h { |product| [ product.id, subject_of(product) ] }
 
     def subject_of(product)
-      subject = Fit.subject(title: product.title, vendor: product.vendor)
-      studio = known_studio(subject) if subject.problem == :studio_differs && subject.vendor.present?
-      studio ? Fit.subject(title: product.title, vendor: product.vendor, studio: studio) : subject
+      word = standing_word(product)
+      said = word.known_as if word&.known_as? && product.vendor.present?
+      subject = Fit.subject(title: product.title, vendor: product.vendor, known_as: said)
+      studio = known_studio(said || subject.vendor, subject.named_studio) if subject.problem == :studio_differs && subject.vendor.present?
+      studio ? Fit.subject(title: product.title, vendor: product.vendor, studio: studio, known_as: said) : subject
     end
 
-    # Which of a product's vendor and the studio its title names the
-    # catalogue has ever shown, where it is exactly one of the two. No list
-    # of vendors and no likeness of names: the catalogue decides.
-    def known_studio(subject)
-      known = [ subject.vendor, subject.named_studio ].select { |studio| @catalogue.known?(Imports::Names.studio_key(studio)) }
+    # Which of a product's vendor (or the studio a person said it is at the
+    # supplier) and the studio its title names the catalogue has ever shown,
+    # where it is exactly one of the two. No list of vendors and no likeness
+    # of names: the catalogue decides.
+    def known_studio(vendor, named)
+      known = [ vendor, named ].select { |studio| @catalogue.known?(Imports::Names.studio_key(studio)) }
       known.first if known.one?
     end
 

@@ -22,11 +22,51 @@ module Admin
       "not_suppliers" => "Products of a vendor you marked as not this supplier's on the vendors' page. They are not compared, and no later step touches them."
     }.freeze
 
+    # What a person can say of a vendor, and what follows from it.
+    VENDOR_WORDS = {
+      "Not this supplier's" => "Its products come from somewhere else. They are not compared, and no later step touches them.",
+      "The supplier lists nothing of this studio" =>
+        "The supplier used to sell this studio and removed all of it. The products named beside the choice, and only those, become “No longer listed”: the stock file then sets what customers can buy of them to your own free units, else 0. " \
+        "This ends by itself when the supplier's catalogue shows a listing that may be of this studio: the product is then compared again.",
+      "At the supplier this studio is …" =>
+        "The supplier writes the studio's name differently than your shop. The app then compares the vendor's products with the listings of the studio you name. " \
+        "Products that match become “Still listed”. A product that no listing of that studio comes near can become “No longer listed”."
+    }.freeze
+    # How many studios written like the vendor are offered as choices of their own; every other can be picked from the list.
+    OFFERED = 5
+
     # What every person's decision rests on, and when it stops counting.
     DECISIONS_STAND = "Your decision stays until you take it back; the app never changes it. " \
                       "But if something it was based on changes, it no longer counts, and the product is back under “Not clear” with the reason. That happens when the product's title or vendor is changed in Shopify, " \
                       "when the listing you chose disappears from the catalogue or gets another title, and when a similar listing appears that was not there when you decided. " \
                       "Products you left out, and vendors that are not this supplier's, always stay as you set them.".freeze
+
+    # The word that stands for a vendor, or that it was taken back.
+    def vendor_word(decision)
+      case decision.word
+      when "not_suppliers" then "Not this supplier's."
+      when "nothing_listed" then "The supplier lists nothing of this studio."
+      when "known_as" then "At the supplier this studio is “#{decision.known_as}”."
+      when "taken_back" then "Taken back."
+      end
+    end
+
+    # What the supplier's catalogue shows under a vendor's name.
+    def vendor_on_catalogue(vendor)
+      if vendor.cards.nil? then "the catalogue was not read twice"
+      elsif vendor.cards.positive? then "#{pluralize(number_with_delimiter(vendor.cards), 'listing')} on the catalogue#{' of a part of this name' unless vendor.on_catalogue?}"
+      elsif vendor.known? then "no listing on the catalogue now; it showed some before"
+      else "nothing under this name on the catalogue"
+      end
+    end
+
+    def units_on_offer(units) = "#{pluralize(number_with_delimiter(units), 'unit')} on offer"
+
+    # "3 still listed, 1 not clear": the classes of a vendor's products, with their numbers.
+    def vendor_classes(vendor)
+      counts = vendor.rows.map { |row| row.verdict.klass }.tally
+      InventoryList::CLASS_WORDS.filter_map { |klass, words| "#{number_with_delimiter(counts[klass])} #{words.downcase_first}" if counts[klass] }.to_sentence
+    end
 
     def older_class_badge(klass) = badge(InventoryList::CLASS_WORDS.fetch(klass), CLASS_TONES.fetch(klass))
 
@@ -52,24 +92,26 @@ module Admin
       case [ verdict.klass, verdict.reason ]
       in [ "not_suppliers", _ ]
         safe_join([ "The vendor “#{product.vendor.presence || 'no vendor'}” is marked as not this supplier's (", said_by(verdict.vendor_decision),
-                    "). It is not compared, and no later step touches it. To change that, untick the vendor on the vendors' page." ])
+                    "). It is not compared, and no later step touches it. To change that, take it back on ", vendors_page(product), "." ])
       in [ "left_out", _ ]
         safe_join([ "Left out (", said_by(decision), "). No later step touches this product, whatever the catalogue shows, until you take that back." ])
       in [ "still_listed", "decided" ] then safe_join([ decided, step ])
       in [ "still_listed", "in_stock_first" ]
-        "#{compared_words(verdict)}The supplier's catalogue shows two listings of this studio with exactly this name: an in-stock listing and a pre-order. The in-stock listing counts, even while it is sold out. #{step}"
+        safe_join([ compared_words(verdict), "The supplier's catalogue shows two listings of this studio with exactly this name: an in-stock listing and a pre-order. The in-stock listing counts, even while it is sold out. #{step}" ])
       in [ "still_listed", _ ]
-        "#{compared_words(verdict)}The supplier's catalogue shows exactly one listing of this studio with exactly this name. #{step}"
+        safe_join([ compared_words(verdict), "The supplier's catalogue shows exactly one listing of this studio with exactly this name. #{step}" ])
       in [ "no_longer_listed", "decided" ] then safe_join([ decided, "If that was a mistake, take it back." ])
+      in [ "no_longer_listed", "nothing_listed" ]
+        safe_join([ vendor_said(verdict), " The catalogue has never shown a listing under this name, so that counts for this product. If it was a mistake, take it back on ", vendors_page(product), "." ])
       in [ "no_longer_listed", _ ]
-        "The supplier's catalogue shows listings of this studio, but in two complete readings none of them has a word of the figure's name. " \
-          "If you know the supplier still lists it, leave it out."
+        safe_join([ compared_words(verdict), "The supplier's catalogue shows listings of this studio, but in two complete readings none of them has a word of the figure's name. " \
+                                             "If you know the supplier still lists it, leave it out." ])
       in [ "not_clear", "no_basis" ]
         safe_join([ "Not compared: the supplier's catalogue has not been read completely twice within the last #{CatalogWalk::CURRENT_FOR.in_days.to_i} days.",
                     (safe_join([ " ", decided, "It is kept, and counts again once the catalogue has been read." ]) if decision) ])
       in [ "not_clear", reason ] if decision then safe_join([ decided, lapse_words(reason, verdict) ])
       in [ "not_clear", "studio_differs" ] then unclear_words("studio_differs", verdict)
-      in [ "not_clear", reason ] then safe_join([ compared_words(verdict), unclear_words(reason, verdict) ])
+      in [ "not_clear", reason ] then safe_join([ ended_words(verdict), compared_words(verdict), unclear_words(reason, verdict) ])
       end
     end
 
@@ -90,8 +132,29 @@ module Admin
 
     def product_words(owner) = owner.title ? "“#{owner.title}”" : "another product of the shop"
 
-    # Of a product whose vendor is not the studio its title names: which of the two it was compared as, and why. Nothing for any other.
+    # What a person said of a product's vendor, who and when.
+    def vendor_said(verdict) = safe_join([ "Said on the vendors' page (", said_by(verdict.vendor_decision), "): #{vendor_word(verdict.vendor_decision).downcase_first}" ])
+    def vendors_page(product) = link_to("the vendors' page", admin_shop_inventory_vendors_path(q: product.vendor), class: "underline")
+
+    # Of a product a person's "the supplier lists nothing of this studio" does not count for: that it was said, and why it does not count.
+    def ended_words(verdict)
+      return "" unless verdict.vendor_decision&.nothing_listed?
+
+      ended = verdict.nothing_listed_ended if verdict.reason == "studio_unknown"
+      why =
+        case ended
+        when nil then "It does not count for this product, for the following reason."
+        when :not_shown then "It does not count for this product, because the product was not among those the page showed then."
+        else "It no longer counts for this product, because the catalogue shows “#{ended.name}” since then, which may be this studio."
+        end
+      safe_join([ vendor_said(verdict), " #{why} " ])
+    end
+
+    # Of a product whose vendor a person said to be another studio, or whose vendor is not the studio its title names: which it was compared as, and why.
+    # Nothing for any other.
     def compared_words(verdict)
+      return safe_join([ vendor_said(verdict), " So the app compared the product with the listings of that studio. " ]) if verdict.known_as
+
       studio = verdict.compared_as
       return "" unless studio
 
@@ -113,6 +176,10 @@ module Admin
       when "card_renamed"
         "The supplier has given that listing another title since, so it may show another figure now and the decision no longer counts. Open the listing, then choose again."
       when "new_card"
+        if verdict.vendor_decision&.known_as? && verdict.vendor_decision.created_at > verdict.decision.created_at
+          return "Since then you said that at the supplier this studio is “#{verdict.vendor_decision.known_as}”. That studio has a similar listing you were not shown when you decided (marked “new”), so the decision no longer counts. Choose again."
+        end
+
         "Since then the catalogue shows a similar listing that was not there when it was made, or that had another title (marked “new”), so the decision no longer counts. Choose again."
       end
     end
@@ -125,8 +192,8 @@ module Admin
           "Please decide yourself, or correct the title in Shopify and read the shop's inventory again."
       when "studio_differs"
         if verdict.compared_as
-          return "#{compared_words(verdict)}None of them has a word of the figure's name. Because the vendor and the studio differ, the app does not say by itself that the supplier no longer lists it. " \
-                 "Please decide yourself, or correct the vendor or the title in Shopify and read the shop's inventory again."
+          return safe_join([ compared_words(verdict), "None of them has a word of the figure's name. Because the vendor and the studio#{' the title names' if verdict.known_as} differ, the app does not say by itself that the supplier no longer lists it. " \
+                                                      "Please decide yourself, or correct the vendor or the title in Shopify and read the shop's inventory again." ])
         end
 
         differ = product.vendor.present? ? differ_words(product) : "The product has no vendor to check the studio the title names (“#{Shopify::Likeness.title_studio(product.title)}”) against"
@@ -161,7 +228,7 @@ module Admin
       when "name_alike"
         "The catalogue has a listing of this studio whose name is written almost like this product's: one letter differs, or a long vowel (“o” and “ou”). It may be the same figure. Open the listing, compare, and choose."
       when "studio_alike"
-        "The catalogue has a listing that shares part of this product's title, and its studio is written almost like “#{verdict.compared_as || product.vendor}”, or stands in another place of the title. " \
+        "The catalogue has a listing that shares part of this product's title, and its studio is written almost like “#{verdict.known_as || verdict.compared_as || product.vendor}”, or stands in another place of the title. " \
           "It may be the same studio. Open the listing, compare, and choose."
       when "title_order"
         "A listing of this studio names “#{verdict.franchise}”, which this title has at the beginning, where the franchise belongs. Perhaps the title has the figure and the franchise the wrong way round. " \
@@ -173,8 +240,8 @@ module Admin
       when "unnamed_card"
         "The catalogue has a listing whose title does not say in Latin letters which figure it shows, so it could be this one. Open the listing, look at its picture, and choose."
       when "studio_unknown"
-        "The catalogue has never shown a listing under the studio name “#{product.vendor}”. Either the supplier removed everything of this studio, or it writes the name differently. " \
-          "If you know that the supplier no longer lists this figure, say so. If you are not sure, leave it undecided."
+        safe_join([ "The catalogue has never shown a listing under the studio name “#{verdict.known_as || product.vendor}”. Either the supplier removed everything of this studio, or it writes the name differently. " \
+                    "If you know that the supplier no longer lists this figure, say so. To say it once for all products of this studio, or to name the studio as the supplier writes it, open ", vendors_page(product), ". If you are not sure, leave it undecided." ])
       when "new_in_shop"
         first = product.first_read_at ? safe_join([ "was first read from the shop ", timestamp(product.first_read_at), ", after" ]) : "was not in a reading of the shop before"
         safe_join([ "This product ", first, " the catalogue's two readings began. Its listing may be so new that those readings could not find it, so the app does not call it “no longer listed”. " \

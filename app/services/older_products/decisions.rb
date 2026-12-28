@@ -10,11 +10,13 @@ module OlderProducts
   # vendor, its class with the reason, the cards beside it, its latest
   # word). The save works the classes out again, under a lock, and leaves a
   # row alone whose signature is another by then: the shop was read again,
-  # a walk saw another card, or somebody else decided meanwhile.
+  # a walk saw another card, or somebody else decided meanwhile. The vendors'
+  # page does the same with what it showed of a vendor (Vendor#signature).
   class Decisions
     # One save at a time (pg_advisory_xact_lock).
     LOCK = [ 48_219, 1 ].freeze
     CARD = /\Acard:(\d{1,18})\z/
+    STUDIO = /\Astudio:(.{1,200})\z/
 
     # saved: the rows written. changed: the products whose row was another
     # than the page showed. refused: the choices the product's class does
@@ -25,6 +27,9 @@ module OlderProducts
       def any? = saved.any?
     end
 
+    # The same of a save of the vendors, by their names.
+    VendorResult = Data.define(:saved, :changed, :refused)
+
     # One save about older products at a time, until the transaction ends: this class's and TakeInRequests'.
     def self.lock! = ApplicationRecord.connection.execute("SELECT pg_advisory_xact_lock(#{LOCK.join(', ')})")
 
@@ -34,18 +39,22 @@ module OlderProducts
       @by = by.to_s
     end
 
-    # words: { vendor => true or false }, of vendors the page may decide
-    # about (known). Writes a row where the word differs from the one that
-    # holds, and returns those rows.
-    def save_vendors(words, known:)
+    # words: { vendor => "not_suppliers", "nothing_listed", "taken_back" or
+    # "studio:<a studio of the catalogue>" }. seen: { vendor => the signature
+    # the page showed }. The block gives { vendor => OlderProducts::Vendor } as
+    # they are now, read under the lock.
+    def save_vendors(words, seen:)
       locked do
-        standing = VendorDecision.current
-        words.slice(*known).filter_map do |vendor, word|
-          next unless [ true, false ].include?(word)
-          next if (standing[vendor]&.not_suppliers || false) == word
+        vendors = yield
+        saved, changed, refused = [], [], []
+        words.each do |name, word|
+          vendor = vendors[name]
+          next changed << name unless vendor && vendor.signature == seen[name]
 
-          VendorDecision.create!(vendor: vendor, not_suppliers: word, decided_by: @by)
+          row = vendor_row(vendor, word.to_s)
+          row ? saved << VendorDecision.create!(vendor: name, decided_by: @by, **row) : refused << name
         end
+        VendorResult.new(saved: saved, changed: changed, refused: refused)
       end
     end
 
@@ -76,6 +85,20 @@ module OlderProducts
       ApplicationRecord.transaction do
         self.class.lock!
         yield
+      end
+    end
+
+    # What a word writes of a vendor as it stands, or nil where the word cannot be said of it.
+    def vendor_row(vendor, word)
+      if (text = word[STUDIO, 1])
+        studio = vendor.studio(text)
+        { word: "known_as", known_as: studio.name } if studio && studio.name != vendor.known_as
+      elsif word == "nothing_listed"
+        # The products it holds for: those it is said of now, and those it was said of before and still holds for.
+        products = (vendor.unlisted + vendor.said_unlisted).map { |row| { "id" => row.id, "title" => row.title } }
+        { word: word, products: products } if vendor.unlisted.any?
+      elsif word == "not_suppliers" then { word: word } unless vendor.word == word
+      elsif word == "taken_back" then { word: word } if vendor.word
       end
     end
 
