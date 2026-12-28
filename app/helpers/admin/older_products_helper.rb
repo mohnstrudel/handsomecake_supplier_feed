@@ -134,18 +134,9 @@ module Admin
       end
     end
 
-    # Why a picture could not be read, by the class of what went wrong.
-    PICTURE_FAILURES = {
-      "Http::NotFoundError" => "no longer there", "Http::ResponseTooLargeError" => "too large", "Images::TooLargeError" => "too large",
-      "Images::NotAnImageError" => "not a picture", "Images::UnsupportedFormatError" => "not a picture", "Images::ProcessingError" => "damaged",
-      "Http::UnsafeUrlError" => "at an address the app does not open", "Http::TooManyRedirectsError" => "at an address the app does not open",
-      "Http::RequestFailedError" => "not answered", "Http::StatusError" => "not answered", "Interrupted" => "broken off",
-      "Http::BlockedError" => "refused", "Http::RateLimitedError" => "refused", "Http::RobotsDisallowedError" => "refused"
-    }.freeze
-
     # "3 pictures could not be read: 2 no longer there and 1 damaged." failed: { class => number }.
     def pictures_not_read(failed)
-      words = failed.each_with_object(Hash.new(0)) { |(name, count), sums| sums[PICTURE_FAILURES.fetch(name, "broken off")] += count }
+      words = failed.each_with_object(Hash.new(0)) { |(name, count), sums| sums[InventoryPictures::FAILURES.fetch(name, "broken off")] += count }
       "#{pluralize(number_with_delimiter(failed.values.sum), 'picture')} could not be read: #{words.sort_by { |why, count| [ -count, why ] }.map { |why, count| "#{number_with_delimiter(count)} #{why}" }.to_sentence}."
     end
 

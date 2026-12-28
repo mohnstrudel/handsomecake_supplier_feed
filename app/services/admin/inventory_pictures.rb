@@ -4,6 +4,15 @@ module Admin
   # compared products and of the supplier's listings were read, what could
   # not be read, and where a reading stands. From the database alone.
   class InventoryPictures
+    # Why a picture could not be read, by the class of what went wrong.
+    FAILURES = {
+      "Http::NotFoundError" => "no longer there", "Http::ResponseTooLargeError" => "too large", "Images::TooLargeError" => "too large",
+      "Images::NotAnImageError" => "not a picture", "Images::UnsupportedFormatError" => "not a picture", "Images::ProcessingError" => "damaged",
+      "Http::UnsafeUrlError" => "at an address the app does not open", "Http::TooManyRedirectsError" => "at an address the app does not open",
+      "Http::RequestFailedError" => "not answered", "Http::StatusError" => "not answered", "Interrupted" => "broken off",
+      "Http::BlockedError" => "refused", "Http::RateLimitedError" => "refused", "Http::RobotsDisallowedError" => "refused"
+    }.freeze
+
     Shop = Data.define(:pictures, :read, :failed, :products) do
       def due = pictures - read - failed.values.sum
     end

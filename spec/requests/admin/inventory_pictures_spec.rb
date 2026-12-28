@@ -52,6 +52,21 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
     expect(product(1).at_css("[data-cell='shop-pictures']")).to be_nil
   end
 
+  # The comparison asks nothing of these cards; a person is shown them (#162).
+  it "shows the picture of a listing of a studio the vendor was once said to be, and puts such a product first and its card among the first to be read" do
+    card = catalogue_card("【PRE-ORDER】Vale Art Studio 1:6 Mira", id: 150, walk: walk, thumbnail_url: card_picture_url("former"))
+    VendorDecision.create!(vendor: "Nimbus Studio", word: "known_as", known_as: "Vale Art Studio", decided_by: "anna@example.com", created_at: 2.hours.ago)
+    VendorDecision.create!(vendor: "Nimbus Studio", word: "taken_back", decided_by: "anna@example.com", created_at: 1.hour.ago)
+    shop_picture(1, 1, seed: 7)
+    card_picture(card, seed: 7)
+    open_page(tab: "not_clear")
+
+    expect(product(1).css("[data-picture]").map { |mark| words(mark) }).to include("Same picture as your 1st")
+    expect(product(1).css("dialog [data-side='listing'] img").map { |image| image["src"] }).to include(card_picture_url("former"))
+    expect(order).to eq([ 3, 4, 1, 2 ])
+    expect(Admin::InventoryList.new({}).cards_in_question).to include("150")
+  end
+
   it "gives every kind of mark its words" do
     helper = ApplicationController.helpers
     picture = OlderProducts::Pictures::Own.new(position: 3, url: nil, read: true, print: nil)
