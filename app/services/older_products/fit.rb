@@ -91,6 +91,8 @@ module OlderProducts
     TAG = /【[^】]*】|\[[^\]]*\]/
     # The tag a card begins with, where a word follows it.
     FIRST_TAG = /\A\s*(?:#{TAG})(?=.*\p{L})/m
+    # A title up to the first word that ends a studio's name.
+    STUDIO_END = /\A.*?(?<![\p{L}\p{N}])(?:#{Imports::Names::STUDIO_WORDS.join('|')})(?![\p{L}\p{N}])/im
     # How the last part of a title names the vendor beside "by" and "von", which Shopify::Likeness.title_studio reads.
     VOM = /\Avom\s+/i
 
@@ -101,8 +103,9 @@ module OlderProducts
     #   studio_differs  the vendor and the studio the title names differ,
     #                   or the product has no vendor; none where the caller
     #                   says which of the two is the studio
-    # studio: the one the product is compared as, and key: its key, both nil
-    # with a problem. keys: every key a card of this product may begin with,
+    # studio: the one the product is compared as (the vendor; what a person said
+    # the vendor is at the supplier; or the one of vendor and title the caller
+    # names), and key: its key, both nil with a problem. keys: every key a card of this product may begin with,
     # for the cards a person is shown.
     # words: the name's; spelled: all of them, single letters and digits
     # included. parts: what the title says beside the franchise, the name,
@@ -158,13 +161,14 @@ module OlderProducts
     end
 
     # studio: which of the vendor and the studio the title names it is, where the two differ and the caller knows.
-    def subject(title:, vendor:, studio: nil) = remember([ :subject, title, vendor, studio ]) { read_subject(title, vendor, studio) }
+    # known_as: the studio a person said the vendor is at the supplier (VendorDecision), as the catalogue writes it.
+    def subject(title:, vendor:, studio: nil, known_as: nil) = remember([ :subject, title, vendor, studio, known_as ]) { read_subject(title, vendor, studio, known_as) }
     def read(title) = remember([ :card, title ]) { read_card(title) }
 
-    def read_subject(title, vendor, studio)
+    def read_subject(title, vendor, studio, known_as)
       named = Shopify::Likeness.title_studio(title) || vendor_at_the_end(title, vendor)
       name = Shopify::Likeness.title_name(title)
-      studio ||= vendor if Imports::Names.studio_key(vendor) == Imports::Names.studio_key(named)
+      studio ||= known_as || vendor if [ vendor, *known_as ].any? { |one| Imports::Names.studio_key(one) == Imports::Names.studio_key(named) }
       key = Imports::Names.studio_key(studio)
       problem =
         if named.blank? || Imports::Names.slug(name).empty? then :title_form
@@ -172,12 +176,12 @@ module OlderProducts
         end
       words = Shopify::Likeness.name_words(name)
       parts = read_parts(title, named)
-      beside = beside_studio(named, vendor, key)
+      beside = known_as && key == Imports::Names.studio_key(known_as) ? beside_known(named, vendor, known_as) : beside_studio(named, vendor, key)
       tokens = (words + (parts - DESCRIPTION).reject { |word| word.size < 2 } + numbers(name)).uniq
       before = franchise(title, name)
       Subject.new(
-        vendor: vendor.to_s, named_studio: named, studio: (studio unless problem), key: (key unless problem), keys: keys([ vendor, named ]),
-        studios: [ vendor, named ].map { |one| Shopify::Likeness.words(one) - Imports::Names::STUDIO_WORDS }.uniq,
+        vendor: vendor.to_s, named_studio: named, studio: (studio unless problem), key: (key unless problem), keys: keys([ vendor, named, *known_as ]),
+        studios: [ vendor, named, *known_as ].map { |one| Shopify::Likeness.words(one) - Imports::Names::STUDIO_WORDS }.uniq,
         name: name, words: words, spelled: Shopify::Likeness.words(name), letters: Imports::Names.compact(name), parts: (parts | beside) - DESCRIPTION - LISTING_WORDS, materials: (parts | beside) & DESCRIPTION,
         tokens: tokens, short: short(tokens), folded: folded(words, Imports::Names.compact(name)), out: Imports::Successors::Titles.names(studio, name),
         franchise: before, franchise_key: (Imports::Names.title_key(before) if before), before: Shopify::Likeness.name_words(before), saga: saga(before, name),
@@ -211,6 +215,19 @@ module OlderProducts
       beside = without_studio(last, key) || last.drop_while { |word| !Imports::Names::STUDIO_WORDS.include?(word) }
       beside |= without_studio(said(Shopify::Likeness.title_studio(vendor) || vendor), key) || []
       # "Nimbus Studi" is a slip of the pen, and says nothing more.
+      beside.reject { |word| GENERIC.include?(word) || one_letter?(word, "studio") }
+    end
+
+    # The same where a person said which studio the vendor is at the supplier:
+    # the vendor's own words are then that studio's name in the shop ("Nimbus
+    # Collectibles" for "Nimbus Studio"), but for those that tell two statues
+    # apart (APART): "Nimbus EX" still says an edition. What the title's last
+    # part says beside either name counts as it does above.
+    def beside_known(named, vendor, known_as)
+      last = said(named)
+      beside = [ vendor, known_as ].lazy.filter_map { |name| without_studio(last, Imports::Names.studio_key(name)) }.first ||
+               last.drop_while { |word| !Imports::Names::STUDIO_WORDS.include?(word) }
+      beside |= (last | said(vendor)).select { |word| APART.include?(word) } - said(known_as)
       beside.reject { |word| GENERIC.include?(word) || one_letter?(word, "studio") }
     end
 
@@ -403,6 +420,16 @@ module OlderProducts
       return false unless name.changed || rest.folded_run != rest.joined
 
       rest.folded.intersect?(name.words) || name.long.any? { |word| rest.folded_run.include?(word) } || rest.folded.any? { |word| word.size >= LETTERS && name.letters.include?(word) }
+    end
+
+    # The studio a card's title names, as it writes it: what stands before the
+    # scale, or up to its "Studio" ("【PRE-ORDER】Nimbus Studio 1:6 Mira" and
+    # "Nimbus 1:6 Mira"). nil where neither says where the name ends. For the
+    # list a person chooses a studio from; no class rests on it.
+    def studio_name(title)
+      text = title.to_s.sub(FIRST_TAG) { |tag| said(tag).intersect?(Imports::Names::STUDIO_WORDS) ? tag : " " }
+      name = [ text[/\A.*?(?=#{Normalization::Scale::PATTERN})/m], text[STUDIO_END] ].compact.min_by(&:size)&.squish
+      name if name.present? && name.match?(/\A[\p{Latin}\p{N}]/) && Imports::Names.studio_key(name).present?
     end
 
     # Whether a card that does not begin with the studio may still be of it:
