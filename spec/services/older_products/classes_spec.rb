@@ -17,11 +17,11 @@ RSpec.describe OlderProducts::Classes do
 
   MIRA = "Made-up Saga - Mira | 1:6 Resin Statue | by Nimbus Studio".freeze
 
-  # Cards by their titles; a Hash gives the walk that saw the card last (:older, :before) beside its title.
-  def cards(*titles)
+  # Cards by their titles, each of a listing that can be bought; a Hash gives the walk that saw the card last (:older, :before) beside its title.
+  def cards(*titles, button: "add_to_cart")
     titles.map do |title|
       title, seen = title.first if title.is_a?(Hash)
-      catalogue_card(title, id: 100 + CatalogCard.count, walk: seen ? public_send(seen) : newer)
+      catalogue_card(title, id: 100 + CatalogCard.count, walk: seen ? public_send(seen) : newer, button: button)
     end
   end
 
@@ -121,6 +121,58 @@ RSpec.describe OlderProducts::Classes do
         cards(*catalogue)
 
         expect(answer(older_product(1, title, vendor: vendor))).to eq([ klass, reason ])
+      end
+    end
+  end
+
+  describe "a fitting card beside a near one that can be bought" do
+    # [ what, the title of the near card, the fitting card's button, the near card's button, the class ]
+    [
+      [ "a closed pre-order beside another version in stock", "【IN-STOCK】Nimbus Studio 1:6 Mira A version", "out_of_stock", "add_to_cart", "not_clear" ],
+      [ "a closed pre-order beside another version whose button does not say", "【IN-STOCK】Nimbus Studio 1:6 Mira A version", "out_of_stock", "choose_options", "not_clear" ],
+      [ "a closed pre-order beside another version without a known button", "【IN-STOCK】Nimbus Studio 1:6 Mira A version", "out_of_stock", nil, "not_clear" ],
+      [ "a card without a known button beside another version in stock", "【IN-STOCK】Nimbus Studio 1:6 Mira A version", nil, "add_to_cart", "not_clear" ],
+      [ "a closed pre-order beside another version that is sold out too", "【IN-STOCK】Nimbus Studio 1:6 Mira A version", "out_of_stock", "out_of_stock", "still_listed" ],
+      [ "a closed pre-order beside a figure that shares a part of the title", "【IN-STOCK】Nimbus Studio 1:6 Tavi Saga", "out_of_stock", "add_to_cart", "still_listed" ],
+      [ "a closed pre-order beside another figure", "【IN-STOCK】Nimbus Studio 1:6 Tavi", "out_of_stock", "add_to_cart", "still_listed" ],
+      [ "an open pre-order beside another version", "【PRE-ORDER】Nimbus Studio 1:6 Mira EX version", "add_to_cart", "add_to_cart", "still_listed" ],
+      [ "an open pre-order with options beside another version", "【PRE-ORDER】Nimbus Studio 1:6 Mira EX version", "choose_options", "add_to_cart", "still_listed" ]
+    ].each do |what, title, fitting, near, klass|
+      it "#{what}: #{klass.tr('_', ' ')}" do
+        card, = cards("【PRE-ORDER】Nimbus Studio 1:6 Mira", button: fitting)
+        cards(title, button: near)
+        found = verdict(older_product(1, MIRA))
+
+        expect([ found.klass, found.reason, found.fitting ]).to eq([ klass, klass == "not_clear" ? "near_cards" : "one_card", [ card.external_id ] ])
+      end
+    end
+
+    it "asks for every word of the name: a card with a part of it holds nothing back" do
+      cards("【PRE-ORDER】Nimbus Studio 1:6 Mira Vale", button: "out_of_stock")
+      cards("【IN-STOCK】Nimbus Studio 1:6 Mira A version")
+
+      expect(answer(older_product(1, "Made-up Saga - Mira Vale | by Nimbus Studio"))).to eq(%w[still_listed one_card])
+    end
+  end
+
+  describe "a title whose last part says more than the studio" do
+    # Compared as the studio the catalogue knows; what else the title or the vendor says is a word of the product.
+    [
+      [ "by Nimbus Studio (EX Version)", "Nimbus Studio" ], [ "by Nimbus Studio 2.0", "Nimbus Studio" ], [ "by Nimbus Studio Bust", "Nimbus Studio" ], [ "by Nimbus Studio ft. Vale Studio", "Nimbus Studio" ],
+      [ "by Nimbus Studio × Vale Studio", "Nimbus Studio" ], [ "by NimbusArt Studio × Vale Studio", "Nimbus Art Studio" ], [ "by Vale Studio (EX Version)", "Nimbus Studio" ], [ "by Nimbus Studio", "Nimbus Studio EX" ]
+    ].each do |last, vendor|
+      it "keeps a card that does not say so from fitting: “#{last}”, vendor “#{vendor}”" do
+        cards("【PRE-ORDER】#{vendor.delete_suffix(' EX')} Mira")
+
+        expect(answer(older_product(1, "Made-up Saga - Mira | #{last}", vendor: vendor))).to eq(%w[not_clear near_cards])
+      end
+    end
+
+    [ [ "by Nimbus Studio with LED", "Nimbus Studio" ], [ "by Nimbus Studio", "Nimbus Studi" ], [ "by Nimbus Studio", "by Nimbus Studio" ], [ "by Vale Studio", "Nimbus Studio" ] ].each do |last, vendor|
+      it "says nothing of the figure: “#{last}”, vendor “#{vendor}”" do
+        cards("【PRE-ORDER】Nimbus Studio Mira")
+
+        expect(answer(older_product(1, "Made-up Saga - Mira | #{last}", vendor: vendor))).to eq(%w[still_listed one_card])
       end
     end
   end
@@ -737,6 +789,18 @@ RSpec.describe OlderProducts::Classes do
       decide(product, "none", created_at: decided)
 
       expect(verdict(product)).to have_attributes(reason: "new_card", unseen: [ card.external_id ])
+    end
+
+    it "counts beside a card kept after it whose listing the synchronisation had met before it" do
+      decide(product, "none", created_at: decided)
+      card, = there_since(decided + 1.minute, "【PRE-ORDER】Nimbus Studio 1:6 Saga")
+      met = create(:product, supplier: supplier, external_id: card.external_id, original_title: card.title, first_seen_at: decided - 1.hour, last_seen_at: card.last_seen_at)
+      expect(answer(product)).to eq(%w[no_longer_listed decided])
+
+      met.update!(first_seen_at: decided + 1.second)
+      expect(answer(product)).to eq(%w[not_clear new_card])
+      card.update_columns(created_at: decided - 1.hour)
+      expect(answer(product)).to eq(%w[no_longer_listed decided])
     end
 
     it "that it is a card with such a tag no longer counts once the tag is another, as before" do

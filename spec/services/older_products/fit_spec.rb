@@ -66,6 +66,15 @@ RSpec.describe OlderProducts::Fit do
     [ "a second tag", mira, "Nimbus Studio", "【Early Bird】Nimbus Studio 1:6 Mira 【Blue】", :near ],
     [ "the scale in such a tag", mira, "Nimbus Studio", "【Early Bird 1:4】Nimbus Studio Mira", :near ],
     [ "a word of the name in such a tag", mira, "Nimbus Studio", "【Mira Week】Nimbus Studio 1:6 Tavi", :near ],
+    # A word there that can tell two statues apart (APART), and a number.
+    [ "a bust in such a tag", mira, "Nimbus Studio", "【Bust】Nimbus Studio 1:6 Mira", :near ],
+    [ "an edition in such a tag", mira, "Nimbus Studio", "【EX Version】Nimbus Studio 1:6 Mira", :near ],
+    [ "an edition written out in such a tag", mira, "Nimbus Studio", "【Exclusive】Nimbus Studio 1:6 Mira", :near ],
+    [ "another edition in such a tag", mira, "Nimbus Studio", "【DX】Nimbus Studio 1:6 Mira", :near ],
+    [ "that edition written out in such a tag", mira, "Nimbus Studio", "【Deluxe】Nimbus Studio 1:6 Mira", :near ],
+    [ "a combo in such a tag", mira, "Nimbus Studio", "【Combo】Nimbus Studio 1:6 Mira", :near ],
+    [ "a set in such a tag", mira, "Nimbus Studio", "【Set】Nimbus Studio 1:6 Mira", :near ],
+    [ "a number in such a tag", mira, "Nimbus Studio", "【2.0】 Nimbus Studio 1:6 Mira", :near ],
     [ "a studio in the first tag", mira, "Nimbus Studio", "【Nimbus Studio】1:6 Mira", :fits ],
     [ "nothing but a tag", mira, "Nimbus Studio", "【Nimbus 1:6 Mira】", :fits ],
     # The title's last part names the vendor without "by".
@@ -174,6 +183,17 @@ RSpec.describe OlderProducts::Fit do
       expect(described_class.fits?(described_class.read("【PRE-ORDER】Nimbus Studio 1:6 Mira"), named)).to be(true)
       expect(described_class.fits?(described_class.read("【PRE-ORDER】Our Own Shop 1:6 Mira"), named)).to be(false)
       expect(described_class.subject(title: "Made-up Saga - Mira", vendor: "Our Own Shop", studio: "Our Own Shop")).to have_attributes(problem: :title_form, key: nil)
+    end
+
+    it "reads what the title's last part and the vendor say beside the studio it is compared as, and finds no more cards by it" do
+      parts = ->(last, vendor, studio = "Nimbus Studio") { described_class.subject(title: "Made-up Saga - Mira | #{last}", vendor: vendor, studio: studio).then { |found| [ found.parts, found.materials, found.tokens ] } }
+
+      expect(parts.("by Nimbus Studio (EX Version)", "Nimbus Studio")).to eq([ %w[ex], [], %w[mira] ])
+      expect(parts.("by Nimbus Studio 1:6 PVC 2.0 with LED", "Nimbus Studio")).to eq([ %w[2 0], %w[pvc], %w[mira] ])
+      expect(parts.("Beach | by Nimbus Studio Beach", "Nimbus Studio")).to eq([ %w[beach], [], %w[mira beach] ])
+      expect(parts.("by Nimbus Studio", "Vale × Nimbus Studio EX")).to eq([ %w[vale x ex], [], %w[mira] ])
+      expect(parts.("by Nimbus Studio × Vale EX", "Nimbus × Vale", "Nimbus × Vale")).to eq([ %w[ex], [], %w[mira] ])
+      expect(parts.("by Nimbus Studio", "Our Own Shop")).to eq([ [], [], %w[mira] ])
     end
 
     it "gives a collaboration the key of each of its studios as well, for the cards a person is shown" do

@@ -505,6 +505,18 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     expect(html.css("[data-cell='beside']")).to be_empty
   end
 
+  it "says why a product stays not clear whose fitting listing is sold out while another version can be bought" do
+    CatalogCard.find_by!(external_id: "101").update!(button: "out_of_stock")
+    catalogue_card("【IN-STOCK】Nimbus Studio 1:6 Mira A version", id: 108, walk: walks.last, kind: "in_stock", button: "add_to_cart")
+
+    open_page(tab: "not_clear")
+    expect(answer(1)).to eq(%w[not_clear near_cards])
+    expect(why(1)).to include("One listing fits this title, but the catalogue does not say that it can still be bought", "Open both listings, compare, and choose.")
+    expect(verdict(1).css("[data-card]").map { |card| [ card["data-card"], card.text.include?("fits the whole title") ] }).to eq([ [ "101", true ], [ "108", false ] ])
+    expect(choices(1).keys).to include("card:101", "card:108", "none")
+    expect(why(2)).to include("shares part of this product's title")
+  end
+
   it "says of a product whose vendor is not the studio its title names as which of the two it was compared, and what to do" do
     says = "The vendor (“Our Own Shop”) and the studio the title names (“Nimbus Studio”) are not the same."
     compared = "#{says} The catalogue has shown listings of “Nimbus Studio” only, so the app compared the product with those."

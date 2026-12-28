@@ -71,6 +71,13 @@ module OlderProducts
     LISTING_WORDS = %w[led licensed].freeze
     # The words of a card that name no figure and no franchise.
     ASIDE = (LISTING_WORDS + DESCRIPTION).freeze
+    # The words of a card's first tag that can tell two statues of one figure
+    # apart ("【Bust】", "【EX Version】"), and any number there ("【2.0】"): such
+    # a card is near and does not fit. A closed list: the editions the
+    # successor rule knows (Imports::Successors::Titles::EQUAL), and three kinds
+    # of product. Any other word of that tag is taken for the listing's state.
+    APART = (Imports::Successors::Titles::EQUAL.to_a.flatten + %w[bust combo set]).freeze
+    NUMBER = /\A\d/
     # The number of another statue of one figure ("Mira 2.0").
     SEQUEL = /(?<![\d.])\d+\.0(?!\d)/
     # A letter of another script than the Latin one.
@@ -100,7 +107,8 @@ module OlderProducts
     # words: the name's; spelled: all of them, single letters and digits
     # included. parts: what the title says beside the franchise, the name,
     # the scale, the material, LISTING_WORDS and the studio (a theme, an
-    # edition). materials: the words of DESCRIPTION it names there. tokens:
+    # edition), what the title's last part or the vendor says beside the studio
+    # the product is compared as included (#beside_studio). materials: the words of DESCRIPTION it names there. tokens:
     # the words a near card may share; short: those of two letters. out: what
     # is taken out of a card's words before the rest is looked at
     # (Imports::Successors::Titles.names). franchise: what stands before the
@@ -164,12 +172,13 @@ module OlderProducts
         end
       words = Shopify::Likeness.name_words(name)
       parts = read_parts(title, named)
+      beside = beside_studio(named, vendor, key)
       tokens = (words + (parts - DESCRIPTION).reject { |word| word.size < 2 } + numbers(name)).uniq
       before = franchise(title, name)
       Subject.new(
         vendor: vendor.to_s, named_studio: named, studio: (studio unless problem), key: (key unless problem), keys: keys([ vendor, named ]),
         studios: [ vendor, named ].map { |one| Shopify::Likeness.words(one) - Imports::Names::STUDIO_WORDS }.uniq,
-        name: name, words: words, spelled: Shopify::Likeness.words(name), letters: Imports::Names.compact(name), parts: parts - DESCRIPTION - LISTING_WORDS, materials: parts & DESCRIPTION,
+        name: name, words: words, spelled: Shopify::Likeness.words(name), letters: Imports::Names.compact(name), parts: (parts | beside) - DESCRIPTION - LISTING_WORDS, materials: (parts | beside) & DESCRIPTION,
         tokens: tokens, short: short(tokens), folded: folded(words, Imports::Names.compact(name)), out: Imports::Successors::Titles.names(studio, name),
         franchise: before, franchise_key: (Imports::Names.title_key(before) if before), before: Shopify::Likeness.name_words(before), saga: saga(before, name),
         scales: Imports::Successors::Titles.words(title).grep(SCALE), problem: problem
@@ -190,6 +199,26 @@ module OlderProducts
       parts = title.to_s.split("|").drop(1)
       parts = parts[0...-1] if named
       parts.flat_map { |part| Imports::Successors::Titles.words(part).grep_v(SCALE) }.uniq - Imports::Successors::Titles::GLUE
+    end
+
+    # What the title's last part and the vendor say beside the studio the
+    # product is compared as, where the two differ: "EX Version" of "by Nimbus
+    # Studio (EX Version)" is an edition, as it is between the bars, and "×
+    # Vale Studio" is a partner. Where the last part names another studio
+    # altogether, what stands after its "Studio".
+    def beside_studio(named, vendor, key)
+      last = said(named)
+      beside = without_studio(last, key) || last.drop_while { |word| !Imports::Names::STUDIO_WORDS.include?(word) }
+      beside |= without_studio(said(Shopify::Likeness.title_studio(vendor) || vendor), key) || []
+      # "Nimbus Studi" is a slip of the pen, and says nothing more.
+      beside.reject { |word| GENERIC.include?(word) || one_letter?(word, "studio") }
+    end
+
+    # The words beside the studio, nil where they do not hold it.
+    def without_studio(words, key)
+      words -= Imports::Names::STUDIO_WORDS
+      run = Imports::Successors::Titles.runs(words, key)
+      words.reject.with_index { |_, index| run.include?(index) } if run.any?
     end
 
     # The single digits of a name ("No. 9"), but for a scale's and those of a "2.0".
@@ -287,11 +316,17 @@ module OlderProducts
     # A title without the form has no key, and nothing is of its studio.
     # repeats: whether the franchise of the shop's title may stand on the card.
     def fits?(reading, subject, rest = beyond(reading, subject.keys), repeats: false)
-      subject.parts.empty? && of?(reading, subject.key) && near?(reading, subject, rest) &&
-        Imports::Successors::Titles.spelled?(reading.words, subject.spelled, subject.letters) &&
+      subject.parts.empty? && !apart?(reading) && of?(reading, subject.key) && near?(reading, subject, rest) &&
+        named?(reading, subject) &&
         (nothing_left?(reading.words, subject) || (repeats && nothing_left?(without_saga(reading, subject), subject) && !joined?(reading, subject))) &&
         (subject.scales.empty? || reading.scales.empty? || subject.scales.sort == reading.scales.sort)
     end
+
+    # Whether the tag the card begins with says which of two statues it shows.
+    def apart?(reading) = reading.tag.any? { |word| APART.include?(word) || word.match?(NUMBER) }
+
+    # Whether a card names every word of the figure's name.
+    def named?(reading, subject) = Imports::Successors::Titles.spelled?(reading.words, subject.spelled, subject.letters)
 
     def nothing_left?(words, subject) = (Imports::Successors::Titles.left_without(words, subject.out) - LISTING_WORDS - subject.materials).empty?
 

@@ -131,6 +131,11 @@ module Admin
         "#{differ}, so the app cannot tell whose listings to compare it with. Please decide yourself, or correct the vendor or the title in Shopify and read the shop's inventory again."
       when "several_cards" then "More than one listing of the catalogue fits this title exactly. Choose the one this product is."
       when "near_cards"
+        if verdict.fitting.any?
+          return "One listing fits this title, but the catalogue does not say that it can still be bought: it is sold out or closed, or its button is not known. " \
+                 "Another listing of this studio names the same figure and may be on sale, with a title that does not say the same. The product may be either. Open both listings, compare, and choose."
+        end
+
         "The catalogue has a listing of this studio that shares part of this product's title, but the two titles do not say the same: it may be this figure, or another version, edition or scale of it. " \
           "Open the listing, compare, and choose."
       when "card_for_several"

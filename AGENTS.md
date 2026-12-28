@@ -2118,6 +2118,9 @@ Read `docs/SHOPIFY.md` first.
   the import linked, a card a person chose), and that the later walk, or
   something since, still saw (`card_missed` otherwise); near cards that do
   not fit hold it back no longer and are named beside it (#162, rule 3).
+  As built, one case stays `near_cards`: the fitting card is sold out or
+  closed (`out_of_stock`, or a button the app does not know) and a near card
+  that is not sold out names the whole figure (`Classes#passed_over?`).
   Also as #162 plans it: the tag a card begins with is its state, whatever
   it says (`Fit.first_tag`); "with LED" and "Licensed" (`Fit::LISTING_WORDS`;
   owner, 2026-12-27) and a material both titles name leave nothing over; the
@@ -2125,7 +2128,10 @@ Read `docs/SHOPIFY.md` first.
   where vendor and title name different studios and the catalogue knows
   exactly one of them, the product is compared as that studio's
   (`Classes#compared_as`), towards "still listed" and "not clear" only
-  (`studio_differs` where nothing is found). Everything else is "not clear",
+  (`studio_differs` where nothing is found). As built, what the last part or
+  the vendor says beside that studio is a part of the shop's title
+  (`Fit.beside_studio`), and a first tag that holds a number or a word that
+  tells statues apart (`Fit::APART`) keeps its card from fitting. Everything else is "not clear",
   with its reason. A person's word (`OlderProducts::Decisions`, the one
   writer: which card a product is, that the supplier no longer lists it,
   that it is left out, that a vendor is not this supplier's) is a row with
@@ -2168,13 +2174,15 @@ Read `docs/SHOPIFY.md` first.
     among the compared;
   * a request to the supplier or the shop for the comparison: it reads
     the database, and a walk and a reading start as they did;
-  * a word in the glue, studio, material (`Fit::DESCRIPTION`) or listing
-    words (`Fit::LISTING_WORDS`), or a form of title, without an example in
+  * a word in the glue, studio, material (`Fit::DESCRIPTION`), listing
+    (`Fit::LISTING_WORDS`) or tag words (`Fit::APART`), or a form of title, without an example in
     `spec/services/older_products/fit_spec.rb`, or a listing word that can
     tell two statues apart: a version, an edition, a number, a colour, a
     size, "bust", "set";
   * a material on a card taken for nothing where the shop's title names
     another one or none of that list;
+  * words of the title's last part, or of the first tag's `Fit::APART`,
+    passed over for "still listed";
   * a tag taken out of a card that is not its first, or a change of
     `Imports::Successors::Titles::STATE` for the comparison;
   * "still listed" where two cards fit;

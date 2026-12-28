@@ -31,6 +31,8 @@ module OlderProducts
     # that page. first_seen_at: when a walk first kept the card, or the
     # synchronisation first met the listing, whichever was earlier.
     Card = Data.define(:external_id, :title, :url, :thumbnail_url, :kind, :button, :last_seen_at, :reading, :delisted_at, :page_read_at, :first_seen_at) do
+      # The card of a pre-order that closed says so as well (CatalogCard).
+      def sold_out? = button == "out_of_stock"
       # Its page was found gone, and nothing saw it since.
       def gone? = delisted_at.present? && delisted_at > last_seen_at
     end

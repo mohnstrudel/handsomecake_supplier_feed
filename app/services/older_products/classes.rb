@@ -15,9 +15,11 @@ module OlderProducts
   #                     that card fits no other product of the shop and
   #                     belongs to none, and the later walk saw it too; or a
   #                     person said which card it is. Other cards of the
-  #                     studio that are near and do not fit hold nothing back:
-  #                     each leaves a word over, so it is another statue or
-  #                     another listing (#162)
+  #                     studio that are near and do not fit hold nothing back
+  #                     (#162): such a card and the shop's title do not say
+  #                     the same. The one exception: the fitting card can no
+  #                     longer be bought, and a near one that can names the
+  #                     whole figure (#passed_over?): near_cards
   #   no_longer_listed  the catalogue has shown the studio, no card it shows
   #                     of that studio is near the name, and none leaves a
   #                     doubt (Fit.doubt); or a person said that none of the
@@ -209,6 +211,7 @@ module OlderProducts
         return build(product, "not_clear", :card_for_several, others: others) if others.any?
         return build(product, "not_clear", :card_taken) if owner(card, product)
         return build(product, "not_clear", :card_missed) if @catalogue.doubtful?(card)
+        return build(product, "not_clear", :near_cards) if passed_over?(card, product)
 
         return build(product, "still_listed", :one_card, card: card)
       end
@@ -220,6 +223,18 @@ module OlderProducts
       return build(product, "not_clear", :new_in_shop) unless product.first_read_at && product.first_read_at < @catalogue.since
 
       build(product, "no_longer_listed", :no_card)
+    end
+
+    # Whether the fitting card can no longer be bought while a near one that
+    # can names every word of the figure's name: the listing of today may say
+    # more than the shop's title ("Mira" sold out, "Mira A version" in stock).
+    # A button the app does not know counts against "still listed" on either
+    # card; "Choose Options" is no word of being sold out.
+    def passed_over?(card, product)
+      return false unless card.sold_out? || card.button.nil?
+
+      subject = subjects.fetch(product.id)
+      near(product).any? { |other| other != card && !other.sold_out? && Fit.named?(other.reading, subject) }
     end
 
     # Why a word no longer counts, or nil.

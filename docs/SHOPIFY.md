@@ -2514,7 +2514,9 @@ state, whatever it says: "【PRE-ODRER】" and "【Early Bird】" are taken out
 as a whole, like "【PRE-ORDER】" (#162; `Fit.first_tag`). Only the first
 tag, and not one that names a studio ("【Nimbus Studio】"). A scale in it
 still counts, and a word of the figure's name in it still makes the card
-near. `Imports::Successors::Titles::STATE`, the successor rule's own list,
+near. As built, a tag that holds a number or a word that can tell two
+statues apart ("【Bust】", "【EX Version】", "【2.0】"; `Fit::APART`, a closed
+list) keeps the card from fitting: it is near, and a person decides. `Imports::Successors::Titles::STATE`, the successor rule's own list,
 is another matter and did not change.
 
 | | |
@@ -2555,7 +2557,13 @@ vendors and no likeness of names. The page says as which studio the product
 was compared, and why. It can become "still listed" this way or get another
 reason of "not clear". Where nothing is near and nothing leaves a doubt it
 stays `studio_differs`: the code says "no longer listed" only of a title
-whose studio is the vendor. Both known, neither known, or no vendor:
+whose studio is the vendor. What the title's last part says beside the
+studio the product is compared as counts like a part between the bars
+(`Fit.beside_studio`): with "by Nimbus Studio (EX Version)", "… 2.0", "…
+Bust" or "… × Vale Studio" a card "Nimbus Studio Mira" is near and does not
+fit; "with LED" is nothing there either. So does what the vendor says beside
+that studio ("Nimbus Studio EX"). Where the last part names another studio
+altogether, what stands after its "Studio" counts. Both known, neither known, or no vendor:
 `studio_differs`, and nothing is compared.
 
 **The classes.**
@@ -2564,7 +2572,7 @@ whose studio is the vendor. Both known, neither known, or no vendor:
 | --- | --- |
 | Not this supplier's | A person ticked the product's vendor on the vendors' page. Never the code. |
 | Left out | A person left the product out. Never the code. |
-| Still listed | Exactly one card fits; that card fits no other product of the shop (kept and linked ones included), belongs to none (the import linked its listing to a product of the shop, or a person chose it for another product), and the later walk saw it too, or something since. Other cards of the studio may be near: they do not fit, so each says something this title does not (a "2.0", a second figure, another scale), and none holds it back (#162). The page names them, folded, beside the one that fits. Or a person said which card it is. |
+| Still listed | Exactly one card fits; that card fits no other product of the shop (kept and linked ones included), belongs to none (the import linked its listing to a product of the shop, or a person chose it for another product), and the later walk saw it too, or something since. Other cards of the studio may be near: they do not fit, so such a card and this title do not say the same (one says more, less or something else: a "2.0", a second figure, another scale), and none holds it back (#162), but for the case of `near_cards` below. The page names them, folded, beside the one that fits. Or a person said which card it is. |
 | No longer listed | The catalogue shows no card of the studio that is near, and none that leaves a doubt; a walk has ever kept a card of that studio under this spelling; and a reading of the shop found the product before the older of the two walks began. Or a person said so. |
 | Not clear | Everything else, with its reason. |
 
@@ -2573,7 +2581,7 @@ filter "Why not clear" names it:
 
 | Reason | What it means |
 | --- | --- |
-| `near_cards` | A card of the studio is near and none fits alone: another version, edition, scale or theme, or a first version beside its "2.0", from either side. |
+| `near_cards` | A card of the studio is near and none fits: another version, edition, scale or theme, or a first version beside its "2.0", from either side. Or, as built, one card fits and is sold out or closed (`out_of_stock`, or a button the app does not know), while a near card that is not sold out names every word of the figure's name (`Classes#passed_over?`): "Mira" as a closed pre-order beside "Mira A version" in stock. The product may be either listing, and the page says so. A fitting card that says "Choose Options" is not taken for sold out. |
 | `several_cards` | More than one card fits the title (a pre-order and the in-stock listing of one figure, say). |
 | `card_for_several` | The one card that fits also fits another product of the shop. |
 | `card_taken` | The one card that fits belongs to another product already; the page names that product. |
@@ -2662,8 +2670,10 @@ listings and the choices. `Admin::OlderProductsHelper` has the sentences.
 
 **Limits, as built.**
 
-* A studio the supplier writes differently than the shop's vendor is never
-  matched by code: its products are `studio_alike` or `studio_unknown`,
+* A studio the supplier writes differently than the shop does is never
+  matched by code: only where the title names it as the supplier writes it
+  (or the vendor does, and the title not) is the product compared with its
+  cards. Its other products are `studio_alike` or `studio_unknown`,
   decided product by product. There is no word for a whole studio.
 * "with LED" is taken for nothing also where the supplier listed a figure
   again with lighting and the listing without it is gone: the shop's product
