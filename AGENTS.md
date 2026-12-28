@@ -2136,7 +2136,7 @@ Read `docs/SHOPIFY.md` first.
   pre-order, and still counts another version on sale; and a product that
   was taken in with the pre-order stays "not clear", since the import reads
   that listing. The page names the pre-order beside the card. A person who
-  chose the pre-order keeps it.
+  chose the pre-order while both were shown keeps it.
   Also as #162 plans it: the tag a card begins with is its state, whatever
   it says (`Fit.first_tag`); "with LED" and "Licensed" (`Fit::LISTING_WORDS`;
   owner, 2026-12-27) and a material both titles name leave nothing over; the

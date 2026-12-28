@@ -184,6 +184,8 @@ RSpec.describe OlderProducts::Classes do
 
     # [ what, the shop's title, the two cards or more, the reason ]
     [
+      [ "another version in another script", MIRA, [ "【PRE-ORDER】Nimbus Studio 1:6 Mira 普通版", "【IN-STOCK】Nimbus Studio 1:6 Mira 豪华版" ], "several_cards" ],
+      [ "another script on one of them only", MIRA, [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira β" ], "several_cards" ],
       [ "the listing's words on one of them only", MIRA, [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira with LED Licensed" ], "in_stock_first" ],
       [ "glue words and another spelling on one of them", "Made-up Saga - Tavi Orn | by Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi Orn", "[In Stock] NIMBUS Studio 1/6 TaviOrn statue" ], "in_stock_first" ],
       [ "the same two scales in another order", "Made-up Saga - Mira | by Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6/1:4 Mira", "【IN-STOCK】Nimbus Studio 1:4/1:6 Mira" ], "in_stock_first" ],

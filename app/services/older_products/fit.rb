@@ -344,8 +344,9 @@ module OlderProducts
     def left(words, subject) = Imports::Successors::Titles.left_without(words, subject.out) - LISTING_WORDS
 
     # Whether two cards that fit a title say the same beyond that, and the
-    # same scales. The franchise, a material or a scale on one of them only is a difference.
-    def same?(one, other, subject) = [ one, other ].map { |reading| [ left(reading.words, subject), reading.scales.sort ] }.uniq.one?
+    # same scales. The franchise, a material or a scale on one of them only is
+    # a difference, and so are letters of another script, which the words do not hold.
+    def same?(one, other, subject) = [ one, other ].map { |reading| [ left(reading.words, subject), reading.scales.sort, reading.title.scan(FOREIGN) ] }.uniq.one?
 
     # The card's words without the franchise the shop's title names.
     def without_saga(reading, subject)

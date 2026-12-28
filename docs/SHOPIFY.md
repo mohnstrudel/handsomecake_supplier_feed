@@ -2581,14 +2581,14 @@ units of the owner's own. As built, this holds where
   not say which;
 * both say the same words and the same scales beyond "with LED" and
   "Licensed" (`Fit.same?`): the franchise, a material or a scale on one of
-  them only is a difference;
+  them only is a difference, and so are letters of another script;
 * neither fits another product of the shop, and neither belongs to one: the
   two are one statue, so the other product may be it (`card_for_several`,
   `card_taken`). For the same reason no other product gets the pre-order by
   code: it still fits this one;
 * the later walk saw the in-stock listing, or something since did
   (`card_missed`); nothing is asked of the pre-order. An in-stock listing
-  that neither walk saw is no card any more, and the pre-order fits alone;
+  that neither walk nor anything since saw is no card any more, and the pre-order fits alone;
 * no other version is on sale while the in-stock listing cannot be bought
   (`near_cards`). The pair's own pre-order is no other version and never
   counts there, open or not;
@@ -2597,7 +2597,8 @@ units of the owner's own. As built, this holds where
   `several_cards`.
 
 The page names the pre-order beside the chosen listing. A person who chose
-the pre-order keeps it. Two pre-orders, two in-stock listings, listings per
+the pre-order while both were shown keeps it; an earlier choice lapses once
+the in-stock listing appears (`new_card`). Two pre-orders, two in-stock listings, listings per
 scale and three cards that fit are a person's.
 
 **The classes.**
@@ -2716,7 +2717,8 @@ listings and the choices. `Admin::OlderProductsHelper` has the sentences.
   then the in-stock listing counts (above).
 * A product taken in with a pre-order goes on with that listing when the
   supplier lists the figure in stock under another address: nothing moves the
-  link, and the product is `several_cards` until its stock is taken over.
+  link, and the product is `several_cards` until its stock is taken over, while
+  the catalogue shows both.
 * One listing for a whole series can be the listing of one product of the
   shop only; its other figures can be left out.
 * A person chooses among the cards shown. A listing that shares no word
