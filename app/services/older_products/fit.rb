@@ -125,11 +125,11 @@ module OlderProducts
     # Imports::Successors::Titles knows, the scales (those in the tag
     # included), what its first words spell, the words before its "Studio" (all of them where it has none), what these spell as a
     # studio's key (without a "Studio" any of the prefixes), all its letters,
-    # its words and neighbours as it is looked for (#spellings), whether it
-    # has a letter of another script, whether it begins with one or has no
+    # its words and neighbours as it is looked for (#spellings), the state its
+    # first tag names (#state), whether it has a letter of another script, whether it begins with one or has no
     # Latin letter or digit at all (unreadable: no studio can be read), and
     # the title these words are of, for what only few cards are asked (#joins).
-    Reading = Data.define(:words, :tag, :scales, :prefixes, :studio, :openings, :letters, :spellings, :foreign, :unreadable, :title)
+    Reading = Data.define(:words, :tag, :scales, :prefixes, :studio, :openings, :letters, :spellings, :state, :foreign, :unreadable, :title)
 
     # A card's words beyond its studio (#beyond): the words, the same as one
     # run of letters, those long enough to be looked for inside a name, those
@@ -259,7 +259,7 @@ module OlderProducts
       studio = words.take_while { |word| !Imports::Names::STUDIO_WORDS.include?(word) }
       openings = studio.size < words.size ? [ studio.join ] : prefixes
       Reading.new(
-        words: words, tag: tag, scales: scales, prefixes: prefixes, studio: studio, openings: openings, letters: words.join, spellings: spellings(words), foreign: title.to_s.match?(FOREIGN),
+        words: words, tag: tag, scales: scales, prefixes: prefixes, studio: studio, openings: openings, letters: words.join, spellings: spellings(words), state: state(title), foreign: title.to_s.match?(FOREIGN),
         unreadable: words.empty? || title.to_s.gsub(TAG, " ")[/\p{L}/].to_s.match?(FOREIGN), title: after || title.to_s
       )
     end
@@ -274,6 +274,16 @@ module OlderProducts
 
       words = said(tag)
       words.intersect?(Imports::Names::STUDIO_WORDS) ? [] : words
+    end
+
+    # :pre_order or :in_stock where the tag a card begins with says that and
+    # nothing else, by the spellings Imports::Successors::Titles knows; else
+    # nil: a misspelt tag, "Early Bird" or "Sold out" does not say which.
+    def state(title)
+      tag = Normalization::Text.matchable(title.to_s[FIRST_TAG].to_s).gsub(/[【】\[\]]/, "").strip
+      return unless tag.match?(/\A#{Imports::Successors::Titles::STATE}\z/)
+
+      { "pre" => :pre_order, "in" => :in_stock }[tag[/\A(?:pre|in)/]]
     end
 
     # A title's words without the listing's state and the scales.
@@ -328,7 +338,14 @@ module OlderProducts
     # Whether a card names every word of the figure's name.
     def named?(reading, subject) = Imports::Successors::Titles.spelled?(reading.words, subject.spelled, subject.letters)
 
-    def nothing_left?(words, subject) = (Imports::Successors::Titles.left_without(words, subject.out) - LISTING_WORDS - subject.materials).empty?
+    def nothing_left?(words, subject) = (left(words, subject) - subject.materials).empty?
+
+    # The card's words beyond the studio, the name and LISTING_WORDS.
+    def left(words, subject) = Imports::Successors::Titles.left_without(words, subject.out) - LISTING_WORDS
+
+    # Whether two cards that fit a title say the same beyond that, and the
+    # same scales. The franchise, a material or a scale on one of them only is a difference.
+    def same?(one, other, subject) = [ one, other ].map { |reading| [ left(reading.words, subject), reading.scales.sort ] }.uniq.one?
 
     # The card's words without the franchise the shop's title names.
     def without_saga(reading, subject)

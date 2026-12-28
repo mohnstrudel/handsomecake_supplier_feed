@@ -2,7 +2,8 @@
 <%# What the comparison says of one older product (OlderProducts::Classes::Verdict): its class and why. Under one of the comparison's tabs (deciding) also the
     listings of the catalogue beside it and what a person can choose for it; under another tab a link to the product under its class's tab. The choices are fields
     of the page's one form (form="decisions"); nothing is preselected but "not decided" and "keep it as it is", which save nothing. A listing's picture and address
-    are the supplier's, as its card stored them (rule 5). Beside the listing the code found, the other listings of the studio that share a part of the title are named,
+    are the supplier's, as its card stored them (rule 5). Where the in-stock listing counts before a pre-order of the same
+    statue, that pre-order is named below it. Beside the listing the code found, the other listings of the studio that share a part of the title are named,
     folded: they did not hold it back, and a person may look at them. A listing that belongs to another product cannot be chosen: its place says whose it is. twice: the last save
     left this product alone, because its listing was chosen for another product in the same save. -%>
 <%
@@ -49,6 +50,9 @@
         </li>
       <% end %>
     </ul>
+    <% if (pre_order = verdict.pre_order) %>
+      <p data-cell="pre-order">Pre-order of the same figure: <%= external_link(pre_order.title.presence || "Listing #{pre_order.external_id}", pre_order.url, class: "underline") %><% if card_state(pre_order).present? %> <span class="text-xs text-muted"><%= card_state(pre_order) %></span><% end %></p>
+    <% end %>
     <% if verdict.beside.any? %>
       <details class="disclosure" data-cell="beside">
         <summary class="text-muted"><%= icon "chevron-right" %><%= pluralize(verdict.beside.size, "other listing") %> of this studio <%= verdict.beside.one? ? "shares" : "share" %> part of the title</summary>
