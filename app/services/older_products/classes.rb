@@ -13,9 +13,13 @@ module OlderProducts
   #   left_out          a person left the product out
   #   still_listed      exactly one card of the catalogue fits the title (Fit),
   #                     that card fits no other product of the shop and
-  #                     belongs to none, no other card of the studio is near,
-  #                     and the later walk saw it too; or a person said which
-  #                     card it is
+  #                     belongs to none, and the later walk saw it too; or a
+  #                     person said which card it is. Other cards of the
+  #                     studio that are near and do not fit hold nothing back
+  #                     (#162): such a card and the shop's title do not say
+  #                     the same. The one exception: the fitting card can no
+  #                     longer be bought, and a near one that can names the
+  #                     whole figure (#passed_over?): near_cards
   #   no_longer_listed  the catalogue has shown the studio, no card it shows
   #                     of that studio is near the name, and none leaves a
   #                     doubt (Fit.doubt); or a person said that none of the
@@ -26,12 +30,16 @@ module OlderProducts
   # answer is not_clear. The code says no_longer_listed only
   #   * on a basis (Catalogue#basis?: two complete walks of the last 30
   #     days); without one the code says nothing of any product;
-  #   * of a title that has the form, whose vendor is the studio it names;
+  #   * of a title that has the form, whose vendor is the studio it names.
+  #     Where the two differ and the catalogue knows exactly one of them, the
+  #     product is compared as that studio's (#162), and stays not_clear
+  #     where the comparison finds nothing;
   #   * of a studio a walk has ever kept a card of under this spelling: a
   #     studio the catalogue never showed may be spelled differently there;
   #   * where no card leaves a doubt: a name spelled alike, the name under a
   #     studio spelled alike, a card of the studio that does not say which
-  #     figure it shows, or a title of the shop written the wrong way round.
+  #     figure it shows or names the franchise alone, or a title of the shop
+  #     written the wrong way round.
   #     A card whose studio cannot be read either is a doubt about every
   #     product or about none: it is none, and the page names those cards
   #     (#unreadable);
@@ -53,14 +61,15 @@ module OlderProducts
   #   new_card       a card of the studio is near the name that was not
   #                  among those the person was shown, or had another title
   #                  then. For "none of these" a card that leaves a doubt
-  #                  counts as well;
+  #                  counts as well, but for one the rules before #162 did
+  #                  not show and that was there already (#overlooked?);
   #   no_basis       the catalogue has no basis now.
   # A product left out, and a vendor that is not this supplier's, rest on
   # nothing of the catalogue and stay whatever changes.
   class Classes
     CLASSES = %w[still_listed no_longer_listed not_clear left_out not_suppliers].freeze
     # Why a card leaves a doubt (Fit.doubt), the one that says most first.
-    DOUBTS = %i[name_alike studio_alike title_order unnamed_card].freeze
+    DOUBTS = %i[name_alike studio_alike title_order franchise_card unnamed_card].freeze
 
     # A product of the shop as the reading found it. kept: the import keeps
     # the stock of one of its variants. linked: the import knows which
@@ -83,6 +92,10 @@ module OlderProducts
     Verdict = Data.define(:product, :klass, :reason, :by, :basis, :card, :decision, :vendor_decision, :others, :unseen, :classes) do
       def candidates = %w[not_suppliers left_out].include?(klass) ? [] : classes.candidates(product)
       def fitting = classes.fits(product).map(&:external_id)
+      # The other cards of the studio that are near, beside the card the code found.
+      def beside = klass == "still_listed" && !decided? ? classes.near(product) - [ card ] : []
+      # The studio the product is compared as, where the vendor and the studio its title names differ; or nil.
+      def compared_as = classes.compared_as(product)
 
       # Who has a card already, so that it cannot be chosen for this product (Owner), or nil.
       def owner(card) = classes.owner(card, product)
@@ -113,7 +126,7 @@ module OlderProducts
     # linked: { a listing's ID at the supplier => the shop's ID of the
     # product } for the listings the import linked to a product of the shop.
     # franchises: { a name the directory knows, as Imports::Names.title_key
-    # writes it => the words of the names of its characters }.
+    # writes it => the names of its characters }.
     def initialize(products, catalogue:, vendors: VendorDecision.current, decisions: OlderProductDecision.latest, linked: nil, franchises: nil)
       @products = products
       @catalogue = catalogue
@@ -155,7 +168,12 @@ module OlderProducts
     # The cards a person is shown beside a product: the near ones, then those
     # that leave a doubt, by their titles.
     def candidates(product) = near(product) + doubts(product).map(&:first).sort_by { |card| [ card.title.to_s, card.external_id ] }
+    # The cards the catalogue shows of the product's studio that are near its name: those that fit first, then by their titles.
+    def near(product) = compared(product).first
     def fits(product) = compared(product).last
+
+    # The studio the catalogue knows, where a product's vendor and the studio its title names differ and it knows exactly one of them.
+    def compared_as(product) = subjects.fetch(product.id).then { |subject| subject.studio if subject.studio && differ?(subject) }
 
     private
 
@@ -192,17 +210,31 @@ module OlderProducts
         others = also_fits(card, product)
         return build(product, "not_clear", :card_for_several, others: others) if others.any?
         return build(product, "not_clear", :card_taken) if owner(card, product)
-        return build(product, "not_clear", :near_cards) if near(product).size > 1
         return build(product, "not_clear", :card_missed) if @catalogue.doubtful?(card)
+        return build(product, "not_clear", :near_cards) if passed_over?(card, product)
 
         return build(product, "still_listed", :one_card, card: card)
       end
       return build(product, "not_clear", :near_cards) if near(product).any?
       return build(product, "not_clear", doubts(product).map(&:last).min_by { |doubt| DOUBTS.index(doubt) }) if doubts(product).any?
+      # The vendor is not the studio the title names: nothing says "no longer listed" of it.
+      return build(product, "not_clear", :studio_differs) if differ?(subject)
       return build(product, "not_clear", :studio_unknown) unless @catalogue.known?(subject.key)
       return build(product, "not_clear", :new_in_shop) unless product.first_read_at && product.first_read_at < @catalogue.since
 
       build(product, "no_longer_listed", :no_card)
+    end
+
+    # Whether the fitting card can no longer be bought while a near one that
+    # can names every word of the figure's name: the listing of today may say
+    # more than the shop's title ("Mira" sold out, "Mira A version" in stock).
+    # A button the app does not know counts against "still listed" on either
+    # card; "Choose Options" is no word of being sold out.
+    def passed_over?(card, product)
+      return false unless card.sold_out? || card.button.nil?
+
+      subject = subjects.fetch(product.id)
+      near(product).any? { |other| other != card && !other.sold_out? && Fit.named?(other.reading, subject) }
     end
 
     # Why a word no longer counts, or nil.
@@ -223,14 +255,27 @@ module OlderProducts
     # nothing against the card a person chose.
     def unseen(decision, product)
       titles = decision.candidates.to_h { |card| [ card["id"], card["title"] ] }
-      cards = decision.card? ? near(product) : candidates(product)
-      cards.reject { |card| titles.key?(card.external_id) && same_card?(titles[card.external_id], card.title) }.map(&:external_id)
+      cards = near(product).map { |card| [ card, nil ] }
+      cards += doubts(product) unless decision.card?
+      cards.reject { |card, doubt| titles.key?(card.external_id) ? same_card?(titles[card.external_id], card.title) : overlooked?(card, doubt, decision, product) }.map { |card, _| card.external_id }
     end
 
-    # Whether two titles of a card say the same: the listing's state is no part of it.
+    # A card the catalogue had when the person decided and the page did not
+    # show then, before #162: one that names the franchise alone, or one that
+    # begins with a tag that hid its studio and shares no whole word with the
+    # title. The word was given beside it, and stands as it did.
+    def overlooked?(card, doubt, decision, product)
+      return false if card.first_seen_at > decision.created_at
+
+      doubt == :franchise_card || (card.reading.tag.any? && !card.reading.spellings.intersect?(looked_for(subjects.fetch(product.id))))
+    end
+
+    # Whether two titles of a card say the same: the listing's state is no
+    # part of it. A first tag the code does not know as a state is: a word
+    # given before such tags were read as one (#162) goes on as it did.
     def same_card?(one, other)
       one, other = [ one, other ].map { |title| Fit.read(title) }
-      [ one.words, one.scales.sort ] == [ other.words, other.scales.sort ]
+      [ one.tag, one.words, one.scales.sort ] == [ other.tag, other.words, other.scales.sort ]
     end
 
     def build(product, klass, reason, by: "code", decision: nil, vendor_decision: nil, card: nil, others: [], unseen: [])
@@ -249,11 +294,23 @@ module OlderProducts
     def same?(one, other) = Imports::Names.title_key(one) == Imports::Names.title_key(other)
 
     def by_id = @by_id ||= @products.index_by(&:id)
-    def subjects = @subjects ||= @products.to_h { |product| [ product.id, Fit.subject(title: product.title, vendor: product.vendor) ] }
+    def subjects = @subjects ||= @products.to_h { |product| [ product.id, subject_of(product) ] }
 
-    # The cards the catalogue shows of the product's studio that are near
-    # its name: those that fit first, then by their titles.
-    def near(product) = compared(product).first
+    def subject_of(product)
+      subject = Fit.subject(title: product.title, vendor: product.vendor)
+      studio = known_studio(subject) if subject.problem == :studio_differs && subject.vendor.present?
+      studio ? Fit.subject(title: product.title, vendor: product.vendor, studio: studio) : subject
+    end
+
+    # Which of a product's vendor and the studio its title names the
+    # catalogue has ever shown, where it is exactly one of the two. No list
+    # of vendors and no likeness of names: the catalogue decides.
+    def known_studio(subject)
+      known = [ subject.vendor, subject.named_studio ].select { |studio| @catalogue.known?(Imports::Names.studio_key(studio)) }
+      known.first if known.one?
+    end
+
+    def differ?(subject) = Imports::Names.studio_key(subject.vendor) != Imports::Names.studio_key(subject.named_studio)
 
     # [ the near cards, those of them that fit ]
     def compared(product)
@@ -275,13 +332,16 @@ module OlderProducts
       @doubts[product.id] ||= begin
         subject = subjects.fetch(product.id)
         known = subject.franchise && franchises.key?(subject.franchise_key)
-        cards = @catalogue.cards(subject.keys) + @catalogue.spelled(Fit.spellings(subject.spelled) | subject.tokens | [ subject.letters ])
+        cards = @catalogue.cards(subject.keys) + @catalogue.spelled(looked_for(subject))
         near = near(product).to_set(&:external_id)
         rests = rests(subject.keys)
         cards.uniq(&:external_id).reject { |card| near.include?(card.external_id) }
              .filter_map { |card| Fit.doubt(card.reading, subject, rests[card], franchise: known)&.then { |doubt| [ card, doubt ] } }
       end
     end
+
+    # The words by which a card of any studio is found for a product.
+    def looked_for(subject) = Fit.spellings(subject.spelled) | subject.tokens | [ subject.letters ]
 
     # { a card => its words beyond the studio (Fit.beyond) }: the same for every product of a studio.
     def rests(keys)
@@ -302,21 +362,29 @@ module OlderProducts
     end
 
     # Whether the franchise the shop's title names may stand on a card as
-    # well ("Alien Stage Till"). Not where one of its words is a figure's
-    # name: "Naruto Sasuke" may be two figures. A figure's name is what
-    # another product of the shop has as its name under that franchise, or
-    # what the directory of franchises has as a character of it.
+    # well ("Alien Stage Till"). Not where it may be a figure's name: "Naruto
+    # Sasuke" may be two figures. A figure's name is what another product of
+    # the shop has as its name under that franchise, or what the directory of
+    # franchises has as a character of it. Of a franchise of one word any
+    # word of such a name counts ("Naruto Uzumaki"). One of several words is
+    # the franchise (#162), unless a figure's whole name is the same.
     def repeats?(subject)
       return false unless subject.saga
 
       figures = figures_of(subject.franchise_key)
-      Shopify::Likeness.words(subject.franchise).none? { |word| figures.include?(word) }
+      subject.before.many? ? !figures.names.include?(subject.franchise_key) : !figures.words.intersect?(subject.before)
     end
 
-    # The words of the figures' names of a franchise, by its key.
+    # The figures of a franchise, by its key: the words of their names, and each whole name's letters.
+    Figures = Data.define(:words, :names)
+
     def figures_of(key)
       @named ||= subjects.values.group_by(&:franchise_key)
-      (@figures ||= {})[key] ||= (@named.fetch(key, []).flat_map(&:words) + franchises.fetch(key, [])).to_set
+      (@figures ||= {})[key] ||= begin
+        shop, directory = @named.fetch(key, []), franchises.fetch(key, [])
+        Figures.new(words: (shop.flat_map(&:words) + directory.flat_map { |name| Shopify::Likeness.name_words(name) }).to_set,
+                    names: (shop.map(&:letters) + directory.map { |name| Imports::Names.compact(name) }).to_set)
+      end
     end
 
     # { a card's ID => the compared products whose latest word names it }
@@ -329,7 +397,7 @@ module OlderProducts
 
     def franchises
       @franchises ||= begin
-        characters = FranchiseCharacter.pluck(:franchise_id, :name).group_by(&:first).transform_values { |rows| rows.flat_map { |_, name| Shopify::Likeness.name_words(name) } }
+        characters = FranchiseCharacter.pluck(:franchise_id, :name).group_by(&:first).transform_values { |rows| rows.map(&:last) }
         FranchiseAlias.pluck(:name_key, :franchise_id).to_h { |key, id| [ key, characters.fetch(id, []) ] }
       end
     end

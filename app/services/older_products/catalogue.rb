@@ -28,14 +28,17 @@ module OlderProducts
   class Catalogue
     # delisted_at: when the supplier's page of the listing was found gone,
     # and page_read_at when it was last read, where the application reads
-    # that page.
-    Card = Data.define(:external_id, :title, :url, :thumbnail_url, :kind, :button, :last_seen_at, :reading, :delisted_at, :page_read_at) do
+    # that page. first_seen_at: when a walk first kept the card, or the
+    # synchronisation first met the listing, whichever was earlier.
+    Card = Data.define(:external_id, :title, :url, :thumbnail_url, :kind, :button, :last_seen_at, :reading, :delisted_at, :page_read_at, :first_seen_at) do
+      # The card of a pre-order that closed says so as well (CatalogCard).
+      def sold_out? = button == "out_of_stock"
       # Its page was found gone, and nothing saw it since.
       def gone? = delisted_at.present? && delisted_at > last_seen_at
     end
 
-    COLUMNS = %i[external_id title url thumbnail_url kind button last_seen_at].freeze
-    LISTING = %i[external_id original_title source_url thumbnail_url last_seen_at delisted_at last_scraped_at].freeze
+    COLUMNS = %i[external_id title url thumbnail_url kind button last_seen_at created_at].freeze
+    LISTING = %i[external_id original_title source_url thumbnail_url last_seen_at delisted_at last_scraped_at first_seen_at].freeze
 
     attr_reader :supplier, :walks
 
@@ -117,11 +120,11 @@ module OlderProducts
     def read
       @read ||= begin
         listings = rows(Product, LISTING).index_by(&:first)
-        cards = rows(CatalogCard, COLUMNS).map do |row|
-          *, seen, delisted, page = listings[row.first]
-          Card.new(*row[..-2], [ row.last, seen ].compact.max, Fit.read(row[1]), delisted, page)
+        cards = rows(CatalogCard, COLUMNS).map do |*card, last_seen, kept|
+          *, seen, delisted, page, met = listings[card.first]
+          Card.new(*card, [ last_seen, seen ].compact.max, Fit.read(card[1]), delisted, page, [ kept, met ].compact.min)
         end
-        others = listings.except(*cards.map(&:external_id)).values.map { |id, title, url, picture, seen, delisted, page| Card.new(id, title, url, picture, nil, nil, seen, Fit.read(title), delisted, page) }
+        others = listings.except(*cards.map(&:external_id)).values.map { |id, title, url, picture, seen, delisted, page, met| Card.new(id, title, url, picture, nil, nil, seen, Fit.read(title), delisted, page, met) }
         lost, there = others.partition(&:gone?)
         [ cards + there, lost ]
       end

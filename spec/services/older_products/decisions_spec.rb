@@ -78,7 +78,7 @@ RSpec.describe OlderProducts::Decisions do
     end
 
     it "refuses a card that belongs to another product: one a person chose it for, or one the import linked its listing to" do
-      other = older_product(4, "Made-up Saga - Mira Deluxe | by Nimbus Studio")
+      other = older_product(4, "Made-up Saga - Mira | Night | by Nimbus Studio")
       products << other
       save(other.id => "card:101")
 

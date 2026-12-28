@@ -36,7 +36,7 @@ module Admin
       "near_cards" => "A listing shares part of the title", "several_cards" => "Several listings fit", "card_for_several" => "The listing fits several products",
       "card_taken" => "The listing belongs to another product", "card_missed" => "The listing may be gone",
       "name_alike" => "Name written almost the same", "studio_alike" => "Studio written almost the same",
-      "title_order" => "Title may be the wrong way round", "unnamed_card" => "A listing does not name its figure",
+      "title_order" => "Title may be the wrong way round", "franchise_card" => "A listing names the series only", "unnamed_card" => "A listing does not name its figure",
       "studio_unknown" => "Studio not on the catalogue", "new_in_shop" => "Newer than the catalogue's readings",
       "title_form" => "Title without its studio", "studio_differs" => "Vendor and studio differ", "title_changed" => "Decided, then the title changed",
       "card_gone" => "Decided, then the listing went", "card_renamed" => "Decided, then the listing was renamed", "new_card" => "Decided, then a listing appeared", "no_basis" => "Catalogue not read twice"

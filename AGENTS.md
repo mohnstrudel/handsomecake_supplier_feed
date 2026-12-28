@@ -2105,17 +2105,33 @@ Read `docs/SHOPIFY.md` first.
   the title says beside it, or has the name's letters inside a word; and
   no card that leaves a doubt (`Fit.doubt`: a name or a studio written
   almost the same, long vowels included, a title that may be the wrong way
-  round, a card of the studio that does not say which figure it shows). A
+  round, a card of the studio that does not say which figure it shows, or
+  one that names the franchise and nothing else, `franchise_card`). A
   listing whose page could be read since the older walk began stands
   beside the cards, in doubt. A card whose studio cannot be read is a
   doubt about no product; the page names those cards
-  (`Classes#unreadable`). "Still listed" is exactly one near card where
+  (`Classes#unreadable`). "Still listed" is exactly one card where
   neither title leaves anything over (the whole franchise of the shop's
-  title may stand on the card, where no word of it is known as a figure's
-  name: `Classes#repeats?`), that fits no other product of the shop, belongs to none (a listing
-  the import linked, a card a person chose), has no other near card beside
-  it, and that the later walk, or something since, still saw
-  (`card_missed` otherwise). Everything else is "not clear",
+  title may stand on the card, where nothing joins it to the word beside it
+  and it is not known as a figure's name: `Fit.joined?`,
+  `Classes#repeats?`), that fits no other product of the shop, belongs to none (a listing
+  the import linked, a card a person chose), and that the later walk, or
+  something since, still saw (`card_missed` otherwise); near cards that do
+  not fit hold it back no longer and are named beside it (#162, rule 3).
+  As built, one case stays `near_cards`: the fitting card is sold out or
+  closed (`out_of_stock`, or a button the app does not know) and a near card
+  that is not sold out names the whole figure (`Classes#passed_over?`).
+  Also as #162 plans it: the tag a card begins with is its state, whatever
+  it says (`Fit.first_tag`); "with LED" and "Licensed" (`Fit::LISTING_WORDS`;
+  owner, 2026-12-27) and a material both titles name leave nothing over; the
+  title's last part may name the vendor after "vom" or without a word; and
+  where vendor and title name different studios and the catalogue knows
+  exactly one of them, the product is compared as that studio's
+  (`Classes#compared_as`), towards "still listed" and "not clear" only
+  (`studio_differs` where nothing is found). As built, what the last part or
+  the vendor says beside that studio is a part of the shop's title
+  (`Fit.beside_studio`), and a first tag that holds a number or a word that
+  tells statues apart (`Fit::APART`) keeps its card from fitting. Everything else is "not clear",
   with its reason. A person's word (`OlderProducts::Decisions`, the one
   writer: which card a product is, that the supplier no longer lists it,
   that it is left out, that a vendor is not this supplier's) is a row with
@@ -2124,7 +2140,9 @@ Read `docs/SHOPIFY.md` first.
   the reason, the row unchanged, where the product's title or vendor was
   changed in the shop, the chosen card is no longer shown or got another
   title, the card belongs to another product, a near card appears that the
-  person was not shown (for "none", also one that leaves a doubt), or the
+  person was not shown (for "none", also one that leaves a doubt; not one
+  that only the rules of #162 show and that was there when the person
+  decided, `Classes#overlooked?`), or the
   basis is gone (it counts again with the next basis).
   "Left out" and a vendor's word stand whatever changes. Do not add
   * "no longer listed" by code from fewer than two complete walks, from a
@@ -2156,8 +2174,25 @@ Read `docs/SHOPIFY.md` first.
     among the compared;
   * a request to the supplier or the shop for the comparison: it reads
     the database, and a walk and a reading start as they did;
-  * a word in the glue, studio or material words (`Fit::DESCRIPTION`), or a
-    form of title, without an example in `spec/services/older_products/fit_spec.rb`.
+  * a word in the glue, studio, material (`Fit::DESCRIPTION`), listing
+    (`Fit::LISTING_WORDS`) or tag words (`Fit::APART`), or a form of title, without an example in
+    `spec/services/older_products/fit_spec.rb`, or a listing word that can
+    tell two statues apart: a version, an edition, a number, a colour, a
+    size, "bust", "set";
+  * a material on a card taken for nothing where the shop's title names
+    another one or none of that list;
+  * words of the title's last part, or of the first tag's `Fit::APART`,
+    passed over for "still listed";
+  * a tag taken out of a card that is not its first, or a change of
+    `Imports::Successors::Titles::STATE` for the comparison;
+  * "still listed" where two cards fit;
+  * a vendor compared as another studio by a list in the code or a likeness
+    of names: only where the catalogue knows exactly one of the vendor and
+    the title's studio; or "no longer listed" by code of such a product;
+  * `franchise_card` as a reason for "still listed", or a card chosen from
+    it by code;
+  * a picture, or the order of the shop's or the supplier's IDs, deciding a
+    class.
 * **The stock file is a person's import** (owner, 2026-12-23, as the
   revised plan of #51 gives it; docs/SHOPIFY.md, "The stock file"): made
   from a complete reading and the classes, downloaded, never sent by the

@@ -197,7 +197,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     it "says in a sentence why it has its class, and what to do" do
       open_page
 
-      expect(why(1)).to eq("The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. It can be taken in for its stock.")
+      expect(why(1)).to eq("The supplier's catalogue shows exactly one listing of this studio with exactly this name. It can be taken in for its stock.")
       expect(why(2)).to eq("The catalogue has a listing of this studio that shares part of this product's title, but the two titles do not say the same: it may be this figure, or another version, edition or scale of it. " \
                            "Open the listing, compare, and choose.")
       expect(why(3)).to eq("The supplier's catalogue shows listings of this studio, but in two complete readings none of them has a word of the figure's name. If you know the supplier still lists it, leave it out.")
@@ -211,6 +211,8 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       [ "name_alike", "Nimbus Studio 1:6 Mirra", "Made-up Saga - Mira | by Nimbus Studio", "The catalogue has a listing of this studio whose name is written almost like this product's", "compare, and choose." ],
       [ "studio_alike", "Nimbvs Studio 1:6 Mira", "Made-up Saga - Mira | by Nimbus Studio", "The catalogue has a listing that shares part of this product's title, and its studio is written almost like “Nimbus Studio”", "compare, and choose." ],
       [ "title_order", "Nimbus Studio 1:6 Mira", "Mira - Hollow Kingdoms | by Nimbus Studio", "A listing of this studio names “Mira”, which this title has at the beginning, where the franchise belongs.", "compare, and choose." ],
+      [ "franchise_card", "Nimbus Studio 1:6 Saga", "Made-up Saga - Mira | by Nimbus Studio", "The catalogue has a listing of this studio that names the series (“Made-up Saga”) and no figure.",
+        "If it is, choose the listing, or leave this product out if another figure of the series has the listing already: a listing belongs to one product only. If it is not, say" ],
       [ "unnamed_card", "Nimbus Studio 1:6 米拉", "Made-up Saga - Mira | by Nimbus Studio", "The catalogue has a listing whose title does not say in Latin letters which figure it shows", "look at its picture, and choose." ]
     ].each do |reason, card, title, says, asks|
       it "explains #{reason.tr('_', ' ')}, offers the listing, and saves the choice" do
@@ -483,12 +485,53 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     end
   end
 
-  it "says of a title that one listing fits exactly that it does, where a similar one stands beside it" do
-    catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Mira 2.0", id: 108, walk: walks.last)
-    open_page(tab: "not_clear")
+  it "names the similar listings beside the one that fits, folded and with no choice, and none where there is none" do
+    open_page(tab: "still_listed")
+    expect(verdict(1).at_css("[data-cell='beside']")).to be_nil
 
+    catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Mira 2.0", id: 108, walk: walks.last, kind: "pre_order", button: "out_of_stock")
+    open_page(tab: "still_listed")
+    expect(answer(1)).to eq(%w[still_listed one_card])
+    expect(verdict(1).css("[data-card]").map { |card| card["data-card"] }).to eq(%w[101])
+    beside = verdict(1).at_css("details[data-cell='beside']")
+    expect([ beside["open"], beside.at_css("summary").text ]).to eq([ nil, "1 other listing of this studio shares part of the title" ])
+    expect(beside.css("li").map { |item| [ item.at_css("a")["href"], item.text.squish ] }).to eq([ [ "#{supplier.base_url}/card-108/", "【PRE-ORDER】Nimbus Studio 1:6 Mira 2.0 pre-order, sold out" ] ])
+    expect(beside.css("input")).to be_empty
+
+    catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Mira & Tavi", id: 109, walk: walks.last)
+    open_page(tab: "still_listed")
+    expect(text("[data-verdict] summary")).to eq("2 other listings of this studio share part of the title")
+    open_page
+    expect(html.css("[data-cell='beside']")).to be_empty
+  end
+
+  it "says why a product stays not clear whose fitting listing is sold out while another version can be bought" do
+    CatalogCard.find_by!(external_id: "101").update!(button: "out_of_stock")
+    catalogue_card("【IN-STOCK】Nimbus Studio 1:6 Mira A version", id: 108, walk: walks.last, kind: "in_stock", button: "add_to_cart")
+
+    open_page(tab: "not_clear")
     expect(answer(1)).to eq(%w[not_clear near_cards])
-    expect(why(1)).to eq("One listing fits this title exactly, but the catalogue also has a similar one of this studio, another version, edition or scale perhaps. Choose the one this product is.")
+    expect(why(1)).to include("One listing fits this title, but the catalogue does not say that it can still be bought", "Open both listings, compare, and choose.")
+    expect(verdict(1).css("[data-card]").map { |card| [ card["data-card"], card.text.include?("fits the whole title") ] }).to eq([ [ "101", true ], [ "108", false ] ])
+    expect(choices(1).keys).to include("card:101", "card:108", "none")
+    expect(why(2)).to include("shares part of this product's title")
+  end
+
+  it "says of a product whose vendor is not the studio its title names as which of the two it was compared, and what to do" do
+    says = "The vendor (“Our Own Shop”) and the studio the title names (“Nimbus Studio”) are not the same."
+    compared = "#{says} The catalogue has shown listings of “Nimbus Studio” only, so the app compared the product with those."
+    ShopInventoryReading.current.update_columns(state: "replaced")
+    titles = [ "Mira | by Nimbus Studio", "Tavi | by Nimbus Studio", "Orrin | by Nimbus Studio", "Mira | by Vale" ].map { |rest| "Made-up Saga - #{rest}" }
+    store_inventory(titles.each_with_index.map { |title, index| inventory_row(index + 1, title: title, vendor: "Our Own Shop", handle: "made-up-#{index}") }, at: 7.days.ago)
+    open_page
+
+    expect([ answer(1), answer(2), answer(3), answer(4) ]).to eq([ %w[still_listed one_card], %w[not_clear near_cards], %w[not_clear studio_differs], %w[not_clear studio_differs] ])
+    expect(why(1)).to eq("#{compared} The supplier's catalogue shows exactly one listing of this studio with exactly this name. It can be taken in for its stock.")
+    expect(why(2)).to start_with("#{compared} The catalogue has a listing of this studio that shares part of this product's title")
+    expect(why(3)).to eq("#{compared} None of them has a word of the figure's name. Because the vendor and the studio differ, the app does not say by itself that the supplier no longer lists it. " \
+                         "Please decide yourself, or correct the vendor or the title in Shopify and read the shop's inventory again.")
+    expect(why(4)).to eq("The vendor (“Our Own Shop”) and the studio the title names (“Vale”) are not the same, so the app cannot tell whose listings to compare it with. " \
+                         "Please decide yourself, or correct the vendor or the title in Shopify and read the shop's inventory again.")
   end
 
   it "says of a listing only its page speaks for when that could be opened" do
