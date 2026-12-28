@@ -39,6 +39,8 @@
         <% if own.size > 3 %><li><button type="button" class="btn btn-secondary btn-sm" data-action="compare#open" data-compare-own-param="3"><%= own.size - 3 %> more</button></li><% end %>
       </ul>
     </div>
+  <% elsif deciding && pictures.without?(verdict.product.id) %>
+    <p class="text-xs text-muted" data-cell="no-shop-picture">This product has no picture in your shop.</p>
   <% end %>
 
   <% if cards.any? %>

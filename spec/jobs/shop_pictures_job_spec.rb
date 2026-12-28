@@ -125,7 +125,7 @@ RSpec.describe ShopPicturesJob do
     stub_const("#{described_class}::UNANSWERED_IN_A_ROW", 2)
     stub_request(:get, shop_picture_url(31)).to_timeout
     stub_request(:get, shop_picture_url(11)).to_return(status: 404)
-    stub_picture(shop_picture_url(12), body: "<html>", headers: { "Content-Type" => "text/html" })
+    stub_picture(shop_picture_url(12), body: "%PDF", headers: { "Content-Type" => "application/pdf" })
     slice
     expect(reading.reload).to be_complete
     expect(ShopPicture.where.not(failure: nil).order(:media_id).pluck(:failure)).to eq(%w[Http::NotFoundError Images::NotAnImageError Http::RequestFailedError])
@@ -134,6 +134,24 @@ RSpec.describe ShopPicturesJob do
     again = ShopPictureReading.request!(by: "owner@example.com")
     described_class.perform_now(again.id)
     expect(again.reload).to have_attributes(state: "failed", failure: described_class::UNANSWERED)
+  end
+
+  it "takes a web page in place of a picture for no answer: again and again, it stops the reading" do
+    stub_const("#{described_class}::UNANSWERED_IN_A_ROW", 3)
+    [ 31, 11, 12, 21 ].each { |id| stub_page(shop_picture_url(id)) }
+    slice
+    expect(asked).to eq(%w[31 11 12])
+    expect(reading.reload).to have_attributes(state: "failed", failure: described_class::UNANSWERED)
+    expect(picture(31).failure).to eq("Images::PageInsteadError")
+  end
+
+  it "remembers which products had no picture in the shop, and not one that is gone or whose picture is still processed" do
+    rows << inventory_row(4, title: "Made-up Saga - Vale | by Nimbus Studio", vendor: "Nimbus Studio", level: [ 0, 0, 0 ])
+    store_inventory(rows, at: 1.minute.ago)
+    stub_shop("ShopPictures" => shop_pictures_answer(1 => [ media(11), media(12, url: nil, status: "PROCESSING") ], 2 => [], 3 => [ media(31, url: nil, status: "PROCESSING") ]))
+    slice
+    expect(reading.reload).to have_attributes(state: "complete", products_count: 2, pictures_count: 1, without_pictures: [ "gid://shopify/Product/2" ])
+    expect(ShopPictureReading.last_addressed).to eq(reading)
   end
 
   it "keeps no address of a reading that is not complete, and says why" do

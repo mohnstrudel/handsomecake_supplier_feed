@@ -1122,6 +1122,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_110000) do
     t.datetime "finished_at"
     t.integer "products_count"
     t.integer "pictures_count"
+    t.string "without_pictures", default: [], null: false, array: true
     t.string "failure", limit: 500
     t.string "error_class"
     t.datetime "created_at", null: false

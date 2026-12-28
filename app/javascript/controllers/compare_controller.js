@@ -12,7 +12,7 @@ import { Controller } from "@hotwired/stimulus"
 const KEYS = { ArrowLeft: ["listing", -1], ArrowRight: ["listing", 1], ArrowUp: ["own", -1], ArrowDown: ["own", 1] }
 
 export default class extends Controller {
-  static targets = ["dialog", "own", "listing"]
+  static targets = ["dialog", "close", "own", "listing"]
 
   disconnect() {
     this.close()
@@ -59,8 +59,14 @@ export default class extends Controller {
     if (side === "listing" && figures[next].dataset.own) this.show("own", Number(figures[next].dataset.own))
   }
 
+  // A figure that is hidden with the focus in it hands it on: to the link of
+  // the figure shown in its place, else to "Close". Lost, it would be outside
+  // the dialog, and the keys would do nothing.
   show(side, index) {
-    this.figures(side).forEach((figure, place) => figure.toggleAttribute("hidden", place !== index))
+    const figures = this.figures(side)
+    const left = figures.find((figure, place) => place !== index && figure.contains(document.activeElement))
+    figures.forEach((figure, place) => figure.toggleAttribute("hidden", place !== index))
+    if (left) (figures[index]?.querySelector("a") || this.closeTarget).focus()
   }
 
   figures(side) {

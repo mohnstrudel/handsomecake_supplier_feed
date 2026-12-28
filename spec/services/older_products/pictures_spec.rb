@@ -57,6 +57,23 @@ RSpec.describe OlderProducts::Pictures do
     expect(mark).to have_attributes(kind: :none, found?: false)
   end
 
+  it "says that the product has no picture in the shop only where the last reading of the addresses found it so" do
+    card_picture(card, seed: 1)
+    reading = ShopPictureReading.request!(by: "owner@example.com", domain: ShopifyHelpers::SHOP)
+    reading.keep!({ "gid://shopify/Product/2" => [] })
+    expect(mark.kind).to eq(:not_read)
+    reading.complete!
+
+    again = ShopPictureReading.request!(by: "owner@example.com", domain: ShopifyHelpers::SHOP)
+    expect(mark.kind).to eq(:not_read)
+    again.keep!({ id => [] })
+    expect(mark).to have_attributes(kind: :no_own, found?: false)
+    # A reading that is asked for and has no addresses yet changes nothing.
+    again.complete!
+    ShopPictureReading.request!(by: "owner@example.com", domain: ShopifyHelpers::SHOP)
+    expect(mark.kind).to eq(:no_own)
+  end
+
   it "takes no picture of another product or another listing, and no address that is not at the shop's picture server" do
     shop_picture(1, 1, seed: 1, url: "https://pictures.example.com/a.jpg")
     shop_picture(2, 1, seed: 5)

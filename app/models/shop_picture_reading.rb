@@ -30,6 +30,10 @@ class ShopPictureReading < ApplicationRecord
     def latest = of_shop.recent.first
     def last_complete = of_shop.where(state: "complete").recent.first
 
+    # The products that had no picture in the shop when the addresses were
+    # last read, and when that was: shop_pictures holds what that reading found.
+    def last_addressed = where.not(addresses_at: nil).recent.first
+
     # Asks for a reading, one at a time: the new row, or nil where one is
     # still at work. One that stands still is closed first.
     def request!(by:, domain: FeedSettings.shopify_shop_domain, now: Time.current)
@@ -66,7 +70,8 @@ class ShopPictureReading < ApplicationRecord
     transaction do
       next false unless self.class.lock.find_by(id: id, state: "reading")
 
-      update!(pictures_count: ShopPicture.replace!(found), products_count: found.size, addresses_at: now, worked_at: now)
+      update!(pictures_count: ShopPicture.replace!(found), products_count: found.size,
+              without_pictures: found.select { |_, pictures| pictures.empty? }.keys, addresses_at: now, worked_at: now)
     end
   end
 

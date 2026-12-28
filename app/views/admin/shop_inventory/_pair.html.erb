@@ -13,7 +13,7 @@
 <dialog class="lightbox" aria-label="Pictures of “<%= title %>”" data-compare-target="dialog" data-action="close->compare#closed keydown->compare#key">
   <div class="mb-3 flex items-start justify-between gap-3">
     <p class="line-clamp-2 min-w-0 text-sm font-semibold text-ink"><%= title %></p>
-    <button type="button" class="btn btn-secondary btn-sm shrink-0" data-action="compare#close" autofocus><%= icon "x" %>Close</button>
+    <button type="button" class="btn btn-secondary btn-sm shrink-0" data-action="compare#close" data-compare-target="close" autofocus><%= icon "x" %>Close</button>
   </div>
   <div class="grid grid-cols-2 gap-3 sm:gap-5">
     <% sides.each do |side| %>
@@ -29,7 +29,7 @@
         </div>
         <div class="mt-2" aria-live="polite">
           <% if side[:side] == "own" %>
-            <% if own.empty? %><p class="text-sm text-muted">The shop's pictures of this product were not read yet, or it has none.</p><% end %>
+            <% if own.empty? %><p class="text-sm text-muted"><%= pictures.without?(verdict.product.id) ? "This product has no picture in your shop." : "The pictures of this product in your shop were not read yet." %></p><% end %>
             <% own.each_with_index do |picture, index| %>
               <figure data-compare-target="own"<%= " hidden" if index.positive? %>>
                 <%= picture.url ? image_tag(picture.url, alt: "Your #{picture.position.ordinalize} picture of “#{title}”", loading: "lazy", referrerpolicy: "no-referrer", class: "h-[52vh] w-full bg-subtle max-sm:h-[36vh]") : tag.span("", class: "block h-[52vh] bg-subtle max-sm:h-[36vh]") %>

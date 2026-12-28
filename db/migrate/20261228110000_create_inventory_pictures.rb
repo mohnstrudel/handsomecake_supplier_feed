@@ -48,6 +48,8 @@ class CreateInventoryPictures < ActiveRecord::Migration[8.1]
       t.datetime :finished_at
       t.integer :products_count
       t.integer :pictures_count
+      # The products that had no picture in the shop then: they have no row in shop_pictures.
+      t.string :without_pictures, array: true, null: false, default: []
       t.string :failure, limit: 500
       t.string :error_class
       t.timestamps

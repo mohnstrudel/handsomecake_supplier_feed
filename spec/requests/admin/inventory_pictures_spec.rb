@@ -71,7 +71,22 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
     helper = ApplicationController.helpers
     picture = OlderProducts::Pictures::Own.new(position: 3, url: nil, read: true, print: nil)
     mark = ->(kind) { Nokogiri::HTML5.fragment(helper.picture_mark(OlderProducts::Pictures::Mark.new(kind: kind, picture: picture))).text.squish }
-    expect(%i[same earlier other not_read unreadable none].map(&mark)).to eq([ "Same picture as your 3rd", "Showed your 3rd picture before", "Another picture", "Pictures not read yet", "Pictures cannot be compared", "The listing has no picture" ])
+    expect(%i[same earlier other not_read unreadable none no_own].map(&mark)).to eq([ "Same picture as your 3rd", "Showed your 3rd picture before", "Another picture", "Pictures not read yet", "Pictures cannot be compared", "The listing has no picture", "Your product has no picture in the shop" ])
+  end
+
+  it "says of a product without a picture in the shop that it has none, once its addresses were read, and of one not asked about that it was not read" do
+    reading = ShopPictureReading.request!(by: "anna@example.com")
+    reading.keep!({ "gid://shopify/Product/1" => [] })
+    reading.complete!
+    open_page(tab: "not_clear")
+
+    expect(product(1).css("[data-picture]").map { |mark| words(mark) }).to eq([ "Your product has no picture in the shop" ])
+    expect(words(product(1).at_css("[data-cell='no-shop-picture']"))).to eq("This product has no picture in your shop.")
+    expect(words(product(1).at_css("dialog [data-side='own']"))).to include("This product has no picture in your shop.")
+    expect(product(3).css("[data-picture]").map { |mark| words(mark) }).to eq([ "Pictures not read yet" ])
+    expect(product(3).at_css("[data-cell='no-shop-picture']")).to be_nil
+    expect(words(product(3).at_css("dialog [data-side='own']"))).to include("The pictures of this product in your shop were not read yet.")
+    expect(panel("#pictures-shop")).to eq("Your shop: no picture to read. 1 older product had no picture in your shop at the last reading (2026-12-28 10:00 UTC), so nothing can be compared there. If you add one, start the reading again.")
   end
 
   it "opens both sides large: every picture of the shop at the left, the listings at the right, one of each at a time" do
@@ -185,6 +200,16 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
       reading.fail!("Why it stopped.")
       open_page
       expect(panel("#pictures-shop")).to include("did not finish. Why it stopped.")
+    end
+
+    it "says until when no picture is asked for after the picture server refused one, also once a synchronisation went through" do
+      create(:sync_run, supplier: supplier, mode: "refresh", trigger: "card_pictures", status: "blocked", started_at: 3.hours.ago)
+      create(:sync_run, supplier: supplier, status: "succeeded", started_at: 1.hour.ago)
+      open_page
+      expect(panel("#pictures-cards")).to include("The supplier's picture server refused a request, so the app asks for no picture before 2026-12-29 07:00")
+      travel(22.hours)
+      open_page
+      expect(panel("#pictures-cards")).not_to include("refused")
     end
 
     it "says when the supplier refused, and that Shopify is not configured" do

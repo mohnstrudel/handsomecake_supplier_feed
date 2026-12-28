@@ -18,6 +18,9 @@ module OlderProducts
     #   unreadable  a picture of either side could not be read, or says too
     #               little to be compared, and none of the others is the same
     #   none        the card has no picture
+    #   no_own      the product had no picture in the shop when their addresses
+    #               were read last. One that was not among the products read
+    #               then is not_read: the data does not say what it has.
     Mark = Data.define(:kind, :picture) do
       def initialize(kind:, picture: nil) = super
       def found? = %i[same earlier].include?(kind)
@@ -35,15 +38,20 @@ module OlderProducts
     # The product's pictures in the shop's order (Own).
     def of(product_id) = own.fetch(product_id, [])
 
-    def mark(product_id, card) = (@marks ||= {})[[ product_id, card.external_id ]] ||= compare(of(product_id), card)
+    # Whether the shop had no picture of the product when it was asked last.
+    def without?(product_id) = of(product_id).empty? && without.include?(product_id)
+
+    def mark(product_id, card) = (@marks ||= {})[[ product_id, card.external_id ]] ||= compare(product_id, card)
 
     # Whether one of the cards beside the product shows, or showed, a picture of it.
     def found?(product_id) = @cards.fetch(product_id, []).any? { |card| mark(product_id, card).found? }
 
     private
 
-    def compare(pictures, card)
+    def compare(product_id, card)
+      pictures = of(product_id)
       return Mark.new(kind: :none) if card.thumbnail_url.blank?
+      return Mark.new(kind: :no_own) if without?(product_id)
 
       shown = theirs.fetch(card.external_id, [])
       now, before = shown.partition { |url, _| url == card.thumbnail_url }
@@ -57,6 +65,8 @@ module OlderProducts
 
       Mark.new(kind: :other)
     end
+
+    def without = @without ||= ShopPictureReading.last_addressed&.without_pictures.to_a.to_set
 
     def own
       @own ||= ShopPicture.where(shopify_product_id: @cards.keys).order(:shopify_product_id, :position).pluck(:shopify_product_id, :position, :url, :read_at, :fingerprint)

@@ -131,6 +131,7 @@ module Admin
       when :not_read then "Pictures not read yet"
       when :unreadable then "Pictures cannot be compared"
       when :none then "The listing has no picture"
+      when :no_own then "Your product has no picture in the shop"
       end
     end
 

@@ -11,6 +11,15 @@ RSpec.describe "The controller of the pictures side by side" do
     expect(code.scan(/toggleAttribute\("([\w-]+)"/).flatten.uniq).to eq(%w[hidden])
   end
 
+  # Lost to the page behind the dialog, the arrow keys would do nothing.
+  it "looks for the focus before it hides a figure, and hands it to the link of the figure shown, or to \"Close\"" do
+    show = code[/^  show\(side, index\) \{.*?\n  \}/m]
+    expect(show.index("figure.contains(document.activeElement)")).to be < show.index('toggleAttribute("hidden"')
+    expect(show).to include('if (left) (figures[index]?.querySelector("a") || this.closeTarget).focus()')
+    expect(code).to include('static targets = ["dialog", "close", "own", "listing"]')
+    expect(Rails.root.join("app/views/admin/shop_inventory/_pair.html.erb").read).to include('data-compare-target="close"')
+  end
+
   it "opens a modal dialog, gives the focus back when it closes, and closes with the page" do
     expect(code).to include("this.dialogTarget.showModal()", "this.opener?.focus()")
     expect(code[/disconnect\(\) \{.*?\n  \}/m]).to include("this.close()")
