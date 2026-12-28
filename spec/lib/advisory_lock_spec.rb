@@ -11,7 +11,8 @@ RSpec.describe AdvisoryLock do
     "Imports::Automation::Lock" => [ 48_214, 1, ->(&block) { Imports::Automation::Lock.with_run_lock(&block) } ],
     "Reports::Daily::Lock" => [ 48_215, 1, ->(&block) { Reports::Daily::Lock.with_lock(&block) } ],
     "Daily::Lock" => [ 48_216, 1, ->(&block) { Daily::Lock.with_lock(&block) } ],
-    "Stock::Storemate::Lock" => [ 48_217, 1, ->(&block) { Stock::Storemate::Lock.with_upload_lock(&block) } ]
+    "Stock::Storemate::Lock" => [ 48_217, 1, ->(&block) { Stock::Storemate::Lock.with_upload_lock(&block) } ],
+    "ShopPicturesJob::Lock" => [ 48_220, 1, ->(&block) { ShopPicturesJob::Lock.hold(&block) } ]
   }
 
   # [[namespace, key], …] of the advisory locks this session holds.
@@ -34,6 +35,34 @@ RSpec.describe AdvisoryLock do
         expect(lock.call { |acquired| [ acquired, held ] }).to eq([ false, [] ])
         expect(connection.exec("SELECT pg_advisory_unlock(#{namespace}, #{key})").getvalue(0, 0)).to eq("t")
       end
+    end
+  end
+
+  # Two locks of one number are one lock: what waits for the first stands
+  # still while the second is held.
+  describe "the numbers" do
+    ruby = Rails.root.glob("{app,lib,config}/**/*.{rb,rake}")
+    list = Rails.root.join("app/lib/advisory_lock.rb").read
+    # Comments left out: the list itself is one.
+    code = ->(file) { file.read.gsub(/^\s*#.*$/, "") }
+
+    it "are each given once, and each is in the list of AdvisoryLock with its owner" do
+      given = ruby.flat_map { |file| code.call(file).scan(/^\s*(?:LOCK|NAMESPACE|LOCK_NAMESPACE) = \[?\s*([\d_]+)/).map { |(number)| [ number.delete("_").to_i, file.relative_path_from(Rails.root).to_s ] } }
+      listed = list.scan(/^#   ([\d_]+)  (\S+)/).map { |number, owner| [ number.delete("_").to_i, owner ] }
+
+      expect(given.map(&:first).tally.select { |_, times| times > 1 }).to eq({})
+      expect(given.map(&:first)).to match_array(listed.map(&:first))
+      expect(listed.map(&:last).map(&:constantize)).to all(be_a(Module))
+    end
+
+    it "are all of them: whatever takes a lock of the database names a number of the list, its own or the one it shares" do
+      takers = ruby.select { |file| code.call(file).match?(/pg_(?:try_)?advisory(?:_xact)?_lock|AdvisoryLock\.hold/) }.map { |file| file.relative_path_from(Rails.root).to_s }
+      expect(takers).to match_array(%w[
+        app/jobs/shop_pictures_job.rb app/lib/advisory_lock.rb app/lib/feed_settings/save.rb app/lib/feed_settings/takeover.rb app/services/ai/budget.rb
+        app/services/daily/lock.rb app/services/franchises/lock.rb app/services/imports/automation/lock.rb app/services/imports/lock.rb app/services/inventory_files/maker.rb
+        app/services/older_products/decisions.rb app/services/reports/daily/lock.rb app/services/stock/storemate/lock.rb app/services/synchronization/lock.rb
+      ])
+      expect(InventoryFiles::Maker::LOCK).to equal(OlderProducts::Decisions::LOCK)
     end
   end
 

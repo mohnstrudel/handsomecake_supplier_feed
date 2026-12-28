@@ -3,10 +3,24 @@
 # gone by itself when the process dies, and it is never waited for.
 #
 # Each lock is a module of its own, which has its number and says what it
-# guards: Synchronization::Lock, Imports::Lock, Imports::Automation::Lock,
-# Reports::Daily::Lock, Daily::Lock, Stock::Storemate::Lock,
-# ShopPicturesJob::Lock. A number stays as it is: while a new version is
-# deployed, the one before it still runs and asks for the same. Franchises::Lock waits and takes its lock itself.
+# guards. A number stays as it is: while a new version is deployed, the one
+# before it still runs and asks for the same. Every lock of the application,
+# those that do not go through this module included; a new one takes the next
+# number and a line here (spec/lib/advisory_lock_spec.rb finds each):
+#
+#   48_211  Synchronization::Lock       one run per supplier
+#   48_212  Ai::Budget                  waits; one reservation at a time
+#   48_213  Imports::Lock               one run per prepared product
+#   48_214  Imports::Automation::Lock   one scheduled run
+#   48_215  Reports::Daily::Lock        one delivery of the report
+#   48_216  Daily::Lock                 one tick of the daily run
+#   48_217  Stock::Storemate::Lock      one upload
+#   48_218  Franchises::Lock            waits; takes its lock itself
+#   48_219  OlderProducts::Decisions    waits; one save on "Shop inventory",
+#                                       shared on purpose by TakeInRequests
+#                                       and InventoryFiles::Maker
+#   48_220  ShopPicturesJob::Lock       one slice of the shop's pictures
+#   7_607_601  FeedSettings::Save       waits; a lock of one number
 module AdvisoryLock
   # Yields true while the lock is held and false when another session holds
   # it, and returns what the block returns.

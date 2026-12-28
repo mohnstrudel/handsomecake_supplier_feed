@@ -20,7 +20,7 @@
 class ShopPicturesJob < ApplicationJob
   # One slice at a time, in whatever process.
   module Lock
-    NAMESPACE = 48_219
+    NAMESPACE = 48_220
     def self.hold(&block) = AdvisoryLock.hold(NAMESPACE, 1, &block)
   end
 
@@ -136,7 +136,7 @@ class ShopPicturesJob < ApplicationJob
     raise
   rescue Http::Error, Images::Error => e
     picture.update_columns(failure: e.class.name)
-    e.instance_of?(Http::RequestFailedError) || e.instance_of?(Http::StatusError) ? :unanswered : :failed
+    Images::SmallFile.unanswered?(e) ? :unanswered : :failed
   end
 
   def finish(reading)

@@ -166,6 +166,17 @@ RSpec.describe OlderProducts::Decisions do
       expect(OlderProductDecision.count).to eq(0)
     end
 
+    # The shop's pictures are read for hours, slice by slice (#165).
+    it "waits for no slice of the shop's pictures" do
+      other_session do |connection|
+        connection.exec("SELECT pg_advisory_lock(#{ShopPicturesJob::Lock::NAMESPACE}, 1)")
+        ApplicationRecord.transaction do
+          ApplicationRecord.connection.execute("SET LOCAL lock_timeout = '500ms'")
+          expect(save(orrin.id => "left_out").saved.size).to eq(1)
+        end
+      end
+    end
+
     it "works the classes out under its lock, once, and after the lock is taken" do
       order = []
       allow(ApplicationRecord.connection).to receive(:execute).and_wrap_original do |execute, sql, *rest|
