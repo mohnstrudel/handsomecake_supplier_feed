@@ -2175,16 +2175,22 @@ Read `docs/SHOPIFY.md` first.
   those the page named with it when it was saved
   (`vendor_decisions.products`), only where the reason would be
   `studio_unknown` on today's basis, and only until the catalogue shows a
-  card first seen after the word of that studio, of a part of a
-  collaboration or of a studio written alike
-  (`Classes#nothing_listed_ended`). "At the supplier this studio is …"
-  names a studio of the catalogue, and the vendor's products are compared as
-  that studio's by every rule above (`Fit.subject`, `known_as`) but one:
+  card first seen after the word that names that studio or a part of a
+  collaboration anywhere in its title, or is of a studio written alike
+  (`Classes#nothing_listed_ended`); before it is said again, the page names
+  that card beside each product (`Classes#listing_like`). "At the supplier
+  this studio is …" names a studio of the catalogue, and the vendor's
+  products are compared as that studio's by every rule above
+  (`Fit.subject`, `known_as`) but one:
   where nothing is found the product stays "not clear" (`not_at_studio`),
   and a person says "none" of it, product by product. A save
   leaves a vendor alone that is no longer what the page showed: its
   products, their units, classes and reasons, the studios offered, the word
-  that stands (`Vendor#signature`). Do not add
+  that stands (`Vendor#signature`). A word about a vendor that is changed or
+  taken back brings no "none" back past a listing: the cards of every studio
+  the vendor was ever said to be go on being asked of a person's word and
+  shown beside the product, and the code compares nothing with them
+  (`Classes#former`, `VendorDecision.history`). Do not add
   * "no longer listed" by code from fewer than two complete walks, from a
     model, a score, a share of words or a threshold, for a studio the
     catalogue never showed under that spelling (a person's word about the
@@ -2207,6 +2213,9 @@ Read `docs/SHOPIFY.md` first.
   * "no longer listed" by code of a product compared as another studio by a
     vendor's word, or a product's earlier decision that ends by such a word
     in anything but "not clear";
+  * a "none", or "the supplier lists nothing of this studio", that counts
+    past a listing of a studio the vendor was once said to be and that the
+    person was not shown;
   * a studio taken for a vendor's that the catalogue does not know, or one
     of those offered as alike chosen by code;
   * a word of a vendor's name in `Fit::APART` taken for its studio's name;

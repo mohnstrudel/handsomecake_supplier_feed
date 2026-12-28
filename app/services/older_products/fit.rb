@@ -442,11 +442,14 @@ module OlderProducts
       return true if subject.studios.any? { |words| first_word?(words, reading.studio) || first_word?(reading.studio, words) }
 
       subject.keys.any? do |key|
-        (reading.letters.include?(key) && Imports::Successors::Titles.runs(reading.words, key).any?) || reading.openings.any? do |opening|
+        names_studio?(reading, [ key ]) || reading.openings.any? do |opening|
           (key.size >= LETTERS && opening.start_with?(key)) || (opening.size >= LETTERS && key.start_with?(opening)) || one_letter?(opening, key)
         end
       end
     end
+
+    # Whether one of these studios' names stands on a card, wherever in its title.
+    def names_studio?(reading, keys) = keys.any? { |key| reading.letters.include?(key) && Imports::Successors::Titles.runs(reading.words, key).any? }
 
     def first_word?(words, others) = words.first.to_s.size >= LETTERS && others.include?(words.first)
 

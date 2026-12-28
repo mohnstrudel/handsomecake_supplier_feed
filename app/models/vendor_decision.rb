@@ -39,6 +39,11 @@ class VendorDecision < ApplicationRecord
   # Whether the page showed this product when the supplier was said to list nothing of the studio.
   def shown?(shopify_product_id) = products.any? { |product| product["id"] == shopify_product_id }
 
+  # The rows that go on mattering once another word stands: which studios a
+  # vendor was ever said to be, and what the supplier was said to list nothing
+  # of. The oldest first (OlderProducts::Classes).
+  def self.history = where(word: %w[known_as nothing_listed]).order(:id).to_a
+
   # { vendor => the row that holds for it }
   def self.current = where(id: group(:vendor).select("MAX(id)")).index_by(&:vendor)
 end

@@ -15,8 +15,8 @@
   </th>
   <td role="cell" class="cell-wide" data-cell="unclear" data-label="Products that are not clear">
     <% if vendor.unlisted.any? %>
-      <p>The catalogue has never shown this studio. <%= vendor.unlisted.one? ? "This product" : "These #{number_with_delimiter(vendor.unlisted.size)} products" %> would become “No longer listed” if you say that the supplier lists nothing of it:</p>
-      <%= render "admin/inventory_vendors/products", rows: vendor.unlisted, name: "unlisted", why: false %>
+      <p><% if vendor.unlisted.any? { |row| vendor.listing(row) } %>The catalogue has a listing that may be of this studio. It is named below: open it first.<% else %>The catalogue has never shown this studio.<% end %> <%= vendor.unlisted.one? ? "This product" : "These #{number_with_delimiter(vendor.unlisted.size)} products" %> would become “No longer listed” if you say that the supplier lists nothing of it:</p>
+      <%= render "admin/inventory_vendors/products", rows: vendor.unlisted, name: "unlisted", why: false, listings: vendor.unlisted.to_h { |row| [ row.id, vendor.listing(row) ] }.compact %>
     <% end %>
     <% if others.any? %>
       <details class="disclosure" data-cell="others">
