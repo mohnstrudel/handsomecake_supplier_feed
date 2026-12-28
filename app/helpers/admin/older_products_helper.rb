@@ -30,7 +30,7 @@ module Admin
         "This ends by itself when the supplier's catalogue shows a listing that may be of this studio: the product is then compared again.",
       "At the supplier this studio is …" =>
         "The supplier writes the studio's name differently than your shop. The app then compares the vendor's products with the listings of the studio you name. " \
-        "Products that match become “Still listed”. A product that no listing of that studio comes near can become “No longer listed”."
+        "Products that match become “Still listed”. The others stay “Not clear”, also where that studio has no listing of the figure: then you say of each product that the supplier no longer lists it."
     }.freeze
     # How many studios written like the vendor are offered as choices of their own; every other can be picked from the list.
     OFFERED = 5
@@ -192,12 +192,15 @@ module Admin
           "Please decide yourself, or correct the title in Shopify and read the shop's inventory again."
       when "studio_differs"
         if verdict.compared_as
-          return safe_join([ compared_words(verdict), "None of them has a word of the figure's name. Because the vendor and the studio#{' the title names' if verdict.known_as} differ, the app does not say by itself that the supplier no longer lists it. " \
+          return safe_join([ compared_words(verdict), "None of them has a word of the figure's name. Because the vendor and the studio differ, the app does not say by itself that the supplier no longer lists it. " \
                                                       "Please decide yourself, or correct the vendor or the title in Shopify and read the shop's inventory again." ])
         end
 
         differ = product.vendor.present? ? differ_words(product) : "The product has no vendor to check the studio the title names (“#{Shopify::Likeness.title_studio(product.title)}”) against"
         "#{differ}, so the app cannot tell whose listings to compare it with. Please decide yourself, or correct the vendor or the title in Shopify and read the shop's inventory again."
+      when "not_at_studio"
+        safe_join([ "None of them has a word of the figure's name. Because that rests on the studio you named, the app does not say by itself that the supplier no longer lists the product. " \
+                    "If you know that, say so. If the studio is wrong, change it on ", vendors_page(product), "." ])
       when "several_cards" then "More than one listing of the catalogue fits this title exactly. Choose the one this product is."
       when "near_cards"
         if verdict.fitting.many?

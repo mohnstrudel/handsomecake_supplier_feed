@@ -73,7 +73,9 @@ module OlderProducts
   # Two further words are about a vendor (#162, as built; VendorDecision), and
   # a word about the product comes before both, also one that lapsed:
   #   known_as        the vendor is that studio at the supplier: its products
-  #                   are compared as that studio's, by every rule above
+  #                   are compared as that studio's, by every rule above but
+  #                   one: the code never says "no longer listed" of them
+  #                   (not_at_studio), a person does, product by product
   #   nothing_listed  the supplier lists nothing of the studio. It is asked last,
   #                   where the reason would be studio_unknown, so no card that
   #                   is near or leaves a doubt is passed over by it, and it
@@ -258,6 +260,9 @@ module OlderProducts
 
     def nameless_since(time) = (@nameless_since ||= {})[time] ||= @catalogue.nameless_since(time)
 
+    # Whether the product is compared as the studio a person said its vendor is at the supplier.
+    def compared_by_word?(product) = standing_word(product)&.then { |word| word.known_as? && studio(product) == word.known_as } || false
+
     # Whether that word gives the product its class.
     def nothing_listed?(product) = standing_word(product)&.nothing_listed? && nothing_listed_ended(product).nil?
 
@@ -306,6 +311,8 @@ module OlderProducts
       end
       return build(product, "not_clear", :near_cards) if near(product).any?
       return build(product, "not_clear", doubts(product).map(&:last).min_by { |doubt| DOUBTS.index(doubt) }) if doubts(product).any?
+      # Compared as the studio a person said the vendor is: a wrong pick must not say "no longer listed" of products nobody looked at.
+      return build(product, "not_clear", :not_at_studio) if compared_by_word?(product)
       # The vendor is not the studio the title names: nothing says "no longer listed" of it.
       return build(product, "not_clear", :studio_differs) if differ?(subject)
       unless @catalogue.known?(subject.key)

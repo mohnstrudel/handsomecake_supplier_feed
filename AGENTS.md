@@ -2174,7 +2174,9 @@ Read `docs/SHOPIFY.md` first.
   collaboration or of a studio written alike
   (`Classes#nothing_listed_ended`). "At the supplier this studio is …"
   names a studio of the catalogue, and the vendor's products are compared as
-  that studio's by every rule above (`Fit.subject`, `known_as`). A save
+  that studio's by every rule above (`Fit.subject`, `known_as`) but one:
+  where nothing is found the product stays "not clear" (`not_at_studio`),
+  and a person says "none" of it, product by product. A save
   leaves a vendor alone that is no longer what the page showed: its
   products, their units, classes and reasons, the studios offered, the word
   that stands (`Vendor#signature`). Do not add
@@ -2197,6 +2199,9 @@ Read `docs/SHOPIFY.md` first.
   * "no longer listed" from a vendor's word for a product the page did not
     name with it, whose reason is not `studio_unknown`, without a basis, or
     past a card that is near or leaves a doubt;
+  * "no longer listed" by code of a product compared as another studio by a
+    vendor's word, or a product's earlier decision that ends by such a word
+    in anything but "not clear";
   * a studio taken for a vendor's that the catalogue does not know, or one
     of those offered as alike chosen by code;
   * a word of a vendor's name in `Fit::APART` taken for its studio's name;

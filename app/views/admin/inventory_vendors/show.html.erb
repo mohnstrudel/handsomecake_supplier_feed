@@ -48,6 +48,7 @@
           <% @vendor_list.query.each do |name, value| %><%= hidden_field_tag name, value, id: nil %><% end %>
           <%= hidden_field_tag :page, @pagination[:page], id: nil %>
           <datalist id="catalogue-studios"><% @vendor_list.studios.each do |studio| %><option value="<%= studio.name %>"></option><% end %></datalist>
+          <p class="border-b border-line px-4 py-3 text-sm text-muted">Only the vendors you choose something for are saved. Nothing is written to the shop. Save before you go to another page of the list: a choice that is not saved is lost.</p>
           <table class="table-tile table-stack table-top" role="table" aria-label="Vendors of the shop's older products">
             <thead role="rowgroup">
               <tr role="row">
@@ -60,10 +61,8 @@
               <% @vendors.each_with_index do |vendor, index| %><%= render "admin/inventory_vendors/vendor", vendor: vendor, index: index %><% end %>
             </tbody>
           </table>
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3">
-            <%= form.submit "Save the vendors on this page", name: nil, class: "btn btn-primary" %>
-            <p class="max-w-2xl text-sm text-muted">Only the vendors you chose something for are saved. Nothing is written to the shop. Save before you go to another page of the list: a choice that is not saved is lost.</p>
-          </div>
+          <%# At the foot of the window while the list scrolls: fifty vendors are long on a phone. %>
+          <div class="savebar"><%= form.submit "Save the vendors on this page", name: nil, class: "btn btn-primary" %></div>
         <% end %>
       <% elsif @vendor_list.q || @vendor_list.tab %>
         <p class="px-4 py-6 text-sm text-muted">No vendor matches. <%= clear_all %></p>

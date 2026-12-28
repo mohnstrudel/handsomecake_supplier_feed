@@ -843,10 +843,11 @@ RSpec.describe OlderProducts::Classes do
       [ "a card with the franchise alone", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga" ], "not_clear", "title_order" ],
       [ "a card of a studio written almost like the supplier's", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio Tavi", "【PRE-ORDER】Nimbuz Studio 1:6 Mira" ], "not_clear", "studio_alike" ],
       [ "a card of the vendor's own name", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio Tavi", "【PRE-ORDER】Zephyr Works 1:6 Mira" ], "not_clear", "near_cards" ],
-      [ "nothing near", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "no_longer_listed", "no_card" ],
-      [ "nothing near, and the title names the supplier's name and not the vendor", "Mira | by Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "studio_differs" ],
+      [ "nothing near", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "not_at_studio" ],
+      [ "nothing near, where the catalogue has the vendor's own name too", "Mira | by Zephyr Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi", "【PRE-ORDER】Zephyr Works 1:6 Kal" ], "not_clear", "not_at_studio" ],
+      [ "nothing near, and the title names the supplier's name and not the vendor", "Mira | by Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "not_at_studio" ],
       [ "a third studio in the title the catalogue does not know", "Mira | by Third Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "still_listed", "one_card" ],
-      [ "that, and nothing near", "Mira | by Third Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "studio_differs" ],
+      [ "that, and nothing near", "Mira | by Third Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "not_at_studio" ],
       [ "a third studio in the title the catalogue knows", "Mira | by Third Works", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【PRE-ORDER】Third Works 1:6 Tavi" ], "not_clear", "studio_differs" ],
       [ "no studio in the title", "Mira | Limited", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "not_clear", "title_form" ]
     ].each do |what, title, listed, klass, reason|
@@ -856,6 +857,37 @@ RSpec.describe OlderProducts::Classes do
 
         expect(answer(of(title))).to eq([ klass, reason ])
       end
+    end
+
+    # A wrong pick must not set the stock of products nobody looked at to 0.
+    it "never leads to “no longer listed” by the code, and a person says so of each product" do
+      cards("【PRE-ORDER】Nimbus Studio 1:6 Tavi", "【PRE-ORDER】Zephyr Works 1:6 Kal")
+      product = of("Mira | by Zephyr Works")
+      expect(answer(product)).to eq(%w[no_longer_listed no_card])
+
+      known_as
+      expect(verdict(product)).to have_attributes(klass: "not_clear", reason: "not_at_studio", by: "code", known_as: "Nimbus Studio", candidates: [])
+
+      decide(product, "none")
+      expect(verdict(product)).to have_attributes(klass: "no_longer_listed", reason: "decided", by: "person")
+    end
+
+    it "moves no product towards “no longer listed” that a person decided about before: each word stands, or ends in “not clear”" do
+      cards({ "【PRE-ORDER】Zephyr Works 1:6 Mira" => :before }, "【PRE-ORDER】Nimbus Studio 1:6 Mira 2.0", "【PRE-ORDER】Nimbus Studio 1:6 Tavi")
+      card = CatalogCard.find_by!(title: "【PRE-ORDER】Zephyr Works 1:6 Mira")
+      card.update!(last_seen_at: newer.completed_at, last_seen_walk: newer, last_complete_walk: newer)
+      mira, kal, tavi, rook = of("Mira | by Zephyr Works"), of("Kal | by Zephyr Works", id: 2), of("Vale | by Zephyr Works", id: 3), of("Mira | by Zephyr Works", id: 4)
+      choose(mira, card, candidates: [ card ], created_at: 2.hours.ago)
+      decide(kal, "left_out", created_at: 2.hours.ago)
+      decide(tavi, "none", created_at: 2.hours.ago)
+      decide(rook, "none", candidates: [ card ], created_at: 2.hours.ago)
+      now_said = -> { [ mira, kal, tavi, rook ].map { |product| classes(mira, kal, tavi, rook)[product.id].klass } }
+      before = now_said.call
+      known_as(at: 1.hour.ago)
+      after = now_said.call
+
+      expect(before).to eq(%w[still_listed left_out no_longer_listed no_longer_listed])
+      expect(after).to eq(%w[not_clear left_out no_longer_listed not_clear])
     end
 
     it "takes the vendor's own words for the studio's name, but for one that tells two statues apart" do

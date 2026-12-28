@@ -2630,6 +2630,7 @@ filter "Why not clear" names it:
 | `new_in_shop` | The product was first read from the shop after the older walk began: its listing may be newer than the walks and on no card yet. For a card, the walk's rule asks the same (`known_since`). |
 | `title_form` | The title's last part names no studio ("… \| Limited"), or the name has no Latin letter or digit. |
 | `studio_differs` | The vendor (or the studio a person said it is at the supplier) and the studio the title names differ, and the catalogue knows both or neither, or knows one and shows nothing of it that is near or leaves a doubt (above). Or the product has no vendor. |
+| `not_at_studio` | A person said which studio the vendor is at the supplier, and that studio has no card that is near or leaves a doubt. A wrong pick would otherwise set stock to 0 for products nobody looked at, so a person says "none" of the product. |
 | `no_basis` | The catalogue was not read completely twice within 30 days. |
 | `title_changed`, `card_gone`, `card_renamed`, `card_taken`, `new_card` | A person decided, and what the decision rested on changed (below). |
 
@@ -2680,7 +2681,7 @@ one that stopped counting.
 | --- | --- |
 | Not this supplier's | The vendor's products are not compared. |
 | The supplier lists nothing of this studio | The products the page names with it are "no longer listed", by a person (`nothing_listed`). |
-| At the supplier this studio is … | The vendor's products are compared as that studio's, by every rule above: they can become "still listed", "not clear" for another reason, or "no longer listed" by the code. |
+| At the supplier this studio is … | The vendor's products are compared as that studio's, by every rule above: they can become "still listed", or "not clear" for another reason. Never "no longer listed" by the code: where that studio shows nothing near, a product is "not clear" (`not_at_studio`). |
 | Take it back | The word before no longer holds. |
 
 *"The supplier lists nothing of this studio"* sets stock to 0 through the
@@ -2763,9 +2764,9 @@ listings and the choices. `Admin::OlderProductsHelper` has the sentences.
   matched by code: only where the title names it as the supplier writes it
   (or the vendor does, and the title not) is the product compared with its
   cards. Its other products are `studio_alike` or `studio_unknown`, until
-  a person says of the vendor which studio it is there. A wrong studio named
-  there can make its products "no longer listed": the page says so, and the
-  tab "Decided" shows what became of them.
+  a person says of the vendor which studio it is there. That
+  word alone never makes a product "no longer listed": what is not found at
+  that studio is decided product by product.
 * The list of studios lacks those whose cards say neither a scale nor a
   "Studio" after the name: the code cannot tell there where the name ends.
 * "with LED" is taken for nothing also where the supplier listed a figure

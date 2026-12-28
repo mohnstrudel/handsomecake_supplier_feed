@@ -731,6 +731,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(named_products("Nimbus Studio", "others")).to eq([ "Made-up Saga - Tavi | by Nimbus Studio 2 units on offer · A listing shares part of the title" ])
       expect(offered("Nimbus Studio").keys).to eq([ "not_suppliers", "studio", "" ])
       expect([ ticked("Other Works"), ticked("Nimbus Studio") ]).to eq([ [ "" ], [ "" ] ])
+      expect(html.css("form#vendors-form .savebar input[type='submit']").map { |button| button["value"] }).to eq([ "Save the vendors on this page" ])
       expect(html.css("#vendors [checked]").map { |field| field["value"] }.uniq).to eq([ "" ])
     end
 
@@ -832,8 +833,15 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       say({ "Other Works" => "studio:Other Work Studio" })
       expect(said).to eq([ [ "Other Works", "known_as", "Other Work Studio" ] ])
 
-      open_page(tab: "no_longer_listed", q: "Other Works")
-      expect(why(4)).to start_with("Said on the vendors' page (anna@example.com, 2026-12-24 10:00 UTC): at the supplier this studio is “Other Work Studio”. So the app compared the product with the listings of that studio. The supplier's catalogue shows listings of this studio, but in two complete readings none")
+      expect(cell("Other Works", "known-as")).to eq("Compared with the listings of “Other Work Studio”: 1 not clear.")
+      expect(named_products("Other Works", "others")).to eq([ "Made-up Saga - Vale | by Other Works 2 units on offer · No listing found at the studio you named" ])
+
+      open_page(tab: "not_clear", q: "Other Works")
+      expect(answer(4)).to eq(%w[not_clear not_at_studio])
+      expect(why(4)).to eq("Said on the vendors' page (anna@example.com, 2026-12-24 10:00 UTC): at the supplier this studio is “Other Work Studio”. So the app compared the product with the listings of that studio. " \
+                           "None of them has a word of the figure's name. Because that rests on the studio you named, the app does not say by itself that the supplier no longer lists the product. " \
+                           "If you know that, say so. If the studio is wrong, change it on the vendors' page.")
+      expect(choices(4).keys).to include("none", "left_out")
     end
 
     it "refuses a studio the catalogue does not know, one that is not named, and one that was typed without its choice, and names the vendor" do
