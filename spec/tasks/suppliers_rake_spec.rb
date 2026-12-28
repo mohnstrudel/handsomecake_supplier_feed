@@ -15,6 +15,8 @@ RSpec.describe "rake suppliers:*" do
     stub_fnc_catalog_pages([ %w[messmer yagami] ])
     stub_fnc_product("messmer")
     stub_fnc_product("yagami")
+    # The pictures of the cards, which suppliers:sync reads last (#165).
+    stub_request(:get, %r{\Ahttps://cdn11\.bigcommerce\.com/}).to_return(status: 404)
   end
 
   def invoke(task, *arguments, env: {})
@@ -297,6 +299,40 @@ RSpec.describe "rake suppliers:*" do
         expect { output = invoke("suppliers:sync") }.not_to raise_error
         expect(output).to match(/fnc\s+for the stock ! ActiveRecord::ConnectionNotEstablished: no listing was read\n/)
         expect(output).not_to include("gone")
+      end
+    end
+
+    # The cards' pictures (#165): the last thing of the entry.
+    describe "the pictures of the catalogue's cards" do
+      let(:portion) { Synchronization::CardPictures::Result.new(outcome: :read, read: 3, failed: 1, left: 7) }
+
+      it "are read after everything else, and by no other entry" do
+        create(:catalog_walk, supplier: supplier)
+        order = []
+        { Synchronization::CatalogueWalk => :walk, Synchronization::StockListings => :listings }.each do |reader, name|
+          allow(reader).to receive(:after_sync).and_wrap_original { |original, *arguments, **options| (order << name) && original.call(*arguments, **options) }
+        end
+        allow(Synchronization::CardPictures).to receive(:after_sync) { |given, run, walk:| order << [ given.slug, run.status, walk&.outcome ] and portion }
+
+        expect(invoke("suppliers:sync")).to match(/fnc\s+pictures\s+read\s+read=3 failed=1 left=7\n/)
+        expect(order).to eq([ :walk, :listings, [ "fnc", "succeeded", :complete ] ])
+
+        order.clear
+        invoke("suppliers:initial_sync", "fnc", env: { "PAGES" => "1" })
+        %w[suppliers:refresh_existing suppliers:retry_failed].each { |task| invoke(task) }
+        expect(order).to be_empty
+      end
+
+      it "leave the hour's synchronisation and its exit status as they were where the reading raises or is refused" do
+        allow(Synchronization::CardPictures).to receive(:after_sync).and_raise(ActiveRecord::ConnectionNotEstablished, "gone")
+        output = nil
+        expect { output = invoke("suppliers:sync") }.not_to raise_error
+        expect(output).to match(/fnc\s+pictures\s+! ActiveRecord::ConnectionNotEstablished: the portion ended\n/)
+        expect(output).not_to include("gone")
+
+        allow(Synchronization::CardPictures).to receive(:after_sync).and_return(portion.with(outcome: :refused))
+        expect { output = invoke("suppliers:sync") }.not_to raise_error
+        expect(output).to match(/pictures\s+refused\s+read=3/)
       end
     end
 
