@@ -23,6 +23,9 @@ module PictureHelpers
     stub_request(:get, url).to_return(status: 200, body: picture_file(seed), headers: { "Content-Type" => "image/png" }, **answer)
   end
 
+  # A web page in place of the picture, as a host's notice or check is.
+  def stub_page(url) = stub_request(:get, url).to_return(status: 200, body: "<html>Just a moment</html>", headers: { "Content-Type" => "text/html; charset=UTF-8" })
+
   # A picture of a product of the shop, read (seed), failed (failure) or not read yet (neither).
   def shop_picture(product, position, seed: nil, failure: nil, url: shop_picture_url("#{product}-#{position}"))
     ShopPicture.create!(shopify_product_id: "gid://shopify/Product/#{product}", media_id: "gid://shopify/MediaImage/#{product}#{position}", position: position, url: url,

@@ -53,19 +53,20 @@ RSpec.describe Synchronization::CardPictures do
   end
 
   it "asks again a day later, three times in all, for what did not answer, and never for what is gone or no picture" do
-    [ 1, 2, 3, 4 ].each { |id| card(id) }
+    [ 1, 2, 3, 4, 5 ].each { |id| card(id) }
+    stub_page(card_picture_url(5))
     stub_request(:get, card_picture_url(1)).to_return(status: 500)
     stub_request(:get, card_picture_url(2)).to_return(status: 404)
     stub_picture(card_picture_url(3), body: "nothing")
     stub_request(:get, card_picture_url(4)).to_timeout
 
-    expect(portion).to have_attributes(outcome: :read, read: 0, failed: 4, left: 0)
-    expect(CardPicture.figures(supplier).failed).to eq("Http::StatusError" => 1, "Http::NotFoundError" => 1, "Images::UnsupportedFormatError" => 1, "Http::RequestFailedError" => 1)
+    expect(portion).to have_attributes(outcome: :read, read: 0, failed: 5, left: 0)
+    expect(CardPicture.figures(supplier).failed).to eq("Http::StatusError" => 1, "Http::NotFoundError" => 1, "Images::UnsupportedFormatError" => 1, "Http::RequestFailedError" => 1, "Images::PageInsteadError" => 1)
     due = ->(after) { CardPicture.due(supplier, now: started + after).map(&:first) }
     expect(due.call(23.hours)).to eq([])
-    expect(due.call(25.hours)).to eq(%w[1 4])
+    expect(due.call(25.hours)).to eq(%w[1 4 5])
     row(1).update!(attempts: 3)
-    expect(due.call(25.hours)).to eq(%w[4])
+    expect(due.call(25.hours)).to eq(%w[4 5])
 
     travel(25.hours)
     stub_picture(card_picture_url(4), seed: 4)
@@ -104,7 +105,7 @@ RSpec.describe Synchronization::CardPictures do
     expect(asked).to be_empty
   end
 
-  it "ends at a refusal, which is reported as a run and holds the pictures back until a synchronisation went through" do
+  it "ends at a refusal, which is reported as a run and holds the supplier back until a synchronisation went through, and the pictures for a day" do
     [ 1, 2 ].each { |id| card(id) }
     stub_request(:get, card_picture_url(1)).to_return(status: 403)
 
@@ -112,11 +113,32 @@ RSpec.describe Synchronization::CardPictures do
     expect(asked).to eq(%w[1])
     expect(SyncRun.recent.first).to have_attributes(mode: "refresh", trigger: "card_pictures", status: "blocked", requests_count: 1, refusal: a_hash_including("type" => "Http::BlockedError", "status" => 403))
 
-    travel(1.hour)
+    expect(described_class.refused_until(supplier)).to eq(started + 1.day)
+    # A day later the supplier's last word decides, as for everything of it.
+    travel(1.day)
+    stub_picture(card_picture_url(2), seed: 2)
     expect(portion).to have_attributes(outcome: :held_back, left: 1)
     create(:sync_run, supplier: supplier, status: "succeeded", started_at: Time.current)
-    stub_picture(card_picture_url(2), seed: 2)
     expect(portion).to have_attributes(outcome: :read, read: 1)
+    # The picture that was refused is not asked for again.
+    travel(3.days)
+    expect(CardPicture.due(supplier)).to eq([])
+  end
+
+  it "asks an image host that goes on refusing once a day, so that the listings for the stock are held back until the next good synchronisation and no longer" do
+    (1..5).each { |id| card(id) && stub_request(:get, card_picture_url(id)).to_return(status: 403) }
+    # Each hour: the synchronisation goes through, a portion may follow, and at :30 the stock may ask for listings.
+    free = (0..30).map do |hour|
+      travel_to(started + hour.hours)
+      synced = create(:sync_run, supplier: supplier, status: "succeeded", started_at: Time.current - 2.minutes)
+      described_class.after_sync(supplier, synced)
+      travel_to(Time.current.change(min: 30))
+      Shopify::ListingReading.held_back(supplier).nil?
+    end
+
+    expect(free.each_index.reject { |hour| free[hour] }).to eq([ 0, 24 ])
+    expect(asked).to eq(%w[1 2])
+    expect(SyncRun.where(trigger: "card_pictures").count).to eq(2)
   end
 
   it "ends at a 429 too" do
@@ -137,6 +159,11 @@ RSpec.describe Synchronization::CardPictures do
 
   it "ends where the image host does not answer again and again" do
     7.times { |id| card(id + 1) && stub_request(:get, card_picture_url(id + 1)).to_timeout }
+    expect(portion).to have_attributes(outcome: :unanswered, failed: 5, left: 2)
+  end
+
+  it "ends where web pages come in place of the pictures again and again" do
+    7.times { |id| card(id + 1) && stub_page(card_picture_url(id + 1)) }
     expect(portion).to have_attributes(outcome: :unanswered, failed: 5, left: 2)
   end
 

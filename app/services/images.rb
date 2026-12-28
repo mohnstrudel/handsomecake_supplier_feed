@@ -4,6 +4,9 @@ module Images
   class Error < StandardError; end
   # The URL answered, but not with an image.
   class NotAnImageError < Error; end
+  # The host answered with a web page in place of a picture: a notice, or a
+  # check of who asks. Nothing is known of the picture (Images::SmallFile).
+  class PageInsteadError < NotAnImageError; end
   # The file is none of the image formats the application reads.
   class UnsupportedFormatError < Error; end
   # libvips is missing or could not read or write the file.

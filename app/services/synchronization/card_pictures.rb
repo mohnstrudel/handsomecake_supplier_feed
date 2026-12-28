@@ -18,7 +18,10 @@ module Synchronization
   # as a run of the synchronisation that was refused, so that it is reported
   # like every other and nothing of the supplier is asked for until a
   # synchronisation went through (Shopify::ListingReading.held_back), as for
-  # the listings for the stock. A request is sent once; one that was not
+  # the listings for the stock. And no picture is asked for within
+  # REFUSED_FOR of it: a host that goes on refusing would otherwise give a
+  # refused run every hour, and what waits for the supplier's word, the
+  # refills of the stock first, would wait for ever. A request is sent once; one that was not
   # answered is sent again a day later (CardPicture).
   #
   # First come the cards beside products that are not clear, those with units
@@ -32,6 +35,9 @@ module Synchronization
     # The most a portion sets out to read: PORTION at two requests a second.
     MOST = 600
     UNANSWERED_IN_A_ROW = 5
+    REFUSED_FOR = 1.day
+    # sync_runs.trigger of a refusal: no other run has it.
+    TRIGGER = "card_pictures".freeze
 
     # outcome: read; too_late, held_back (not asked: a refusal), locked,
     # no_library (libvips cannot be used), refused, unanswered.
@@ -50,6 +56,11 @@ module Synchronization
       new(supplier, due, clock: clock).call
     end
 
+    # Until when no picture is asked for because the image host refused one, or nil.
+    def self.refused_until(supplier, now: Time.current)
+      supplier.sync_runs.where(trigger: TRIGGER, started_at: (now - REFUSED_FOR + 1.second)..).maximum(:started_at)&.then { |at| at + REFUSED_FOR }
+    end
+
     def initialize(supplier, due, clock: -> { Time.current })
       @supplier = supplier
       @due = due
@@ -61,7 +72,7 @@ module Synchronization
       now = @clock.call
       ends = [ now + PORTION, now.beginning_of_hour + LAST_MINUTE.minutes ].min
       return result(:too_late) if ends - now < LEAST
-      return result(:held_back) if Shopify::ListingReading.held_back(@supplier)
+      return result(:held_back) if self.class.refused_until(@supplier, now: now) || Shopify::ListingReading.held_back(@supplier)
 
       if (problem = Images::Processor.problem)
         EventLog.error("card_pictures.no_library", supplier: @supplier.slug, problem: problem)
@@ -115,12 +126,12 @@ module Synchronization
     rescue Http::Error, Images::Error => e
       row.update!(failure: e.class.name)
       @failed += 1
-      e.instance_of?(Http::RequestFailedError) || e.instance_of?(Http::StatusError) ? :unanswered : :failed
+      Images::SmallFile.unanswered?(e) ? :unanswered : :failed
     end
 
     def refused(error, started)
       blocked = !error.is_a?(Http::RateLimitedError)
-      run = @supplier.sync_runs.new(mode: "refresh", trigger: "card_pictures", status: "running", started_at: started, requests_count: @read + @failed)
+      run = @supplier.sync_runs.new(mode: "refresh", trigger: TRIGGER, status: "running", started_at: started, requests_count: @read + @failed)
       run.record_error(scope: "picture", message: error.message, type: error.class.name, status: error.status, url: error.url)
       run.finish!(blocked ? "blocked" : "partial")
       EventLog.error("card_pictures.refused", supplier: @supplier.slug, run: run.id, error: error.class.name, status: error.status)

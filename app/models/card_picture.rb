@@ -10,11 +10,11 @@
 # A row is written before its picture is asked for, with the failure
 # "Interrupted", so that a file that ends the process is not asked for again
 # and again. What may go well another time (AGAIN) is asked for once more a
-# day later, ATTEMPTS times in all; a file that is gone, is no picture or is
-# too large is not, unless the card gets another address. A fingerprint of
+# day later, ATTEMPTS times in all; a file that is gone, is refused, is no
+# picture or is too large is not, unless the card gets another address. A fingerprint of
 # an earlier version is due again.
 class CardPicture < ApplicationRecord
-  AGAIN = [ "Interrupted", "Http::RequestFailedError", "Http::StatusError", *Images::SmallFile::REFUSALS.map(&:name) ].freeze
+  AGAIN = [ "Interrupted", *Images::SmallFile::UNANSWERED.map(&:name), "Http::RateLimitedError" ].freeze
   AGAIN_AFTER = 1.day
   ATTEMPTS = 3
   # A longer address does not fit an index, and no supplier has one.

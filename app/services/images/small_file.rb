@@ -33,7 +33,14 @@ module Images
     # The host refused: whoever reads stops, and asks for nothing further.
     REFUSALS = [ Http::BlockedError, Http::RateLimitedError, Http::RobotsDisallowedError ].freeze
 
+    # No answer about the picture itself, so it may go well another time. The
+    # classes themselves: "not found" is a StatusError and is an answer.
+    UNANSWERED = [ Http::RequestFailedError, Http::StatusError, PageInsteadError ].freeze
+    PAGES = %w[text/html application/xhtml+xml].freeze
+
     class << self
+      def unanswered?(error) = UNANSWERED.any? { |kind| error.instance_of?(kind) }
+
       # Whether an address of the shop's API is at that host: no other is asked for or shown.
       def at_the_shop?(url)
         uri = URI.parse(url.to_s)
@@ -65,6 +72,7 @@ module Images
       response = fetch(url)
       body = response.body
       type = response.content_type
+      raise PageInsteadError, "#{url} delivered a web page (#{body.bytesize} bytes), not an image" if PAGES.include?(type.to_s.downcase)
       raise NotAnImageError, "#{url} delivered #{type.presence || 'no content type'} (#{body.bytesize} bytes), not an image" unless type.start_with?("image/") && body.bytesize.positive?
 
       Tempfile.create("small-picture-", binmode: true) do |file|
