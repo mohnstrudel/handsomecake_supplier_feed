@@ -2834,6 +2834,7 @@ many a listing shows a newer photograph of the same one.
 | "Pictures not read yet" | The card's picture, or one of the product's, was not read yet. |
 | "Pictures cannot be compared" | One of them could not be read, or has too little in it to compare (a flat graphic), and none of the others is the same. |
 | "The listing has no picture" | The card has none. |
+| "Your product has no picture in the shop" | The shop had none for the product when it was asked for the addresses last. A product that was not asked about then (new since, or its only picture was still being processed) says "Pictures not read yet": the app does not know what it has. |
 
 **Three tables** (`shop_pictures`, `shop_picture_readings`, `card_pictures`)
 keep addresses and fingerprints, never a picture. A file lies in a temporary
@@ -2845,11 +2846,19 @@ pictures" (`shop_picture_readings`: who, for which shop; one at a time).
 `ShopPicturesJob`
 
 * asks the shop's API for the addresses of every picture of the compared
-  products, 50 products a query, each product to its last picture
-  (`Shopify::Pictures`, queries only, with a client built to read; tried on
-  2026-12-28: about two points a product of the shop's 2,000). The address is
-  a small rendition the API itself names, at most 512 pixels a side.
-  A reading that is not complete is an error and keeps nothing;
+  products, 20 products with 20 media each a query, each product to its last
+  picture (`Shopify::Pictures`, queries only, with a client built to read).
+  The address is a small rendition the API itself names, at most 512 pixels a
+  side. A reading that is not complete is an error and keeps nothing; it also
+  remembers which products had no picture. The cost: one query may take 1,000
+  points, whatever the plan. Shopify counts an object as 1 and a list by its
+  `first`, and publishes no formula for a list; counted at the most, such a
+  query is 840. In a trial on 2026-12-28 a query of 8 products took 18, about
+  two points a product, from the app's rate allowance (a store of 2,000 points
+  that refills by 100 a second on the standard plan; a rate, not a number of
+  products). Where Shopify still says that a query costs too much
+  (`MAX_COST_EXCEEDED`), half as many products are asked for, and the reading
+  goes on;
 * then asks Shopify's picture server (`cdn.shopify.com`, the only host its
   client knows, and it is sent no credential) for one picture after the
   other, at most five a second: first those of the products that are not
@@ -2859,7 +2868,8 @@ pictures" (`shop_picture_readings`: who, for which shop; one at a time).
   that is cut off by a deploy or a restart is made up for five minutes after
   it began. Two never read at once;
 * stops at a refusal (HTTP 401, 403, 429, 451) or where the server does not
-  answer ten times in a row, and says so on the page. What was read is kept:
+  answer ten times in a row, and says so on the page. A web page in place of a
+  picture is no answer: it may be a notice or a check of who asks. What was read is kept:
   the next press goes on from there, reads only pictures that are new or
   changed, and tries the ones that failed again, last.
 
@@ -2872,12 +2882,26 @@ slice of the catalogue walk and the listings asked for the stock, for at most
 five minutes and never past minute 25, under the supplier's lock, one request
 at a time with the interval, the allow-list and the robots policy of the
 supplier. Each stored address is asked for once, as it is. A picture that did
-not answer is tried again a day later, three times in all; one that is gone
-or is no picture is not. So a full catalogue takes about ten to twelve hours
+not answer, or a web page in its place, is tried again a day later, three
+times in all; one that is gone, was refused (but for HTTP 429) or is no
+picture is not. So a full catalogue takes about ten to twelve hours
 once, those beside products that are not clear first; after that an hour has
-a handful. A refusal ends it, is recorded as a run of the synchronisation
-(`trigger` "card_pictures") and holds everything back that waits for the
-supplier's word, until a synchronisation has gone through.
+a handful.
+
+A refusal by the supplier's picture server ends the portion and is recorded as
+a run of the synchronisation (`trigger` "card_pictures"). What follows:
+
+* No picture is asked for within a day of it. A server that goes on refusing
+  is so asked once a day, not once an hour.
+* What waits for the supplier's word waits until the next synchronisation has
+  gone through, usually an hour: the listings for the stock, and the readings
+  before a refill or a new product.
+* The further readings of listings that answered "not found"
+  (`Stock::NotFoundCheck`) stop for the rest of the business day, as after a
+  refusal of any kind (`AGENTS.md`, rule 7), also once a synchronisation has
+  gone through. Those listings are read by the morning's job, once a day, so
+  one that is gone is found to be gone later than without the refusal, and
+  the shop offers it until then.
 
 **On the page.** A panel "Pictures": how many of both sides were read, why
 others could not be, where a reading stands, and the button. Under the tabs

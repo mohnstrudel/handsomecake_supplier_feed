@@ -274,7 +274,8 @@ portion.
 is asked for once, for its visual fingerprint (`card_pictures`), for at most
 five minutes, never past minute 25 and under the same lock. It writes no
 `sync_runs` row, but for a refusal, which is recorded as a refused run so
-that everything that waits for the supplier's word sees it.
+that everything that waits for the supplier's word sees it; no picture is
+asked for within a day of one.
 
 **What a card says about its state** is read by code
 (`Suppliers::Fnc::CatalogParser`): `kind` is the title's marker where the

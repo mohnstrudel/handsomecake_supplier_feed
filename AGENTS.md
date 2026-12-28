@@ -127,7 +127,7 @@ it works.
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/imports/decisions.rb`, `correction_form.rb`, `app/controllers/admin/preparations_controller.rb`, `imports_controller.rb`, `franchises_controller.rb`, `app/jobs/product_preparation_job.rb` | A person's work on prepared products: `Imports::Decisions` (the only way a decision is made, logged), the form values, the admin tabs, and the job a run is queued as. |
 | `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`, `FirstPicture` (`products.first_picture_at`: reading, writing and the backfill `bin/rails suppliers:picture_dates`), `NotFoundCount` (when a "not found" counts). Supplier-independent. |
-| `app/lib/advisory_lock.rb` | `AdvisoryLock`: the session-level advisory lock of PostgreSQL that `Synchronization::Lock`, `Imports::Lock`, `Imports::Automation::Lock`, `Reports::Daily::Lock`, `Daily::Lock` and `Stock::Storemate::Lock` take: a try, never a wait. Each of them says what it guards and has its number, by which a version being deployed and the one before it exclude each other; `Franchises::Lock` waits and takes its lock itself. |
+| `app/lib/advisory_lock.rb` | `AdvisoryLock`: the session-level advisory lock of PostgreSQL that `Synchronization::Lock`, `Imports::Lock`, `Imports::Automation::Lock`, `Reports::Daily::Lock`, `Daily::Lock`, `Stock::Storemate::Lock` and `ShopPicturesJob::Lock` take: a try, never a wait. Each of them says what it guards and has its number, by which a version being deployed and the one before it exclude each other; `Franchises::Lock` waits and takes its lock itself. Its comment lists the number of every lock of the application, also of those that do not go through it; no two share one. |
 | `app/controllers/api/v1/`, `app/serializers/` | Read-only JSON API. |
 | `app/services/api/` | `ProductQuery` (filters, product lookup), `CursorPaginator`, `Timestamp`: shared by the REST API and the MCP tools. |
 | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp/` | MCP endpoint: `Server`, `TokenVerifier`, `Tools::*` (one class per tool). |
@@ -2275,7 +2275,8 @@ Read `docs/SHOPIFY.md` first.
   minutes, one at a time, behind every other job), the cards' by the hourly
   `suppliers:sync` entry as its last work (`Synchronization::CardPictures`:
   five minutes at most, never past minute 25, under the supplier's lock, each
-  stored address once). Both stop at a refusal. Do not add
+  stored address once). Both stop at a refusal, and after one at the
+  supplier's picture server no picture is asked for within a day. Do not add
   * a class, a preselected choice, a decision, a link, a take-over or a stock
     from a picture, or a reader of the three tables beside the page's;
   * "the same version", "the same size" or "another statue" said of a
@@ -2291,10 +2292,12 @@ Read `docs/SHOPIFY.md` first.
     longer than its slice or before other jobs;
   * a reading of the cards' pictures elsewhere than at the end of the hourly
     entry, before the walk's slice or the listings for the stock, past minute
-    25, without the supplier's lock, after a refusal, or with its length as a
-    setting;
-  * a retry within a portion, or a second request for a picture that is gone
-    or is none;
+    25, without the supplier's lock, within a day of a refusal
+    (`CardPictures::REFUSED_FOR`), or with its length as a setting;
+  * a retry within a portion, or a second request for a picture that is gone,
+    was refused or is none;
+  * "no picture in the shop" said of a product whose pictures were not asked
+    for;
   * a `card_pictures` row deleted because a card shows another picture.
 * **The stock file is a person's import** (owner, 2026-12-23, as the
   revised plan of #51 gives it; docs/SHOPIFY.md, "The stock file"): made
