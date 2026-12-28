@@ -4,9 +4,9 @@
 #
 # Each lock is a module of its own, which has its number and says what it
 # guards: Synchronization::Lock, Imports::Lock, Imports::Automation::Lock,
-# Reports::Daily::Lock, Daily::Lock, Stock::Storemate::Lock. A number stays
-# as it is: while a new version is deployed, the one before it still runs
-# and asks for the same. Franchises::Lock waits and takes its lock itself.
+# Reports::Daily::Lock, Daily::Lock, Stock::Storemate::Lock,
+# ShopPicturesJob::Lock. A number stays as it is: while a new version is
+# deployed, the one before it still runs and asks for the same. Franchises::Lock waits and takes its lock itself.
 module AdvisoryLock
   # Yields true while the lock is held and false when another session holds
   # it, and returns what the block returns.
