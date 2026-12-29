@@ -19,7 +19,7 @@
   <h2 class="card-title">What the file does</h2>
   <div class="max-w-3xl space-y-2 px-4 pb-4 text-sm text-ink">
     <p>Many older products are still on sale although the supplier no longer lists them, so you could sell something nobody can deliver. For each product under <%= link_to "“No longer listed”", admin_shop_inventory_path(tab: "no_longer_listed", anchor: "list"), class: "underline" %>, the file sets what customers can buy to the units you have free in StoreMate. If you have none, it becomes 0.</p>
-    <p>Units that customers have already ordered stay covered. Products the supplier still lists, products that are “Not clear” or left out, and products whose stock the app keeps are never in the file.</p>
+    <p>Units that customers have already ordered stay covered. Products the supplier still lists, products under “Needs clarification” or left out, and products whose stock the app keeps are never in the file.</p>
     <p class="note note-review" id="cancelled"><%= Admin::InventoryFilesHelper::CANCELLED %></p>
     <ol class="steps gap-2 pt-1">
       <li>Make sure everything below is in place.</li>

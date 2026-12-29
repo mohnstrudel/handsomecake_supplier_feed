@@ -7,7 +7,7 @@ module Admin
   # ignored.
   class InventoryVendorList
     # The tabs, each with its words. "All" is every vendor.
-    TAB_WORDS = { "unknown" => "Not on the catalogue", "unclear" => "Others with products not clear", "said" => "Decided" }.freeze
+    TAB_WORDS = { "unknown" => "Not on the catalogue", "unclear" => "Others that need clarification", "said" => "Decided" }.freeze
     PER_PAGE = 50
 
     attr_reader :tab, :q, :pagination

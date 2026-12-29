@@ -85,8 +85,9 @@ RSpec.describe OlderProducts::Pictures do
     expect(described_class.new({ id => [ card ] }).of(id)).to match([ have_attributes(position: 1, url: nil) ])
   end
 
-  it "builds no client, queues no job and decides nothing, like everything beside it" do
+  it "builds no client and queues no job, like everything beside it, and the titles and the variants are read without it" do
     Rails.root.glob("app/services/older_products/*.rb").each { |file| expect(file.read).not_to match(/Http::Client|SmallFile\.(of|new)|Shopify::Client|perform_later/), file.basename.to_s }
-    %w[classes fit catalogue pairing].each { |name| expect(Rails.root.join("app/services/older_products/#{name}.rb").read).not_to match(/Pictures|ShopPicture|CardPicture|Fingerprint/), name }
+    # Whose class a picture is asked for is said in one place (Classes#by_picture); a listing's variants and a title are never read from one.
+    %w[fit catalogue pairing].each { |name| expect(Rails.root.join("app/services/older_products/#{name}.rb").read).not_to match(/Pictures|ShopPicture|CardPicture|Fingerprint/), name }
   end
 end

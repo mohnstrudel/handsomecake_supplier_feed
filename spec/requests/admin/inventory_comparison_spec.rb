@@ -75,12 +75,12 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(html.css("main h1").map(&:text)).to eq([ "Shop inventory" ])
       expect(text("#comparison-basis")).to eq(
         "Compared with the supplier's catalogue as it was read completely 2026-12-21 15:00 UTC and again 2026-12-23 15:00 UTC, and with the shop as it was read 2026-12-17 10:00 UTC. " \
-        "A reading of the catalogue counts for 30 days, so this comparison is good until 2027-01-20 15:00 UTC. After that, every product is “Not clear” until the catalogue has been read again, except those you left out and those of vendors that are not this supplier's."
+        "A reading of the catalogue counts for 30 days, so this comparison is good until 2027-01-20 15:00 UTC. After that, every product is under “Needs clarification” until the catalogue has been read again, except those you left out and those of vendors that are not this supplier's."
       )
       links = html.css("#comparison-classes dt a").to_h { |link| [ link.text.squish, link["href"] ] }
       expect(links).to eq(
         "Still listed: 1" => "/admin/shop_inventory?tab=still_listed#list", "No longer listed: 1" => "/admin/shop_inventory?tab=no_longer_listed#list",
-        "Not clear: 2" => "/admin/shop_inventory?tab=not_clear#list", "Left out: 0" => "/admin/shop_inventory?tab=left_out#list",
+        "Needs clarification: 2" => "/admin/shop_inventory?tab=not_clear#list", "Left out: 0" => "/admin/shop_inventory?tab=left_out#list",
         "Not this supplier's: 0" => "/admin/shop_inventory?tab=not_suppliers#list"
       )
       expect(html.css("#comparison-classes dd").map { |meaning| meaning.text.squish }).to eq(Admin::OlderProductsHelper::CLASS_MEANS.values)
@@ -93,7 +93,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     it "numbers the tabs as the panel does, and each tab lists exactly its products" do
       open_page
 
-      expect(tabs).to include("Older products" => 5, "Still listed" => 1, "No longer listed" => 1, "Not clear" => 2, "Left out" => 0, "Not this supplier's" => 0, "Stock kept by the import" => 1)
+      expect(tabs).to include("Older products" => 5, "Still listed" => 1, "No longer listed" => 1, "Needs clarification" => 2, "Left out" => 0, "Not this supplier's" => 0, "Stock kept by the import" => 1)
       { "still_listed" => [ 1 ], "no_longer_listed" => [ 3 ], "not_clear" => [ 2, 4 ], "left_out" => [], "not_suppliers" => [] }.each do |tab, numbers|
         open_page(tab: tab)
         expect(html.css("#list tbody[data-product]").map { |body| body["data-product"].to_i }).to eq(numbers), tab
@@ -118,9 +118,9 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
         "a single reading can miss a listing. So far: 1 complete reading of the last 30 days (the latest 2026-12-21 15:00 UTC), and one under way. " \
         "What to do: a reading of the catalogue cannot be started from this page."
       )
-      expect(text("#comparison-basis")).to end_with("Until two readings are complete, every older product stands under “Not clear”. You can already mark vendors and leave products out.")
+      expect(text("#comparison-basis")).to end_with("Until two readings are complete, every older product stands under “Needs clarification”. You can already mark vendors and leave products out.")
       expect(html.at_css("#comparison-basis a")["href"]).to eq("/admin/sync_runs")
-      expect(tabs).to include("Still listed" => 0, "No longer listed" => 0, "Not clear" => 4)
+      expect(tabs).to include("Still listed" => 0, "No longer listed" => 0, "Needs clarification" => 4)
       expect(answer(3)).to eq(%w[not_clear no_basis])
       expect(why(3)).to eq("Not compared: the supplier's catalogue has not been read completely twice within the last 30 days.")
       expect(choices(3)).to eq("left_out" => "Leave it out: no later step touches it until I take that back", "" => "Not decided yet")
@@ -167,7 +167,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       open_page
 
       expect(text("#comparison-basis")).to eq("Nothing is compared: there is not exactly one active supplier, so there is no catalogue to compare the shop with.")
-      expect(tabs).to include("Still listed" => 0, "No longer listed" => 0, "Not clear" => 4)
+      expect(tabs).to include("Still listed" => 0, "No longer listed" => 0, "Needs clarification" => 4)
     end
 
     it "is not shown before the shop was read" do
@@ -291,8 +291,8 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       open_page(tab: "not_clear", why: "studio_unknown")
       expect(html.css("#list tbody[data-product]").map { |body| body["data-product"] }).to eq(%w[4])
-      expect(tabs).to include("Not clear" => 1, "Still listed" => 0)
-      expect(text("#list .chip")).to include("Why not clear: Studio not on the catalogue")
+      expect(tabs).to include("Needs clarification" => 1, "Still listed" => 0)
+      expect(text("#list .chip")).to include("Why it needs clarification: Studio not on the catalogue")
       expect(html.css("form#decisions input[type='hidden']").to_h { |field| [ field["name"], field["value"] ] }).to include("why" => "studio_unknown", "tab" => "not_clear")
 
       open_page(why: "anything")
@@ -331,7 +331,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       expect(flash_text).to eq("2 decisions saved.")
       expect(OlderProductDecision.order(:id).pluck(:shopify_product_id, :kind, :candidates)).to eq([ [ "gid://shopify/Product/2", "none", beside ], [ "gid://shopify/Product/4", "left_out", [] ] ])
-      expect(tabs).to include("Not clear" => 0, "No longer listed" => 2, "Left out" => 1)
+      expect(tabs).to include("Needs clarification" => 0, "No longer listed" => 2, "Left out" => 1)
 
       open_page(tab: "no_longer_listed")
       expect(why(2)).to eq("A decision of anna@example.com, 2026-12-24 10:00 UTC: the supplier no longer lists it. If that was a mistake, take it back.")
@@ -348,7 +348,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       expect(flash_text).to eq("1 decision saved.")
       expect(OlderProductDecision.order(:id).pluck(:kind, :decided_by)).to eq([ [ "left_out", "anna@example.com" ], [ "taken_back", "anna@example.com" ] ])
-      expect(tabs).to include("Left out" => 0, "Not clear" => 2)
+      expect(tabs).to include("Left out" => 0, "Needs clarification" => 2)
     end
 
     it "saves nothing where nothing was chosen, and says so" do
@@ -615,7 +615,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
   end
 
   describe "a decision whose basis changed" do
-    it "returns the product to “Not clear” with what happened, keeps the decision on the page, and lets a person choose again or take it back" do
+    it "returns the product to “Needs clarification” with what happened, keeps the decision on the page, and lets a person choose again or take it back" do
       decide(2 => "card:103")
       CatalogCard.where(external_id: "103").update_all(last_seen_at: walks.first.started_at - 1.day)
 
@@ -709,8 +709,8 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       expect(html.css("main h1").map(&:text)).to eq([ "Vendors" ])
       expect(vendor_names).to eq([ "Nimbus Studio", "Other Works" ])
-      expect([ cell("Nimbus Studio", "products"), cell("Nimbus Studio", "catalogue") ]).to eq([ "3 older products, 1 not clear with 2 units on offer", "3 listings on the catalogue" ])
-      expect([ cell("Other Works", "products"), cell("Other Works", "catalogue") ]).to eq([ "1 older product, 1 not clear with 2 units on offer", "nothing under this name on the catalogue" ])
+      expect([ cell("Nimbus Studio", "products"), cell("Nimbus Studio", "catalogue") ]).to eq([ "3 older products, 1 needing clarification with 2 units on offer", "3 listings on the catalogue" ])
+      expect([ cell("Other Works", "products"), cell("Other Works", "catalogue") ]).to eq([ "1 older product, 1 needing clarification with 2 units on offer", "nothing under this name on the catalogue" ])
       expect(html.css("#vendors form").size).to eq(1)
       expect(html.at_css("#vendors form").then { |form| [ form["action"], form.at_css("input[name='_method']")["value"], form.at_css("input[type='submit']")["value"] ] })
         .to eq([ "/admin/shop_inventory/vendors", "patch", "Save the vendors on this page" ])
@@ -765,7 +765,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(ticked("Other Works")).to eq([ "" ])
 
       open_page(tab: "not_suppliers")
-      expect(tabs).to include("Not this supplier's" => 1, "Not clear" => 1)
+      expect(tabs).to include("Not this supplier's" => 1, "Needs clarification" => 1)
       expect(why(4)).to eq("The vendor “Other Works” is marked as not this supplier's (anna@example.com, 2026-12-24 10:00 UTC). It is not compared, and no later step touches it. To change that, take it back on the vendors' page.")
       expect(html.css("form#decisions, input[type='radio']")).to be_empty
       expect(html.at_css("#list > p a")["href"]).to eq("/admin/shop_inventory/vendors")
@@ -895,7 +895,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       say({ "Other Works" => "studio:Other Work Studio" })
       expect(said).to eq([ [ "Other Works", "known_as", "Other Work Studio" ] ])
 
-      expect(cell("Other Works", "known-as")).to eq("Compared with the listings of “Other Work Studio”: 1 not clear.")
+      expect(cell("Other Works", "known-as")).to eq("Compared with the listings of “Other Work Studio”: 1 needing clarification.")
       expect(named_products("Other Works", "others")).to eq([ "Made-up Saga - Vale | by Other Works 2 units on offer · No listing found at the studio you named" ])
 
       open_page(tab: "not_clear", q: "Other Works")
@@ -962,7 +962,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
     it "has a tab for the vendors the catalogue does not have, one for the others with products not clear and one for those decided, a search, and comes back to them after a save" do
       open_vendors
-      expect(html.css("#list nav.tabs a").map { |tab| tab.text.squish }).to eq([ "All 2", "Not on the catalogue 1", "Others with products not clear 1", "Decided 0" ])
+      expect(html.css("#list nav.tabs a").map { |tab| tab.text.squish }).to eq([ "All 2", "Not on the catalogue 1", "Others that need clarification 1", "Decided 0" ])
       expect(fields(tab: "unknown").keys).to eq([ "Other Works" ])
       expect(fields(tab: "unclear").keys).to eq([ "Nimbus Studio" ])
       expect(fields(q: "nimb").keys).to eq([ "Nimbus Studio" ])
@@ -970,7 +970,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       say({ "Other Works" => "nothing_listed" }, page: fields(tab: "unknown"), tab: "unknown", q: "Other", page_number: "1")
       expect(request.fullpath).to eq("/admin/shop_inventory/vendors?q=Other&tab=unknown")
-      expect(html.css("#list nav.tabs a").map { |tab| tab.text.squish }).to eq([ "All 1", "Not on the catalogue 0", "Others with products not clear 0", "Decided 1" ])
+      expect(html.css("#list nav.tabs a").map { |tab| tab.text.squish }).to eq([ "All 1", "Not on the catalogue 0", "Others that need clarification 0", "Decided 1" ])
       expect(fields(tab: "said").keys).to eq([ "Other Works" ])
     end
 
@@ -988,7 +988,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       open_vendors
 
       expect(vendor_names).to eq([ "Nimbus Studio", "Other Works" ])
-      expect(cell("Other Works", "products")).to eq("0 older products, 0 not clear")
+      expect(cell("Other Works", "products")).to eq("0 older products, 0 needing clarification")
       expect(offered("Other Works").keys).to eq([ "taken_back", "" ])
     end
 

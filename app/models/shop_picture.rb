@@ -8,13 +8,33 @@
 # change keeps its fingerprint, and the others are then asked for one by one
 # in the order of their rows, those that could not be read before last, so
 # that one picture never keeps the others from being read. Read by the page "Shop inventory" alone.
+#
+# A failure is an answer about the picture (it is gone, it is no picture, it
+# is too large), or none (NO_ANSWER): a timeout, a 5xx, a web page in its
+# place, a refusal, a reading that broke off. A picture without an answer
+# counts as not read (.read?), however often it was asked for. What was not
+# answered (.unanswered) is asked for again within the same reading, once all
+# others were, ATTEMPTS times in all and AGAIN_AFTER apart; the next reading
+# asks for everything without a fingerprint anew.
 class ShopPicture < ApplicationRecord
   # How many rows one INSERT carries.
   SLICE = 1_000
 
+  UNANSWERED = Images::SmallFile::UNANSWERED.map(&:name).freeze
+  NO_ANSWER = [ "Interrupted", *UNANSWERED, *Images::SmallFile::REFUSALS.map(&:name) ].freeze
+  ATTEMPTS = 3
+  AGAIN_AFTER = 4.minutes
+
   scope :due, -> { where(read_at: nil) }
+  # "Interrupted" is not among them: that picture may have ended the process.
+  # Those not read, by the rule of .read?.
+  scope :unread, -> { where(failure: NO_ANSWER).or(where(failure: nil).where("fingerprint IS NULL OR fingerprint NOT LIKE ?", "#{Images::Fingerprint::VERSION}:%")) }
+  scope :unanswered, -> { where(failure: UNANSWERED).where(attempts: ...ATTEMPTS) }
 
   class << self
+    # Whether a picture was read, or cannot be: one of an earlier version of the fingerprint, or without an answer, was not.
+    def read?(fingerprint, failure) = failure ? NO_ANSWER.exclude?(failure) : fingerprint.to_s.start_with?("#{Images::Fingerprint::VERSION}:")
+
     # Puts these pictures in the place of all there were: { product's ID =>
     # [ Shopify::Pictures::Picture ] }, in the order they shall be asked for.
     # What could not be read before is asked for again, after all others.

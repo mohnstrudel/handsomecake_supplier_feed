@@ -28,7 +28,7 @@ class ShopInventoryJob < ApplicationJob
     found = Shopify::Inventory.new(client: Shopify::Client.new).call
     kept = reading.complete!(found)
     # What the reading says about the stock file made before it, if there is one (docs/SHOPIFY.md, "The stock file").
-    InventoryFiles::Check.note!(Admin::InventoryList.new({}, reading: reading)) if kept
+    InventoryFiles::Check.note!(Admin::InventoryList.new({}, reading: reading, wait: Admin::InventoryTurn::WAIT_OF_JOB)) if kept
     EventLog.info("shopify.inventory_read", reading: reading.id, kept: kept, products: found.variants.map(&:product_id).uniq.size, variants: found.variants.size)
   rescue Shopify::Error => e
     # The message is the application's own sentence, or Shopify's cleaned of credentials (Shopify::Client).

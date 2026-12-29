@@ -3,7 +3,7 @@
 # inventory" (#165; docs/SHOPIFY.md, "The pictures of the comparison"):
 #
 # * reading:  asked for; ShopPicturesJob works on it, slice by slice. At most one.
-# * complete: every picture was asked for once.
+# * complete: every picture was asked for, and what was not answered a few times.
 # * failed:   it stopped, and says why. What was read by then is kept, and
 #             the next reading goes on from there.
 #

@@ -9,7 +9,7 @@
 %>
 <section class="card mt-5" id="pictures" aria-labelledby="pictures-title">
   <h2 class="card-title" id="pictures-title">Pictures</h2>
-  <p class="card-subtitle">(Does a listing show a picture of your product? The app reads each picture once and keeps a short code of it, never the picture. The same picture says which figure a listing shows, not which version or size. Pictures decide nothing here: you do.)</p>
+  <p class="card-subtitle">(Does a listing show a picture of your product? The app reads each picture once and keeps a short code of it, never the picture. The same picture says which figure a listing shows, not which version or size. Where the titles leave a doubt and nothing in them speaks against it, a listing with the same picture counts as the product's listing. A picture never says that a product is no longer listed.)</p>
   <div class="space-y-3 px-4 pb-4 text-sm text-ink">
     <div id="pictures-shop" class="space-y-1">
       <p><span class="font-semibold">Your shop:</span>
@@ -19,7 +19,7 @@
       <% if shop.failed.any? %><p class="text-muted"><%= pictures_not_read(shop.failed) %> The next reading asks for them again.</p><% end %>
       <% if pending %>
         <p class="note note-info" role="status">Reading the shop's pictures, asked for by <%= reading.requested_by %> <%= timestamp(reading.created_at) %><%= reading.addresses_at ? ": #{number_with_delimiter(shop.due)} still to read" : "" %>.
-          Products under “Not clear” come first. It runs in the background; open this page again to see how far it is.</p>
+          Products under “Needs clarification” come first. It runs in the background; open this page again to see how far it is.</p>
       <% elsif reading&.reading? %>
         <p class="note note-review">The reading asked for by <%= reading.requested_by %> <%= timestamp(reading.created_at) %> has not moved for <%= ShopPictureReading::WAIT.inspect %>. The background jobs may not be running. Start it again: it goes on from there.</p>
       <% elsif reading&.failed? %>
@@ -29,7 +29,7 @@
     <% if cards %>
       <div id="pictures-cards" class="space-y-1">
         <p><span class="font-semibold">The supplier's listings:</span> <%= number_with_delimiter(cards.read) %> of <%= pluralize(number_with_delimiter(cards.cards), "picture") %> read<% if cards.latest %>, the latest <%= timestamp(cards.latest) %><% end %>.
-          <% if cards.read + cards.failed.values.sum < cards.cards %>The hourly synchronisation reads the others by itself, a few hundred an hour, those beside products under “Not clear” first.<% end %></p>
+          <% if cards.read + cards.failed.values.sum < cards.cards %>The hourly synchronisation reads the others by itself, a few hundred an hour, those beside products under “Needs clarification” first.<% end %></p>
         <% if cards.failed.any? %><p class="text-muted"><%= pictures_not_read(cards.failed) %></p><% end %>
         <% if (time = figures.refused_until) %><p class="note note-review">The supplier's picture server refused a request, so the app asks for no picture before <%= timestamp(time) %>. It then goes on by itself. The page <%= link_to "Supplier syncs", admin_sync_runs_path, class: "underline" %> says more.</p>
         <% elsif figures.held_back? %><p class="note note-review">The supplier refused the last request, so no picture is read until a synchronisation has gone through again. The page <%= link_to "Supplier syncs", admin_sync_runs_path, class: "underline" %> says more.</p><% end %>

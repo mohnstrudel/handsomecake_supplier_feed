@@ -91,7 +91,7 @@ module Synchronization
     def in_order
       return @due if @due.size <= MOST
 
-      places = Admin::InventoryList.new({}).cards_in_question.each_with_index.to_h
+      places = Admin::InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB).cards_in_question.each_with_index.to_h
       @due.sort_by.with_index { |(external_id, _), index| [ places.fetch(external_id, places.size), index ] }
     end
 

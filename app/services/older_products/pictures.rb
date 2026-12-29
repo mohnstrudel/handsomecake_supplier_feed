@@ -14,7 +14,8 @@ module OlderProducts
     #   same        the card's picture is one of the product's (picture: which)
     #   earlier     a picture the card showed before is; the one now is not
     #   other       both sides were read, and none is the same
-    #   not_read    the card's picture, or one of the product's, was not read yet
+    #   not_read    the card's picture, or one of the product's, was not read yet,
+    #               or one of the product's was not answered (ShopPicture.read?)
     #   unreadable  a picture of either side could not be read, or says too
     #               little to be compared, and none of the others is the same
     #   none        the card has no picture
@@ -69,8 +70,8 @@ module OlderProducts
     def without = @without ||= ShopPictureReading.last_addressed&.without_pictures.to_a.to_set
 
     def own
-      @own ||= ShopPicture.where(shopify_product_id: @cards.keys).order(:shopify_product_id, :position).pluck(:shopify_product_id, :position, :url, :read_at, :fingerprint)
-                          .group_by(&:first).transform_values { |rows| rows.map { |_, position, url, read, print| Own.new(position: position, url: (url if Images::SmallFile.at_the_shop?(url)), read: read.present?, print: Images::Fingerprint.parse(print)) } }
+      @own ||= ShopPicture.where(shopify_product_id: @cards.keys).order(:shopify_product_id, :position).pluck(:shopify_product_id, :position, :url, :fingerprint, :failure)
+                          .group_by(&:first).transform_values { |rows| rows.map { |_, position, url, print, failure| Own.new(position: position, url: (url if Images::SmallFile.at_the_shop?(url)), read: ShopPicture.read?(print, failure), print: Images::Fingerprint.parse(print)) } }
     end
 
     # { a listing's ID => [ [ address, fingerprint or nil ] ] }, of every picture a card showed.
