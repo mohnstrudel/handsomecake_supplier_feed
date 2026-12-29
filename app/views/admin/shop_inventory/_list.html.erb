@@ -9,11 +9,14 @@
   # The column's name above a number, from the cell's own attribute: the stylesheet shows it, the cell's text stays the number.
   named = "max-md:before:block max-md:before:text-xs max-md:before:font-normal max-md:before:text-muted max-md:before:content-[attr(data-label)]"
   chips = { "q" => [ "Search", nil ], "vendor" => [ "Vendor", nil ], "status" => [ "Status in the shop", @list.statuses.index_with(&:downcase) ],
-            "offer" => [ "Units available", Admin::InventoryList::OFFER_WORDS ], "why" => [ "Why not clear", Admin::InventoryList::WHY_WORDS ] }
+            "offer" => [ "Units available", Admin::InventoryList::OFFER_WORDS ], "why" => [ "Why it needs clarification", Admin::InventoryList::WHY_WORDS ],
+            "found" => [ "Listing found", Admin::InventoryList::FOUND_WORDS ] }
   # Under a tab of the comparison a person decides; "Not this supplier's" is decided on the vendors' page.
   deciding = Admin::InventoryList::CLASS_WORDS.key?(@list.tab) && @list.tab != "not_suppliers" && @groups.any?
   # There, too, the pictures of the shop and of the supplier stand side by side.
   pictures = @list.pictures(@groups) if deciding
+  # Where most is to be decided, it goes without the mouse as well (decide_controller.js; #162).
+  by_keys = deciding && @list.tab == "not_clear"
 %>
 <div class="mt-4" id="list" data-action="change->refresh#changed">
   <%= filter_tabs(@list.tab_counts, @list.total, param: "tab", labels: Admin::InventoryList::TAB_WORDS, current: @list.tab, label: "Products of the shop") %>
@@ -27,7 +30,8 @@
     <% when "without_stock" %>Products with a variant that continues selling when out of stock, or whose stock is not tracked. A number of 0 does not stop such a variant.
     <% when *Admin::InventoryList::CLASS_WORDS.keys %><%= Admin::OlderProductsHelper::CLASS_MEANS.fetch(@list.tab) %>
       <% if @list.tab == "no_longer_listed" && @list.comparison.unreadable.any? %><%= link_to "#{pluralize(@list.comparison.unreadable.size, 'listing')} the app cannot read", "#comparison-unreadable", class: "underline" %> may be among them too.<% end %>
-      <% if @list.tab == "still_listed" %><%= link_to "Take in for the stock", admin_shop_inventory_take_ins_path, class: "underline" %>.<% end %>
+      <% if @list.tab == "still_listed" %><%= link_to "Take in for the stock", admin_shop_inventory_take_ins_path, class: "underline" %>.
+        <% if @list.found_by_picture.positive? && !@list.found %><span id="found-by-picture"><%= link_to "#{pluralize(number_with_delimiter(@list.found_by_picture), 'product')} found by #{@list.found_by_picture == 1 ? 'its picture' : 'their picture'}", admin_shop_inventory_path(tab: "still_listed", found: "picture", anchor: "list"), class: "underline" %>: the titles do not say quite the same there, so please look through them before you take them in.</span><% end %><% end %>
       <% if @list.tab == "not_suppliers" %><%= link_to "Open the vendors' page", admin_shop_inventory_vendors_path, class: "underline" %>.<% end %>
     <% else %>Every product of the shop, whatever its status.
     <% end %>
@@ -40,8 +44,17 @@
     <% end %>
   <% end %>
 
+  <% if by_keys %>
+    <p class="mt-2 text-sm" id="left"><%= pluralize(number_with_delimiter(@list.size), "product") %> left<%= " with these filters" if @list.active.any? %>, <%= number_with_delimiter(@list.size_on_offer) %> with units on offer.</p>
+  <% end %>
   <% if @groups.any? %>
-    <section class="card mt-2.5">
+    <section class="card mt-2.5"<% if by_keys %> data-controller="decide" data-action="keydown->decide#key turbo:load@document->decide#resume"<% end %>>
+      <% if by_keys %>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-3 max-sm:hidden" id="keys">
+          <button type="button" class="btn btn-secondary btn-sm" data-action="decide#start">Decide with the keys</button>
+          <p class="text-sm text-muted">Keys, while a product is marked: <% Admin::OlderProductsHelper::KEYS.each_with_index do |(key, does), index| %><%= ", " if index.positive? %><kbd class="font-mono text-ink"><%= key %></kbd> <%= does %><% end %>.</p>
+        </div>
+      <% end %>
       <div class="overflow-x-auto">
         <table class="min-w-full text-sm max-md:block" role="table" aria-label="Shop inventory">
           <thead class="border-b-2 border-ink text-left label-text max-md:sr-only" role="rowgroup">
@@ -53,10 +66,10 @@
           </thead>
           <% @groups.each do |group| %>
             <% in_shop = Shopify::Overview.admin_url(group.product_id) %>
-            <tbody class="border-line-strong text-ink [tbody+&]:border-t max-md:block" role="rowgroup" data-product="<%= group.product_id[/\d+\z/] %>">
+            <tbody class="border-line-strong text-ink [tbody+&]:border-t focus:outline-3 focus:-outline-offset-3 focus:outline-primary max-md:block" role="rowgroup" data-product="<%= group.product_id[/\d+\z/] %>"<% if by_keys %> id="product-<%= group.product_id[/\d+\z/] %>" tabindex="-1" aria-labelledby="product-<%= group.product_id[/\d+\z/] %>-title" data-decide-target="product"<% end %>>
               <tr class="max-md:block" role="row">
                 <th role="rowheader" scope="rowgroup" colspan="6" class="px-4 pt-2.5 pb-1.5 text-left font-normal max-md:block">
-                  <span class="mr-2 font-semibold"><%= in_shop ? external_link(group.title, in_shop, class: "rounded underline-offset-2 hover:underline") : group.title %></span>
+                  <span class="mr-2 font-semibold" id="product-<%= group.product_id[/\d+\z/] %>-title"><%= in_shop ? external_link(group.title, in_shop, class: "rounded underline-offset-2 hover:underline") : group.title %></span>
                   <span class="inline-flex flex-wrap items-center gap-x-3 gap-y-1 align-middle text-xs text-muted">
                     <span class="list-state"><%= inventory_status(group.status) %></span>
                     <span><%= group.vendor.presence || "no vendor" %></span>
@@ -86,7 +99,7 @@
       </div>
       <% if deciding %>
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3" id="save-decisions">
-          <%= tag.button "Save the decisions on this page", type: "submit", form: "decisions", class: "btn btn-primary" %>
+          <%= tag.button "Save the decisions on this page", type: "submit", form: "decisions", class: "btn btn-primary", data: ({ decide_target: "save" } if by_keys) %>
           <p class="max-w-2xl text-sm text-muted">Only the rows you chose something for are saved, with your name and the time. Nothing is written to the shop. Save before you go to another page of the list: a choice that is not saved is lost.</p>
         </div>
       <% end %>

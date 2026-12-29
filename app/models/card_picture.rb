@@ -36,6 +36,10 @@ class CardPicture < ApplicationRecord
 
   Figures = Data.define(:cards, :read, :failed, :latest)
 
+  # The addresses that were asked for and are not due again (.due), but for
+  # what may go well a day later: read, or not to be had.
+  scope :settled, -> { where.not(failure: AGAIN).or(where(failure: AGAIN, attempts: ATTEMPTS..)).or(where(failure: nil).where("fingerprint LIKE ?", "#{Images::Fingerprint::VERSION}:%")) }
+
   class << self
     # [ [ a listing's ID, the address ] ] of the pictures to ask for, those
     # seen on the catalogue last first.

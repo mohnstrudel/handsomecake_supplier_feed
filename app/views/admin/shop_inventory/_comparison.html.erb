@@ -15,7 +15,7 @@
     <% if catalogue.basis? %>
       <p id="comparison-basis">Compared with the supplier's catalogue as it was read completely <%= timestamp(catalogue.older.completed_at) %> and again <%= timestamp(catalogue.newer.completed_at) %>,
         and with the shop as it was read <%= timestamp(list.reading.finished_at) %>.
-        A reading of the catalogue counts for <%= days %> days, so this comparison is good until <%= timestamp(catalogue.holds_until) %>. After that, every product is “Not clear” until the catalogue has been read again, except those you left out and those of vendors that are not this supplier's.</p>
+        A reading of the catalogue counts for <%= days %> days, so this comparison is good until <%= timestamp(catalogue.holds_until) %>. After that, every product is under “Needs clarification” until the catalogue has been read again, except those you left out and those of vendors that are not this supplier's.</p>
       <% if catalogue.unfinished&.blocked? %><p class="text-muted">A further reading of the catalogue was started, but it is stopped: the supplier refused it, or it failed several times. Whoever runs the application has to look at it on the page <%= link_to "Supplier syncs", admin_sync_runs_path, class: "underline" %>. This comparison goes on without it.</p>
       <% elsif catalogue.unfinished %><p class="text-muted">A further reading of the catalogue is under way. Listings it has found so far count already; one it has not reached yet is not called missing.</p><% end %>
     <% elsif catalogue.supplier.nil? %>
@@ -39,7 +39,7 @@
         <% end %>
         <p>What to do: a reading of the catalogue cannot be started from this page. Whoever runs the application starts it on the server
           (<span class="font-mono">bin/rails "suppliers:catalogue[<%= catalogue.supplier.slug %>]" START=yes BY=name</span>); the hourly synchronisation then reads on by itself, over several hours,
-          and the page <%= link_to "Supplier syncs", admin_sync_runs_path, class: "underline" %> shows how far it is. Until two readings are complete, every older product stands under “Not clear”.
+          and the page <%= link_to "Supplier syncs", admin_sync_runs_path, class: "underline" %> shows how far it is. Until two readings are complete, every older product stands under “Needs clarification”.
           You can already mark vendors and leave products out.</p>
       </div>
     <% end %>

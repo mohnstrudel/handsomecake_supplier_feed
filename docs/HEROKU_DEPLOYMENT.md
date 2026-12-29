@@ -1208,7 +1208,7 @@ open.
 
 **After the deploy of #170.** A product taken in for its stock alone is an
 old side too (`docs/IMPORT.md`, "A product taken in for its stock"). No
-migration, nothing to set, no Scheduler entry. The first scheduled runs take
+migration of its own, nothing to set, no Scheduler entry. The first scheduled runs take
 up each new in-stock listing that fits such a product whose listing closed;
 each gets a proposal, or is joined where `IMPORT_JOIN_SUCCESSORS` is on and
 the title carries (with a picture, for a listing that was no pre-order) or
@@ -1216,7 +1216,10 @@ three pictures do. To see proposals first, have the switch off at the deploy
 and read the first ones on the products' pages. Press "Read the shop's
 pictures" on "Shop inventory" once: from then on it also reads the pictures of
 the products whose stock was taken over, and without them only the title can
-carry.
+carry. Deployed together with #165 (the class by the picture, below), press it
+once after the deploy for both. The pictures of these products then count on
+"Shop inventory" as well: another product with the same picture can move from
+"Still listed" to "Needs clarification".
 
 **After the deploy of #71.** A pause or an exclusion of either listing now
 ends a successor proposal, and so does a new listing that is gone, excluded
@@ -1361,9 +1364,9 @@ the supplier's catalogue").
   walks began. So press "Read the shop's inventory" before the first walk
   is started, or deploy this while a reading made before it exists (the
   migration takes its time over). A product first read later stands under
-  "Not clear" ("Newer than the catalogue's readings") until two further
+  "Needs clarification" ("Newer than the catalogue's readings") until two further
   complete walks, or a person's decision.
-* **Until two walks are complete** every older product is "Not clear" and
+* **Until two walks are complete** every older product is "Needs clarification" and
   the panel says what is missing. Vendors can be marked as not this supplier's and products left
   out already.
 * **The basis lasts 30 days** from the older walk's end; the panel names
@@ -1397,6 +1400,24 @@ of the comparison").
 * The tab "Not clear" is in a new order: units on offer first, then the
   products a listing beside them shows a picture of.
 * A roll-back of the deploy leaves the tables; nothing else reads them.
+
+**After the deploy of #165, the class by the picture.** The release phase runs
+one migration (a column of `shop_pictures`: how often a picture was asked for),
+and nothing is to be set. The tab "Not clear" is called "Needs clarification". With
+the pictures that were read until then, products move from it to "Still listed",
+and a few move from "Still listed" and "No longer listed" to it. What was read
+later changes further ones.
+
+* Best deployed once both sides were read (the panel "Pictures"). A product
+  whose pictures are not read yet stays as its title says.
+* Look through "Still listed" with the filter "Listing found: by its picture"
+  before those products are taken in for the stock.
+* A stock file that was made before and not imported is made anew: a download
+  is refused where a row would be another by now.
+* Pictures of the shop that were not answered in an earlier reading count as
+  not read now. Press "Read the shop's pictures" once more if the panel names
+  some.
+* What a person decided stays as it is.
 
 **After the deploy of #51, the stock file.** The release phase runs one
 migration: four empty tables (`inventory_files`, `inventory_file_rows`,

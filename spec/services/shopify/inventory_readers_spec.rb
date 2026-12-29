@@ -12,6 +12,9 @@ RSpec.describe "The readers of the shop's stored inventory" do
   READING = "app/services/shopify/inventory.rb".freeze
   JOB = "app/jobs/shop_inventory_job.rb".freeze
   LIST = "app/services/admin/inventory_list.rb".freeze
+  # One comparison at a time (#165): it asks for the version of every row the
+  # comparison is read from, and for nothing that stands in one.
+  TURN = "app/services/admin/inventory_turn.rb".freeze
   CONTROLLER = "app/controllers/admin/shop_inventory_controller.rb".freeze
   # The comparison of the older products with the supplier's catalogue is the
   # page's too (#51, the second pull request): its two actions and the
@@ -51,21 +54,26 @@ RSpec.describe "The readers of the shop's stored inventory" do
   it "finds the stored rows named by the page's own files and by no other" do
     stored = naming(/ShopInventoryReading|ShopInventoryItem|shop_inventory_readings|shop_inventory_items/)
 
-    expect(without_views(stored)).to eq([ CONTROLLER, JOB, *MODELS, LIST, "app/models/inventory_file.rb" ].sort)
+    expect(without_views(stored)).to eq([ CONTROLLER, JOB, *MODELS, LIST, TURN, "app/models/inventory_file.rb" ].sort)
     # The file's row names its reading, and reads nothing of it.
     expect(sources.fetch("app/models/inventory_file.rb").scan(/^.*ShopInventoryReading.*$/)).to all(match(/\A  belongs_to /))
   end
 
+  it "asks for the versions of the rows a comparison is read from, and for nothing in them" do
+    expect(sources.fetch(TURN).scan(/ShopInventory\w+/)).to eq([])
+    expect(Admin::InventoryTurn::STAMP.scan(/SELECT (?!\()(.*?) FROM/).flatten.uniq).to eq([ "concat(count(*), ':', sum(hashtextextended(xmin::text || ctid::text, 0)))" ])
+  end
+
   it "has one reader of the variants a reading stores: the page's list" do
-    expect(naming(/ShopInventoryItem|shop_inventory_items|\.items\b.*reading|reading\.items/) - MODELS).to eq([ LIST ])
+    expect(naming(/ShopInventoryItem|shop_inventory_items|\.items\b.*reading|reading\.items/) - MODELS).to eq([ LIST, TURN ])
     # The job and the controller ask for a reading and close it; neither reads a variant of one.
     [ JOB, CONTROLLER ].each { |path| expect(sources.fetch(path)).not_to match(/ShopInventoryItem|\.items\b/) }
   end
 
   it "has one caller of the list, of the job and of the reading of the shop" do
     expect(without_views(naming(/InventoryList/))).to eq([ CONTROLLER, *COMPARISON, LIST, JOB, STOCK_FILE.first, *TAKE_INS, *PICTURES ].sort)
-    expect(PICTURES.map { |path| sources.fetch(path).scan(/InventoryList\S*/) }).to eq([ [ "InventoryList.new({}).compared_in_order" ], [ "InventoryList.new({}).cards_in_question.each_with_index.to_h" ] ])
-    expect(sources.fetch(JOB).scan(/^.*InventoryList.*$/).map(&:strip)).to eq([ "InventoryFiles::Check.note!(Admin::InventoryList.new({}, reading: reading)) if kept" ])
+    expect(PICTURES.map { |path| sources.fetch(path).scan(/InventoryList\.new.*$/) }).to eq([ [ "InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB).compared_in_order | ShopProduct.taken_in.order(:id).pluck(:shopify_product_id)" ], [ "InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB).cards_in_question.each_with_index.to_h" ] ])
+    expect(sources.fetch(JOB).scan(/^.*InventoryList.*$/).map(&:strip)).to eq([ "InventoryFiles::Check.note!(Admin::InventoryList.new({}, reading: reading, wait: Admin::InventoryTurn::WAIT_OF_JOB)) if kept" ])
     expect(naming(/ShopInventoryJob/)).to eq([ CONTROLLER, JOB ].sort)
     expect(naming(/Shopify::Inventory\b|\bInventory\.new/)).to eq([ JOB ])
     expect(sources.fetch(CONTROLLER).scan(/ShopInventoryJob\.\w+/)).to eq(%w[ShopInventoryJob.perform_later])
@@ -75,7 +83,7 @@ RSpec.describe "The readers of the shop's stored inventory" do
     Rails.root.glob("app/services/older_products/*.rb").each { |file| expect(file.read).not_to match(/ShopInventory|shop_inventory|InventoryList/), file.basename.to_s }
     expect([ *COMPARISON, *TAKE_INS ].map { |path| sources.fetch(path) }.join).not_to match(/ShopInventoryReading|ShopInventoryItem|shop_inventory_items|\.items\b/)
     expect(naming(/ShopProductSighting\.note!/)).to eq(%w[app/models/shop_inventory_reading.rb])
-    expect(naming(/ShopProductSighting|shop_product_sightings/)).to eq(%w[app/models/shop_inventory_reading.rb app/models/shop_product_sighting.rb app/services/admin/inventory_list.rb])
+    expect(naming(/ShopProductSighting|shop_product_sightings/)).to eq(%w[app/models/shop_inventory_reading.rb app/models/shop_product_sighting.rb app/services/admin/inventory_list.rb app/services/admin/inventory_turn.rb])
   end
 
   it "keeps the reading out of everything that plans, writes, links or takes over" do
@@ -99,14 +107,16 @@ RSpec.describe "The readers of the shop's stored inventory" do
   # And of a product taken in for its stock they are the evidence of a successor listing (#170): that one file reads them, by their fingerprints and addresses.
   EVIDENCE = "app/services/imports/successors/taken_in.rb".freeze
 
-  it "keeps the pictures out of everything but their two readers, the page and the evidence of a successor listing: nothing that plans, writes or gives a class names them" do
-    own = [ *PICTURES, "app/controllers/admin/inventory_pictures_controller.rb", "app/services/admin/inventory_pictures.rb", "app/services/older_products/pictures.rb", "app/models/card_picture.rb", "app/models/shop_picture.rb", "app/models/shop_picture_reading.rb" ]
+  # A class may rest on a picture (#165): the comparison asks one object of its own, and nothing else does.
+  it "keeps the pictures out of everything but their two readers, the comparison, the page and the evidence of a successor listing: nothing that plans or writes names them" do
+    own = [ *PICTURES, "app/controllers/admin/inventory_pictures_controller.rb", "app/services/admin/inventory_pictures.rb", "app/services/older_products/pictures.rb", "app/services/older_products/same_pictures.rb", "app/models/card_picture.rb", "app/models/shop_picture.rb", "app/models/shop_picture_reading.rb" ]
     named = naming(/ShopPicture\b|CardPicture\b|ShopPictureReading|shop_pictures\b|card_pictures\b|shop_picture_readings/)
-    expect(without_views(named)).to match_array([ *own, EVIDENCE, "lib/tasks/suppliers.rake" ])
+    expect(without_views(named)).to match_array([ *own, EVIDENCE, TURN, "lib/tasks/suppliers.rake" ])
     expect(sources.fetch(EVIDENCE).scan(/ShopPicture\.\w+/).uniq).to eq(%w[ShopPicture.where])
     expect(sources.fetch(EVIDENCE)).not_to match(/CardPicture|ShopPictureReading|Http::|Mutations|Ai::|StockEntry|ShopPush|update|create|delete|destroy/)
     expect(naming(/ShopPicturesJob/)).to eq([ "app/controllers/admin/inventory_pictures_controller.rb", PICTURES.first ])
     expect(without_views(naming(/OlderProducts::Pictures/))).to eq([ LIST ])
+    expect(naming(/SamePictures/)).to eq(%w[app/services/older_products/classes.rb app/services/older_products/same_pictures.rb])
     expect(naming(/Shopify::Pictures\b/)).to eq([ PICTURES.first ])
     [ *own, "app/services/shopify/pictures.rb", "app/services/images/small_file.rb" ].each do |path|
       expect(sources.fetch(path)).not_to match(/allow_mutations|allow_writes|Mutations|mutation\b|Seal::|Ai::|Decisions|StockEntry|ShopPush/), path

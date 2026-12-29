@@ -5,6 +5,12 @@ module Admin
     before_action :require_admin
     before_action { response.set_header("Cache-Control", "no-store") }
 
+    # The comparison of the older products is worked out one at a time, and this request may not wait for longer.
+    rescue_from Admin::InventoryTurn::Busy do
+      response.set_header("Retry-After", "5")
+      render "admin/shared/busy", status: :service_unavailable, formats: :html
+    end
+
     private
 
     # A query parameter as plain text. Arrays and hashes ("?page[]=2") count as absent.

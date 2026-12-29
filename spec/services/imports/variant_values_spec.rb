@@ -603,7 +603,7 @@ RSpec.describe "Proposing edition and colour of variants" do
 
       expect(rows(prepared).first.first(2)).to eq([ "Limited", "Dark red" ])
       expect(origins(prepared).first).to eq("edition" => "manual", "color" => "manual")
-      expect(AiRequest.where(purpose: "variant_options").pluck(:status)).to eq(%w[succeeded cached])
+      expect(AiRequest.where(purpose: "variant_options").order(:id).pluck(:status)).to eq(%w[succeeded cached])
     end
 
     # The same with photos (review of #79, F6): the first question compares
@@ -620,7 +620,7 @@ RSpec.describe "Proposing edition and colour of variants" do
 
       expect(rows(prepared).map { |row| row.first(2) }).to eq([ [ "Limited", "Dark red" ], %w[Regular Blue] ])
       expect(origins(prepared).first).to eq("edition" => "manual", "color" => "manual")
-      expect(AiRequest.where(purpose: "variant_options").pluck(:status)).to eq(%w[succeeded succeeded])
+      expect(AiRequest.where(purpose: "variant_options").order(:id).pluck(:status)).to eq(%w[succeeded succeeded])
       expect(variant_options_compared(variant_requests.last)).to be_empty
       expect(openai_images(variant_requests.last)).to be_empty
     end

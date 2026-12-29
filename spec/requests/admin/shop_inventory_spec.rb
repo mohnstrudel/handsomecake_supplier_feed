@@ -269,11 +269,11 @@ RSpec.describe "Admin shop inventory", type: :request do
       expect(tabs).to eq(
         "All 5" => "/admin/shop_inventory?vendor=Example", "Older products 3" => "/admin/shop_inventory?tab=older&vendor=Example",
         "Still listed 0" => "/admin/shop_inventory?tab=still_listed&vendor=Example", "No longer listed 0" => "/admin/shop_inventory?tab=no_longer_listed&vendor=Example",
-        "Not clear 2" => "/admin/shop_inventory?tab=not_clear&vendor=Example", "Left out 0" => "/admin/shop_inventory?tab=left_out&vendor=Example",
+        "Needs clarification 2" => "/admin/shop_inventory?tab=not_clear&vendor=Example", "Left out 0" => "/admin/shop_inventory?tab=left_out&vendor=Example",
         "Not this supplier's 0" => "/admin/shop_inventory?tab=not_suppliers&vendor=Example",
         "Stock kept by the import 2" => "/admin/shop_inventory?tab=kept&vendor=Example", "Sells without stock 0" => "/admin/shop_inventory?tab=without_stock&vendor=Example"
       )
-      expect(tabs.keys.first(8)).to eq([ "All 5", "Older products 3", "Still listed 0", "No longer listed 0", "Not clear 2", "Left out 0", "Not this supplier's 0", "Stock kept by the import 2" ])
+      expect(tabs.keys.first(8)).to eq([ "All 5", "Older products 3", "Still listed 0", "No longer listed 0", "Needs clarification 2", "Left out 0", "Not this supplier's 0", "Stock kept by the import 2" ])
       tabs.each do |words, address|
         get address
         expect(titles.size).to eq(words[/\d+\z/].to_i), words
@@ -342,6 +342,31 @@ RSpec.describe "Admin shop inventory", type: :request do
 
       expect(WebMock::RequestRegistry.instance.requested_signatures.hash).to be_empty
       expect([ everything_else, ShopInventoryReading.order(:id).map(&:attributes), ShopInventoryItem.count ]).to eq(before)
+    end
+  end
+
+  describe "while another comparison is worked out for too long" do
+    before do
+      store_inventory(rows)
+      stub_const("Admin::InventoryTurn::WAIT", 0.01)
+      expect(Admin::InventoryTurn::TURN.try_acquire(1)).to be(true)
+    end
+
+    after { Admin::InventoryTurn::TURN.release }
+
+    it "says to try again, with a link to the same address" do
+      get admin_shop_inventory_path(tab: "not_clear")
+      expect(response).to have_http_status(:service_unavailable)
+      expect(response.headers["Retry-After"]).to eq("5")
+      expect(html.css("h1").map { |heading| heading.text.squish }).to eq([ "One moment" ])
+      expect(html.at_css("main a.btn")["href"]).to eq(admin_shop_inventory_path(tab: "not_clear"))
+    end
+
+    it "saves nothing of what was sent, and says so" do
+      expect { post admin_shop_inventory_decisions_path, params: { tab: "not_clear", choice: { "1" => "none" }, seen: { "1" => "x" } } }.not_to change(OlderProductDecision, :count)
+      expect(response).to have_http_status(:service_unavailable)
+      expect(text).to include("Nothing of what you sent was saved. Go back in your browser")
+      expect(html.at_css("main a.btn")).to be_nil
     end
   end
 end

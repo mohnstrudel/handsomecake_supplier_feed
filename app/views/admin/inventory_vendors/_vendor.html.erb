@@ -10,17 +10,17 @@
 <tr role="row" data-vendor="<%= vendor.name %>">
   <th role="rowheader" scope="row" class="text-left align-top font-medium">
     <% if vendor.name.present? %><%= link_to vendor.name, admin_shop_inventory_path(tab: "older", vendor: vendor.name, anchor: "list"), class: "row-link underline [overflow-wrap:anywhere]" %><% else %><span class="text-muted">(products without a vendor)</span><% end %>
-    <span class="mt-0.5 block text-xs font-normal text-muted" data-cell="products"><%= pluralize(number_with_delimiter(vendor.rows.size), "older product") %>, <%= number_with_delimiter(vendor.unclear.size) %> not clear<% if vendor.unclear.any? %> with <%= units_on_offer(vendor.units) %><% end %></span>
+    <span class="mt-0.5 block text-xs font-normal text-muted" data-cell="products"><%= pluralize(number_with_delimiter(vendor.rows.size), "older product") %>, <%= number_with_delimiter(vendor.unclear.size) %> needing clarification<% if vendor.unclear.any? %> with <%= units_on_offer(vendor.units) %><% end %></span>
     <span class="mt-0.5 block text-xs font-normal text-muted" data-cell="catalogue"><%= vendor_on_catalogue(vendor) %></span>
   </th>
-  <td role="cell" class="cell-wide" data-cell="unclear" data-label="Products that are not clear">
+  <td role="cell" class="cell-wide" data-cell="unclear" data-label="Products that need clarification">
     <% if vendor.unlisted.any? %>
       <p><% if vendor.unlisted.any? { |row| vendor.listing(row) } %>The catalogue has a listing that may be of this studio. It is named below: open it first.<% else %>The catalogue has never shown this studio.<% end %> <%= vendor.unlisted.one? ? "This product" : "These #{number_with_delimiter(vendor.unlisted.size)} products" %> would become “No longer listed” if you say that the supplier lists nothing of it:</p>
       <%= render "admin/inventory_vendors/products", rows: vendor.unlisted, name: "unlisted", why: false, listings: vendor.unlisted.to_h { |row| [ row.id, vendor.listing(row) ] }.compact %>
     <% end %>
     <% if others.any? %>
       <details class="disclosure" data-cell="others">
-        <summary class="text-muted"><%= icon "chevron-right" %><%= pluralize(others.size, vendor.unlisted.any? ? "other product" : "product") %> not clear for another reason</summary>
+        <summary class="text-muted"><%= icon "chevron-right" %><%= pluralize(others.size, vendor.unlisted.any? ? "other product" : "product") %> to clarify for another reason</summary>
         <%= render "admin/inventory_vendors/products", rows: others, name: "others", why: true %>
       </details>
     <% end %>
