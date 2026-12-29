@@ -13,7 +13,9 @@
 # that one that ends the process is not taken up for ever (TRIES). failures
 # has why a product has no answer (FAILURES), from the moment it is taken up
 # until it has one. It is asked about again by the next run, after all others
-# (.failed), so that no product keeps the others from being asked.
+# (.failed), so that no product keeps the others from being asked. in_a_row
+# counts for how many products in a row something did not answer, over all
+# slices: a slice may be too short for more than one that hangs.
 class ModelComparisonRun < ApplicationRecord
   STATES = %w[asking complete ended].freeze
   # The most all runs together may ever cost, in USD (owner, 2026-12-29, on
@@ -33,11 +35,15 @@ class ModelComparisonRun < ApplicationRecord
   #   cut_off    the run ended in the middle of it, or did not come back to it
   #   no_answer  a picture server or the model's API did not answer, or with an
   #              error of its own: asked once more within the run
-  #   picture    a picture could not be had or used, though its server answered
+  #   picture    a server sent something else than a picture, so one listing or all could not be asked about
   #   question   the model's API did not take the question, or gave no answer to it
   FAILURES = %w[cut_off no_answer picture question].freeze
   # Those a second try within the run would not mend.
   OF_THE_PRODUCT = %w[picture question].freeze
+  # What may not answer (in_a_row): a picture server or the model's API, not at
+  # all; and either side's picture server, with web pages in place of pictures.
+  SILENT = "silent".freeze
+  PAGES = { "shop" => "shop_pages", "listing" => "listing_pages" }.freeze
   # What an API answers that did not run a request (HTTP): it costs nothing.
   NOT_RUN = %w[400 401 403 404 413 422 429].freeze
   BROKEN_OFF = "The run had not moved for #{WAIT.inspect} when the next one was asked for. What was answered is kept.".freeze
@@ -105,6 +111,15 @@ class ModelComparisonRun < ApplicationRecord
   # What came of it: an answer, or why there is none (FAILURES).
   def answered!(product_id) = open_row.update_all([ "failures = failures - :id", { id: product_id } ])
   def failed!(product_id, why) = open_row.update_all([ "failures = failures || jsonb_build_object(:id, :why)", { id: product_id, why: why } ])
+
+  # One product more in a row that got no answer of this kind (SILENT, PAGES): how many there are now.
+  def missed!(what)
+    open_row.update_all([ "in_a_row = jsonb_set(in_a_row, ARRAY[:what], to_jsonb(COALESCE((in_a_row->>:what)::int, 0) + 1))", { what: what } ])
+    self.class.where(id: id).pick(:in_a_row).fetch(what, 0)
+  end
+
+  # It answered.
+  def met!(what) = open_row.where("in_a_row->:what IS NOT NULL", what: what).update_all([ "in_a_row = in_a_row - :what", { what: what } ])
 
   # The products it does not take up again.
   def done_with

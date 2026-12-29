@@ -1,6 +1,6 @@
 <%# locals: (url:, pictures:, **opener) -%>
-<%# A small picture beside a product (_verdict, _listing), which opens the large view (_opener) where opener says at what. One the content review held back
-    (HeldBackPicture; #165) is shown nowhere on the page: a quiet tile with its status stands in its place, and opens nothing. -%>
+<%# A small picture beside a product (_verdict, _listing, and the page "Take in for the stock"), which opens the large view (_opener) where opener says at what. One the content review held back
+    (HeldBackPicture; #165) is shown on neither page: a quiet tile with its status stands in its place, and opens nothing. -%>
 <% if (status = pictures.held_back(url)) %>
   <span class="flex flex-col items-start gap-1" data-held-back="<%= status %>"><%= render "admin/shared/thumbnail", url: nil %><span class="w-20 text-xs text-muted"><%= Admin::OlderProductsHelper::HELD_BACK.fetch(status) %></span></span>
 <% elsif opener.any? && url.present? %>

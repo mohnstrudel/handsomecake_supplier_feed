@@ -52,7 +52,7 @@ module Admin
     # Why a product got no answer in a run (ModelComparisonRun::FAILURES).
     MODEL_WITHOUT = {
       "cut_off" => "because the run ended there", "no_answer" => "because a server did not answer",
-      "picture" => "because a picture could not be used", "question" => "because the model's API did not answer the question"
+      "picture" => "because a server sent something else than a picture", "question" => "because the model's API did not answer the question"
     }.freeze
 
     # Why the model said nothing of a listing (ModelComparison::RESULTS).
@@ -78,6 +78,9 @@ module Admin
 
     # Why a model's yes does not count by itself: words that stand in one of the two titles only (Verdict#one_sided).
     def one_sided_words(words) = "But #{words.first(4).map { |word| "“#{word}”" }.to_sentence} #{words.one? ? 'stands' : 'stand'} in one of the two titles only, and a picture may not show what that means. So the app leaves it to you."
+
+    # Of a listing found by its look: what the name in the shop has beyond it.
+    def name_beyond_words(words) = "Your title also says #{words.first(4).map { |word| "“#{word}”" }.to_sentence}, and the listing does not. Look whether it is the same figure and version."
 
     # Why products got no answer in a run (ModelComparisonRun#failures): "2 since a picture could not be used".
     def without_answer(failures)

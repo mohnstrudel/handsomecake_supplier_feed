@@ -2438,7 +2438,7 @@ Read `docs/SHOPIFY.md` first.
   `Classes#by_model` is asked after the titles and the pictures, for what both left
   open, and asks everything `#by_picture` asks besides the picture; the model has to
   have called every other card beside the product another statue; a size stands in
-  both titles or in neither; no word stands in one title only (`Fit.one_sided`: a
+  both titles or in neither; `Fit.one_sided` finds no word in one title only (a
   model misses exactly the edition only a title names); the model takes the card for
   no other product, and called it another statue than every other open product whose
   figure the card names; and the product was not taken in for its stock. That a "yes"
@@ -2446,10 +2446,16 @@ Read `docs/SHOPIFY.md` first.
   the owner's rule that in stock comes before pre-order (2026-12-27, #162). A person
   can say "no longer listed" of a product found by its picture or by the model
   (`Verdict#none_offered?`; not of one taken in for its stock), and take it back.
+  `Fit.one_sided` lets one kind of word pass: a plain further word of the figure's name
+  in the shop's title ("Mira Vale", "Harbour Mira", beside a listing "Mira"), which may
+  be a theme. The page says it beside the listing (`Verdict#name_beyond`). A word the
+  name sets apart, in brackets, in quotes or after a colon, does not pass.
   A product that cannot be asked about is noted (`ModelComparisonRun#failures`) and
-  asked about after all others by the next run; only a server that does not answer
-  counts towards the end of a run. A picture the content review did not approve is
-  shown nowhere on the page (`HeldBackPicture`): a tile with its status, a line at
+  asked about after all others by the next run; only a server that does not answer, or
+  sends web pages in place of pictures, counts towards the end of a run, and it counts
+  over all slices (`ModelComparisonRun#in_a_row`). A picture the content review did not
+  approve is noted whatever ends the review, and is shown neither on this page nor on
+  "Take in for the stock" (`HeldBackPicture`): a tile with its status, a line at
   the product and a filter, so that a person looks at it in the shop.
   `OlderProducts::AskModel` asks and is the one writer of `model_comparisons`, a row
   per question with what it was asked about, which says nothing any more once any of

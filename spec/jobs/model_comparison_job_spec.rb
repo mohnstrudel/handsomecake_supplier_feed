@@ -204,6 +204,62 @@ RSpec.describe ModelComparisonJob do
     expect(run.reload).to be_complete
   end
 
+  describe "what does not answer for several products in a row" do
+    # So long that a slice has room for one product alone.
+    def hangs = travel(described_class::SLICE + 1.second) || true
+
+    it "is counted over the slices, so that an API that hangs ends the run" do
+      stub_const("#{described_class}::FAILED_IN_A_ROW", 2)
+      comparing { hangs && openai_timeout }
+      slice
+      expect(run.reload).to have_attributes(state: "asking", in_a_row: { "silent" => 1 })
+      slice(1)
+      expect(run.reload.ended).to include("in a row could not be asked about")
+      failed = AiRequest.where(status: "failed")
+      expect(failed.count).to eq(2)
+      expect(ModelComparisonRun.spent).to eq(AiRequest.sum(:estimated_cost) + failed.sum(:reserved_cost))
+    end
+
+    it "is counted anew after one that was answered, and by the next run" do
+      stub_const("#{described_class}::FAILED_IN_A_ROW", 2)
+      comparing { |body| hangs && openai_text(body).include?("Mira") ? nil : openai_timeout }
+      slice
+      slice(1)
+      expect(run.reload).to have_attributes(state: "asking", in_a_row: {})
+      slice(2)
+      expect(run.reload).to have_attributes(state: "asking", in_a_row: { "silent" => 1 })
+      run.stop!(by: "anna@example.com")
+      expect(ModelComparisonRun.request!(by: "anna@example.com", questions: 1).in_a_row).to eq({})
+    end
+
+    it "is a server that sends web pages in place of pictures as well: the run ends, and no question is given up for it" do
+      stub_const("OlderProducts::AskModel::PAGES_IN_A_ROW", 2)
+      [ 101, 102, 103 ].each { |id| stub_page(card_picture_url(id)) }
+      comparing { nil }
+      slice
+      expect(run.reload).to have_attributes(state: "ended", ended: described_class::PAGES, failures: { "gid://shopify/Product/3" => "picture", "gid://shopify/Product/1" => "picture" })
+      expect(a_request(:get, /bigcommerce/)).to have_been_made.twice
+      expect(ModelComparison.count).to eq(0)
+
+      # The next run begins with the one that was not taken up, and the server sends pictures again.
+      [ 101, 102, 103 ].each { |id| stub_picture(card_picture_url(id), seed: id) }
+      again = ModelComparisonRun.request!(by: "owner@example.com", questions: 3)
+      described_class.perform_now(again.id)
+      expect(asked).to eq([ 102, 103, 101 ])
+      expect(again.reload).to be_complete
+    end
+
+    it "is no page for one picture among others: that question alone is given up, before or after the server sent one" do
+      stub_const("OlderProducts::AskModel::PAGES_IN_A_ROW", 2)
+      stub_page(card_picture_url(103))
+      stub_page(card_picture_url(102))
+      slice
+      # 103 waited until 101 came; 102 is the last, so nothing says yet what its page means.
+      expect(ModelComparison.order(:id).pluck(:external_id, :result)).to eq([ %w[103 unavailable], %w[101 answered] ])
+      expect(run.reload).to have_attributes(state: "complete", failures: { "gid://shopify/Product/2" => "picture" }, in_a_row: { "listing_pages" => 1 })
+    end
+  end
+
   describe "a product that cannot be asked about" do
     def compared = openai_requests.select { |body| openai_schema(body) == "listing_comparison" }.map { |body| openai_text(body)[/Mira|Tavi|Orrin/] }
     def again = ModelComparisonRun.request!(by: "owner@example.com", questions: 3).tap { |another| described_class.perform_now(another.id) }.reload
@@ -253,8 +309,8 @@ RSpec.describe ModelComparisonJob do
       file = picture_file(1)
       stub_picture(shop_picture_url("1-1"), body: file.byteslice(0, file.bytesize / 2))
       slice
-      expect(ModelComparison.order(:id).pluck(:external_id, :result)).to eq([ %w[101 unavailable], %w[102 answered] ])
-      expect(run.reload).to have_attributes(state: "complete", failures: { "gid://shopify/Product/3" => "picture" })
+      expect(ModelComparison.order(:id).pluck(:external_id, :result)).to eq([ %w[101 unavailable], %w[103 unavailable], %w[102 answered] ])
+      expect(run.reload).to have_attributes(state: "complete", failures: {})
     end
 
     it "is noted where a picture breaks the work on it, and the run goes on" do

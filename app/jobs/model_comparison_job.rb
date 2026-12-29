@@ -12,10 +12,12 @@
 # A run ends, with what was answered kept, when a person stops it, the
 # ceiling of all runs or a budget is reached, model work is switched off, a picture
 # server refuses, the model's API refuses the key, the credit or the model,
-# or one of them does not answer FAILED_IN_A_ROW products in a row. A
-# product that cannot be asked about, since the API does not take its question
-# or a picture of it is none, is noted (ModelComparisonRun#failures), and the
-# run goes on: that is no sign of a service that is down. Products that got no
+# or one of them does not answer FAILED_IN_A_ROW products in a row, however
+# many slices these take (ModelComparisonRun#in_a_row). A picture server that
+# sends web pages in place of pictures is such a one as well. A product that
+# cannot be asked about, since the API does not take its question or a picture
+# of it is none, is noted (ModelComparisonRun#failures), and the run goes on:
+# that is no sign of a service that is down. Products that got no
 # answer before are asked about after all others.
 #
 # It writes model_comparisons and its own run, what a paid call records
@@ -34,7 +36,7 @@ class ModelComparisonJob < ApplicationJob
   RESUME_AFTER = SLICE + 2.minutes
   LOOK_AGAIN = 1.minute
   PRIORITY = 50
-  FAILED_IN_A_ROW = 5
+  FAILED_IN_A_ROW = OlderProducts::AskModel::PAGES_IN_A_ROW
 
   KEPT = "What was answered is kept, and the next run goes on from there.".freeze
   OFF = "Model work is switched off (IMPORT_AI_ENABLED), so nothing was asked any more. #{KEPT}".freeze
@@ -45,6 +47,7 @@ class ModelComparisonJob < ApplicationJob
   HELD_BACK = "The supplier refused a request, so none of its pictures is asked for until a synchronisation has gone through. #{KEPT}".freeze
   REFUSED = "A picture server refused a request (%s), so the run stopped. #{KEPT} Wait a day before you start it again.".freeze
   UNANSWERED = "#{FAILED_IN_A_ROW} products in a row could not be asked about, since a picture server or the model's API did not answer. #{KEPT} Try again later.".freeze
+  PAGES = "A picture server sent web pages in place of pictures for #{FAILED_IN_A_ROW} products in a row. #{KEPT} Try again later.".freeze
   PROVIDER = "The model's API refused the requests (%s). Whoever runs the application has to look at it. #{KEPT}".freeze
   NO_LIBRARY = "The app cannot open pictures (%s), so nothing was asked.".freeze
   BROKE = "The run broke off with an error of the application. #{KEPT}".freeze
@@ -110,20 +113,21 @@ class ModelComparisonJob < ApplicationJob
     started = Time.current
     asker = OlderProducts::AskModel.new(run, supplier)
     once_more = false
-    in_a_row = 0
     products.each do |product|
       return :goes_on if Time.current >= ends
       return unless run.take!(product.id)
 
       why = no_answer(asker, product)
       why ? run.failed!(product.id, why) : run.answered!(product.id)
-      in_a_row = why == "no_answer" ? in_a_row + 1 : 0
       once_more ||= why == "no_answer"
-      return stop(run, UNANSWERED) if in_a_row >= FAILED_IN_A_ROW
+      next run.met!(ModelComparisonRun::SILENT) unless why == "no_answer"
+      return stop(run, UNANSWERED) if run.missed!(ModelComparisonRun::SILENT) >= FAILED_IN_A_ROW
     end
     once_more ? :goes_on : finish(run)
   rescue OlderProducts::AskModel::Closed
     nil
+  rescue OlderProducts::AskModel::PagesOnly => e
+    stop(run, PAGES, error: e)
   rescue OlderProducts::AskModel::SwitchedOff
     stop(run, OFF)
   rescue Ai::BudgetExceededError => e
@@ -141,13 +145,12 @@ class ModelComparisonJob < ApplicationJob
 
   # Asks about the product: nil, or why there is no answer (ModelComparisonRun::FAILURES).
   def no_answer(asker, product)
-    asker.about(product)
-    nil
+    "picture" unless asker.about(product)
   rescue Ai::AuthenticationError, Ai::QuotaError
     raise
   rescue OlderProducts::AskModel::Unanswered
     "no_answer"
-  rescue OlderProducts::AskModel::NoPicture, Images::Error
+  rescue Images::Error
     "picture"
   rescue Ai::ProviderError => e
     raise if e.status == 404

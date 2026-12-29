@@ -80,6 +80,23 @@ RSpec.describe OlderProducts::AskModel do
       expect(HeldBackPicture.statuses).to eq("https://another.example/1.jpg" => "excluded", own[1] => "excluded", card_picture_url(101) => "manual_review")
     end
 
+    # Sheet: 1 is left out, 2 needs a closer look, which does not come to an end.
+    { "an error" => -> { openai_http(openai_error, status: 400) }, "a person's stop" => -> { run.stop!(by: "anna@example.com") && openai_http(openai_error, status: 503) },
+      "the ceiling" => -> { raise Ai::BudgetExceededError.new(limit: :run) } }.each do |what, ends|
+      it "notes what the review recorded before #{what} ended it" do
+        stub_openai_with { |body| review_numbers(body).one? ? instance_exec(&ends) : openai_review({ 1 => [ "excluded", "exposed_genitals" ], 2 => [ "uncertain", "possible_minor" ], 3 => "approved", 4 => "approved", 5 => "approved" }) }
+        expect { ask }.to raise_error(StandardError)
+        expect(HeldBackPicture.statuses).to eq(own[0] => "excluded")
+      end
+    end
+
+    it "notes what was reviewed before, also where a later picture does not come" do
+      ImageReview.create!(sha256: Digest::SHA256.hexdigest(picture_file(1)), provider: Ai::PROVIDER, model: FeedSettings.ai_vision_model, prompt_version: Ai::Prompts::ContentReview::VERSION, rules_version: Ai::ContentRules::VERSION, status: "excluded", basis: "single_image", reasons: [ "exposed_genitals" ])
+      stub_request(:get, own[1]).to_timeout
+      expect { ask }.to raise_error(described_class::Unanswered)
+      expect(HeldBackPicture.statuses).to eq(own[0] => "excluded")
+    end
+
     it "asks nothing about a listing whose picture was not approved, and about none where the shop has no approved one" do
       review[4] = [ "excluded", "exposed_genitals" ]
       ask
@@ -128,12 +145,24 @@ RSpec.describe OlderProducts::AskModel do
       expect { ask }.to raise_error(described_class::Unanswered)
     end
 
-    it "is the product's own matter where the server answered with no picture" do
+    it "leaves out a web page, and gives up the one question whose picture it stands for" do
       stub_page(own.last)
-      expect { ask }.to raise_error(described_class::NoPicture)
-      stub_request(:get, own.last).to_return(status: 418)
-      expect { ask }.to raise_error(described_class::NoPicture)
-      expect(openai_requests).to be_empty
+      stub_page(card_picture_url(100))
+      expect(ask).to be(true)
+      expect(rows).to eq([ [ 100, "unavailable" ], [ 101, "answered", "yes", 95 ] ])
+      expect(ModelComparison.last.shown_pictures).to eq(own.first(2))
+      expect(run.reload.in_a_row).to eq({})
+    end
+
+    it "does not know what a page means while its server sent no picture: the question waits, and the others are none the worse" do
+      titles.each_key { |id| stub_page(card_picture_url(id)) }
+      expect(ask).to be(false)
+      expect(rows).to be_empty
+      expect(run.reload.in_a_row).to eq("listing_pages" => 1)
+      own.each { |url| stub_request(:get, url).to_return(status: 418) }
+      expect(ask).to be(false)
+      expect(run.reload.in_a_row).to eq("listing_pages" => 2, "shop_pages" => 1)
+      expect(rows).to be_empty
     end
 
     it "goes without one whose data breaks off after a good header" do

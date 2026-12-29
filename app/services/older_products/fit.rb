@@ -135,8 +135,10 @@ module OlderProducts
     BESIDE = /#{JOINS}|\b(?:#{JOINERS.join('|')})\b|\s[-–—]\s/i
     # A tag in brackets ("【PRE-ORDER】", "[Sold out]").
     TAG = /【[^】]*】|\[[^\]]*\]/
-    # What a name has in round brackets: "Mira (Harbour)".
-    BRACKETS = /[(（]([^)）]*)[)）]/
+    # What a name sets apart: in brackets of any kind, in quotes, or after a
+    # colon ("Mira (Harbour)", "Mira 【Harbour】", "Mira “Harbour”", "Mira:
+    # Harbour"). An apostrophe inside a word opens and closes nothing.
+    SET_APART = /[(（\[［【「『《〈<{]([^)）\]］】」』》〉>}]*)|["“”„«»]([^"“”„«»]*)|(?<![\p{L}\p{N}])['‘’]([^'‘’]*)['‘’](?![\p{L}\p{N}])|[:：](.*)/m
     # The tag a card begins with, where a word follows it.
     FIRST_TAG = /\A\s*(?:#{TAG})(?=.*\p{L})/m
     # A title up to the first word that ends a studio's name.
@@ -538,16 +540,24 @@ module OlderProducts
     # NO_FIGURE, the shop's sign between two names ("Nimbus x Vale"), or the
     # studio where the card writes it: its word elsewhere may be a theme. Nor
     # one of the figure's name: the card may say less of that than the shop's
-    # title ("Mira" of "Mira Vale"), but for what stands there in brackets
-    # ("Mira (Harbour)"). [ the card's, the shop's ]
+    # title ("Mira" of "Mira Vale", #name_beyond), but for what the name sets
+    # apart ("Mira (Harbour)", SET_APART). [ the card's, the shop's ]
     def one_sided(reading, subject)
       same = ->(word) { fold(SAME.fetch(word, word)) }
       words = card_words(reading, subject)
       name = Imports::Successors::Titles.runs(words.map(&:to_s), subject.letters)
       theirs = words.reject.with_index { |word, index| word.nil? || name.include?(index) } - NO_FIGURE
-      ours = subject.parts + (said(subject.name.to_s.scan(BRACKETS).join(" ")) - NO_FIGURE) - SIGN
+      ours = subject.parts + (said(subject.name.to_s.scan(SET_APART).join(" ")) - NO_FIGURE) - SIGN
       shop, card = [ ours + subject.spelled + subject.before, reading.words + reading.tag ].map { |all| all.to_set(&same) }
       [ theirs.reject { |word| shop.include?(same.(word)) }.uniq, ours.reject { |word| card.include?(same.(word)) }.uniq ]
+    end
+
+    # The words of the figure's name in the shop's title that the card does not have ("Vale", beside a card "Mira").
+    def name_beyond(reading, subject)
+      return [] if reading.letters.include?(subject.letters)
+
+      said = (reading.words + reading.tag).to_set { |word| fold(SAME.fetch(word, word)) }
+      (subject.spelled - NO_FIGURE - SIGN).reject { |word| said.include?(fold(SAME.fetch(word, word))) }.uniq
     end
 
     # Such a phrase as a title writes it: "EX version", "2.0".

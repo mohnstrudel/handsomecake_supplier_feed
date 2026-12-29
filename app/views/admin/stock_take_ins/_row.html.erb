@@ -1,7 +1,7 @@
-<%# locals: (row:, stage:) -%>
+<%# locals: (row:, stage:, pictures:) -%>
 <%# One product of the shop and the listing it is (OlderProducts::TakeIns::Row). Where it can be ticked, its fields are those of the page's one form: the tick, the
     signature of what is shown here, and a choice for each variant, the pairs code found chosen and the others open. The picture and the address are the
-    supplier's, as the card stored them (rule 5). -%>
+    supplier's, as the card stored them (rule 5); of a picture the content review held back the page has a tile (admin/shop_inventory/_picture). -%>
 <%
   number = row.number
   title = row.group.title
@@ -14,7 +14,7 @@
       <%= hidden_field_tag "seen[#{number}]", row.signature, id: nil %>
       <%= check_box_tag "take[#{number}]", "1", false, id: "take_#{number}", class: "mt-1 shrink-0", data: { ticks_target: "one" }, aria: { label: "Tick #{title}" } %>
     <% end %>
-    <%= render "admin/shared/thumbnail", url: row.card.thumbnail_url %>
+    <%= render "admin/shop_inventory/picture", url: row.card.thumbnail_url, pictures: pictures %>
     <div class="min-w-0 flex-1 space-y-1">
       <p><span class="font-semibold"><%= in_shop ? external_link(title, in_shop, class: "rounded underline-offset-2 hover:underline") : title %></span>
         <span class="list-state"><%= inventory_status(row.group.status) %></span>

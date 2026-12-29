@@ -1441,7 +1441,7 @@ set, and nothing asks a model until a person starts it.
   next day, and it goes on.
 * It works in the web dyno, in slices. Watch the dyno's memory during the first
   minutes.
-* When it is done, the panel says how many products got no answer, and why. A second
+* When it is done, the panel says how many products have questions without an answer, and why. A second
   run asks about these again.
 * Look at the products under the filter "Content review: Held back a picture" in the
   shop: the review did not approve a picture customers see there. It can be wrong.

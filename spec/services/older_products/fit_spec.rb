@@ -172,6 +172,18 @@ RSpec.describe OlderProducts::Fit do
       [ "more of a name on the listing", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira Vale", %w[vale], [] ],
       [ "a word between the shop's bars", saga["Mira", "Harbour | 1:6"], "【PRE-ORDER】Nimbus Studio Mira", [], %w[harbour] ],
       [ "a word in the brackets of the shop's name", saga["Mira (Harbour)"], "【PRE-ORDER】Nimbus Studio Mira", [], %w[harbour] ],
+      [ "a word in the square brackets of the name", saga["Mira [Harbour]"], "【PRE-ORDER】Nimbus Studio Mira", [], %w[harbour] ],
+      [ "a word in the wide brackets of the name", saga["Mira 【Harbour】"], "【PRE-ORDER】Nimbus Studio Mira", [], %w[harbour] ],
+      [ "a word in corner brackets", saga["Mira 「Harbour」"], "【PRE-ORDER】Nimbus Studio Mira", [], %w[harbour] ],
+      [ "a word in quotes", saga['Mira "Harbour"'], "【PRE-ORDER】Nimbus Studio Mira", [], %w[harbour] ],
+      [ "a word in curly quotes", saga["Mira “Harbour”"], "【PRE-ORDER】Nimbus Studio Mira", [], %w[harbour] ],
+      [ "a word in single quotes", saga["Mira 'Harbour'"], "【PRE-ORDER】Nimbus Studio Mira", [], %w[harbour] ],
+      [ "an apostrophe inside a word", saga["Mir'a Va'le"], "【PRE-ORDER】Nimbus Studio Mir'a", [], [] ],
+      [ "a word in single quotes after a genitive", saga["Mira's Vale 'Harbour'"], "【PRE-ORDER】Nimbus Studio Mira's", [], %w[harbour] ],
+      [ "two genitives, which quote nothing", saga["Mira's Kesh' Vale"], "【PRE-ORDER】Nimbus Studio Mira's", [], [] ],
+      [ "a word after a colon", saga["Mira: Harbour"], "【PRE-ORDER】Nimbus Studio Mira", [], %w[harbour] ],
+      [ "such a word on both", saga["Mira: Harbour"], "【PRE-ORDER】Nimbus Studio Harbour Mira", [], [] ],
+      [ "a plain word more of the name", saga["Harbour Mira"], "【PRE-ORDER】Nimbus Studio Mira", [], [] ],
       [ "a word beside the studio", "Made-up Saga - Mira | 1:6 | by Nimbus Studio (Spoken Version)", "【PRE-ORDER】Nimbus Studio Mira", [], %w[spoken] ],
       [ "a partner studio both name", "Made-up Saga - Mira | 1:6 | by Nimbus Studio × Vale Works", "【PRE-ORDER】Nimbus Studio × Vale Works Mira", [], [] ],
       [ "a figure of its own on the listing", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira x Tavi", %w[tavi], [] ],
@@ -180,6 +192,18 @@ RSpec.describe OlderProducts::Fit do
       it "is #{[ *theirs, *ours ].empty? ? 'nothing' : [ *theirs, *ours ].join(', ')} for #{what}" do
         expect(one_sided(title, card)).to eq([ theirs, ours ])
       end
+    end
+  end
+
+  describe ".name_beyond" do
+    def beyond(name, card) = described_class.name_beyond(described_class.read(card), subject_of("Made-up Saga - #{name} | 1:6 Resin Statue | by Nimbus Studio", "Nimbus Studio"))
+
+    it "is the words of the shop's name the listing does not have, however it writes the others" do
+      expect(beyond("Harbour Mira", "【PRE-ORDER】Nimbus Studio 1:6 Mira")).to eq(%w[harbour])
+      expect(beyond("Mira Vale", "【PRE-ORDER】Nimbus Studio 1:6 Mira")).to eq(%w[vale])
+      expect(beyond("Mira Vale", "【PRE-ORDER】Nimbus Studio 1:6 MiraVale")).to eq([])
+      expect(beyond("Toushirou Vale", "【PRE-ORDER】Nimbus Studio Toshiro")).to eq(%w[vale])
+      expect(beyond("Mira", "【PRE-ORDER】Nimbus Studio 1:6 Mira")).to eq([])
     end
   end
 

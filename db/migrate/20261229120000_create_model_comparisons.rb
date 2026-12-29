@@ -23,6 +23,8 @@ class CreateModelComparisons < ActiveRecord::Migration[8.1]
       t.string :tried, array: true, null: false, default: []
       # { a product it has no answer for => why }.
       t.jsonb :failures, null: false, default: {}
+      # { what does not answer => for how many products in a row }.
+      t.jsonb :in_a_row, null: false, default: {}
       # The last sign of life of its job.
       t.datetime :worked_at
       t.datetime :finished_at

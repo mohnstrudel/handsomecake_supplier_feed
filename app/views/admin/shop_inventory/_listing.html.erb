@@ -18,6 +18,7 @@
     <% if choosing && (other = verdict.others_cards[card.external_id]) %>
       <span class="mt-1 block" data-cell="other"><%= other_words(other) %></span>
     <% end %>
+    <% if card == verdict.card && (more = verdict.name_beyond(card)).any? %><span class="mt-1 block" data-cell="name-beyond"><%= name_beyond_words(more) %></span><% end %>
     <% if (answer = verdict.model_answer(card)) && (choosing || verdict.by_model?) %>
       <span class="mt-1 block space-y-1" data-cell="model" data-says="<%= answer.answered? ? answer.same_statue : answer.result %>">
         <span class="block"><%= model_words(answer) %></span>

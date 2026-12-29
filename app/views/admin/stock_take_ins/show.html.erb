@@ -8,6 +8,7 @@
   waiting = counts.fetch("to_read") + counts.fetch("asked")
   under_way = counts.fetch("under_way").positive?
   ticking = %w[to_confirm to_pair to_read].include?(@stage)
+  pictures = @list.pictures(@rows.map(&:group))
 %>
 <%= tag.div data: (under_way && !ticking ? { controller: "refresh", refresh_interval_value: 5000 } : {}) do %>
 <%= render layout: "admin/shared/page_header", locals: {
@@ -54,7 +55,7 @@
         <label class="inline-flex items-center gap-2 max-sm:min-h-11" data-ticks-target="toggle" hidden><%= check_box_tag "all", "1", false, id: nil, name: nil, data: { ticks_target: "all", action: "ticks#toggle:stop" } %> Tick all on this page</label>
       </div>
       <ul class="divide-y divide-line">
-        <% @rows.each do |row| %><%= render "row", row: row, stage: @stage %><% end %>
+        <% @rows.each do |row| %><%= render "row", row: row, stage: @stage, pictures: pictures %><% end %>
       </ul>
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3">
         <%= tag.button (@stage == "to_read" ? "Read the listings of the ticked products" : "Take in the ticked products"), type: "submit", class: "btn btn-primary" %>
@@ -64,7 +65,7 @@
     <% end %>
   <% else %>
     <ul class="card mt-2.5 divide-y divide-line">
-      <% @rows.each do |row| %><%= render "row", row: row, stage: @stage %><% end %>
+      <% @rows.each do |row| %><%= render "row", row: row, stage: @stage, pictures: pictures %><% end %>
     </ul>
   <% end %>
   <%= render "admin/shared/pagination" %>

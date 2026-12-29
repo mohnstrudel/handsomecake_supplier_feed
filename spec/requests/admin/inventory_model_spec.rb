@@ -265,6 +265,26 @@ RSpec.describe "Admin shop inventory: the model", type: :request do
     end
   end
 
+  it "says beside a listing that settled the product which words of its name the listing lacks" do
+    model_said(mira, harbour)
+    # Beside the one that counts alone, not beside its pre-order as well.
+    stock = listing(102, "Mira").tap { |row| row.update!(title: harbour.title.sub("PRE-ORDER", "IN-STOCK")) }
+    model_said(mira, stock)
+    get admin_shop_inventory_path(tab: "still_listed")
+    expect(words(row(1).at_css("[data-card='102'] [data-cell='name-beyond']"))).to start_with("Your title also says “orn”, and the listing does not.")
+    expect(row(1).at_css("[data-card='101']")).to be_present
+    expect(row(1).at_css("[data-card='101'] [data-cell='name-beyond']")).to be_nil
+    # Not beside one that is open: there the whole title is a person's to compare.
+    ModelComparison.delete_all
+    get admin_shop_inventory_path(tab: "not_clear")
+    expect(row(1).at_css("[data-cell='name-beyond']")).to be_nil
+    # Nor beside one a person chose.
+    OlderProductDecision.create!(shopify_product_id: mira.id, product_title: mira.title, vendor: mira.vendor, kind: "card", supplier: harbour.supplier, card_external_id: "102", card_title: stock.title, candidates: [ harbour, stock ].map { |card| { "id" => card.external_id, "title" => card.title } }, decided_by: "anna@example.com")
+    get admin_shop_inventory_path(tab: "still_listed")
+    expect(row(1).at_css("[data-card='102']")).to be_present
+    expect(row(1).at_css("[data-cell='name-beyond']")).to be_nil
+  end
+
   it "says why a sure yes does not count where one title has a word the other has not" do
     model_said(mira, listing(102, "Harbour Mira Spring"))
     model_said(mira, listing(103, "Winter Mira"), "no")
@@ -322,7 +342,7 @@ RSpec.describe "Admin shop inventory: the model", type: :request do
   it "says how many products got no answer in the last run, and why" do
     run = ModelComparisonRun.create!(requested_by: "anna@example.com", questions_count: 9, state: "complete", finished_at: Time.current, failures: { "a" => "question", "b" => "no_answer", "c" => "question" })
     get admin_shop_inventory_path
-    expect(words(html.at_css("#model-without"))).to eq("3 products got no answer: 2 because the model's API did not answer the question and 1 because a server did not answer. The next run asks about them again, after all others.")
+    expect(words(html.at_css("#model-without"))).to eq("3 products have questions without an answer: 2 because the model's API did not answer the question and 1 because a server did not answer. The next run asks about them again, after all others.")
     run.update!(failures: {})
     get admin_shop_inventory_path
     expect(html.at_css("#model-without")).to be_nil

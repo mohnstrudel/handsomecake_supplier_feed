@@ -880,8 +880,9 @@ One that is gone or damaged is left out, and the product goes on with its others
 where a side has none left, the question is not asked (`unavailable`).
 
 **A picture the review did not approve** is noted by its address
-(`held_back_pictures`) as soon as it was looked at. The page "Shop inventory" shows
-it nowhere: a tile with its status stands in its place. A product with such a
+(`held_back_pictures`) once the review recorded it, also where an error, a person's
+stop or the ceiling ends the work on the product before it is through. The pages "Shop
+inventory" and "Take in for the stock" do not show it: a tile with its status stands in its place. A product with such a
 picture in the shop has a line that says so, under every tab, and the filter
 "Content review" lists these products, so that a person looks at them in the shop.
 The code decides nothing by it.
@@ -937,12 +938,21 @@ confirmed ones (2026-12-29), whether the click is still needed.
   ceiling or a budget is reached, model work is switched off, a picture server
   refuses, the model's API refuses the key or the credit or does not know the model,
   or five products in a row get no answer because a server does not answer (no
-  connection, an HTTP 5xx or a 429). The next run goes on from there.
-* A product whose question the API does not take, or whose picture's server sends
-  something else than a picture, is noted, and the run goes on: that is no sign that
-  a service is down. One a server did not answer for is tried once more within the
-  run. A run that is complete has therefore tried every question, and need not have
-  an answer to each: the panel says how many products got none, and why
+  connection, an HTTP 5xx or a 429). The count goes on over the slices
+  (`ModelComparisonRun#in_a_row`), so an API that hangs costs at most five products'
+  reservations in a row. The next run goes on from there.
+* A product whose question the API does not take is noted, and the run goes on: that
+  is no sign that a service is down. One a server did not answer for is tried once
+  more within the run.
+* A picture server may send a web page in place of a picture. Where it sends pictures
+  as well, before or after in the same slice, the page is about that one address:
+  the question gets its row (`unavailable`), and the product's other listings are
+  asked about. Until then the question waits, and its product is noted. After five
+  products in a row with pages and no picture from one server, the run ends, and what
+  waited is asked again by the next run: a page of the server's own says nothing about
+  a picture.
+* A run that is complete has therefore tried every question, and need not have an
+  answer to each: the panel says how many products have questions without one, and why
   (`ModelComparisonRun#failures`). The next run asks about these again, after all
   others.
 * A refusal by the supplier's picture server is recorded as the hourly reading

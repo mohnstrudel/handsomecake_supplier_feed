@@ -22,7 +22,7 @@
         <p class="note note-review">It ended before every question was asked. <%= run.ended %><% if run.stopped_by %> (<%= run.stopped_by %>, <%= timestamp(run.finished_at) %>)<% end %></p>
       <% end %>
       <% if !run.asking? && run.failures.any? %>
-        <p class="note note-review" id="model-without"><%= pluralize(number_with_delimiter(run.failures.size), "product") %> got no answer: <%= without_answer(run.failures) %>. The next run asks about <%= run.failures.one? ? "it" : "them" %> again, after all others.</p>
+        <p class="note note-review" id="model-without"><%= pluralize(number_with_delimiter(run.failures.size), "product") %> <%= run.failures.one? ? "has" : "have" %> questions without an answer: <%= without_answer(run.failures) %>. The next run asks about <%= run.failures.one? ? "it" : "them" %> again, after all others.</p>
       <% end %>
     <% end %>
     <p id="model-spent"><span class="font-semibold">Cost:</span> <%= usd(ModelComparisonRun.spent, 2) %> of <%= usd(ModelComparisonRun::CEILING, 2) %> spent by all runs together, as estimated.</p>

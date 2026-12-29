@@ -556,6 +556,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_120000) do
     t.integer "questions_count", null: false
     t.string "tried", default: [], null: false, array: true
     t.jsonb "failures", default: {}, null: false
+    t.jsonb "in_a_row", default: {}, null: false
     t.datetime "worked_at"
     t.datetime "finished_at"
     t.string "ended", limit: 500

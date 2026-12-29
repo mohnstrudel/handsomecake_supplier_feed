@@ -3240,13 +3240,17 @@ to hold:
 * a size stands in both titles, or in neither. One that only one of them states
   may be a difference, and a picture does not show it. (Beside a listing with the
   same picture this is allowed.);
-* no word stands in one of the two titles only (`OlderProducts::Fit.one_sided`). An
+* no word stands in one of the two titles only, with one exception
+  (`OlderProducts::Fit.one_sided`). An
   edition that only a title names is exactly what a model misses, and no list has
   every such word. The studio, the franchise, the listing's state, a scale and
   filler ("with LED", "Licensed", a material, "statue") are no such words. Of the
-  figure's name the listing may say less than the shop's title ("Mira" for "Mira
-  Vale"), but not where the word stands in brackets there ("Mira (Harbour)"), and it
-  may not say more. The page then names the words;
+  figure's name the listing may not say more than the shop's title. Where a word keeps
+  a "yes" from counting, the page names it. The exception: it may say less of the name
+  ("Mira" for "Mira Vale" or "Harbour Mira"). Such a word may be a theme, so the page
+  says beside the listing it found: "Your title also says “harbour”". A word the name
+  sets apart does not pass: in brackets of any kind, in quotes or after a colon
+  ("Mira (Harbour)", "Mira 【Harbour】", "Mira: Harbour");
 * the model takes the listing for no other product of the shop, however sure it
   is of that, and the listing shows no other product's picture, also not one of a
   product whose stock was taken over;
