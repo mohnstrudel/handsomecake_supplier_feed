@@ -23,10 +23,10 @@
           <tr role="row">
             <th role="columnheader" scope="col" data-cell="picture"><span class="sr-only">Picture</span></th>
             <%= tag.th sort_link("Product", "title"), role: "columnheader", scope: "col", data: { cell: "product" }, aria: { sort: sort_state("title") } %>
+            <th role="columnheader" scope="col" data-cell="shop">Shop</th>
             <th role="columnheader" scope="col" data-cell="attention">Attention</th>
             <%= tag.th sort_link("Full price", "price"), role: "columnheader", scope: "col", class: "text-right", data: { cell: "price" }, aria: { sort: sort_state("price") } %>
-            <%= tag.th sort_link("Extraction", "status"), role: "columnheader", scope: "col", data: { cell: "state" }, aria: { sort: sort_state("status") } %>
-            <th role="columnheader" scope="col" data-cell="shop">Shop</th>
+            <%= tag.th sort_link("At the supplier", "availability"), role: "columnheader", scope: "col", data: { cell: "state" }, aria: { sort: sort_state("availability") } %>
             <%= tag.th sort_link("First picture", "first_picture"), role: "columnheader", scope: "col", data: { cell: "time" }, aria: { sort: sort_state("first_picture") } %>
           </tr>
         </thead>

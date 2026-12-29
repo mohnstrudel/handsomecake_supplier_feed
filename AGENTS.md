@@ -2874,7 +2874,13 @@ Read `docs/design/README.md` first.
   (`DraftCheck.resting`). It does not know of missing credentials, the run's
   limits or a failed write of the day (docs/IMPORT.md, "What the lists say of
   a ready product"). No run and no writer reads what the lists say, and the
-  queries do not grow with the rows of a page. Nothing on a list writes
+  queries do not grow with the rows of a page. The mark of the shop is the
+  whole ring of `admin/shared/_shop_mark` (owner, 2026-12-29, #171: always
+  the full ring, no steps), in both lists and in the head of a product's
+  page: its colour and its sign come from `Admin::ShopLinksHelper::MARKS`,
+  two states of one colour never share a sign, and a word stands beside it.
+  Do not add a half or a filled ring, a ring without its word, or yellow
+  without its edges of ink. Nothing on a list writes
   to the shop, makes a decision or starts a run: the forms Shop import had
   (the stop, its release, "Read the shop's stock") post what they posted. A
   rebuilt file names no colour of Tailwind's palette.

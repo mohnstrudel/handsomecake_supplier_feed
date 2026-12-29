@@ -8,6 +8,36 @@ module Admin
     # The shop's status of a product, as the shop states it.
     STATUS_WORDS = { "ACTIVE" => "Active", "DRAFT" => "Draft", "ARCHIVED" => "Archived" }.freeze
 
+    # The ring before the word (#171; admin/shared/_shop_mark), by the state
+    # #shop_state gives: its tone, and the sign in it. The tone says who is
+    # next: green, it is in the shop; blue, the app goes on by itself;
+    # yellow, a person; red, excluded or failed; grey, nothing happens now.
+    # The sign tells the states of a tone apart, and a ring without one says
+    # that nothing was done yet.
+    MARKS = {
+      "active" => [ :success, :check ], "draft" => [ :success, :dot ], "unread" => [ :success, :question ],
+      "planned" => [ :info, :clock ], "preparing" => [ :info, :dots ],
+      "waits" => [ :turn, :play ], "review" => [ :turn, :bang ],
+      "failed" => [ :error, :bang ], "excluded" => [ :error, :cross ],
+      "archived" => [ :rest, :minus ], "paused" => [ :rest, :pause ], "joined" => [ :rest, :arrow ], "not_prepared" => [ :rest, nil ], "none" => [ :rest, nil ]
+    }.freeze
+    # The signs, drawn in the 24 units of the ring: our own drawing, inline.
+    SIGNS = {
+      check: %(<path d="M8.6 12.3l2.3 2.3 4.5-5"/>),
+      dot: %(<circle cx="12" cy="12" r="2.3" fill="currentColor" stroke="none"/>),
+      question: %(<path d="M9.9 9.9a2.2 2.2 0 1 1 3.4 1.9c-.8.5-1.3.9-1.3 1.7"/><circle cx="12" cy="16.3" r="1.2" fill="currentColor" stroke="none"/>),
+      clock: %(<path d="M12 8.2V12l2.5 1.6"/>),
+      dots: %(<circle cx="8.7" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="15.3" cy="12" r="1.2" fill="currentColor" stroke="none"/>),
+      play: %(<path d="M10.4 8.9l4.8 3.1-4.8 3.1z" fill="currentColor" stroke="none"/>),
+      bang: %(<path d="M12 7.9v4.5"/><circle cx="12" cy="15.8" r="1.3" fill="currentColor" stroke="none"/>),
+      cross: %(<path d="M9.4 9.4l5.2 5.2M14.6 9.4l-5.2 5.2"/>),
+      minus: %(<path d="M8.7 12h6.6"/>),
+      pause: %(<path d="M10.1 9v6M13.9 9v6"/>),
+      arrow: %(<path d="M8.4 12h7M12.8 9.3l2.7 2.7-2.7 2.7"/>)
+    }.transform_values(&:html_safe).freeze
+    # Literal, so that Tailwind finds them. Yellow is the ring's face; its edges and its sign are ink.
+    MARK_TONES = { success: "text-success-ink", info: "text-info-ink", turn: "text-ink", error: "text-error-ink", rest: "text-line-strong" }.freeze
+
     # What the latest dry run of a prepared product says (Admin::ShopLinks::DRY_RUNS), in the words of the filter "Shop".
     DRY_RUN_WORDS = {
       "would_create" => "Dry run: would create", "would_complete" => "Dry run: would add what is missing", "dry_run_blocked" => "Dry run: something in the way",
@@ -26,6 +56,16 @@ module Admin
 
       status = entry.status ? "#{entry.status.downcase}, read #{entry.read_at.utc.strftime('%-d %b %Y %H:%M UTC')}" : "status not read yet"
       "In the shop: #{status}, #{entry.created? ? 'created by the app' : 'the shop had it before'}"
+    end
+
+    # Which state the mark and the word show (MARKS): the shop's status of a
+    # product that is in the shop, "unread" while no push has read it or for a
+    # status the app has no word for; otherwise what happens next.
+    def shop_state(entry, outlook = nil)
+      return "not_prepared" unless entry.prepared?
+      return outlook ? outlook.kind : "none" unless entry.in_shop?
+
+      STATUS_WORDS.key?(entry.status) ? entry.status.downcase : "unread"
     end
 
     # The supplier catalog's word: "Active", "Draft", "Archived", "In shop"

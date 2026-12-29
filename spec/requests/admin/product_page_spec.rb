@@ -70,6 +70,8 @@ RSpec.describe "Admin product page", type: :request do
         expect(cards[2].last).to eq("#{history_admin_product_path(product)}#ai-calls")
         # What happens next, in the words of the lists (#158): no run creates products here.
         expect(cards[3]).to eq([ "In the shop", "Ready, waits for you · Scheduled run: its stage creates none", "#shop" ]) if path == tab(product)
+        # The same ring as in the lists (#171), and only where the cell is.
+        expect(page.css("svg.shop-mark").map { |ring| [ ring["data-state"], ring.ancestors("a").first["href"] ] }).to eq(path == tab(product) ? [ [ "waits", "#shop" ] ] : [])
         expect(page.css("nav[aria-label='Product'] a[aria-current='page']").map { |link| link["href"] }).to eq([ path ])
         expect(page.css("[style]")).to be_empty
         expect(page.css("main script")).to be_empty

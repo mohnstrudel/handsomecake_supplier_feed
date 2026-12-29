@@ -3760,17 +3760,18 @@ the shop has deleted since is found by the next push (`shop_product_missing`)
 and can be removed.
 
 **The supplier catalog** (`/admin/products`) says in its column "Shop"
-whether each listing is in the shop: a green bag when the prepared product
-it belongs to has a link, whatever its latest push left open, and a grey one
-when it has none or the listing was never prepared. A draft is green too.
-A word stands beside the bag: "Active", "Draft", "Archived" or "In shop"
+whether each listing is in the shop: a ring whose colour says who is next
+(#171; [`design/README.md`](design/README.md), "The column Shop"). It is green when the prepared product
+the listing belongs to has a link, whatever its latest push left open. A draft
+is green too; an archived product is grey.
+A word stands beside the ring: "Active", "Draft", "Archived" or "In shop"
 (while no push has read the status) of a product of the shop, "Not
 prepared", and of a prepared listing that is not in the shop what happens
 next (the table below, #158).
-The mark's tooltip, which is also its text for screen readers, gives the
+The ring's tooltip, which is also its text for screen readers, gives the
 status the shop's product had when a push last read it, with the time, and
 whether the import created the product or the shop had it; of one that is
-not in the shop it says the word and why as one sentence. The mark of a
+not in the shop it says the word and why as one sentence. The ring of a
 prepared listing leads to this section. The filter "In the shop" leaves the
 listings that are in it ("Yes"), those that are not ("No"), and of these the
 planned ones and those that are ready and wait for you. The list reads the

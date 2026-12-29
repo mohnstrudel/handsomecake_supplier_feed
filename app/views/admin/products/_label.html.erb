@@ -40,7 +40,7 @@
   <% if shop_words %>
     <div class="product-label-link product-label-quarter">
       <dt>In the shop</dt>
-      <dd><%= link_to safe_join([ icon("store", class: "text-muted"), tag.span(shop_words.join(" · ")) ]), "#shop", aria: { label: "In the shop: #{shop_words.join(" · ")}" } %></dd>
+      <dd><%= link_to safe_join([ render("admin/shared/shop_mark", state: shop_state), tag.span(shop_words.join(" · ")) ]), "#shop", aria: { label: "In the shop: #{shop_words.join(" · ")}" } %></dd>
     </div>
   <% end %>
 </dl>

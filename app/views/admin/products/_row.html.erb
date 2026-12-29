@@ -1,14 +1,14 @@
 <%# locals: (product:) -%>
 <%# A listing of the supplier catalog, one markup for the table, the blocks of a narrow list and the cards of the grid
     (components/lists.css, .product-list). In a card the picture comes first, then what needs attention, then the name; the
-    supplier's ID, the shop and the time are on the listing's page. -%>
+    supplier's ID, why the shop says so and the time are on the listing's page. -%>
 <%
   shop = @shop_links.fetch(product.id)
   # The tab "Prepared data" where the listing is prepared, otherwise "Supplier data" (owner, decision AC).
   path = product_page_path(product, shop.prepared?)
   facts = [ product.studio.presence, product.franchise.presence ].compact
   flags = [
-    ([ "delisted", :bad ] if product.delisted?), ([ "needs review", :warn ] if product.needs_review),
+    Admin::CatalogList::EXTRACTION_FLAGS[product.extraction_status], ([ "delisted", :bad ] if product.delisted?), ([ "needs review", :warn ] if product.needs_review),
     ([ "no images", :neutral ] if @attention["missing_images"].include?(product.id)), ([ "full price unknown", :warn ] if @attention["unknown_price"].include?(product.id))
   ].compact
 %>
@@ -23,6 +23,7 @@
     <% if facts.any? %><div class="list-meta"><%= facts.join(" · ") %></div><% end %>
     <div class="list-meta list-id cards:hidden"><%= [ ("##{product.external_id}" if product.external_id), product.supplier.slug ].compact.join(" · ") %></div>
   </td>
+  <td role="cell" data-cell="shop"><%= render "shop_link", product: product, entry: shop, outlook: @outlooks[shop.prepared_product_id] %></td>
   <td role="cell" data-cell="attention" class="cards:-order-1 <%= 'cards:hidden @max-[61rem]/product-list:hidden' if flags.empty? %>">
     <% if flags.any? %>
       <div class="list-state flex flex-wrap gap-1"><%= safe_join(flags.map { |words, tone| badge(words, tone) }, " ") %></div>
@@ -34,10 +35,10 @@
     <%= product.published? ? price_range(product) : tag.span("—", class: "font-normal text-muted") %>
   </td>
   <td role="cell" data-cell="state">
-    <div class="list-state flex flex-wrap gap-1"><%= badge product.extraction_status %> <%= badge product.availability %></div>
+    <%# What the supplier says; that its page was read completely says nothing, and what was not is a label under "Attention". -%>
+    <span class="supplier-word"><%= product.availability.to_s.tr("_", " ").upcase_first %></span>
     <div class="list-meta whitespace-nowrap cards:hidden"><%= pluralize(product.variants_count, "variant") %> · <%= pluralize(product.images_count, "image") %></div>
   </td>
-  <td role="cell" data-cell="shop" class="cards:hidden"><%= render "shop_link", product: product, entry: shop, outlook: @outlooks[shop.prepared_product_id] %></td>
   <td role="cell" data-cell="time" class="text-muted cards:hidden">
     <%= timestamp(product.first_picture_at, fallback: "no date") %>
     <div class="list-meta whitespace-nowrap">found <%= timestamp(product.first_seen_at) %></div>

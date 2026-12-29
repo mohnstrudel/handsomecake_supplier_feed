@@ -128,28 +128,35 @@ RSpec.describe "Admin products", type: :request do
       expect(page_text).to include("5 results")
     end
 
-    # Seven cells (#77, PR 3): the picture, the product with studio, franchise, supplier ID and supplier, what needs
-    # attention, the full price, the extraction with availability and counts, the shop, and the time. The eighth is
-    # the card's action, which the table does not show.
+    # Seven cells (#77, PR 3; the shop right after the product: #171): the picture, the product with studio, franchise,
+    # supplier ID and supplier, the shop, what needs attention, the full price, the supplier's word with the counts, and the
+    # time. The eighth is the card's action, which the table does not show. An extraction is named only where something is
+    # missing, among what needs attention.
     it "shows the key facts of each product" do
       get "/admin/products"
       rows = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.css("td").to_h { |cell| [ cell["data-cell"], cell.text.squish ] } ] }
 
-      expect(page.css("table thead th").map { |heading| heading["data-cell"] }).to eq(%w[picture product attention price state shop time])
+      expect(page.css("table thead th").map { |heading| heading["data-cell"] }).to eq(%w[picture product shop attention price state time])
       expect(rows["Alpha Messmer Statue"]).to eq(
         "picture" => "", "product" => "Alpha Messmer Statue Singularity Studio · Elden Ring #21577 · fnc", "attention" => "needs review full price unknown",
-        "price" => "609.00 – 689.50 USD", "state" => "complete preorder 3 variants · 2 images", "shop" => "Not prepared Not in the shop: not prepared yet",
+        "price" => "609.00 – 689.50 USD", "state" => "Preorder 3 variants · 2 images", "shop" => "Not prepared Not in the shop: not prepared yet",
         "time" => "no date found 2026-11-17 12:00 UTC", "action" => "Open Alpha Messmer Statue"
       )
-      expect(rows["Bravo Naruto Figure"]).to include("price" => "129.00 USD", "state" => "complete in stock 1 variant · 0 images", "attention" => "no images")
+      expect(rows["Bravo Naruto Figure"]).to include("price" => "129.00 USD", "state" => "In stock 1 variant · 0 images", "attention" => "no images")
       expect(rows["Charlie Delisted Bust"]).to include("product" => "Charlie Delisted Bust Old Studio · Bleach #20001 · fnc", "attention" => "delisted full price unknown",
-                                                       "price" => "unknown", "state" => "complete discontinued 1 variant · 1 image")
-      expect(rows["Delta Pending Import"]).to include("product" => "Delta Pending Import fnc", "attention" => "—", "price" => "—", "state" => "pending unknown 0 variants · 0 images")
-      expect(rows["Echo Failed Fetch"]).to include("product" => "Echo Failed Fetch #21700 · fnc", "attention" => "needs review", "state" => "failed unknown 0 variants · 0 images")
+                                                       "price" => "unknown", "state" => "Discontinued 1 variant · 1 image")
+      expect(rows["Delta Pending Import"]).to include("product" => "Delta Pending Import fnc", "attention" => "details not read yet", "price" => "—", "state" => "Unknown 0 variants · 0 images")
+      expect(rows["Echo Failed Fetch"]).to include("product" => "Echo Failed Fetch #21700 · fnc", "attention" => "extraction failed needs review", "state" => "Unknown 0 variants · 0 images")
       expect(page.css("table tbody td[data-cell='price'] span.text-error-ink").map(&:text)).to eq([ "unknown" ])
       # The dash of nothing to attend to stands in the table's column only: a block and a card leave the cell out.
       attention = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.at_css("td[data-cell='attention']")["class"].split ] }
-      expect(attention["Delta Pending Import"]).to include("cards:hidden", "@max-[61rem]/product-list:hidden")
+      create(:product, :published, supplier: fnc, original_title: "Quiet Statue", min_full_price: 300, max_full_price: 300).then do |product|
+        create(:product_image, product: product)
+        create(:product_variant, product: product, full_price: 300)
+      end
+      get "/admin/products"
+      quiet = page.css("table tbody tr").find { |row| row.text.include?("Quiet Statue") }.at_css("td[data-cell='attention']")
+      expect([ quiet.text.squish, *quiet["class"].split ]).to include("—", "cards:hidden", "@max-[61rem]/product-list:hidden")
       expect(attention["Echo Failed Fetch"]).not_to include("cards:hidden", "@max-[61rem]/product-list:hidden")
     end
 
@@ -163,10 +170,12 @@ RSpec.describe "Admin products", type: :request do
       expect(table.css("tr").map { |row| row["role"] }.uniq).to eq([ "row" ])
       expect(table.css("th").map { |heading| heading["role"] }.uniq).to eq([ "columnheader" ])
       expect(table.css("td").map { |cell| cell["role"] }.uniq).to eq([ "cell" ])
-      expect(table.css("tbody tr").map { |row| row.css("td").map { |cell| cell["data-cell"] } }.uniq).to eq([ %w[picture product attention price state shop time action] ])
+      expect(table.css("tbody tr").map { |row| row.css("td").map { |cell| cell["data-cell"] } }.uniq).to eq([ %w[picture product shop attention price state time action] ])
       # The card's action is out of the table and the blocks; the grid shows it.
       expect(table.css("td[data-cell='action']").map { |cell| css_classes(cell) }.uniq).to eq([ %w[hidden cards:block cards:mt-auto] ])
-      expect(table.css("td[data-cell='shop'], td[data-cell='time']").map { |cell| css_classes(cell) }.all? { |classes| classes.include?("cards:hidden") }).to be(true)
+      expect(table.css("td[data-cell='time']").map { |cell| css_classes(cell) }).to all(include("cards:hidden"))
+      # A card says where its product stands in the shop, as the row does (#171).
+      expect(table.css("td[data-cell='shop']").flat_map { |cell| css_classes(cell) }).not_to include("cards:hidden", "hidden")
     end
 
     it "links each row to the product page" do
@@ -556,14 +565,14 @@ RSpec.describe "Admin products", type: :request do
         create(:prepared_product, supplier_product: bravo)
       end
 
-      it "shows a green or a grey mark with what it means as tooltip and for screen readers, linked to the section Shop" do
+      it "shows the ring of the state and its word, with what it means as tooltip and for screen readers, linked to the section Shop" do
         get "/admin/products"
 
         expect(page.at_css("table thead th[data-cell='shop']").text.strip).to eq("Shop")
         {
           "Alpha Messmer Statue" => [ "text-success-ink", "In the shop: active, read 19 Nov 2026 11:10 UTC, created by the app", alpha, "Active" ],
           "Charlie Delisted Bust" => [ "text-success-ink", "In the shop: draft, read 19 Nov 2026 09:10 UTC, the shop had it before", charlie, "Draft" ],
-          "Bravo Naruto Figure" => [ "text-line-strong", "Not in the shop: in preparation", bravo, "In preparation" ],
+          "Bravo Naruto Figure" => [ "text-info-ink", "Not in the shop: in preparation", bravo, "In preparation" ],
           "Delta Pending Import" => [ "text-line-strong", "Not in the shop: not prepared yet", nil, "Not prepared" ],
           "Echo Failed Fetch" => [ "text-line-strong", "Not in the shop: not prepared yet", nil, "Not prepared" ]
         }.each do |title, (colour, text, product, word)|
@@ -617,7 +626,7 @@ RSpec.describe "Admin products", type: :request do
             expect([ cell.at_css("a")["title"], cell.at_css(".sr-only").text ]).to eq([ sentence ] * 2), title
             expect(cell.css(".list-next:not([aria-hidden='true'])")).to be_empty
           end
-          expect(css_classes(cells.fetch("Goes On Statue").at_css("svg"))).to include("text-line-strong")
+          expect(css_classes(cells.fetch("Goes On Statue").at_css("svg"))).to include("text-info-ink")
           expect(cells.fetch("Goes On Statue").at_css("a")["href"]).to eq("/admin/products/#{goes.supplier_product.id}/preparation#shop")
         end
 
@@ -820,7 +829,7 @@ RSpec.describe "Admin products", type: :request do
         headings = page.css("table thead th a").to_h { |link| [ link.text, [ query(link["href"]), link["data-turbo-frame"] ] ] }
         expect(headings).to eq(
           "Product" => [ { "sort" => "title", "direction" => "desc" }, "_top" ], "Full price" => [ { "sort" => "price", "direction" => "desc" }, "_top" ],
-          "Extraction" => [ { "sort" => "status", "direction" => "desc" }, "_top" ], "First picture" => [ { "sort" => "first_picture", "direction" => "desc" }, "_top" ]
+          "At the supplier" => [ { "sort" => "availability", "direction" => "desc" }, "_top" ], "First picture" => [ { "sort" => "first_picture", "direction" => "desc" }, "_top" ]
         )
         expect(page.at_css("table thead th[data-cell='price']")["aria-sort"]).to eq("ascending")
         expect(page.css("table thead th[aria-sort]").size).to eq(1)

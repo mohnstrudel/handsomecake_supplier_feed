@@ -30,6 +30,8 @@ module Admin
 
     # The words of the tabs, the selects and the chips, by value.
     STATUS_WORDS = { "complete" => "Complete", "partial" => "Partial", "pending" => "Pending", "failed" => "Failed" }.freeze
+    # What a row says under "Attention" of a listing whose page was not read completely, with the badge's tone. "complete" says nothing (#171).
+    EXTRACTION_FLAGS = { "partial" => [ "extraction partial", :warn ], "pending" => [ "details not read yet", :info ], "failed" => [ "extraction failed", :bad ] }.freeze
     SORT_WORDS = {
       "first_picture" => "First picture", "first_seen" => "First discovered", "title" => "Title", "studio" => "Studio", "franchise" => "Franchise", "price" => "Full price",
       "variants" => "Variants", "availability" => "Availability", "images" => "Images", "status" => "Extraction"
