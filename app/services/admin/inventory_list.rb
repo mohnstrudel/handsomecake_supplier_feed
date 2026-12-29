@@ -38,7 +38,8 @@ module Admin
       "name_alike" => "Name written almost the same", "studio_alike" => "Studio written almost the same",
       "title_order" => "Title may be the wrong way round", "franchise_card" => "A listing names the series only", "unnamed_card" => "A listing does not name its figure",
       "studio_unknown" => "Studio not on the catalogue", "new_in_shop" => "Newer than the catalogue's readings",
-      "title_form" => "Title without its studio", "studio_differs" => "Vendor and studio differ", "title_changed" => "Decided, then the title changed",
+      "title_form" => "Title without its studio", "studio_differs" => "Vendor and studio differ", "not_at_studio" => "No listing found at the studio you named",
+      "title_changed" => "Decided, then the title changed",
       "card_gone" => "Decided, then the listing went", "card_renamed" => "Decided, then the listing was renamed", "new_card" => "Decided, then a listing appeared", "no_basis" => "Catalogue not read twice"
     }.freeze
     OFFER_WORDS = { "yes" => "Yes", "no" => "No" }.freeze
@@ -82,13 +83,6 @@ module Admin
       def unavailable = (on_hand - available - committed if stocked)
     end
     VARIANT_COLUMNS = %i[shopify_product_id shopify_variant_id handle product_title position sku options inventory_policy tracked stocked available on_hand committed].freeze
-
-    # A vendor of the compared products, for the vendors' page: how many of
-    # them it has, how many cards the catalogue shows of the studio (nil
-    # without a basis), whether a walk ever kept one, and the word that holds.
-    Vendor = Data.define(:name, :products, :cards, :known, :decision) do
-      def not_suppliers? = decision&.not_suppliers == true
-    end
 
     attr_reader :reading, :tab, :q, :vendor, :status, :offer, :why, :sort
 
@@ -167,15 +161,17 @@ module Admin
       end
     end
 
-    # The vendors of the compared products, and those a word holds for, by their names.
+    # { vendor => OlderProducts::Vendor }: the vendors of the compared
+    # products, and those a word stands for, whatever the filters. For the
+    # vendors' page (Admin::InventoryVendorList).
     def vendors
-      compared = comparison.verdicts.values.group_by { |verdict| verdict.product.vendor }
-      standing = VendorDecision.current
-      catalogue = comparison.catalogue
-      (compared.keys | standing.select { |_, decision| decision.not_suppliers }.keys).sort_by { |name| [ name.downcase, name ] }.map do |name|
-        keys = OlderProducts::Fit.keys([ name ])
-        Vendor.new(name: name, products: compared.fetch(name, []).size, cards: (catalogue.cards(keys).size if catalogue.basis?),
-                   known: keys.any? { |key| catalogue.known?(key) }, decision: standing[name])
+      @vendors ||= begin
+        compared = comparison.verdicts.values.group_by { |verdict| verdict.product.vendor }
+        said = VendorDecision.current
+        units = items.group(:shopify_product_id).sum("GREATEST(COALESCE(available, 0), 0)")
+        (compared.keys | said.reject { |_, decision| decision.taken_back? }.keys).index_with do |name|
+          OlderProducts::Vendor.new(name, verdicts: compared.fetch(name, []), units: units, classes: comparison, decision: said[name])
+        end
       end
     end
 

@@ -65,6 +65,34 @@ RSpec.describe OlderProductDecision do
       expect(described_class.current.transform_values(&:not_suppliers)).to eq("Other Works" => false, "" => true, "other works" => true)
     end
 
+    it "says one of four words, and writes not_suppliers beside it" do
+      said = { decided_by: "anna@example.com", products: [ { "id" => product, "title" => "A" } ], known_as: "Nimbus Studio" }
+      rows = [ [ "not_suppliers" ], [ "nothing_listed", :products ], [ "known_as", :known_as ], [ "taken_back" ] ].map do |word, *with|
+        described_class.create!(vendor: "Other Works", word: word, **said.slice(:decided_by, *with)).reload
+      end
+
+      expect(rows.map { |row| [ row.word, row.not_suppliers ] }).to eq([ [ "not_suppliers", true ], [ "nothing_listed", false ], [ "known_as", false ], [ "taken_back", false ] ])
+      expect(rows.map { |row| [ row.nothing_listed?, row.known_as?, row.taken_back? ] }).to eq([ [ false, false, false ], [ true, false, false ], [ false, true, false ], [ false, false, true ] ])
+      expect([ rows[1].shown?(product), rows[1].shown?("gid://shopify/Product/2"), rows[0].shown?(product) ]).to eq([ true, false, false ])
+      expect(described_class.current).to eq("Other Works" => rows.last)
+    end
+
+    it "refuses another word, a studio that is not named, and “nothing” of no product, in the database too" do
+      say = ->(**row) { described_class.create!(vendor: "Other Works", decided_by: "anna@example.com", **row) }
+      expect { say.(word: "maybe") }.to raise_error(ActiveRecord::RecordInvalid, /Word is not included/)
+      expect { say.(word: "known_as") }.to raise_error(ActiveRecord::RecordInvalid, /Known as can't be blank/)
+      expect { say.(word: "nothing_listed") }.to raise_error(ActiveRecord::RecordInvalid, /Products can't be blank/)
+
+      insert = ->(**row) { described_class.transaction(requires_new: true) { described_class.insert!({ vendor: "A", not_suppliers: false, decided_by: "c", created_at: Time.current }.merge(row)) } }
+      { "vendor_decisions_word_known" => { word: "maybe" }, "vendor_decisions_word_agrees" => { word: "not_suppliers" }, "vendor_decisions_known_as_names_a_studio" => { word: "known_as" },
+        "vendor_decisions_nothing_listed_names_its_products" => { word: "nothing_listed" } }.each do |constraint, row|
+        expect { insert.(**row) }.to raise_error(ActiveRecord::StatementInvalid, /#{constraint}/)
+      end
+      expect { insert.(word: "taken_back", known_as: "Nimbus Studio") }.to raise_error(ActiveRecord::StatementInvalid, /known_as_names_a_studio/)
+      expect { insert.(word: "taken_back", not_suppliers: true) }.to raise_error(ActiveRecord::StatementInvalid, /word_agrees/)
+      expect(described_class.count).to eq(0)
+    end
+
     it "needs a yes or a no, and who said it" do
       expect { say("Other Works", nil) }.to raise_error(ActiveRecord::RecordInvalid, /Not suppliers is not included/)
       expect { say("Other Works", true, by: nil) }.to raise_error(ActiveRecord::RecordInvalid, /Decided by can't be blank/)

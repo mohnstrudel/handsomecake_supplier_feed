@@ -187,28 +187,117 @@ RSpec.describe OlderProducts::Decisions do
   end
 
   describe "#save_vendors" do
-    def save_vendors(words = {}, known: [ "Nimbus Studio", "Other Works", "" ], by: "anna@example.com", **more) = described_class.new(by: by).save_vendors(words.merge(more), known: known)
+    let(:vale) { older_product(4, "Made-up Saga - Vale | by Other Works", vendor: "Other Works") }
+    let(:kal) { older_product(5, "Made-up Saga - Kal | by Other Works", vendor: "Other Works") }
+    let(:products) { [ mira, tavi, orrin, vale, kal ] }
+    let(:units) { { vale.id => 3 } }
 
-    it "writes a row for a vendor whose word changes, and none for one that stays as it is" do
-      rows = save_vendors("Nimbus Studio" => false, "Other Works" => true, "" => true)
+    # The vendors as the page works them out.
+    def vendors
+      found = classes
+      said = VendorDecision.current
+      found.verdicts.values.group_by { |verdict| verdict.product.vendor }.to_h { |name, verdicts| [ name, OlderProducts::Vendor.new(name, verdicts: verdicts, units: units, classes: found, decision: said[name]) ] }
+    end
+    def shown = vendors.transform_values(&:signature)
+    def say(words, by: "anna@example.com", seen: shown) = described_class.new(by: by).save_vendors(words, seen: seen) { vendors }
+    def rows = VendorDecision.order(:id).pluck(:vendor, :word, :known_as, :decided_by)
 
-      expect(rows.map { |row| [ row.vendor, row.not_suppliers, row.decided_by, row.created_at ] }).to eq([ [ "Other Works", true, "anna@example.com", now ], [ "", true, "anna@example.com", now ] ])
-      expect(save_vendors("Nimbus Studio" => false, "Other Works" => true, "" => true)).to eq([])
-      expect(VendorDecision.count).to eq(2)
+    it "writes one row for each vendor something is said of, with who and when" do
+      result = say({ "Other Works" => "not_suppliers", "Nimbus Studio" => "not_suppliers" })
+
+      expect(result.saved.map { |row| [ row.vendor, row.word, row.not_suppliers, row.decided_by, row.created_at ] })
+        .to eq([ [ "Other Works", "not_suppliers", true, "anna@example.com", now ], [ "Nimbus Studio", "not_suppliers", true, "anna@example.com", now ] ])
+      expect([ result.changed, result.refused ]).to eq([ [], [] ])
+      expect(say({ "Other Works" => "not_suppliers" })).to have_attributes(saved: [], refused: [ "Other Works" ])
+      expect(classes.counts).to include("not_suppliers" => 5)
     end
 
-    it "adds a row where a tick is removed, and keeps the rows before it" do
-      save_vendors("Other Works" => true)
+    it "keeps with “nothing of this studio” the products it was said of, and refuses it for a vendor it touches nothing of" do
+      expect(say({ "Nimbus Studio" => "nothing_listed" })).to have_attributes(saved: [], changed: [], refused: [ "Nimbus Studio" ])
+
+      row = say({ "Other Works" => "nothing_listed" }).saved.sole
+      expect(row.products).to eq([ { "id" => vale.id, "title" => vale.title }, { "id" => kal.id, "title" => kal.title } ])
+      expect([ klass(vale), klass(kal) ]).to eq([ %w[no_longer_listed nothing_listed] ] * 2)
+      expect(say({ "Other Works" => "nothing_listed" }).refused).to eq([ "Other Works" ])
+    end
+
+    it "takes “nothing of this studio” again once a product came to it, for that one and those before" do
+      say({ "Other Works" => "nothing_listed" })
+      products << older_product(6, "Made-up Saga - Rook | by Other Works", vendor: "Other Works")
+      expect(classes["gid://shopify/Product/6"].reason).to eq("studio_unknown")
+
+      expect(say({ "Other Works" => "nothing_listed" }).saved.sole.products.pluck("id")).to contain_exactly(vale.id, kal.id, "gid://shopify/Product/6")
+      expect(classes.ids("no_longer_listed")).to include(vale.id, kal.id, "gid://shopify/Product/6")
+    end
+
+    it "leaves a product out of it that a listing stands beside, of a studio the vendor was once said to be" do
+      say({ "Other Works" => "studio:Nimbus Studio" })
+      catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Vale", id: 201, walk: walks.last)
       travel 1.hour
-      rows = save_vendors({ "Other Works" => false }, by: "ben@example.com")
+      say({ "Other Works" => "taken_back" })
 
-      expect(rows.map { |row| [ row.vendor, row.not_suppliers, row.decided_by ] }).to eq([ [ "Other Works", false, "ben@example.com" ] ])
-      expect(VendorDecision.order(:id).pluck(:not_suppliers, :decided_by)).to eq([ [ true, "anna@example.com" ], [ false, "ben@example.com" ] ])
-      expect(VendorDecision.current.transform_values(&:not_suppliers)).to eq("Other Works" => false)
+      expect(klass(vale)).to eq(%w[not_clear studio_unknown])
+      expect(say({ "Other Works" => "nothing_listed" }).saved.sole.products.pluck("id")).to eq([ kal.id ])
+      expect(klass(vale)).to eq(%w[not_clear studio_unknown])
     end
 
-    it "takes a word only for a vendor the page may decide about, and only yes or no" do
-      expect(save_vendors({ "Unheard Of" => true, "Other Works" => "1", "Nimbus Studio" => nil })).to eq([])
+    it "leaves the products out of it that a person decided about" do
+      save(vale.id => "left_out")
+
+      expect(say({ "Other Works" => "nothing_listed" }).saved.sole.products.pluck("id")).to eq([ kal.id ])
+      expect(klass(vale)).to eq(%w[left_out left_out])
+    end
+
+    it "keeps a studio as the catalogue writes it, and refuses one the catalogue does not know, the vendor's own, and the one that stands" do
+      expect(say({ "Other Works" => "studio:NIMBUS toys" }).saved.sole).to have_attributes(word: "known_as", known_as: "Nimbus Studio")
+      expect(say({ "Other Works" => "studio:Nimbus Studio" }).refused).to eq([ "Other Works" ])
+      [ "Nimbus Studio", "Unheard Of", "Studio", "Nimbus Studio 1:6 Tavi", "", " " ].each { |text| expect(say({ "Nimbus Studio" => "studio:#{text}" }).refused).to eq([ "Nimbus Studio" ]), text }
+      expect(rows.size).to eq(1)
+    end
+
+    it "takes a word back only where one stands, and one word follows another without that" do
+      expect(say({ "Other Works" => "taken_back" }).refused).to eq([ "Other Works" ])
+      say({ "Other Works" => "nothing_listed" })
+      travel 1.hour
+      say({ "Other Works" => "studio:Nimbus Studio" }, by: "ben@example.com")
+      say({ "Other Works" => "taken_back" })
+
+      expect(rows).to eq([ [ "Other Works", "nothing_listed", nil, "anna@example.com" ], [ "Other Works", "known_as", "Nimbus Studio", "ben@example.com" ], [ "Other Works", "taken_back", nil, "anna@example.com" ] ])
+      expect(say({ "Other Works" => "taken_back" }).refused).to eq([ "Other Works" ])
+      expect(klass(vale)).to eq(%w[not_clear studio_unknown])
+    end
+
+    it "leaves a vendor alone that is not what the page showed: its units, its products, its class, the word that stands, the studios offered, or no signature" do
+      earlier = shown
+      expect(say({ "Other Works" => "not_suppliers", "Unheard Of" => "not_suppliers" }, seen: {})).to have_attributes(saved: [], changed: [ "Other Works", "Unheard Of" ])
+      {
+        "units" => -> { units[kal.id] = 1 }, "a product less" => -> { products.delete(kal) }, "a title" => -> { products[3] = vale.with(title: "Made-up Saga - Vale 2.0 | by Other Works") },
+        "a class" => -> { catalogue_card("【PRE-ORDER】Other Works Vale", id: 201, walk: walks.last) }, "a studio offered" => -> { catalogue_card("【PRE-ORDER】Other Work Studio 1:6 Rook", id: 202, walk: walks.last) },
+        "a word" => -> { VendorDecision.create!(vendor: "Other Works", word: "taken_back", decided_by: "ben@example.com") }
+      }.each do |what, change|
+        held = [ products.dup, units.dup ]
+        VendorDecision.transaction do
+          change.call
+          expect(say({ "Other Works" => "nothing_listed" }, seen: earlier)).to have_attributes(saved: [], changed: [ "Other Works" ]), what
+          raise ActiveRecord::Rollback
+        end
+        products.replace(held.first)
+        units.replace(held.last)
+      end
+      expect(say({ "Other Works" => "nothing_listed" }, seen: earlier).saved.size).to eq(1)
+    end
+
+    it "works the vendors out again under the lock, never before it" do
+      order = []
+      seen = shown
+      allow(described_class).to receive(:lock!).and_wrap_original { |lock| order << :lock && lock.call }
+      described_class.new(by: "anna@example.com").save_vendors({ "Other Works" => "not_suppliers" }, seen: seen) { order << :vendors && vendors }
+
+      expect(order).to eq(%i[lock vendors])
+    end
+
+    it "takes no other word" do
+      [ "known_as", "studio", "true", "", nil, "card:101" ].each { |word| expect(say({ "Other Works" => word }).refused).to eq([ "Other Works" ]), word.inspect }
       expect(VendorDecision.count).to eq(0)
     end
   end
@@ -232,7 +321,7 @@ RSpec.describe OlderProducts::Decisions do
       callers = sources.select { |_, text| code(text).gsub("OlderProducts::Decisions::LOCK", "").include?("OlderProducts::Decisions") }.keys
 
       expect(callers).to eq(%w[app/controllers/admin/inventory_decisions_controller.rb app/controllers/admin/inventory_vendors_controller.rb])
-      (%w[app/services/older_products/decisions.rb app/services/older_products/classes.rb app/services/older_products/catalogue.rb app/services/older_products/fit.rb] +
+      (%w[app/services/older_products/decisions.rb app/services/older_products/classes.rb app/services/older_products/catalogue.rb app/services/older_products/fit.rb app/services/older_products/vendor.rb app/services/admin/inventory_vendor_list.rb] +
         %w[app/controllers/admin/inventory_decisions_controller.rb app/controllers/admin/inventory_vendors_controller.rb app/helpers/admin/older_products_helper.rb]).each do |path|
         expect(code(sources.fetch(path))).not_to match(/perform_later|perform_now|Http::|Shopify::Client|Seal::|Ai::|allow_mutations|Mutations|Imports::Decisions|ShopVariant|StockEntry|Purchase\b|Push\b|\.update!|\.update_all|\.delete|\.destroy/), path
       end
@@ -244,7 +333,8 @@ RSpec.describe OlderProducts::Decisions do
     before = tables.call
 
     save(mira.id => "card:101", orrin.id => "left_out")
-    described_class.new(by: "anna@example.com").save_vendors({ "Nimbus Studio" => true }, known: [ "Nimbus Studio" ])
+    vendor = OlderProducts::Vendor.new("Nimbus Studio", verdicts: classes.verdicts.values, units: {}, classes: classes)
+    described_class.new(by: "anna@example.com").save_vendors({ "Nimbus Studio" => "not_suppliers" }, seen: { "Nimbus Studio" => vendor.signature }) { { "Nimbus Studio" => vendor } }
 
     expect([ OlderProductDecision.count, VendorDecision.count ]).to eq([ 2, 1 ])
     expect(tables.call).to eq(before)

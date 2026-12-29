@@ -96,6 +96,25 @@ RSpec.describe OlderProducts::Catalogue do
     end
   end
 
+  describe "the studios a person chooses from" do
+    it "are named as most of their titles write them, with the cards shown and when the first was seen, by their names" do
+      older, newer = catalogue_walks(supplier)
+      before = create(:catalog_walk, :complete, supplier: supplier, started_at: 40.days.ago, completed_at: 40.days.ago + 5.hours)
+      catalogue_card("【PRE-ORDER】NIMBUS studio 1:6 Tavi", id: 1, walk: before)
+      catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Mira", id: 2, walk: older)
+      catalogue_card("【IN-STOCK】Nimbus Studio 1:4 Mira", id: 3, walk: newer)
+      catalogue_card("【PRE-ORDER】Bell Works 1:6 Kal", id: 4, walk: before)
+      catalogue_card("【PRE-ORDER】Nameless Mira", id: 5, walk: newer)
+      found = catalogue.studios
+
+      expect(found.values.map { |studio| [ studio.key, studio.name, studio.cards ] }).to eq([ [ "bellworks", "Bell Works", 0 ], [ "nimbus", "Nimbus Studio", 2 ] ])
+      expect(found["nimbus"].first_seen_at).to eq(before.completed_at)
+      expect([ before, older, newer ].map { |walk| catalogue.met_since(walk.completed_at).map(&:external_id) }).to eq([ %w[2 3 5], %w[3 5], [] ])
+      expect([ catalogue.naming("nimbus").external_id, catalogue.naming("mira").external_id, catalogue.naming("kal"), catalogue.naming("") ]).to match([ "2", "2", nil, nil ])
+      expect(found.keys).to all(satisfy { |key| catalogue.known?(key) })
+    end
+  end
+
   describe ".of_shop" do
     it "is the catalogue of the one active supplier" do
       catalogue_walks(supplier)

@@ -254,7 +254,8 @@ supplier's ID of a listing, without writing to either. That comparison
 keeps three tables of its own, none of them a supplier's:
 `older_product_decisions` and `vendor_decisions` (a person's words, rows
 only added) and `shop_product_sightings` (when a reading of the shop first
-found a product). A decision names a card by the supplier and the card's
+found a product). A row about a vendor that says the supplier lists nothing
+of the studio keeps the products the page named with it. A decision names a card by the supplier and the card's
 ID, without a foreign key to `catalog_cards`.
 
 **A card becomes a listing** in one more way: where a person asked for its

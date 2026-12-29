@@ -86,7 +86,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       expect(html.css("#comparison-classes dd").map { |meaning| meaning.text.squish }).to eq(Admin::OlderProductsHelper::CLASS_MEANS.values)
       expect(text("#comparison-known")).to eq("1 older product is linked to a listing by the import already. It is not compared here, because the app knows the listing: such a product's stock is taken over on its own page.")
       expect(text("#comparison-decisions")).to eq(Admin::OlderProductsHelper::DECISIONS_STAND)
-      expect(html.at_css("#comparison a.btn")["href"]).to eq("/admin/shop_inventory/vendors")
+      expect(html.at_css("#comparison a.btn")["href"]).to eq("/admin/shop_inventory/vendors?tab=unknown")
       expect(html.css("#comparison form, #comparison button, #comparison input")).to be_empty
     end
 
@@ -202,7 +202,8 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
                            "Open the listing, compare, and choose.")
       expect(why(3)).to eq("The supplier's catalogue shows listings of this studio, but in two complete readings none of them has a word of the figure's name. If you know the supplier still lists it, leave it out.")
       expect(why(4)).to eq("The catalogue has never shown a listing under the studio name “Other Works”. Either the supplier removed everything of this studio, or it writes the name differently. " \
-                           "If you know that the supplier no longer lists this figure, say so. If you are not sure, leave it undecided.")
+                           "If you know that the supplier no longer lists this figure, say so. To say it once for all products of this studio, or to name the studio as the supplier writes it, open the vendors' page. If you are not sure, leave it undecided.")
+      expect(verdict(4).at_css("[data-cell='why'] a")["href"]).to eq("/admin/shop_inventory/vendors?q=Other+Works")
     end
 
     # [ the reason, the card (nil: Mira's, last seen by the older walk), the shop's title, what the sentence begins with, what it says to do ]
@@ -644,7 +645,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
 
       open_page(tab: "not_clear")
       expect(answer(2)).to eq(%w[not_clear new_card])
-      expect(why(2)).to end_with("Since then the catalogue shows a similar listing that was not there when it was made, or that had another title (marked “new”), so the decision no longer counts. Choose again.")
+      expect(why(2)).to end_with("Since then the app found a similar listing you were not shown when you decided, or that had another title then (marked “new”), so the decision no longer counts. Choose again.")
       expect(verdict(2).css("[data-card]").to_h { |card| [ card["data-card"], card.css(".badge").map { |badge| badge.text.squish } ] }).to eq(
         "106" => [ "fits the whole title", "new" ], "102" => [], "103" => []
       )
@@ -673,120 +674,359 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
   end
 
   describe "the vendors' page" do
-    def vendors = html.css("#vendors tbody tr").to_h { |row| [ row["data-vendor"], row.css("td").to_h { |cell| [ cell["data-cell"], cell.text.squish ] } ] }
-    def ticks = html.css("#vendors tbody tr").to_h { |row| [ row["data-vendor"], row.at_css("input[type='checkbox']")["checked"].present? ] }
-    def open_vendors
-      get admin_shop_inventory_vendors_path
+    def vendor(name) = html.at_css("#vendors tbody tr[data-vendor='#{name}']")
+    def vendor_names = html.css("#vendors tbody tr").map { |row| row["data-vendor"] }
+    def cell(name, cell) = vendor(name).at_css("[data-cell='#{cell}']")&.text&.squish
+    def named_products(name, list) = vendor(name).css("[data-products='#{list}'] li").map { |item| item.text.squish }
+    # What can be said of a vendor: { the choice's value => its words }.
+    def offered(name) = vendor(name).css("input[type='radio']").to_h { |radio| [ radio["value"], radio.ancestors("label").first.text.squish ] }
+    def ticked(name) = vendor(name).css("input[type='radio'][checked]").map { |radio| radio["value"] }
+    def open_vendors(**query)
+      get admin_shop_inventory_vendors_path(**query)
       expect(response).to have_http_status(:ok)
     end
 
-    # The form's fields as a browser sends them, from the page as it is now.
-    def fields
-      open_vendors
-      html.css("#vendors tbody tr").map { |row| row.css("input[type='hidden']").to_h { |field| [ field["name"][/\[(\w+)\]\z/, 1], field["value"].to_s ] } }
+    # The form's fields as a browser sends them, from the page as it is now: { vendor => { "name", "seen", "word", "studio" } }.
+    def fields(**query)
+      open_vendors(**query)
+      html.css("#vendors tbody tr").to_h do |row|
+        hidden = row.css("input[type='hidden']").to_h { |field| [ field["name"][/\[(\w+)\]\z/, 1], field["value"].to_s ] }
+        [ row["data-vendor"], hidden.merge("word" => "", "studio" => "") ]
+      end
     end
 
-    # Ticks exactly these vendors and saves. page: the fields of a page opened before.
-    def save_vendors(page: fields, **words)
-      patch admin_shop_inventory_vendors_path, params: { vendors: page.each_with_index.to_h { |row, index| [ index.to_s, words[row["name"].to_sym] ? row.merge("not_suppliers" => "1") : row ] } }
+    # Says these words and saves. page: the fields of a page opened before. typed: { vendor => what was typed as its studio }.
+    def say(words = {}, page: fields, typed: {}, **query)
+      rows = page.map { |name, row| row.merge("word" => words.fetch(name, ""), "studio" => typed.fetch(name, "")) }
+      patch admin_shop_inventory_vendors_path, params: { vendors: rows.each_with_index.to_h { |row, index| [ index.to_s, row ] }, **query }
+      follow_redirect!
     end
 
-    it "lists the vendors of the compared products with what the catalogue shows of each, nothing ticked, and one save" do
+    def said = VendorDecision.order(:id).pluck(:vendor, :word, :known_as)
+
+    it "lists the vendors with what the catalogue shows of each, their products that are not clear with their units, and one save" do
       open_vendors
 
       expect(html.css("main h1").map(&:text)).to eq([ "Vendors" ])
-      expect(vendors).to eq(
-        "Nimbus Studio" => { "products" => "3 older products", "catalogue" => "3 listings", "word" => "not this supplier's: Nimbus Studio" },
-        "Other Works" => { "products" => "1 older product", "catalogue" => "nothing under this name", "word" => "not this supplier's: Other Works" }
-      )
-      expect(ticks.values).to eq([ false, false ])
+      expect(vendor_names).to eq([ "Nimbus Studio", "Other Works" ])
+      expect([ cell("Nimbus Studio", "products"), cell("Nimbus Studio", "catalogue") ]).to eq([ "3 older products, 1 not clear with 2 units on offer", "3 listings on the catalogue" ])
+      expect([ cell("Other Works", "products"), cell("Other Works", "catalogue") ]).to eq([ "1 older product, 1 not clear with 2 units on offer", "nothing under this name on the catalogue" ])
       expect(html.css("#vendors form").size).to eq(1)
       expect(html.at_css("#vendors form").then { |form| [ form["action"], form.at_css("input[name='_method']")["value"], form.at_css("input[type='submit']")["value"] ] })
-        .to eq([ "/admin/shop_inventory/vendors", "patch", "Save the vendors" ])
-      expect(text("#vendors")).to include("The shop as it was read 2026-12-17 10:00 UTC.").and include("Tick a vendor only when you know its products come from somewhere else.")
+        .to eq([ "/admin/shop_inventory/vendors", "patch", "Save the vendors on this page" ])
+      expect(text("#vendor-words")).to include("The shop as it was read 2026-12-17 10:00 UTC. The supplier's catalogue as it was read completely 2026-12-21 15:00 UTC and 2026-12-23 15:00 UTC.").and include("If you are not sure, leave it undecided.")
       expect(html.at_css("#vendors tbody a")["href"]).to eq("/admin/shop_inventory?tab=older&vendor=Nimbus+Studio#list")
     end
 
-    it "saves a tick with who and when, and the vendor's products are then not this supplier's" do
-      before = everything_else
-      save_vendors("Other Works": true)
+    it "names every product “nothing of this studio” would touch before it is said, and offers the word for no other vendor; nothing is chosen that would be saved" do
+      open_vendors
 
-      expect(response).to redirect_to("/admin/shop_inventory/vendors")
-      expect(VendorDecision.sole).to have_attributes(vendor: "Other Works", not_suppliers: true, decided_by: "anna@example.com", created_at: now)
+      expect(named_products("Other Works", "unlisted")).to eq([ "Made-up Saga - Vale | by Other Works 2 units on offer" ])
+      expect(cell("Other Works", "unclear")).to start_with("The catalogue has never shown this studio. This product would become “No longer listed” if you say that the supplier lists nothing of it:")
+      expect(offered("Other Works")).to eq(
+        "not_suppliers" => "Not this supplier's: Other Works", "nothing_listed" => "The supplier lists nothing of this studio 1 product with 2 units on offer",
+        "studio" => "At the supplier this studio is", "" => "Not decided yet"
+      )
+      expect(named_products("Nimbus Studio", "unlisted")).to eq([])
+      expect(named_products("Nimbus Studio", "others")).to eq([ "Made-up Saga - Tavi | by Nimbus Studio 2 units on offer · A listing shares part of the title" ])
+      expect(offered("Nimbus Studio").keys).to eq([ "not_suppliers", "studio", "" ])
+      expect([ ticked("Other Works"), ticked("Nimbus Studio") ]).to eq([ [ "" ], [ "" ] ])
+      expect(html.css("form#vendors-form .savebar input[type='submit']").map { |button| button["value"] }).to eq([ "Save the vendors on this page" ])
+      expect(html.css("#vendors [checked]").map { |field| field["value"] }.uniq).to eq([ "" ])
+    end
+
+    it "puts the vendors whose unclear products have the most units on offer first, then those with more of them, and counts only what can be bought" do
+      ShopInventoryReading.current.update_columns(state: "replaced")
+      store_inventory([
+        inventory_row(1, title: "Made-up Saga - Mira | by Art Works", vendor: "Art Works", level: [ 0, 0, 0 ]),
+        inventory_row(2, title: "Made-up Saga - Tavi | by Bell Works", vendor: "Bell Works", level: [ 3, 3, 0 ]), inventory_row(3, product: 2, title: "Made-up Saga - Tavi | by Bell Works", vendor: "Bell Works", level: [ -2, 0, 2 ], position: 2),
+        inventory_row(4, title: "Made-up Saga - Vale | by Cold Works", vendor: "Cold Works", level: [ 5, 5, 0 ]),
+        inventory_row(5, title: "Made-up Saga - Orrin | by Dune Works", vendor: "Dune Works", level: [ 0, 0, 0 ]), inventory_row(6, title: "Made-up Saga - Kal | by Dune Works", vendor: "Dune Works", level: nil),
+        inventory_row(30, product: 3, title: "Made-up Saga - Orrin | by Nimbus Studio", vendor: "Nimbus Studio", level: [ 9, 9, 0 ])
+      ], at: now)
+      open_vendors
+
+      expect(vendor_names).to eq([ "Cold Works", "Bell Works", "Dune Works", "Art Works", "Nimbus Studio" ])
+      expect(named_products("Bell Works", "unlisted")).to eq([ "Made-up Saga - Tavi | by Bell Works 3 units on offer" ])
+    end
+
+    it "marks a vendor as not this supplier's with who and when, and takes its products out" do
+      before = everything_else
+      say({ "Other Works" => "not_suppliers" })
+
+      expect(request.fullpath).to eq("/admin/shop_inventory/vendors")
+      expect(VendorDecision.sole).to have_attributes(vendor: "Other Works", word: "not_suppliers", not_suppliers: true, known_as: nil, products: [], decided_by: "anna@example.com", created_at: now)
       expect(everything_else).to eq(before)
       expect(WebMock::RequestRegistry.instance.requested_signatures.hash).to be_empty
       expect(enqueued_jobs).to be_empty
-      follow_redirect!
       expect(flash_text).to eq("Saved: 1 vendor marked as not this supplier's.")
-      expect(ticks).to eq("Nimbus Studio" => false, "Other Works" => true)
-      expect(vendors["Other Works"]["word"]).to eq("not this supplier's: Other Works ticked by anna@example.com, 2026-12-24 10:00 UTC")
+      expect(cell("Other Works", "said-by")).to eq("Not this supplier's. anna@example.com, 2026-12-24 10:00 UTC")
+      expect(offered("Other Works")).to eq("studio" => "At the supplier this studio is", "taken_back" => "Take it back: compare its products again", "" => "Keep it as it is")
+      expect(ticked("Other Works")).to eq([ "" ])
 
       open_page(tab: "not_suppliers")
       expect(tabs).to include("Not this supplier's" => 1, "Not clear" => 1)
-      expect(why(4)).to eq("The vendor “Other Works” is marked as not this supplier's (anna@example.com, 2026-12-24 10:00 UTC). It is not compared, and no later step touches it. To change that, untick the vendor on the vendors' page.")
+      expect(why(4)).to eq("The vendor “Other Works” is marked as not this supplier's (anna@example.com, 2026-12-24 10:00 UTC). It is not compared, and no later step touches it. To change that, take it back on the vendors' page.")
       expect(html.css("form#decisions, input[type='radio']")).to be_empty
       expect(html.at_css("#list > p a")["href"]).to eq("/admin/shop_inventory/vendors")
     end
 
-    it "saves only what changed, and a tick that is removed as a row of its own" do
-      save_vendors("Other Works": true)
-      save_vendors("Other Works": true)
-      follow_redirect!
+    it "says that the supplier lists nothing of a studio: the products named become “No longer listed” until a listing of it appears" do
+      before = everything_else
+      say({ "Other Works" => "nothing_listed" })
+
+      expect(VendorDecision.sole).to have_attributes(word: "nothing_listed", not_suppliers: false, products: [ { "id" => "gid://shopify/Product/4", "title" => "Made-up Saga - Vale | by Other Works" } ])
+      expect(everything_else).to eq(before)
+      expect(flash_text).to eq("Saved: the supplier lists nothing of 1 vendor: 1 product “No longer listed” now.")
+      expect(cell("Other Works", "said-by")).to eq("The supplier lists nothing of this studio. anna@example.com, 2026-12-24 10:00 UTC")
+      expect(named_products("Other Works", "said")).to eq([ "Made-up Saga - Vale | by Other Works 2 units on offer" ])
+      expect(offered("Other Works").keys).to eq([ "not_suppliers", "studio", "taken_back", "" ])
+
+      open_page(tab: "no_longer_listed")
+      expect(answer(4)).to eq(%w[no_longer_listed nothing_listed])
+      expect(why(4)).to eq("Said on the vendors' page (anna@example.com, 2026-12-24 10:00 UTC): the supplier lists nothing of this studio. No listing of the catalogue begins with this studio's name, so that counts for this product. If it was a mistake, take it back on the vendors' page.")
+      expect(choices(4).keys).to eq([ "left_out", "" ])
+
+      travel 1.hour
+      catalogue_card("【PRE-ORDER】Other Work Studio 1:6 Orrin", id: 110, walk: walks.last, created_at: Time.current)
+      open_page(tab: "not_clear")
+      expect(why(4)).to start_with("Said on the vendors' page (anna@example.com, 2026-12-24 10:00 UTC): the supplier lists nothing of this studio. It no longer counts for this product, because the catalogue shows “【PRE-ORDER】Other Work Studio 1:6 Orrin” since then, which may be of this studio. The catalogue has never shown")
+
+      open_vendors
+      expect(offered("Other Works").keys).to eq([ "not_suppliers", "nothing_listed", "studio:Other Work Studio", "studio", "taken_back", "" ])
+      expect(offered("Other Works")["studio:Other Work Studio"]).to eq("At the supplier this studio is “Other Work Studio” 1 listing")
+    end
+
+    it "names the listing that ended “nothing of this studio” before it is said again, and saves nothing where that listing is another by then" do
+      say({ "Other Works" => "nothing_listed" })
+      travel 1.hour
+      card = catalogue_card("【PRE-ORDER】Orrin 1:6 × Other Works", id: 110, walk: walks.last, created_at: Time.current)
+      shown = fields
+
+      expect(cell("Other Works", "unclear")).to start_with("The catalogue has a listing that may be of this studio. It is named below: open it first. This product would become “No longer listed” if you say")
+      expect(named_products("Other Works", "unlisted")).to eq([ "Made-up Saga - Vale | by Other Works 2 units on offer May be of this studio: 【PRE-ORDER】Orrin 1:6 × Other Works" ])
+      expect(vendor("Other Works").at_css("[data-cell='listing'] a")["href"]).to eq(card.url)
+
+      card.update!(title: "【PRE-ORDER】Orrin Deluxe 1:6 × Other Works")
+      say({ "Other Works" => "nothing_listed" }, page: shown)
+      expect(flash_text).to start_with("“Other Works” was not saved: what the page showed of it had changed")
+
+      say({ "Other Works" => "nothing_listed" })
+      open_page(tab: "no_longer_listed")
+      expect(answer(4)).to eq(%w[no_longer_listed nothing_listed])
+    end
+
+    it "keeps a “none” from coming back past a listing when the word about the vendor is taken back or changed" do
+      catalogue_card("【PRE-ORDER】Vale Art Studio 1:6 Kal", id: 112, walk: walks.last)
+      say({ "Other Works" => "studio:Nimbus Studio" })
+      open_page(tab: "not_clear", q: "Other Works")
+      decide(4 => "none")
+      open_page(tab: "no_longer_listed")
+      expect(answer(4)).to eq(%w[no_longer_listed decided])
+
+      travel 1.hour
+      catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Vale", id: 113, walk: walks.last, created_at: Time.current)
+      open_page(tab: "not_clear", q: "Other Works")
+      expect(answer(4)).to eq(%w[not_clear new_card])
+      expect(why(4)).to end_with("Since then the app found a similar listing you were not shown when you decided, or that had another title then (marked “new”), so the decision no longer counts. Choose again.")
+
+      [ "taken_back", "studio:Vale Art Studio", "taken_back" ].each do |word|
+        travel 1.hour
+        say({ "Other Works" => word })
+        open_page(tab: "not_clear", q: "Other Works")
+        expect(answer(4)).to eq(%w[not_clear new_card]), word
+        expect(why(4)).to end_with("On the vendors' page this studio was once said to be “Nimbus Studio”. That studio has a similar listing you were not shown when you decided (marked “new”), so the decision no longer counts. Choose again.")
+        expect(choices(4).keys).to include("card:113", "none")
+      end
+
+      decide(4 => "none")
+      open_page(tab: "no_longer_listed")
+      expect(answer(4)).to eq(%w[no_longer_listed decided])
+    end
+
+    it "says that the studio named has a listing only where the new one is of it" do
+      open_page(tab: "not_clear", q: "Other Works")
+      decide(4 => "none")
+      travel 1.hour
+      catalogue_card("【PRE-ORDER】Vale Art Studio 1:6 Kal", id: 112, walk: walks.last)
+      say({ "Other Works" => "studio:Vale Art Studio" })
+      card = catalogue_card("【PRE-ORDER】Other Works 1:6 Vale", id: 113, walk: walks.last, created_at: Time.current)
+      open_page(tab: "not_clear", q: "Other Works")
+      expect(why(4)).to end_with("Since then the app found a similar listing you were not shown when you decided, or that had another title then (marked “new”), so the decision no longer counts. Choose again.")
+
+      card.update!(title: "【PRE-ORDER】Vale Art Studio 1:6 Vale")
+      open_page(tab: "not_clear", q: "Other Works")
+      expect(why(4)).to end_with("Since then you said that at the supplier this studio is “Vale Art Studio”. That studio has a similar listing you were not shown when you decided (marked “new”), so the decision no longer counts. Choose again.")
+    end
+
+    it "says why the word does not count for a product that came to the shop later, and for one with a listing near" do
+      say({ "Other Works" => "nothing_listed" })
+      ShopInventoryReading.current.update_columns(state: "replaced")
+      store_inventory([ *rows, inventory_row(8, title: "Made-up Saga - Orrin | by Other Works", vendor: "Other Works") ], at: now)
+      open_page(tab: "not_clear", q: "Other Works")
+      expect(why(8)).to start_with("Said on the vendors' page (anna@example.com, 2026-12-24 10:00 UTC): the supplier lists nothing of this studio. It does not count for this product, because the product was not among those the page showed then.")
+
+      catalogue_card("【PRE-ORDER】Other Works 1:6 Vale 2.0", id: 111, walk: walks.last)
+      open_page(tab: "not_clear")
+      expect(answer(4)).to eq(%w[not_clear near_cards])
+      expect(why(4)).to include("It does not count for this product, for the following reason. The catalogue has a listing of this studio that shares part of this product's title")
+    end
+
+    it "compares a vendor as the studio a person picked, by the catalogue's spelling, and says so at each product" do
+      catalogue_card("【PRE-ORDER】Vale Art Studio 1:6 Vale", id: 112, walk: walks.last)
+      open_vendors
+      expect(html.css("datalist#catalogue-studios option").map { |option| option["value"] }).to eq([ "Nimbus Studio", "Vale Art Studio" ])
+      expect(vendor("Other Works").at_css("input[type='text']")["list"]).to eq("catalogue-studios")
+      say({ "Other Works" => "studio" }, typed: { "Other Works" => " vale art " })
+
+      expect(said).to eq([ [ "Other Works", "known_as", "Vale Art Studio" ] ])
+      expect(flash_text).to eq("Saved: 1 vendor compared as the studio you named (“Decided” shows what became of its products).")
+      expect(cell("Other Works", "said-by")).to eq("At the supplier this studio is “Vale Art Studio”. anna@example.com, 2026-12-24 10:00 UTC")
+      expect(cell("Other Works", "known-as")).to eq("Compared with the listings of “Vale Art Studio”: 1 still listed.")
+
+      open_page(tab: "still_listed")
+      expect(answer(4)).to eq(%w[still_listed one_card])
+      expect(why(4)).to eq("Said on the vendors' page (anna@example.com, 2026-12-24 10:00 UTC): at the supplier this studio is “Vale Art Studio”. So the app compared the product with the listings of that studio. " \
+                           "The supplier's catalogue shows exactly one listing of this studio with exactly this name. It can be taken in for its stock.")
+    end
+
+    it "offers a studio written almost the same as a choice of its own, and chooses it for nobody" do
+      catalogue_card("【PRE-ORDER】Other Work Studio 1:6 Orrin", id: 110, walk: walks.last)
+      say({ "Other Works" => "studio:Other Work Studio" })
+      expect(said).to eq([ [ "Other Works", "known_as", "Other Work Studio" ] ])
+
+      expect(cell("Other Works", "known-as")).to eq("Compared with the listings of “Other Work Studio”: 1 not clear.")
+      expect(named_products("Other Works", "others")).to eq([ "Made-up Saga - Vale | by Other Works 2 units on offer · No listing found at the studio you named" ])
+
+      open_page(tab: "not_clear", q: "Other Works")
+      expect(answer(4)).to eq(%w[not_clear not_at_studio])
+      expect(why(4)).to eq("Said on the vendors' page (anna@example.com, 2026-12-24 10:00 UTC): at the supplier this studio is “Other Work Studio”. So the app compared the product with the listings of that studio. " \
+                           "None of them has a word of the figure's name. Because that rests on the studio you named, the app does not say by itself that the supplier no longer lists the product. " \
+                           "If you know that, say so. If the studio is wrong, change it on the vendors' page.")
+      expect(choices(4).keys).to include("none", "left_out")
+    end
+
+    it "refuses a studio the catalogue does not know, one that is not named, and one that was typed without its choice, and names the vendor" do
+      sentence = "“Other Works” was not saved, because the choice was not complete or is not possible. For another studio, mark the choice and pick the studio from the list: the supplier's catalogue has to know it."
+      [ [ { "Other Works" => "studio" }, { "Other Works" => "Unheard Of Studio" } ], [ { "Other Works" => "studio:Unheard Of Studio" }, {} ],
+        [ { "Other Works" => "studio" }, {} ], [ {}, { "Other Works" => "Nimbus Studio" } ], [ { "Other Works" => "studio" }, { "Other Works" => "Studio" } ], [ { "Other Works" => "not_a_word" }, {} ] ].each do |words, typed|
+        say(words, typed: typed)
+        expect(flash_text).to eq(sentence)
+      end
+      say({ "Nimbus Studio" => "nothing_listed", "Other Works" => "taken_back" })
+
+      expect(flash_text).to start_with("“Nimbus Studio” and “Other Works” were not saved")
+      expect(VendorDecision.count).to eq(0)
+    end
+
+    it "takes a word back as a row of its own, and saves nothing for a vendor nothing was chosen for" do
+      say({ "Other Works" => "not_suppliers" })
+      say
       expect(flash_text).to eq(Admin::InventoryVendorsController::NOTHING)
 
-      save_vendors("Nimbus Studio": true)
-      follow_redirect!
+      say({ "Nimbus Studio" => "not_suppliers", "Other Works" => "taken_back" })
       expect(flash_text).to eq("Saved: 1 vendor marked as not this supplier's; 1 vendor taken back: its products are compared again.")
-      expect(VendorDecision.order(:id).pluck(:vendor, :not_suppliers)).to eq([ [ "Other Works", true ], [ "Nimbus Studio", true ], [ "Other Works", false ] ])
-      expect(vendors["Other Works"]["word"]).to end_with("tick removed by anna@example.com, 2026-12-24 10:00 UTC")
+      expect(said).to eq([ [ "Other Works", "not_suppliers", nil ], [ "Nimbus Studio", "not_suppliers", nil ], [ "Other Works", "taken_back", nil ] ])
+      expect(cell("Other Works", "said-by")).to eq("Taken back. anna@example.com, 2026-12-24 10:00 UTC")
     end
 
-    it "writes only the ticks the person changed: a page opened earlier takes back nothing somebody else said since" do
+    it "leaves a vendor alone that is no longer what the page showed, names it, and saves the others" do
       earlier = fields
-      expect(earlier).to eq([ { "name" => "Nimbus Studio", "was" => "" }, { "name" => "Other Works", "was" => "" } ])
-      save_vendors("Other Works": true)
-      expect(fields.last).to eq("name" => "Other Works", "was" => "1")
+      say({ "Other Works" => "not_suppliers" })
+      say({ "Nimbus Studio" => "not_suppliers", "Other Works" => "nothing_listed" }, page: earlier)
 
-      save_vendors(page: earlier, "Nimbus Studio": true)
-
-      expect(VendorDecision.order(:id).pluck(:vendor, :not_suppliers)).to eq([ [ "Other Works", true ], [ "Nimbus Studio", true ] ])
-      open_vendors
-      expect(ticks.values).to eq([ true, true ])
+      expect(said).to eq([ [ "Other Works", "not_suppliers", nil ], [ "Nimbus Studio", "not_suppliers", nil ] ])
+      expect(flash_text).to eq("Saved: 1 vendor marked as not this supplier's. “Other Works” was not saved: what the page showed of it had changed by the time you saved " \
+                               "(the shop or the catalogue was read again, or somebody else decided). Look at it again and choose once more.")
     end
 
-    it "keeps a ticked vendor on the page while the reading has no product of it" do
-      save_vendors("Other Works": true)
+    it "refuses “nothing of this studio” where a unit, a product or a listing changed after the page was shown" do
+      {
+        "the units" => -> { store_inventory([ *rows.first(3), inventory_row(4, title: "Made-up Saga - Vale | by Other Works", vendor: "Other Works", level: [ 7, 7, 0 ]) ], at: now) },
+        "a product more" => -> { store_inventory([ *rows, inventory_row(8, title: "Made-up Saga - Orrin | by Other Works", vendor: "Other Works") ], at: now) },
+        "a listing near" => -> { catalogue_card("【PRE-ORDER】Other Works 1:6 Vale 2.0", id: 111, walk: walks.last) },
+        "a studio written like it" => -> { catalogue_card("【PRE-ORDER】Other Work Studio 1:6 Kal", id: 113, walk: walks.last) }
+      }.each do |what, change|
+        ApplicationRecord.transaction do
+          shown = fields
+          ShopInventoryReading.current.update_columns(state: "replaced") if what.match?(/units|product/)
+          change.call
+          say({ "Other Works" => "nothing_listed" }, page: shown)
+
+          expect(VendorDecision.count).to eq(0), what
+          expect(flash_text).to start_with("“Other Works” was not saved: what the page showed of it had changed"), what
+          raise ActiveRecord::Rollback
+        end
+      end
+    end
+
+    it "has a tab for the vendors the catalogue does not have, one for the others with products not clear and one for those decided, a search, and comes back to them after a save" do
+      open_vendors
+      expect(html.css("#list nav.tabs a").map { |tab| tab.text.squish }).to eq([ "All 2", "Not on the catalogue 1", "Others with products not clear 1", "Decided 0" ])
+      expect(fields(tab: "unknown").keys).to eq([ "Other Works" ])
+      expect(fields(tab: "unclear").keys).to eq([ "Nimbus Studio" ])
+      expect(fields(q: "nimb").keys).to eq([ "Nimbus Studio" ])
+      expect([ fields(q: "nobody"), text("#vendors") ]).to eq([ {}, "No vendor matches. Clear all" ])
+
+      say({ "Other Works" => "nothing_listed" }, page: fields(tab: "unknown"), tab: "unknown", q: "Other", page_number: "1")
+      expect(request.fullpath).to eq("/admin/shop_inventory/vendors?q=Other&tab=unknown")
+      expect(html.css("#list nav.tabs a").map { |tab| tab.text.squish }).to eq([ "All 1", "Not on the catalogue 0", "Others with products not clear 0", "Decided 1" ])
+      expect(fields(tab: "said").keys).to eq([ "Other Works" ])
+    end
+
+    it "has a vendor said to be another studio under the others, not under those the catalogue lacks: that is settled" do
+      catalogue_card("【PRE-ORDER】Vale Art Studio 1:6 Vale 2.0", id: 112, walk: walks.last)
+      say({ "Other Works" => "studio:Vale Art Studio" })
+
+      expect([ fields(tab: "unknown").keys, fields(tab: "unclear").keys, fields(tab: "said").keys ]).to match([ [], contain_exactly("Nimbus Studio", "Other Works"), [ "Other Works" ] ])
+    end
+
+    it "keeps a vendor a word stands for on the page while the reading has no product of it" do
+      say({ "Other Works" => "not_suppliers" })
       ShopInventoryReading.current.update_columns(state: "replaced")
       store_inventory(rows.first(3), at: now)
       open_vendors
 
-      expect(vendors.keys).to eq([ "Nimbus Studio", "Other Works" ])
-      expect(vendors["Other Works"]).to include("products" => "0 older products")
-      expect(ticks["Other Works"]).to be(true)
+      expect(vendor_names).to eq([ "Nimbus Studio", "Other Works" ])
+      expect(cell("Other Works", "products")).to eq("0 older products, 0 not clear")
+      expect(offered("Other Works").keys).to eq([ "taken_back", "" ])
+    end
+
+    it "offers products without a vendor no word about a studio" do
+      ShopInventoryReading.current.update_columns(state: "replaced")
+      store_inventory([ inventory_row(1, title: "Made-up Saga - Mira | by Nimbus Studio", vendor: "") ], at: now)
+      open_vendors
+      expect(offered("")).to eq("not_suppliers" => "Not this supplier's: products without a vendor", "" => "Not decided yet")
+
+      say({ "" => "studio:Nimbus Studio" })
+      expect(flash_text).to start_with("Products without a vendor were not saved, because")
+      expect(VendorDecision.count).to eq(0)
     end
 
     it "takes a word only for a vendor it lists, and nothing that is not a form's entry" do
-      patch admin_shop_inventory_vendors_path, params: { vendors: { "0" => { name: "Unheard Of", not_suppliers: "1" }, "1" => "Other Works", "2" => { name: [ "Other Works" ], not_suppliers: "1" }, "3" => { name: "Nimbus Studio", was: "", not_suppliers: "0" } } }
+      patch admin_shop_inventory_vendors_path, params: { vendors: { "0" => { name: "Unheard Of", word: "not_suppliers" }, "1" => "Other Works", "2" => { name: [ "Other Works" ], word: "not_suppliers" }, "3" => { name: "Nimbus Studio", seen: [ "x" ], word: { a: "b" }, studio: [ "x" ] } } }
+      patch admin_shop_inventory_vendors_path, params: { vendors: { "0" => { name: "Other Works", word: "not_suppliers" } } }
       patch admin_shop_inventory_vendors_path, params: { vendors: "Other Works" }
 
       expect(VendorDecision.count).to eq(0)
     end
 
-    it "says that the column cannot say anything where the catalogue was not read twice" do
+    it "offers “nothing of this studio” to nobody where the catalogue was not read twice, and says so" do
       walks.last.update_columns(cards_not_kept: 1)
       open_vendors
 
-      expect(vendors.values.map { |cells| cells["catalogue"] }).to eq([ "not known yet", "not known yet" ])
-      expect(text("#vendors")).to include("The supplier's catalogue has not been read completely twice in the last 30 days, so the column “On the catalogue” cannot say how many listings it shows of a vendor.")
+      expect(cell("Other Works", "catalogue")).to eq("the catalogue was not read twice")
+      expect(offered("Other Works").keys).to eq([ "not_suppliers", "studio", "" ])
+      expect(text("#vendor-words")).to include("The supplier's catalogue has not been read completely twice in the last 30 days, so nothing is compared and the page cannot say how many listings the catalogue shows of a vendor.")
     end
 
     it "says so where the shop was not read, and saves nothing then" do
+      shown = fields
       ShopInventoryReading.update_all(state: "replaced")
       open_vendors
       expect(text("#vendors")).to eq("The shop's inventory was not read yet, so there is no vendor to show. Open Shop inventory and press “Read the shop's inventory” first.")
 
-      save_vendors("Other Works": true)
-      follow_redirect!
+      say({ "Other Works" => "not_suppliers" }, page: shown)
       expect(flash_text).to eq(Admin::InventoryVendorsController::NO_READING)
       expect(VendorDecision.count).to eq(0)
     end
@@ -794,9 +1034,9 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     it "logs who saved and how many, and no vendor's name" do
       events = []
       allow(EventLog).to receive(:info) { |name, **payload| events << [ name, payload ] }
-      save_vendors("Other Works": true)
+      say({ "Other Works" => "not_suppliers", "Nimbus Studio" => "nothing_listed" })
 
-      expect(events.select { |name, _| name.start_with?("inventory.") }).to eq([ [ "inventory.vendors_decided", { admin: admin.id, changed: 1 } ] ])
+      expect(events.select { |name, _| name.start_with?("inventory.") }).to eq([ [ "inventory.vendors_decided", { admin: admin.id, saved: 1, changed: 0, refused: 1 } ] ])
     end
   end
 

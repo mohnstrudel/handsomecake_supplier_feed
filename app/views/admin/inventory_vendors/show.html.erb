@@ -1,11 +1,11 @@
 <% content_for :title, "Vendors · Shop inventory" %>
-<%# The vendors' page of "Shop inventory" (#51; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): the vendors of the shop's older products,
-    each with a tick where its products are not this supplier's, and one save. Every row is Admin::InventoryList#vendors; the page reads the database only. Only a
-    person ticks: nothing is preselected that was not saved before. %>
+<%# The vendors' page of "Shop inventory" (#51, #162; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): the vendors of the shop's older products,
+    50 a page, each with what the catalogue shows of it, its products that are not clear with their units, and one word a person can say of it. One save for the
+    page. Every row is an OlderProducts::Vendor (Admin::InventoryVendorList); the page reads the database only. What is preselected saves nothing. %>
 <% catalogue = @list.comparison.catalogue %>
 <%= render layout: "admin/shared/page_header", locals: {
       title: "Vendors",
-      note: "The vendors of the shop's older products. Nearly all of them are studios whose figures come from this supplier. Tick the few that are not: their products are then not compared, appear under “Not this supplier's”, and no later step touches them."
+      note: "The vendors of the shop's older products. Nearly all of them are studios whose figures come from this supplier. What you say of a vendor here counts for all its products at once; a decision you made on a single product comes first."
     } do %>
   <%= link_to "Back to Shop inventory", admin_shop_inventory_path, class: "btn btn-secondary" %>
 <% end %>
@@ -15,59 +15,61 @@
     <p>The shop's inventory was not read yet, so there is no vendor to show. Open <%= link_to "Shop inventory", admin_shop_inventory_path, class: "underline" %> and press “Read the shop's inventory” first.</p>
   </section>
 <% else %>
-  <section class="card table-frame mt-5" id="vendors">
-    <h2 class="card-title">Which vendors are not this supplier's</h2>
-    <div class="space-y-2 px-4 pb-3 text-sm text-ink">
+  <section class="card mt-5" id="vendor-words">
+    <h2 class="card-title">What you can say of a vendor</h2>
+    <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+      <dl class="border-y border-line">
+        <% Admin::OlderProductsHelper::VENDOR_WORDS.each do |words, means| %>
+          <div class="gap-x-6 border-line py-2 not-first:border-t md:grid md:grid-cols-[16rem_minmax(0,1fr)]">
+            <dt class="font-semibold"><%= words %></dt><dd class="text-muted"><%= means %></dd>
+          </div>
+        <% end %>
+      </dl>
+      <p class="text-muted">What you say is saved with your name and the time, and it stays until you take it back. The app never says any of this by itself. If you are not sure, leave it undecided.</p>
       <p>The shop as it was read <%= timestamp(@list.reading.finished_at) %>.
-        <% if catalogue.basis? %>The column “On the catalogue” says how many listings the supplier's catalogue shows whose title begins with the vendor's name, as it was read completely <%= timestamp(catalogue.older.completed_at) %> and <%= timestamp(catalogue.newer.completed_at) %>.
-        <% else %>The supplier's catalogue has not been read completely twice in the last <%= CatalogWalk::CURRENT_FOR.in_days.to_i %> days, so the column “On the catalogue” cannot say how many listings it shows of a vendor.<% end %></p>
-      <p class="text-muted">A vendor the catalogue shows nothing of is not necessarily another supplier's: the supplier may have removed its listings, or may write the studio's name differently. Tick a vendor only when you know its products come from somewhere else.
-        Your tick is saved with your name and the time, and it stays until you remove it; the app never sets or removes one by itself.</p>
+        <% if catalogue.basis? %>The supplier's catalogue as it was read completely <%= timestamp(catalogue.older.completed_at) %> and <%= timestamp(catalogue.newer.completed_at) %>.
+        <% else %>The supplier's catalogue has not been read completely twice in the last <%= CatalogWalk::CURRENT_FOR.in_days.to_i %> days, so nothing is compared and the page cannot say how many listings the catalogue shows of a vendor.<% end %></p>
     </div>
-    <% if @vendors.any? %>
-      <%= form_with url: admin_shop_inventory_vendors_path, method: :patch, id: "vendors-form" do |form| %>
-        <table class="table-tile table-stack table-top" role="table" aria-label="Vendors of the shop's older products">
-          <thead role="rowgroup">
-            <tr role="row">
-              <th role="columnheader" scope="col">Vendor</th>
-              <th role="columnheader" scope="col" class="number">Older products</th>
-              <th role="columnheader" scope="col">On the catalogue</th>
-              <th role="columnheader" scope="col">Not this supplier's</th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            <% @vendors.each_with_index do |vendor, index| %>
-              <tr role="row" data-vendor="<%= vendor.name %>">
-                <th role="rowheader" scope="row" class="text-left font-medium">
-                  <% if vendor.name.present? %><%= link_to vendor.name, admin_shop_inventory_path(tab: "older", vendor: vendor.name, anchor: "list"), class: "row-link underline" %><% else %><span class="text-muted">(products without a vendor)</span><% end %>
-                </th>
-                <td role="cell" class="number" data-cell="products" data-label="Older products"><%= number_with_delimiter(vendor.products) %><span class="sr-only"> older <%= "product".pluralize(vendor.products) %></span></td>
-                <td role="cell" class="cell-wide" data-cell="catalogue" data-label="On the catalogue">
-                  <% if vendor.cards.nil? %><span class="text-muted">not known yet</span>
-                  <% elsif vendor.cards.positive? %><%= pluralize(number_with_delimiter(vendor.cards), "listing") %>
-                  <% elsif vendor.known %>none now; it showed some before
-                  <% else %><%= badge "nothing under this name", :warn %>
-                  <% end %>
-                </td>
-                <td role="cell" class="cell-wide" data-cell="word">
-                  <%= hidden_field_tag "vendors[#{index}][name]", vendor.name, id: nil %>
-                  <%= hidden_field_tag "vendors[#{index}][was]", ("1" if vendor.not_suppliers?), id: nil %>
-                  <label class="choice"><%= check_box_tag "vendors[#{index}][not_suppliers]", "1", vendor.not_suppliers?, id: nil %> <span>not this supplier's<span class="sr-only">: <%= vendor.name.presence || "products without a vendor" %></span></span></label>
-                  <% if vendor.decision %>
-                    <span class="mt-0.5 block text-xs text-muted"><%= vendor.not_suppliers? ? "ticked" : "tick removed" %> by <%= said_by(vendor.decision) %></span>
-                  <% end %>
-                </td>
-              </tr>
-            <% end %>
-          </tbody>
-        </table>
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3">
-          <%= form.submit "Save the vendors", name: nil, class: "btn btn-primary" %>
-          <p class="text-sm text-muted">Nothing is written to the shop. A tick holds from the moment it is saved.</p>
-        </div>
-      <% end %>
-    <% else %>
-      <p class="px-4 pb-4 text-sm text-muted">The reading has no older product, so there is no vendor to decide about.</p>
-    <% end %>
   </section>
+
+  <%= form_with url: admin_shop_inventory_vendors_path, method: :get, class: "mt-6 flex flex-wrap items-end gap-3", id: "filters" do |form| %>
+    <%= hidden_field_tag :tab, @vendor_list.tab, id: nil if @vendor_list.tab %>
+    <label class="field-label min-w-56 grow sm:max-w-md">Search
+      <%= form.search_field :q, value: @vendor_list.q, placeholder: "Vendor", class: "field mt-1 block w-full" %>
+    </label>
+    <%= form.submit "Apply", name: nil, class: "btn btn-secondary" %>
+  <% end %>
+
+  <div class="mt-4" id="list">
+    <%= filter_tabs(@vendor_list.tab_counts, @vendor_list.total, param: "tab", labels: Admin::InventoryVendorList::TAB_WORDS, current: @vendor_list.tab, label: "Vendors") %>
+    <section class="card table-frame mt-2.5" id="vendors">
+      <% if @vendors.any? %>
+        <%= form_with url: admin_shop_inventory_vendors_path, method: :patch, id: "vendors-form" do |form| %>
+          <% @vendor_list.query.each do |name, value| %><%= hidden_field_tag name, value, id: nil %><% end %>
+          <%= hidden_field_tag :page, @pagination[:page], id: nil %>
+          <datalist id="catalogue-studios"><% @vendor_list.studios.each do |studio| %><option value="<%= studio.name %>"></option><% end %></datalist>
+          <p class="border-b border-line px-4 py-3 text-sm text-muted">Only the vendors you choose something for are saved. Nothing is written to the shop. Save before you go to another page of the list: a choice that is not saved is lost.</p>
+          <table class="table-tile table-stack table-top" role="table" aria-label="Vendors of the shop's older products">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col" class="w-1/5">Vendor</th>
+                <th role="columnheader" scope="col">Products that are not clear</th>
+                <th role="columnheader" scope="col" class="w-2/5">What you say</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              <% @vendors.each_with_index do |vendor, index| %><%= render "admin/inventory_vendors/vendor", vendor: vendor, index: index %><% end %>
+            </tbody>
+          </table>
+          <%# At the foot of the window while the list scrolls: fifty vendors are long on a phone. %>
+          <div class="savebar"><%= form.submit "Save the vendors on this page", name: nil, class: "btn btn-primary" %></div>
+        <% end %>
+      <% elsif @vendor_list.q || @vendor_list.tab %>
+        <p class="px-4 py-6 text-sm text-muted">No vendor matches. <%= clear_all %></p>
+      <% else %>
+        <p class="px-4 py-6 text-sm text-muted">The reading has no older product, so there is no vendor to decide about.</p>
+      <% end %>
+    </section>
+    <%= render "admin/shared/pagination" %>
+  </div>
 <% end %>
