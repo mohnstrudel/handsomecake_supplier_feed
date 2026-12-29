@@ -149,12 +149,12 @@ RSpec.describe OlderProducts::Fit do
     expect(cards.map { |card| relation("Made-up Saga - Tavi Orn | by Nimbus Studio", "Nimbus Studio", card) }).to eq(%i[fits fits])
   end
 
-  # What speaks against a card that shows the product's picture (#165): as the phrases the titles say, "scales", "material", "figures: card" or "figures: shop".
+  # What speaks against a card that shows the product's picture (#165): as the phrases the titles say, "scales", "material", "figures: card" "figures: shop" or "script".
   describe ".against" do
     def against(title, card, vendor: "Nimbus Studio")
       found = described_class.against(described_class.read(card), subject_of(title, vendor), title: card)
       said = found.card.map { |phrase| described_class.as_written(phrase, found.title) } + found.shop.map { |phrase| "shop: #{described_class.as_written(phrase, title)}" }
-      said + [ ("scales" if found.scales), ("material" if found.material), ("figures: #{found.figures}" if found.figures) ].compact
+      said + [ ("scales" if found.scales), ("material" if found.material), ("figures: #{found.figures}" if found.figures), ("script" if found.script) ].compact
     end
 
     saga = ->(name, parts = "Resin Statue") { "Made-up Saga - #{name} | #{parts} | by Nimbus Studio" }
@@ -170,7 +170,36 @@ RSpec.describe OlderProducts::Fit do
       end
     end
 
+    %w[V2 v3 Ver2 Version2 R2 MK2 Gen3 Type2 DLC1 SS3 SSJ2 R18].each do |word|
+      it "says that “#{word}” stands in one title only" do
+        expect(against(saga["Mira"], "【PRE-ORDER】Nimbus Studio 1:6 Mira #{word}")).to eq([ word ])
+        expect(against(saga["Mira #{word}"], "【PRE-ORDER】Nimbus Studio 1:6 Mira")).to eq([ "shop: #{word}" ])
+        expect(against(saga["Mira #{word}"], "【PRE-ORDER】Nimbus Studio 1:6 Mira #{word}")).to eq([])
+      end
+    end
+
+    # What joins a second figure on one side only.
+    [ "x Tavi", "× Tavi", "ft Tavi", "ft. Tavi", "feat. Tavi", "featuring Tavi", "with Tavi", "vs Tavi", "- Tavi", "– Tavi", "/ Tavi" ].each do |beside|
+      it "says that one title only names a second figure: “Mira #{beside}”" do
+        expect(against(saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira #{beside}")).to eq([ "figures: card" ])
+        expect(against(saga["Mira #{beside}"], "【PRE-ORDER】Nimbus Studio Mira")).to eq([ "figures: shop" ])
+        expect(against(saga["Mira #{beside}"], "【PRE-ORDER】Nimbus Studio Mira & Tavi")).to eq([])
+      end
+    end
+
     [
+      [ "a letter beside type", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira Type E", [ "Type E" ] ],
+      [ "another letter beside type", saga["Mira Type E"], "【PRE-ORDER】Nimbus Studio Mira Type F", [ "Type F", "shop: Type E" ] ],
+      [ "type beside any other word", saga["Mira"], "【PRE-ORDER】Nimbus Studio Harbour Type Mira", [] ],
+      [ "two words for one", saga["Mira cast off"], "【PRE-ORDER】Nimbus Studio Mira castoff", [] ],
+      [ "a genitive is no S version", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira's Harbour", [] ],
+      [ "an x that joins nothing", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira X", [] ],
+      [ "a dash before the figure", saga["Mira"], "【PRE-ORDER】Nimbus Studio - Mira", [] ],
+      [ "a franchise with an x in it", "Lantern x Lantern - Mira | by Nimbus Studio", "【PRE-ORDER】Nimbus Studio Lantern x Lantern Mira", [] ],
+      [ "a word in another script", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira 豪华版", %w[script] ],
+      [ "a word in another script in the card's tag", saga["Mira"], "【PRE-ORDER 豪华版】Nimbus Studio Mira", %w[script] ],
+      [ "a word in another script in the shop's title", saga["Mira 豪华版"], "【PRE-ORDER】Nimbus Studio Mira", %w[script] ],
+      [ "the same word in another script", saga["Mira 豪华版"], "【PRE-ORDER】Nimbus Studio Mira 豪华版", [] ],
       [ "a number", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira 2.0", [ "2.0" ] ],
       [ "a number in the shop's title", saga["Mira 2.0"], "【PRE-ORDER】Nimbus Studio Mira", [ "shop: 2.0" ] ],
       [ "the same number", saga["Mira 2.0"], "【PRE-ORDER】Nimbus Studio Mira 2.0", [] ],
@@ -209,8 +238,50 @@ RSpec.describe OlderProducts::Fit do
       expect(against("Made-up Saga - Mira | by Black Vale", "【PRE-ORDER】Red Vale Studio Mira", vendor: "Black Vale")).to eq([])
     end
 
+    it "keeps what joins two figures apart from what joins two names, whichever is asked first" do
+      reading = described_class.read("【PRE-ORDER】Nimbus Studio Mira feat Tavi")
+
+      expect(described_class.send(:joins, reading, described_class::BESIDE)).not_to be_empty
+      expect(described_class.send(:joins, reading)).to be_empty
+    end
+
     it "takes a collaboration's sign for no second figure" do
       expect(against("Made-up Saga - Mira | by Nimbus × Vale Studio", "【PRE-ORDER】Nimbus × Vale Studio Mira", vendor: "Nimbus × Vale Studio")).to eq([])
+    end
+  end
+
+  # Whether two titles may name one figure, where a picture is on both sides (#165): a picture may show several.
+  describe ".same_name?" do
+    [
+      [ "the whole name", "Tavi Orn", "Tavi Orn", true ],
+      [ "the whole name and a theme", "Mira", "Harbour Mira", true ],
+      [ "the whole name and a family name", "Mira", "Mira Vale", true ],
+      [ "less, and nothing else", "Captain Mira Vale", "Mira", true ],
+      [ "a part of the name written apart", "Orrin TaviVale", "Tavi Vale", true ],
+      [ "less, beside the listing's words", "Mira Vale", "Mira statue with LED Licensed Resin", true ],
+      [ "less, beside the franchise", "Mira Vale", "Made-up Saga Mira", true ],
+      [ "less, beside a theme both name", "Mira Vale | Harbour", "Harbour Mira", true ],
+      [ "a name with long vowels", "Toushiro Vale", "Harbour Toshirou Vale", true ],
+      [ "two figures joined another way", "Mira vs Tavi", "Mira & Tavi Harbour", true ],
+      [ "another figure with the same rank", "Captain Mira", "Captain Tavi", false ],
+      [ "another figure of the same crew", "Straw Lantern Mira", "Straw Lantern Tavi", false ],
+      [ "another figure of the family", "Mira Vale", "Tavi Vale", false ],
+      [ "less, and a theme", "Mira Vale", "Harbour Mira", false ],
+      [ "a name written with another letter", "Orrin Vale", "Orin Vale", false ]
+    ].each do |what, name, shown, expected|
+      it "#{what}: #{expected}" do
+        subject = subject_of("Made-up Saga - #{name} | 1:6 Resin Statue | by Nimbus Studio", "Nimbus Studio")
+        expect(described_class.same_name?(described_class.read("【PRE-ORDER】Nimbus Studio 1:6 #{shown}"), subject, repeats: true)).to be(expected)
+      end
+    end
+
+    it "takes the franchise for a word of its own where it may be a figure's name, and never the studio for a name" do
+      subject = subject_of("Tavi - Mira Vale | by Nimbus Studio", "Nimbus Studio")
+      card = described_class.read("【PRE-ORDER】Nimbus Studio Tavi Vale")
+      expect([ true, false ].map { |repeats| described_class.same_name?(card, subject, repeats: repeats) }).to eq([ true, false ])
+
+      studio = subject_of("Made-up Saga - Mira Vale | by Vale Studio", "Vale Studio")
+      expect(described_class.same_name?(described_class.read("【PRE-ORDER】Vale Studio Mira Harbour"), studio)).to be(false)
     end
   end
 

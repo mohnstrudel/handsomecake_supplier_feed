@@ -93,6 +93,12 @@ RSpec.describe "Admin shop inventory: deciding product by product", type: :reque
   describe "the keys" do
     before { shop(1 => [ "Mira", 2 ], 2 => [ "Tavi", 0 ]) }
 
+    it "move between products that are named by their titles when they are focused" do
+      open_page(tab: "not_clear")
+      groups = html.css("#list tbody[tabindex='-1']")
+      expect(groups.map { |group| html.at_css("##{group['aria-labelledby']}").text.squish }).to match_array([ a_string_including("Mira"), a_string_including("Tavi") ])
+    end
+
     it "name each choice of a product in the order the listings stand in, up to the ninth, and none is ticked" do
       listings(11)
       catalogue_card("【PRE-ORDER】Nimbus Studio Tavi 2.0", id: 150, walk: walk)

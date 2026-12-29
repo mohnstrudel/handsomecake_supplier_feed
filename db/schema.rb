@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_110000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -1145,6 +1145,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_100000) do
     t.string "fingerprint"
     t.datetime "read_at"
     t.string "failure"
+    t.integer "attempts", default: 0, null: false
     t.index ["id"], name: "index_shop_pictures_not_read", where: "(read_at IS NULL)"
     t.index ["shopify_product_id", "media_id"], name: "index_shop_pictures_once_per_product", unique: true
     t.check_constraint "\"position\" > 0", name: "shop_pictures_position_counts_from_one"

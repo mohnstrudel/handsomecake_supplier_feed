@@ -14,6 +14,10 @@
 # the middle, by a deploy or a restart, that one goes on where this one
 # ended; if not, it finds that it is not its turn any more.
 #
+# A picture that was not answered is asked for again once all others were
+# asked for, some minutes later and ShopPicture::ATTEMPTS times in all. What
+# is not answered then stays without an answer, and the next reading asks.
+#
 # A refusal of the CDN ends the reading (AGENTS.md, rule 7), and so does a
 # host that does not answer. What was read is kept, and the next reading,
 # which a person starts, goes on from there. Nothing schedules it.
@@ -54,12 +58,13 @@ class ShopPicturesJob < ApplicationJob
     ended = Lock.hold do |held|
       next :locked unless held
 
-      take_up(reading, slice) && work(reading) && :goes_on
+      take_up(reading, slice) && work(reading)
     end
     # Queued once the lock is free, or the next slice would find it taken.
     case ended
     when :locked then again(reading, slice, wait: LOOK_AGAIN)
     when :goes_on then again(reading, slice + 1)
+    when ActiveSupport::Duration then again(reading, slice + 1, wait: ended)
     end
   end
 
@@ -75,7 +80,7 @@ class ShopPicturesJob < ApplicationJob
     reading.class.transaction { reading.claim!(slice) && (again(reading, slice + 1, wait: RESUME_AFTER) || true) }
   end
 
-  # Whether the reading goes on with another slice.
+  # :goes_on where another slice is needed, how long that one waits, or nil.
   def work(reading)
     ends = Time.current + SLICE
     return stop(reading, NOT_CONFIGURED) unless FeedSettings.shopify_configured?
@@ -96,7 +101,7 @@ class ShopPicturesJob < ApplicationJob
   def read_addresses(reading)
     return stop(reading, ADDRESSES_BROKE) if reading.slices > ADDRESS_TRIES
 
-    ids = Admin::InventoryList.new({}).compared_in_order
+    ids = Admin::InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB).compared_in_order
     return stop(reading, NOTHING_COMPARED) if ids.empty?
 
     kept = reading.keep!(Shopify::Pictures.new(client: Shopify::Client.new).call(ids))
@@ -104,7 +109,7 @@ class ShopPicturesJob < ApplicationJob
     kept
   end
 
-  # Whether another slice is needed.
+  # As #work.
   def read_pictures(reading, ends)
     files = Images::SmallFile.of_shop
     unanswered = 0
@@ -112,10 +117,10 @@ class ShopPicturesJob < ApplicationJob
       return unless reading.alive!
 
       batch = ShopPicture.due.order(:id).limit(BATCH).to_a
-      return finish(reading) if batch.empty?
+      return ask_again(reading, files, ends) if batch.empty?
 
       batch.each do |picture|
-        return true if Time.current >= ends
+        return :goes_on if Time.current >= ends
 
         unanswered = read(picture, files) == :unanswered ? unanswered + 1 : 0
         return stop(reading, UNANSWERED) if unanswered >= UNANSWERED_IN_A_ROW
@@ -125,10 +130,26 @@ class ShopPicturesJob < ApplicationJob
     stop(reading, format(REFUSED, e.status ? "HTTP #{e.status}" : e.class.name.demodulize), error: e)
   end
 
+  # Asks for the pictures that were not answered once more, those whose time
+  # has come. Many of them in a row again: that is left to the next reading.
+  def ask_again(reading, files, ends)
+    waiting = ShopPicture.unanswered.order(:read_at, :id)
+    unanswered = 0
+    waiting.where(read_at: ..ShopPicture::AGAIN_AFTER.ago).to_a.each do |picture|
+      return unless reading.alive!
+      return :goes_on if Time.current >= ends
+
+      unanswered = read(picture, files) == :unanswered ? unanswered + 1 : 0
+      return finish(reading) if unanswered >= UNANSWERED_IN_A_ROW
+    end
+    first = waiting.pick(:read_at)
+    first ? [ first + ShopPicture::AGAIN_AFTER - Time.current, 1 ].max.ceil.seconds : finish(reading)
+  end
+
   # The row says "Interrupted" while its picture is read: one that ends the
   # process is not taken up by the next slice again.
   def read(picture, files)
-    picture.update_columns(read_at: Time.current, failure: "Interrupted")
+    picture.update_columns(read_at: Time.current, failure: "Interrupted", attempts: picture.attempts + 1)
     picture.update_columns(fingerprint: files.read(picture.url).fingerprint, failure: nil)
     :read
   rescue *Images::SmallFile::REFUSALS => e

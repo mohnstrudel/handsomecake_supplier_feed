@@ -1386,8 +1386,9 @@ of the comparison").
   products a listing beside them shows a picture of.
 * A roll-back of the deploy leaves the tables; nothing else reads them.
 
-**After the deploy of #165, the class by the picture.** No migration, and
-nothing is to be set. The tab "Not clear" is called "Needs clarification". With
+**After the deploy of #165, the class by the picture.** The release phase runs
+one migration (a column of `shop_pictures`: how often a picture was asked for),
+and nothing is to be set. The tab "Not clear" is called "Needs clarification". With
 the pictures that were read until then, products move from it to "Still listed",
 and a few move from "Still listed" and "No longer listed" to it. What was read
 later changes further ones.
@@ -1398,6 +1399,9 @@ later changes further ones.
   before those products are taken in for the stock.
 * A stock file that was made before and not imported is made anew: a download
   is refused where a row would be another by now.
+* Pictures of the shop that were not answered in an earlier reading count as
+  not read now. Press "Read the shop's pictures" once more if the panel names
+  some.
 * What a person decided stays as it is.
 
 **After the deploy of #51, the stock file.** The release phase runs one

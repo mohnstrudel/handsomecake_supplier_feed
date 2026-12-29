@@ -344,4 +344,29 @@ RSpec.describe "Admin shop inventory", type: :request do
       expect([ everything_else, ShopInventoryReading.order(:id).map(&:attributes), ShopInventoryItem.count ]).to eq(before)
     end
   end
+
+  describe "while another comparison is worked out for too long" do
+    before do
+      store_inventory(rows)
+      stub_const("Admin::InventoryTurn::WAIT", 0.01)
+      expect(Admin::InventoryTurn::TURN.try_acquire(1)).to be(true)
+    end
+
+    after { Admin::InventoryTurn::TURN.release }
+
+    it "says to try again, with a link to the same address" do
+      get admin_shop_inventory_path(tab: "not_clear")
+      expect(response).to have_http_status(:service_unavailable)
+      expect(response.headers["Retry-After"]).to eq("5")
+      expect(html.css("h1").map { |heading| heading.text.squish }).to eq([ "One moment" ])
+      expect(html.at_css("main a.btn")["href"]).to eq(admin_shop_inventory_path(tab: "not_clear"))
+    end
+
+    it "saves nothing of what was sent, and says so" do
+      expect { post admin_shop_inventory_decisions_path, params: { tab: "not_clear", choice: { "1" => "none" }, seen: { "1" => "x" } } }.not_to change(OlderProductDecision, :count)
+      expect(response).to have_http_status(:service_unavailable)
+      expect(text).to include("Nothing of what you sent was saved. Go back in your browser")
+      expect(html.at_css("main a.btn")).to be_nil
+    end
+  end
 end

@@ -39,6 +39,7 @@ module Admin
       "title_order" => "Title may be the wrong way round", "franchise_card" => "A listing names the series only", "unnamed_card" => "A listing does not name its figure",
       "studio_unknown" => "Studio not on the catalogue", "new_in_shop" => "Newer than the catalogue's readings",
       "title_form" => "Title without its studio", "studio_differs" => "Vendor and studio differ", "not_at_studio" => "No listing found at the studio you named",
+      "picture_name" => "Same picture, but another name",
       "picture_version" => "Same picture, perhaps another version or size", "picture_several" => "Several listings show its picture", "picture_taken" => "Same picture, another product's listing",
       "picture_other_studio" => "Same picture at another studio", "picture_elsewhere" => "Its picture is on another listing", "picture_found" => "Only a picture says it is listed",
       "title_changed" => "Decided, then the title changed",
@@ -96,7 +97,9 @@ module Admin
 
     attr_reader :reading, :tab, :q, :vendor, :status, :offer, :why, :found, :sort
 
-    def initialize(params, reading: ShopInventoryReading.current)
+    # wait: how long another comparison may take that is worked out just then. A job has more time than a page.
+    def initialize(params, reading: ShopInventoryReading.current, wait: Admin::InventoryTurn::WAIT)
+      @wait = wait
       params = params.to_h.transform_keys(&:to_s)
       @reading = reading
       @q, @vendor = %w[q vendor].map { |name| text(params[name]) }
@@ -154,8 +157,11 @@ module Admin
 
     # What the comparison with the supplier's catalogue says of the older
     # products the import does not know: the reading's products, handed to
-    # OlderProducts::Classes with the catalogue as it stands.
-    def comparison = @comparison ||= OlderProducts::Classes.new(shop_products, catalogue: OlderProducts::Catalogue.of_shop)
+    # OlderProducts::Classes with the catalogue as it stands. One at a time in
+    # a process (Admin::InventoryTurn): it may raise Busy.
+    def comparison
+      @comparison ||= Admin::InventoryTurn.fetch(@reading&.id, wait: @wait) { OlderProducts::Classes.new(shop_products, catalogue: OlderProducts::Catalogue.of_shop) }
+    end
 
     # What the pictures say about these products and the cards beside them
     # (OlderProducts::Pictures; #165). It gives no product a class.

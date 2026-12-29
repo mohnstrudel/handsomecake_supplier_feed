@@ -66,10 +66,10 @@
           </thead>
           <% @groups.each do |group| %>
             <% in_shop = Shopify::Overview.admin_url(group.product_id) %>
-            <tbody class="border-line-strong text-ink [tbody+&]:border-t focus:outline-3 focus:-outline-offset-3 focus:outline-primary max-md:block" role="rowgroup" data-product="<%= group.product_id[/\d+\z/] %>"<% if by_keys %> id="product-<%= group.product_id[/\d+\z/] %>" tabindex="-1" data-decide-target="product"<% end %>>
+            <tbody class="border-line-strong text-ink [tbody+&]:border-t focus:outline-3 focus:-outline-offset-3 focus:outline-primary max-md:block" role="rowgroup" data-product="<%= group.product_id[/\d+\z/] %>"<% if by_keys %> id="product-<%= group.product_id[/\d+\z/] %>" tabindex="-1" aria-labelledby="product-<%= group.product_id[/\d+\z/] %>-title" data-decide-target="product"<% end %>>
               <tr class="max-md:block" role="row">
                 <th role="rowheader" scope="rowgroup" colspan="6" class="px-4 pt-2.5 pb-1.5 text-left font-normal max-md:block">
-                  <span class="mr-2 font-semibold"><%= in_shop ? external_link(group.title, in_shop, class: "rounded underline-offset-2 hover:underline") : group.title %></span>
+                  <span class="mr-2 font-semibold" id="product-<%= group.product_id[/\d+\z/] %>-title"><%= in_shop ? external_link(group.title, in_shop, class: "rounded underline-offset-2 hover:underline") : group.title %></span>
                   <span class="inline-flex flex-wrap items-center gap-x-3 gap-y-1 align-middle text-xs text-muted">
                     <span class="list-state"><%= inventory_status(group.status) %></span>
                     <span><%= group.vendor.presence || "no vendor" %></span>

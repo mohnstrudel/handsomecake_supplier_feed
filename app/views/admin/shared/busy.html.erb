@@ -1,0 +1,8 @@
+<% content_for :title, "One moment" %>
+<%# Another comparison of the shop's products with the supplier's catalogue took longer than this request may wait (Admin::InventoryTurn::Busy). %>
+<%= render layout: "admin/shared/page_header", locals: { title: "One moment" } do %><% end %>
+<div class="card mt-5 space-y-3 p-4 text-sm text-ink">
+  <p>The app is comparing your shop's products with the supplier's catalogue for another page, and does one comparison at a time. Please try again in a few seconds.</p>
+  <% if request.get? %><p><%= link_to "Try again", request.fullpath, class: "btn btn-primary" %></p>
+  <% else %><p>Nothing of what you sent was saved. Go back in your browser: what you chose is still there. Then save again.</p><% end %>
+</div>

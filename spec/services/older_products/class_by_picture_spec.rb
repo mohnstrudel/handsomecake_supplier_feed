@@ -128,6 +128,29 @@ RSpec.describe OlderProducts::Classes, "by the picture" do
     end
   end
 
+  describe "a card that can no longer be bought beside a pre-order that can" do
+    it "counts, whatever the pre-order says beyond the name, and the pre-order stands beside it on the page" do
+      card("【PRE-ORDER】Nimbus Studio 1:6 Harbour Mira", seed: 7, button: "out_of_stock")
+      other = card("【PRE-ORDER】Nimbus Studio 1:6 Winter Mira", seed: 8)
+      card("【PRE-ORDER】Nimbus Studio 1:6 Spring Mira", seed: 9, button: "out_of_stock")
+      own(7)
+      expect(answer).to eq(%w[still_listed same_picture 100])
+      expect([ verdict.on_sale_beside, verdict.shown_cards, verdict.beside ].map { |cards| cards.map(&:external_id) }).to eq([ %w[101], %w[100 101], %w[102] ])
+
+      other.update!(title: "【PRE-ORDER】Nimbus Studio 1:6 Tavi")
+      expect(verdict.on_sale_beside).to eq([])
+      other.update!(title: "【PRE-ORDER】Nimbus Studio 1:6 Winter Mira")
+      CatalogCard.find_by(external_id: "100").update!(button: "add_to_cart")
+      expect([ verdict.on_sale_beside, verdict.beside ].map { |cards| cards.map(&:external_id) }).to eq([ [], %w[102 101] ])
+    end
+
+    it "is no matter of a listing the title found" do
+      card("【PRE-ORDER】Nimbus Studio 1:6 Mira", button: "out_of_stock")
+      card("【PRE-ORDER】Nimbus Studio 1:6 Winter Mira")
+      expect([ verdict.reason, verdict.on_sale_beside ]).to eq([ "near_cards", [] ])
+    end
+  end
+
   describe "needs clarification" do
     # [ what, the shop's name and parts, the card with the picture ]
     [
@@ -136,7 +159,10 @@ RSpec.describe OlderProducts::Classes, "by the picture" do
       [ "a bust", "Mira", "Nimbus Studio 1:6 Mira Bust" ],
       [ "another scale", "Mira", "Nimbus Studio 1:4 Harbour Mira" ],
       [ "another material", "Mira", "Nimbus Studio 1:6 Mira PVC" ],
-      [ "a second figure", "Mira", "Nimbus Studio 1:6 Mira & Tavi" ]
+      [ "a second figure", "Mira", "Nimbus Studio 1:6 Mira & Tavi" ],
+      [ "a second figure by an x", "Mira", "Nimbus Studio 1:6 Mira x Tavi" ],
+      [ "a trade word", "Mira", "Nimbus Studio 1:6 Mira cast off" ],
+      [ "a word in another script", "Mira", "Nimbus Studio 1:6 Harbour Mira 豪华版" ]
     ].each do |what, name, shown|
       it "picture_version: #{what}" do
         card("【PRE-ORDER】#{shown}", seed: 7)
@@ -144,6 +170,22 @@ RSpec.describe OlderProducts::Classes, "by the picture" do
         expect(answer(product(1, name))).to eq(%w[not_clear picture_version])
         expect(verdict(product(1, name)).speaks).to be_any
       end
+    end
+
+    it "picture_name: the listing names another figure and shares one word of the name, as a group's photo does" do
+      card("【PRE-ORDER】Nimbus Studio 1:6 Captain Tavi", seed: 7)
+      own(7)
+      captain = product(1, "Captain Mira")
+      expect(answer(captain)).to eq(%w[not_clear picture_name])
+      expect(verdict(captain).candidates.map(&:external_id)).to eq(%w[100])
+      expect(answer(product(1, "Captain Tavi Orn"))).to eq(%w[still_listed same_picture 100])
+    end
+
+    it "picture_name: the franchise may be a figure's name" do
+      card("【PRE-ORDER】Nimbus Studio 1:6 Tavi Vale", seed: 7)
+      own(7)
+      mira = product(1, "Tavi - Mira Vale | 1:6 Resin Statue | by Nimbus Studio")
+      expect(answer(mira, product(2, "Tavi - Tavi Orn | 1:6 Resin Statue | by Nimbus Studio"))).to eq(%w[not_clear picture_name])
     end
 
     it "picture_version: another listing says the same with another size that may be the product's" do
@@ -300,6 +342,28 @@ RSpec.describe OlderProducts::Classes, "by the picture" do
       expect(answer).to eq(%w[not_clear near_cards])
       ShopPicture.last.update!(failure: "Images::NotAnImageError", read_at: now)
       expect(answer).to eq(%w[still_listed same_picture 100])
+    end
+
+    it "takes a picture of the shop that was not answered for one that was not read, however often it was asked for" do
+      card("【PRE-ORDER】Nimbus Studio 1:6 Harbour Mira", seed: 7)
+      own(7)
+      picture = shop_picture(1, 2, failure: "Images::NotAnImageError")
+      expect(answer).to eq(%w[still_listed same_picture 100])
+      %w[Interrupted Http::RequestFailedError Http::StatusError Images::PageInsteadError Http::RateLimitedError Http::BlockedError].each do |failure|
+        picture.update!(failure: failure, attempts: ShopPicture::ATTEMPTS)
+        expect(answer).to eq(%w[not_clear near_cards])
+        expect(verdict.picture_unread?).to be(true)
+      end
+      picture.update!(failure: "Http::NotFoundError")
+      expect(answer).to eq(%w[still_listed same_picture 100])
+      expect(verdict.picture_unread?).to be(false)
+    end
+
+    it "leaves “no longer listed” to the titles while a picture was not read: a dead address holds no product back for ever" do
+      card("【PRE-ORDER】Nimbus Studio 1:6 Tavi", seed: 8)
+      expect(verdict).to have_attributes(klass: "no_longer_listed", picture_unread?: false)
+      shop_picture(1, 1, failure: "Http::RequestFailedError")
+      expect(verdict).to have_attributes(klass: "no_longer_listed", picture_unread?: true)
     end
 
     it "waits for a listing whose picture may go well a day later, and not for one without a picture" do

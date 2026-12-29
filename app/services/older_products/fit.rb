@@ -59,7 +59,8 @@ module OlderProducts
   # decides, unless the card shows the product's picture (#165;
   # Classes#by_picture). Then #against says what in the two titles speaks
   # against it all the same: a picture tells the figure, never its version,
-  # its size or its kind.
+  # its size or its kind; and since one picture may show several figures,
+  # #same_name? says whether the two titles may name one figure at all.
   module Fit
     # Letters are compared inside a word only from this length on: two
     # letters are in too many words to say anything.
@@ -90,17 +91,29 @@ module OlderProducts
     # picture stands beside both (#165; #against): the supplier shows one
     # photo for several versions, sizes and kinds. A closed list, with an
     # example of each in the spec; a number says it as well, and so does a
-    # letter beside one of VERSIONS. Wider than APART on purpose: a word too
-    # many only leaves the choice to a person.
+    # letter beside one of VERSIONS or beside "type", and a number written
+    # together with what it counts (NUMBERED). Wider than APART on purpose: a
+    # word too many only leaves the choice to a person. What a figure wears or
+    # does ("Beach", "Kimono") is a theme and none of these.
     TELLING = (APART + %w[
-      ii iii a b c regular standard normal plus ultimate limited special premium classic anime realistic naughty solid tattoo hair
-      silicone pop wcf mini small large
-      black white red blue green pink purple gold golden silver yellow orange brown grey gray
+      ii iii iv a b c s q regular reg standard normal plus pro max ultra super ultimate prestige limited special premium classic original custom signature concept
+      variant alternative alternate alt bonus dlc upgrade upgraded reissue rerun remake replacement anniversary
+      anime realistic naughty nude r18 cast castoff solid clear transparent metal metallic unpainted painted damaged muscle tattoo hair
+      adult young old child childhood male female form mode pose standing sitting mask masked unmasked
+      sd chibi deformed silicone pop popmax wcf kit gk action doll diorama dioram accessories accessory parts base head heads torso half full body fullbody
+      lamp plaque mural wall picture painting mini small large big
+      single solo two three duo trio double twin twins pair couple
+      first second third
+      color colour colors colored black white red blue green pink purple gold golden silver bronze copper yellow orange brown grey gray
     ]).freeze
+    # A number written together with what it counts: "V2", "Ver2", "DLC1", "SS3".
+    NUMBERED = /\A(?:v|ver|version|r|mk|gen|type|dlc|ss|ssj)\d+\z/
+    # A letter beside "type" is one of several ("Type B"), as it is beside VERSIONS.
+    TYPE = "type".freeze
     # "Version" by itself or beside any other word ("Summer Version") says that there is another one.
     VERSIONS = %w[version ver edition].freeze
     # Two of these words that say the same.
-    SAME = { **Imports::Successors::Titles::EQUAL, "standard" => "regular", "normal" => "regular", "golden" => "gold", "grey" => "gray" }.freeze
+    SAME = { **Imports::Successors::Titles::EQUAL, "standard" => "regular", "normal" => "regular", "reg" => "regular", "golden" => "gold", "grey" => "gray", "colour" => "color", "dioram" => "diorama", "castoff" => "cast" }.freeze
     # The number of another statue of one figure ("Mira 2.0").
     SEQUEL = /(?<![\d.])\d+\.0(?!\d)/
     # A letter of another script than the Latin one.
@@ -110,6 +123,10 @@ module OlderProducts
     # What joins two figures on a card ("Mira & Tavi"): what it joins the
     # franchise to may be a second figure (#joined?).
     JOINS = %r{[&＆+＋×,，、・]|(?<=\p{L})\s?[/／]\s?(?=\p{L})|\b(?:and|with|vs)\b}i
+    # What joins two figures where a picture is on both sides (#against). Wider
+    # than JOINS, by which a title fits: "Mira x Tavi", "Mira ft. Tavi", "Mira - Tavi".
+    JOINERS = %w[x vs ft feat featuring].freeze
+    BESIDE = /#{JOINS}|\b(?:#{JOINERS.join('|')})\b|\s[-–—]\s/i
     # A tag in brackets ("【PRE-ORDER】", "[Sold out]").
     TAG = /【[^】]*】|\[[^\]]*\]/
     # The tag a card begins with, where a word follows it.
@@ -145,7 +162,8 @@ module OlderProducts
     # ones apart from the short, and its letters, with their long vowels
     # short (#fold). telling: the words that can tell two statues apart
     # (#telling). several: whether the name joins two figures ("Mira & Tavi").
-    Subject = Data.define(:vendor, :named_studio, :studio, :key, :keys, :studios, :name, :words, :spelled, :letters, :parts, :materials, :tokens, :short, :folded, :out, :franchise, :franchise_key, :before, :saga, :scales, :problem, :telling, :several)
+    # script: the letters of the title in another script than the Latin one.
+    Subject = Data.define(:vendor, :named_studio, :studio, :key, :keys, :studios, :name, :words, :spelled, :letters, :parts, :materials, :tokens, :short, :folded, :out, :franchise, :franchise_key, :before, :saga, :scales, :problem, :telling, :several, :script)
 
     # What a card's title says: its words without the tag it begins with, the
     # listing's state and the scales, the words of that tag beyond the states
@@ -173,8 +191,10 @@ module OlderProducts
     # scales: the two state scales that do not agree. material: the card names
     # another one than the shop's title. figures: "card" or "shop", whichever
     # title joins a second figure to the name and the other does not; or nil.
-    Against = Data.define(:title, :card, :shop, :scales, :material, :figures) do
-      def any? = card.any? || shop.any? || scales || material || figures.present?
+    # script: the two titles do not have the same words in another script than
+    # the Latin one ("豪华版"), which none of the words above holds.
+    Against = Data.define(:title, :card, :shop, :scales, :material, :figures, :script) do
+      def any? = card.any? || shop.any? || scales || material || script || figures.present?
     end
 
     # What was read of a title before, kept for the life of the process:
@@ -186,6 +206,8 @@ module OlderProducts
 
     # Words that say neither which studio nor which figure.
     GENERIC = (Imports::Names::STUDIO_WORDS + Imports::Successors::Titles::GLUE).freeze
+    # What stands beside a sign that joins two figures and is none.
+    NO_FIGURE = (ASIDE + GENERIC + JOINERS).freeze
 
     module_function
 
@@ -221,7 +243,7 @@ module OlderProducts
         name: name, words: words, spelled: Shopify::Likeness.words(name), letters: Imports::Names.compact(name), parts: (parts | beside) - DESCRIPTION - LISTING_WORDS, materials: (parts | beside) & DESCRIPTION,
         tokens: tokens, short: short(tokens), folded: folded(words, Imports::Names.compact(name)), out: Imports::Successors::Titles.names(studio, name),
         franchise: before, franchise_key: (Imports::Names.title_key(before) if before), before: Shopify::Likeness.name_words(before), saga: saga(before, name),
-        scales: scales, problem: problem, telling: telling(Shopify::Likeness.words(name) + [ nil ] + written + [ nil ] + beside), several: several?(name)
+        scales: scales, problem: problem, telling: telling(Shopify::Likeness.words(name) + [ nil ] + written + [ nil ] + beside), several: several?(name), script: title.to_s.scan(FOREIGN)
       )
     end
 
@@ -352,7 +374,7 @@ module OlderProducts
     def said(title) = Imports::Successors::Titles.words(title).grep_v(SCALE)
 
     # Where on a card something may join two figures: after how many of the card's letters (Reading#letters).
-    def joins(reading) = remember([ :joins, reading.title ]) { reading.title.to_enum(:scan, JOINS).map { said(Regexp.last_match.pre_match).sum(&:size) } }
+    def joins(reading, by = JOINS) = remember([ :joins, reading.title, by.equal?(JOINS) ]) { reading.title.to_enum(:scan, by).map { said(Regexp.last_match.pre_match).sum(&:size) } }
 
     def of?(reading, key) = reading.prefixes.include?(key)
 
@@ -381,6 +403,24 @@ module OlderProducts
       rest = beyond(reading, subject.keys)
       rest.words.intersect?(subject.words) || rest.all.intersect?(subject.words) || spelled_apart?(rest, subject) ||
         subject.words.any? { |word| word.size >= LETTERS && rest.joined.include?(word) } || rest.long.any? { |word| subject.letters.include?(word) }
+    end
+
+    # Whether nothing in the names of the two titles says that a card shows
+    # another figure than the product (#165): asked of a card that shows its
+    # picture, since one picture may show several figures. The card names the
+    # whole figure, whatever else it says; or it says less, and nothing beyond
+    # the shop's title: its studio, the franchise, ASIDE and GENERIC aside.
+    # Where each names what the other does not ("Captain Mira" and "Captain
+    # Tavi"), one shared word says nothing. The studio is no part of a name.
+    # repeats: whether the franchise is no figure's name, as for #fits?: on a
+    # card "Tavi Vale" may be another figure than "Tavi - Mira Vale".
+    def same_name?(reading, subject, repeats: false)
+      words = without(reading, studio_on(reading, subject) + (repeats ? saga_on(reading, subject) : [])).compact
+      name = (subject.spelled - NO_FIGURE).presence || subject.spelled
+      return true if Imports::Successors::Titles.spelled?(words, name, subject.letters) || (name.map { |word| fold(word) } - words.map { |word| fold(word) }).empty?
+
+      over = words - NO_FIGURE - subject.spelled - subject.parts - (repeats ? subject.before : [])
+      over.empty? || (over.join.size >= LETTERS && subject.letters.include?(over.join))
     end
 
     # Words too short to be looked for inside others, written together on one
@@ -437,7 +477,7 @@ module OlderProducts
       Against.new(
         title: title, card: card.except(*subject.telling.keys).values.uniq, shop: subject.telling.except(*card.keys).values.uniq,
         scales: !same_size?(reading, subject), material: subject.materials.any? && (material - subject.materials).any?,
-        figures: ({ true => "card", false => "shop" }[second] if second != subject.several)
+        figures: ({ true => "card", false => "shop" }[second] if second != subject.several), script: title.scan(FOREIGN) != subject.script
       )
     end
 
@@ -446,25 +486,27 @@ module OlderProducts
     def same_size?(reading, subject) = reading.scales.empty? || (subject.scales - reading.scales).empty?
 
     # The card's words beyond the studio it begins with and the franchise the
-    # shop's title names. Of a studio written another way than the shop's, the
-    # words before its "Studio".
-    def card_words(reading, subject)
+    # shop's title names, each of these as nil.
+    def card_words(reading, subject) = without(reading, studio_on(reading, subject) + saga_on(reading, subject))
+    def without(reading, taken) = reading.words.map.with_index { |word, index| word unless taken.include?(index) }
+
+    # Where the studio stands on the card. Of one written another way than the
+    # shop's, the words before its "Studio".
+    def studio_on(reading, subject)
       studio = subject.keys.select { |key| of?(reading, key) }.flat_map { |key| Imports::Successors::Titles.runs(reading.words, key) }
-      studio = (0...reading.studio.size).to_a if studio.empty? && reading.studio.size < reading.words.size
-      taken = studio + saga_on(reading, subject)
-      reading.words.map.with_index { |word, index| word unless taken.include?(index) }
+      studio.empty? && reading.studio.size < reading.words.size ? (0...reading.studio.size).to_a : studio
     end
 
-    # { a word of TELLING, a number, a letter beside "version", or "version"
+    # { a word of TELLING, a number, a letter beside "version" or "type", or "version"
     # itself where it stands beside none of these => the words of the phrase
     # it stands in ("ex", "version"; "2", "0") }. nil among the words parts
     # them. One word for those that say the same (SAME).
     def telling(words)
       single = ->(word) { word&.match?(/\A[a-z]\z/) }
-      tells = ->(word) { word && (TELLING.include?(word) || word.match?(NUMBER)) }
+      tells = ->(word) { word && (TELLING.include?(word) || word.match?(NUMBER) || word.match?(NUMBERED)) }
       marked = words.each_with_index.map do |word, index|
         beside = [ (words[index - 1] if index.positive?), words[index + 1] ]
-        next word if tells.(word) || (single.(word) && beside.intersect?(VERSIONS))
+        next word if tells.(word) || (single.(word) && beside.intersect?([ *VERSIONS, TYPE ])) || (word == TYPE && beside.any?(&single))
 
         "version" if VERSIONS.include?(word)
       end
@@ -478,15 +520,15 @@ module OlderProducts
     # Such a phrase as a title writes it: "EX version", "2.0".
     def as_written(phrase, title) = title.to_s[Regexp.new("(?<![[:alnum:]])#{phrase.join('[^[:alnum:]]*')}(?![[:alnum:]])", Regexp::IGNORECASE)] || phrase.join(" ")
 
-    # Whether a name joins two figures ("Mira & Tavi", "Mira with Tavi").
-    def several?(name) = name.to_s.to_enum(:scan, JOINS).any? { Regexp.last_match.then { |sign| figure?(sign.pre_match) && figure?(sign.post_match) } }
-    def figure?(text) = (said(text) - ASIDE - GENERIC).any?
+    # Whether a name joins two figures ("Mira & Tavi", "Mira with Tavi", "Mira - Tavi").
+    def several?(name) = name.to_s.to_enum(:scan, BESIDE).any? { Regexp.last_match.then { |sign| figure?(sign.pre_match) && figure?(sign.post_match) } }
+    def figure?(text) = (said(text) - NO_FIGURE).any?
 
     # The same of a card, whose studio and franchise are no figure: "Nimbus × Vale Studio", "Light and Shade", "with LED".
     def second_figure?(reading, words)
       ends = 0
-      places = reading.words.each_with_index.filter_map { |word, index| (ends += word.size).then { |to| [ to - word.size, to ] if words[index] && !(ASIDE + GENERIC).include?(word) } }
-      joins(reading).any? { |at| places.any? { |_, to| to <= at } && places.any? { |from, _| from >= at } }
+      places = reading.words.each_with_index.filter_map { |word, index| (ends += word.size).then { |to| [ to - word.size, to ] if words[index] && !NO_FIGURE.include?(word) } }
+      joins(reading, BESIDE).any? { |at| places.any? { |_, to| to <= at } && places.any? { |from, _| from >= at } }
     end
 
     # The card's words without the franchise the shop's title names.

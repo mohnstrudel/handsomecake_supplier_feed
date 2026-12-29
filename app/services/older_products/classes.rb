@@ -61,6 +61,8 @@ module OlderProducts
   #   picture_found         the titles would say no_longer_listed, or no more
   #                         than a doubt, and a card shows the picture
   #   picture_several       several cards show the product's pictures
+  #   picture_name          the card with the picture and the shop's title share
+  #                         a word of the name, and each names what the other does not
   #   picture_version       a version, a number, a size or a kind stands in one
   #                         title only
   #   picture_taken         the card may be another product's
@@ -132,10 +134,14 @@ module OlderProducts
       # The last of them are of a studio the vendor was once said to be (Classes#former).
       def candidates = %w[not_suppliers left_out].include?(klass) ? [] : classes.candidates(product)
       def fitting = classes.fits(product).map(&:external_id)
-      # The cards the page sets beside the product: the one it is, with the pre-order whose picture found it, else the candidates.
-      def shown_cards = klass == "still_listed" ? [ card, (pre_order if by_picture?) ].compact : candidates
+      # The cards the page sets beside the product: the one it is, with the pre-order whose picture found it and those that may be bought in its place, else the candidates.
+      def shown_cards = klass == "still_listed" ? [ card, (pre_order if by_picture?), *on_sale_beside ].compact : candidates
       # The other cards of the studio that are near, beside the card the code found.
-      def beside = by_code? ? classes.near(product) - [ card, pre_order ] : []
+      def beside = by_code? ? classes.near(product) - [ card, pre_order, *on_sale_beside ] : []
+      # Of a card found by the picture that can no longer be bought: the other listings that can and name the whole figure.
+      def on_sale_beside = by_picture? ? classes.on_sale_beside(product, [ card, *pre_order ]) : []
+      # Whether a picture the product has in the shop was not read yet, or not answered.
+      def picture_unread? = classes.picture_unread?(product)
       # The code found the card by the product's picture.
       def by_picture? = reason == "same_picture"
       # The cards of the page that show a picture of the product, or did, and whether that picture says nothing, since many show it.
@@ -251,11 +257,25 @@ module OlderProducts
     # stands beside: it is not called "no longer listed" past them.
     def pictured(product)
       (@pictured ||= {})[product.id] ||= begin
-        ids = @pictures.telling(product.id)
-        ids = @pictures.cards(product.id).keys if ids.empty? && (near(product) + doubts(product)).empty?
+        cards = @pictures.cards(product.id)
+        ids = cards.select { |_, telling| telling }.keys
+        ids = cards.keys if ids.empty? && cards.any? && (near(product) + doubts(product)).empty?
         by_title(ids.map { |id| @catalogue.card(id) })
       end
     end
+
+    # Where a card that counts can no longer be bought: the near ones that can
+    # and name the whole figure. Beside a card found by its picture these are
+    # pre-orders, which hold it back no more (#may_be_followed?). cards: the
+    # one that counts, and its pre-order.
+    def on_sale_beside(product, cards)
+      return [] unless not_on_sale?(cards.first)
+
+      (near(product) - cards).select { |other| !other.sold_out? && Fit.named?(other.reading, subjects.fetch(product.id)) }
+    end
+
+    # Whether the product has a picture in the shop that was not read, or not answered: it was compared with no listing's then.
+    def picture_unread?(product) = @pictures.product_unread?(product.id)
 
     def common_picture?(product) = pictured(product).any? && @pictures.telling(product.id).empty?
 
@@ -441,6 +461,8 @@ module OlderProducts
       statue = [ card, *pre_order ]
       return unnamed(product, statue) if (statue - of_figure(product)).any?
 
+      return build(product, "not_clear", :picture_name) unless statue.all? { |one| Fit.same_name?(one.reading, subject, repeats: repeats?(subject)) }
+
       speaks = statue.map { |one| Fit.against(one.reading, subject, title: one.title) }.find(&:any?)
       size = other_size(card, product)
       return build(product, "not_clear", :picture_version, speaks: speaks, size: size) if speaks || size
@@ -503,8 +525,10 @@ module OlderProducts
 
     # Whether another listing may have followed the card, or stand before it,
     # that is no plain pre-order. Its picture says nothing then: about half of
-    # the in-stock listings have new photographs, while a pre-order nearly
-    # always shows the picture the shop took. One that names the whole figure
+    # the in-stock listings have new photographs. Any pre-order is left aside,
+    # also one that can be bought while the card cannot: a pre-order nearly
+    # always shows the picture the shop took, so one that shows another is
+    # another statue. The page names it all the same (#on_sale_beside). One that names the whole figure
     # and can be bought, where the card cannot (#passed_over?); or one that
     # fits the title, where the card is a pre-order.
     def may_be_followed?(card, statue, product)
@@ -562,10 +586,7 @@ module OlderProducts
     # and the pre-order of its pair, which is no other version: in stock
     # comes before it also while sold out.
     def passed_over?(fitting, product)
-      return false unless not_on_sale?(fitting.first)
-
-      subject = subjects.fetch(product.id)
-      (near(product) - fitting).any? { |other| !other.sold_out? && Fit.named?(other.reading, subject) }
+      on_sale_beside(product, fitting).any?
     end
 
     def not_on_sale?(card) = card.sold_out? || card.button.nil?

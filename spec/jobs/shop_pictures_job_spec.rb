@@ -127,13 +127,74 @@ RSpec.describe ShopPicturesJob do
     stub_request(:get, shop_picture_url(11)).to_return(status: 404)
     stub_picture(shop_picture_url(12), body: "%PDF", headers: { "Content-Type" => "application/pdf" })
     slice
-    expect(reading.reload).to be_complete
+    expect(reading.reload).to be_reading
     expect(ShopPicture.where.not(failure: nil).order(:media_id).pluck(:failure)).to eq(%w[Http::NotFoundError Images::NotAnImageError Http::RequestFailedError])
+    reading.fail!("Closed.")
 
     [ 11, 12 ].each { |id| stub_request(:get, shop_picture_url(id)).to_return(status: 503) }
     again = ShopPictureReading.request!(by: "owner@example.com")
     described_class.perform_now(again.id)
     expect(again.reload).to have_attributes(state: "failed", failure: described_class::UNANSWERED)
+  end
+
+  describe "a picture that was not answered" do
+    before { stub_request(:get, shop_picture_url(31)).to_timeout }
+
+    it "is asked for again some minutes later, after all others, and read then" do
+      slice
+      expect(asked).to eq(%w[31 11 12 21])
+      expect(queued).to eq([ [ 1, 300 ], [ 1, 240 ] ])
+      expect(reading.reload).to be_reading
+
+      # Too early: nothing is asked for, and the rest of the time is waited.
+      travel(1.minute)
+      WebMock::RequestRegistry.instance.reset!
+      stub_picture(shop_picture_url(31), seed: 31)
+      expect { slice(1) }.not_to(change { asked })
+      expect(enqueued_jobs.last["arguments"].last).to eq(2)
+      expect(Time.zone.at(enqueued_jobs.last[:at])).to eq(now + 4.minutes)
+
+      travel(3.minutes)
+      slice(2)
+      expect(asked).to eq(%w[31])
+      expect(reading.reload).to be_complete
+      expect(picture(31)).to have_attributes(failure: nil, attempts: 2, fingerprint: be_present)
+    end
+
+    it "is asked for three times in one reading, which is complete then, and again by the next" do
+      3.times do |number|
+        slice(number)
+        travel(4.minutes)
+      end
+      expect(reading.reload).to be_complete
+      expect(picture(31)).to have_attributes(failure: "Http::RequestFailedError", attempts: 3)
+
+      again = ShopPictureReading.request!(by: "owner@example.com")
+      stub_picture(shop_picture_url(31), seed: 31)
+      described_class.perform_now(again.id)
+      expect(again.reload).to be_complete
+      expect(picture(31)).to have_attributes(failure: nil, attempts: 1)
+    end
+
+    it "is left to the next reading where the server is silent again and again, and the reading is complete" do
+      stub_const("#{described_class}::UNANSWERED_IN_A_ROW", 2)
+      stub_request(:get, shop_picture_url(12)).to_timeout
+      slice
+      travel(4.minutes)
+      WebMock::RequestRegistry.instance.reset!
+      slice(1)
+      expect(asked).to eq(%w[31 12])
+      expect(reading.reload).to be_complete
+      expect(ShopPicture.where(attempts: 2).pluck(:failure)).to eq(%w[Http::RequestFailedError] * 2)
+    end
+
+    it "is not asked for again where the CDN refuses then: the reading stops" do
+      slice
+      travel(4.minutes)
+      stub_request(:get, shop_picture_url(31)).to_return(status: 429)
+      slice(1)
+      expect(reading.reload).to have_attributes(state: "failed", error_class: "Http::RateLimitedError")
+    end
   end
 
   it "takes a web page in place of a picture for no answer: again and again, it stops the reading" do

@@ -2535,10 +2535,22 @@ be oversold. So wherever the code is not sure, the class is "needs
 clarification" (`not_clear` in the code), and a person decides.
 
 Nothing here writes to the shop, asks a model, the shop or the supplier, or
-knows a score. The classes are worked out anew for every request, from the
-database, and stored nowhere (`OlderProducts::Classes`, handed the
+knows a score. The classes are worked out from the database as it is when
+they are asked for, and stored nowhere (`OlderProducts::Classes`, handed the
 reading's products by `Admin::InventoryList#comparison`). Stored are only a
 person's words.
+
+**One comparison at a time** (`Admin::InventoryTurn`; #165, as built). A
+comparison reads both sides whole, and the web dyno, which runs the jobs as
+well, has no memory for three at once. So a process works out one at a time.
+Whoever asks meanwhile waits, a page 8 seconds at most and a job 2 minutes, and
+then gets a page that says to try again (HTTP 503; a save saved nothing). Who
+waited is given the comparison that was just worked out, if nothing it was read
+from has changed: the database is asked for the version of every row of every
+table a comparison reads (`TABLES`, about 10 to 25 ms). So no comparison is used
+past a change of the data, not even within the same second, and a save sees
+under its lock what is there then. A comparison is not kept: it goes with the
+last request that uses it, and none is shared after 10 seconds.
 
 **Which products are compared.** Those of the complete reading of the shop
 that the import does not know: none of its variants has its stock kept
@@ -2717,7 +2729,7 @@ filter "Why it needs clarification" names it:
 | `title_form` | The title's last part names no studio ("… \| Limited"), or the name has no Latin letter or digit. |
 | `studio_differs` | The vendor (or the studio a person said it is at the supplier) and the studio the title names differ, and the catalogue knows both or neither, or knows one and shows nothing of it that is near or leaves a doubt (above). Or the product has no vendor. |
 | `not_at_studio` | A person said which studio the vendor is at the supplier, and that studio has no card that is near or leaves a doubt. A wrong pick would otherwise set stock to 0 for products nobody looked at, so a person says "none" of the product. |
-| `picture_version`, `picture_several`, `picture_taken`, `picture_other_studio`, `picture_elsewhere`, `picture_found` | A card shows a picture of the product, and it does not settle which listing the product is ([below](#the-class-by-the-picture)). |
+| `picture_name`, `picture_version`, `picture_several`, `picture_taken`, `picture_other_studio`, `picture_elsewhere`, `picture_found` | A card shows a picture of the product, and it does not settle which listing the product is ([below](#the-class-by-the-picture)). |
 | `no_basis` | The catalogue was not read completely twice within 30 days. |
 | `title_changed`, `card_gone`, `card_renamed`, `card_taken`, `new_card` | A person decided, and what the decision rested on changed (below). |
 
@@ -2944,7 +2956,7 @@ many a listing shows a newer photograph of the same one.
 | "Same picture as your 3rd" | The card's picture is the product's third in the shop. |
 | "Showed your 3rd picture before" | The card shows another picture now; the one it showed when the app read it earlier is the product's third. |
 | "Another picture" | Every picture of both sides was read, and none is the same. |
-| "Pictures not read yet" | The card's picture, or one of the product's, was not read yet. |
+| "Pictures not read yet" | The card's picture, or one of the product's, was not read yet, or Shopify's picture server gave no answer about one of the product's. |
 | "Pictures cannot be compared" | One of them could not be read, or has too little in it to compare (a flat graphic), and none of the others is the same. |
 | "The listing has no picture" | The card has none. |
 | "Your product has no picture in the shop" | The shop had none for the product when it was asked for the addresses last. A product that was not asked about then (new since, or its only picture was still being processed) says "Pictures not read yet": the app does not know what it has. |
@@ -2952,7 +2964,7 @@ many a listing shows a newer photograph of the same one.
 **Three tables** (`shop_pictures`, `shop_picture_readings`, `card_pictures`)
 keep addresses and fingerprints, never a picture. A file lies in a temporary
 file while it is read and is gone after that (`Images::SmallFile`: at most
-4 MB and 6 million pixels, each address asked for once).
+4 MB and 6 million pixels).
 
 **The shop's pictures** are read when a person presses "Read the shop's
 pictures" (`shop_picture_readings`: who, for which shop; one at a time).
@@ -2980,6 +2992,11 @@ pictures" (`shop_picture_readings`: who, for which shop; one at a time).
   job that waits, so that nothing in the application waits for it. A slice
   that is cut off by a deploy or a restart is made up for five minutes after
   it began. Two never read at once;
+* asks again for a picture that was not answered (a timeout, HTTP 5xx, a web
+  page in its place): once all others were asked for, at least four minutes
+  later, three times in all in one reading (`ShopPicture::ATTEMPTS`). One that
+  is still not answered then counts as not read, and the next press asks for it
+  again. That a picture is gone, is no picture or is too large is an answer;
 * stops at a refusal (HTTP 401, 403, 429, 451) or where the server does not
   answer ten times in a row, and says so on the page. A web page in place of a
   picture is no answer: it may be a notice or a check of who asks. What was read is kept:
@@ -3062,26 +3079,38 @@ before, a picture of the product, the titles alone left the product open, and
   (`Fit.same?`);
 * the card is of a studio the product is compared with, or of one written
   almost the same, and has a word of the figure's name or its letters;
+* the two titles may name one figure (`Fit.same_name?`): the card names the
+  whole figure, or it says less and nothing beyond the shop's title. Its
+  studio, the franchise, "with LED", the material and words such as "statue" are
+  left aside for that. Where each names what the other does not ("Captain Mira"
+  and "Captain Tavi"), a person decides: a group's photo shows both;
 * nothing in the two titles speaks against it (`Fit.against`): no word that
   can tell two statues apart, and no number, stands in one of them only (the
-  closed list `Fit::TELLING`: editions, "version", letters beside "version",
-  "bust", "set", colours, sizes …); the scales do not differ (one title may
-  state none, and the card may state several with the product's among them); the
-  card names no other material; and not one of the two alone names a second
-  figure. Nor is there a near card with the same words in another size that may
-  be the product's. A theme or another spelling of the name is nothing against
+  closed list `Fit::TELLING`: editions, "version", letters beside "version" or
+  "type", "V2", "bust", "cast off", "diorama", "set", colours, sizes …); no word
+  in another script than the Latin one does ("豪华版"); the scales do not differ
+  (one title may state none, and the card may state several with the product's
+  among them); the card names no other material; and not one of the two alone
+  names a second figure ("Mira & Tavi", "Mira x Tavi", "Mira ft. Tavi",
+  "Mira - Tavi"). Nor is there a near card with the same words in another size
+  that may be the product's. A theme or another spelling of the name is nothing against
   it: that is what the picture is for;
 * the card belongs to no other product, fits none and shows no other one's
   picture; the catalogue still shows it (`card_missed` otherwise); and the
   product was not taken in with another listing;
 * every picture of the product, and of every listing near it, was read, or
-  could not be;
+  cannot be (it is gone, no picture or too large). A picture of the shop that
+  was not answered counts as not read, however often it was asked for
+  (`ShopPicture.read?`); one of a card does until the last of its three attempts;
 * no other listing may have come after the card or before it: a card that can
   no longer be bought does not count beside one that can and that names the
   whole figure, and a pre-order does not count beside another listing that
-  fits the title, unless those are plain pre-orders themselves. In-stock
-  listings often have new photographs, so that such a one says nothing by
-  showing another picture; pre-orders nearly always keep theirs.
+  fits the title. In-stock listings often have new photographs, so that such a
+  one says nothing by showing another picture. Any pre-order beside the card is
+  left aside here, also one that can be bought while the card cannot: a
+  pre-order nearly always shows the picture the shop took. That is an
+  assumption, so the page sets such a pre-order open beside the card and says
+  that the product may be that one.
 
 **In stock before pre-order** holds here as well (owner, 2026-12-27). Where the
 pre-order shows the picture and exactly one in-stock listing says the same
@@ -3093,6 +3122,7 @@ which it is, a person decides.
 
 | Reason | When |
 | --- | --- |
+| `picture_name` | The card shows the picture and shares a word of the name, but each of the two titles names what the other does not. |
 | `picture_version` | The card shows the picture, and something in the titles speaks against it, or a card with the same words has another size. The page quotes the words. |
 | `picture_several` | Several cards show the product's pictures and are no such pair. |
 | `picture_taken` | The card belongs to another product, fits one, or shows another product's picture as well. |
@@ -3103,6 +3133,11 @@ which it is, a person decides.
 The guard before "no longer listed" is wider than the ticket on purpose: *any*
 picture of the product on *any* card the catalogue shows keeps it from that
 class, whatever the card's studio and however many listings show it.
+What holds while a picture was not read, or not answered: the titles decide, as
+without pictures. Otherwise one dead address would keep a product from "no
+longer listed" for ever. The page says beside such a product that not every
+picture of it could be read. So read the shop's pictures before a stock file is
+made.
 
 **A picture very many show** (a studio's banner, a size chart, a placeholder)
 says nothing about a figure: one more than four listings show, or more than two
@@ -3116,15 +3151,16 @@ product's picture that the person was not shown. The vendors' page does not
 offer "the supplier lists nothing of this studio" for a product a picture was
 found for.
 
-**When the pictures change.** The classes are worked out anew for every
-request, so a reading of either side can change one. A card keeps every picture
+**When the pictures change.** The classes follow the data at once, so a reading
+of either side can change one. A card keeps every picture
 it ever showed (`card_pictures`), so what was found goes only where the shop's
 own picture was replaced or removed and the shop's pictures were read again, or
 where the listing left the catalogue, or, for the class, where a new card says
-something else. A product settled by its picture then needs clarification again:
-its card is near, so the titles never call it "no longer listed". A product
-that was held back by `picture_found` alone is "no longer listed" again, as
-before the pictures. What reads the classes later:
+something else. The titles then decide again. A product settled by its picture
+needs clarification while its card, or another that is near, is still in the
+catalogue. Where the listing left the catalogue and no other is near, the
+product is "no longer listed", as any other whose listing is gone. So is one
+that was held back by `picture_found` alone. What reads the classes later:
 
 | | What happens |
 | --- | --- |

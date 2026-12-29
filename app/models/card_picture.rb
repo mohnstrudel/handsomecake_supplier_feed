@@ -36,6 +36,10 @@ class CardPicture < ApplicationRecord
 
   Figures = Data.define(:cards, :read, :failed, :latest)
 
+  # The addresses that were asked for and are not due again (.due), but for
+  # what may go well a day later: read, or not to be had.
+  scope :settled, -> { where.not(failure: AGAIN).or(where(failure: AGAIN, attempts: ATTEMPTS..)).or(where(failure: nil).where("fingerprint LIKE ?", "#{Images::Fingerprint::VERSION}:%")) }
+
   class << self
     # [ [ a listing's ID, the address ] ] of the pictures to ask for, those
     # seen on the catalogue last first.
@@ -46,14 +50,6 @@ class CardPicture < ApplicationRecord
         WHERE pictures.id IS NULL OR (pictures.failure IN (:again) AND pictures.attempts < :attempts AND pictures.read_at < :before) OR pictures.fingerprint NOT LIKE :current
         ORDER BY shown.last_seen_at DESC NULLS LAST, shown.external_id DESC
       SQL
-    end
-
-    # Whether an address was asked for and is not due again (.due), but for
-    # what may go well a day later: read, or not to be had.
-    def settled?(fingerprint, failure, attempts)
-      return !(AGAIN.include?(failure) && attempts < ATTEMPTS) if failure
-
-      fingerprint.to_s.start_with?("#{Images::Fingerprint::VERSION}:")
     end
 
     # How many cards show a picture, of how many it was read, why the others

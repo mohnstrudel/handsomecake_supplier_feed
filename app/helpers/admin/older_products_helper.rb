@@ -9,10 +9,10 @@ module Admin
   module OlderProductsHelper
     CLASS_TONES = { "still_listed" => :good, "no_longer_listed" => :bad, "not_clear" => :warn, "left_out" => :neutral, "not_suppliers" => :neutral }.freeze
 
-    # What each class means, for the panel and under its tab.
     # The keys of "Needs clarification" (decide_controller.js), as the line above the list names them.
     KEYS = { "n" => "next product", "p" => "previous one", "1–9" => "it is this listing", "0" => "no longer listed", "x" => "leave it out", "u" => "not decided", "v" => "pictures large", "s" => "save the page" }.freeze
 
+    # What each class means, for the panel and under its tab.
     CLASS_MEANS = {
       "still_listed" => "The supplier still lists this figure: exactly one listing in the supplier's catalogue has the same studio and the same name, or a pre-order and an in-stock listing have, and then the in-stock listing counts; " \
                           "or one listing shows the same picture, and nothing in the two titles speaks against it; or you chose the listing yourself. " \
@@ -45,10 +45,10 @@ module Admin
                       "when the listing you chose disappears from the catalogue or gets another title, and when a similar listing appears that was not there when you decided. " \
                       "Products you left out, and vendors that are not this supplier's, always stay as you set them.".freeze
 
-    # The word that stands for a vendor, or that it was taken back.
     # The key that ticks the choice it stands behind; not on a phone, and not read out: the label is the choice's name.
     def key_hint(key) = tag.span(safe_join([ "key ", tag.kbd(key, class: "font-mono text-ink") ]), class: "ml-2 text-xs text-muted max-sm:hidden", aria: { hidden: true })
 
+    # The word that stands for a vendor, or that it was taken back.
     def vendor_word(decision)
       case decision.word
       when "not_suppliers" then "Not this supplier's."
@@ -113,7 +113,7 @@ module Admin
         safe_join([ vendor_said(verdict), " No listing of the catalogue begins with this studio's name, so that counts for this product. If it was a mistake, take it back on ", vendors_page(product), ".", picture_beside(verdict) ])
       in [ "no_longer_listed", _ ]
         safe_join([ compared_words(verdict), "The supplier's catalogue shows listings of this studio, but in two complete readings none of them has a word of the figure's name. " \
-                                             "If you know the supplier still lists it, leave it out.", former_words(verdict) ])
+                                             "If you know the supplier still lists it, leave it out.", unread_words(verdict), former_words(verdict) ])
       in [ "not_clear", "no_basis" ]
         safe_join([ "Not compared: the supplier's catalogue has not been read completely twice within the last #{CatalogWalk::CURRENT_FOR.in_days.to_i} days.",
                     (safe_join([ " ", decided, "It is kept, and counts again once the catalogue has been read." ]) if decision) ])
@@ -205,7 +205,21 @@ module Admin
         elsif pictured.include?(verdict.card.external_id) then "An in-stock listing of the supplier's catalogue shows the same picture as this product, and there is a pre-order with the same title. The in-stock listing counts, even while it is sold out"
         else "A pre-order of the supplier's catalogue shows the same picture as this product, and there is an in-stock listing with the same title. The in-stock listing counts, even while it is sold out"
         end
-      "#{shown}. By the titles alone the app could not tell, but nothing in them speaks against it. If it is another version or size, leave the product out."
+      "#{shown}. By the titles alone the app could not tell, but nothing in them speaks against it. If it is another version or size, leave the product out.#{on_sale_words(verdict.on_sale_beside)}"
+    end
+
+    # The listing found by the picture can no longer be bought, and others of the figure can.
+    def on_sale_words(cards)
+      return "" if cards.empty?
+
+      names = cards.map { |card| "“#{card_name(card)}”" }.to_sentence
+      " The listing that counts is not on sale any more, or the catalogue does not say that it is. #{names} #{cards.one? ? 'names' : 'name'} the same figure too and may still be on sale, but the app did not find your picture on #{cards.one? ? 'it' : 'them'}. " \
+        "If your product is #{cards.one? ? 'that one' : 'one of those'}, leave the product out."
+    end
+
+    # Of a product the titles call "no longer listed", though not every picture of it was read: that no listing shows it is not known then.
+    def unread_words(verdict)
+      " Not every picture of it in your shop could be read yet, so a listing may show one of them. Look at the supplier's page yourself, or read the shop's pictures first." if verdict.picture_unread?
     end
 
     # Of a product a person said the supplier no longer lists, while a listing shows its picture that the person was not shown: the word stands, and the person may want to know.
@@ -230,6 +244,7 @@ module Admin
         ("your title says #{quoted.(speaks.shop, verdict.product.title)}, and the listing does not" if speaks.shop.any?),
         ("the sizes in the two titles do not agree" if speaks.scales),
         ("the listing names another material" if speaks.material),
+        ("one of the two titles has a word in another script that the other does not have" if speaks.script),
         ({ "card" => "the listing names a second figure", "shop" => "your title names a second figure" }[speaks.figures] if speaks.figures)
       ].compact.join("; ").upcase_first + "."
     end
@@ -295,6 +310,9 @@ module Admin
         # One of the cards that fit has an owner.
         owner = verdict.candidates.lazy.select { |card| verdict.fitting.include?(card.external_id) }.filter_map { |card| verdict.owner(card) }.first
         "#{verdict.fitting.many? ? 'One of the two listings that fit' : 'The listing that fits'} this title already belongs to #{product_words(owner)}: #{owner.by == 'import' ? 'the import linked it' : 'it was chosen for that product'}. If this is a second product of the same figure, leave it out."
+      when "picture_name"
+        "The listing “#{card_name(verdict.pictured.first)}” shows the same picture as this product, but the names differ: each title has a word of a name that the other does not have. " \
+          "One picture can show several figures, and one figure can have several names, so the picture does not tell. Open the listing, compare, and choose."
       when "picture_version"
         "A listing shows the same picture as this product, but the titles may mean two versions or sizes. #{against_words(verdict)} The supplier often uses one picture for several versions, so the picture does not tell. Open the listing, compare, and choose."
       when "picture_several"

@@ -202,12 +202,53 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
 
     it "picture_version: what the shop's title says, the sizes, the material, and a listing of another size" do
       helper = ApplicationController.helpers
-      against = ->(**values) { OlderProducts::Fit::Against.new(title: "A card", card: [], shop: [], scales: false, material: false, figures: nil, **values) }
+      against = ->(**values) { OlderProducts::Fit::Against.new(title: "A card", card: [], shop: [], scales: false, material: false, figures: nil, script: false, **values) }
       verdict = ->(speaks, size: nil) { instance_double(OlderProducts::Classes::Verdict, speaks: speaks, size: size, product: older_product(1, "Made-up Saga - Mira 2.0 Deluxe | by Nimbus Studio")) }
       say = ->(speaks, **size) { helper.send(:against_words, verdict.(speaks, **size)) }
       expect(say.(against.(shop: [ %w[2 0], %w[deluxe] ]))).to eq("Your title says “2.0” and “Deluxe”, and the listing does not.")
       expect(say.(against.(scales: true, material: true, figures: "shop"))).to eq("The sizes in the two titles do not agree; the listing names another material; your title names a second figure.")
+      expect(say.(against.(script: true))).to eq("One of the two titles has a word in another script that the other does not have.")
       expect(say.(nil, size: @cards[1])).to eq("The listing “【IN-STOCK】Nimbus Studio Mira 2.0” says the same with another size.")
+    end
+
+    it "picture_name: both titles name what the other does not" do
+      store_inventory([ inventory_row(1, title: "Made-up Saga - Captain Mira | by Nimbus Studio", vendor: "Nimbus Studio", handle: "made-up-1", level: [ 1, 1, 0 ]) ])
+      @cards[1].update!(title: "【PRE-ORDER】Nimbus Studio Captain Tavi")
+      shop_picture(1, 1, seed: 7)
+      card_picture(@cards[1], seed: 7)
+      tab(1)
+      expect([ reason(1), why(1) ]).to eq([ "picture_name", "The listing “【PRE-ORDER】Nimbus Studio Captain Tavi” shows the same picture as this product, but the names differ: each title has a word of a name that the other does not have. " \
+                                                             "One picture can show several figures, and one figure can have several names, so the picture does not tell. Open the listing, compare, and choose." ])
+      get admin_shop_inventory_path(tab: "not_clear", why: "picture_name")
+      expect(product(1)).to be_present
+    end
+
+    it "names a pre-order that may still be bought beside the listing the picture found, which may not" do
+      @cards[1].update!(title: "【PRE-ORDER】Nimbus Studio Harbour Mira", button: "out_of_stock")
+      other = catalogue_card("【PRE-ORDER】Nimbus Studio Winter Mira", id: 151, walk: walk, button: "add_to_cart", thumbnail_url: card_picture_url("other"))
+      CatalogCard.where.not(external_id: [ @cards[1].external_id, "151" ]).delete_all
+      shop_picture(1, 1, seed: 7)
+      card_picture(@cards[1], seed: 7)
+      card_picture(other, seed: 8)
+      tab(1, "still_listed")
+      expect(reason(1)).to eq("same_picture")
+      expect(why(1)).to include("The listing that counts is not on sale any more, or the catalogue does not say that it is. “【PRE-ORDER】Nimbus Studio Winter Mira” names the same figure too and may still be on sale, but the app did not find your picture on it. " \
+                                "If your product is that one, leave the product out.")
+      expect(product(1).css("li[data-card]").map { |card| card["data-card"] }).to eq([ @cards[1].external_id, "151" ])
+      expect(product(1).at_css("[data-cell='beside']")).to be_nil
+
+      other.update!(button: "out_of_stock")
+      tab(1, "still_listed")
+      expect(why(1)).to end_with("If it is another version or size, leave the product out. It can be taken in for its stock.")
+    end
+
+    it "says beside “no longer listed” that a picture of the shop could not be read" do
+      CatalogCard.where(external_id: @cards.values.map(&:external_id)).update_all(title: "【PRE-ORDER】Nimbus Studio Orrin")
+      tab(1, "no_longer_listed")
+      expect(why(1)).to end_with("leave it out.")
+      shop_picture(1, 1, failure: "Http::RequestFailedError")
+      tab(1, "no_longer_listed")
+      expect(why(1)).to end_with("Not every picture of it in your shop could be read yet, so a listing may show one of them. Look at the supplier's page yourself, or read the shop's pictures first.")
     end
 
     it "picture_several, picture_taken, picture_other_studio, picture_elsewhere and picture_found, each in a sentence with what to do" do
@@ -285,6 +326,8 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
   it "asks the database the same number of questions for one product and for fifty" do
     read_tavi
     open_page(tab: "not_clear")
+    # Past the seconds a comparison is shared for.
+    travel(Admin::InventoryTurn::SHARED_FOR + 1.second)
     few = count_queries { get admin_shop_inventory_path(tab: "not_clear", q: "Mira") }
     store_inventory(rows + (10..60).map { |id| inventory_row(id, title: "Made-up Saga - Mira | by Nimbus Studio", vendor: "Nimbus Studio") }, at: 6.days.ago)
     (10..60).each { |id| shop_picture(id, 1, seed: id) }
