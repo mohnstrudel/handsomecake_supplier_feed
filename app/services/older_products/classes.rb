@@ -6,8 +6,8 @@ module OlderProducts
   # docs/SHOPIFY.md, "The older products and the supplier's catalogue").
   # Worked out anew each time from what it is given: the products of the
   # complete reading of the shop, the catalogue's cards, and what a person
-  # said. It stores nothing, asks no model, the shop or the supplier, and
-  # knows no score.
+  # said. It stores nothing and asks no model, the shop or the supplier; what
+  # a model answered before it reads like a picture's fingerprint.
   #
   #   not_suppliers     a person said so of the product's vendor
   #   left_out          a person left the product out
@@ -23,7 +23,8 @@ module OlderProducts
   #                     two cards fit, a pre-order and an in-stock listing of
   #                     the same statue (#pair): the in-stock one is the card.
   #                     Or one card shows the product's picture, and nothing in
-  #                     the two titles speaks against it (#by_picture)
+  #                     the two titles speaks against it (#by_picture); or a
+  #                     model takes one card for the same statue (#by_model)
   #   no_longer_listed  the catalogue has shown the studio, no card it shows
   #                     of that studio is near the name, and none leaves a
   #                     doubt (Fit.doubt); or a person said that none of the
@@ -68,6 +69,12 @@ module OlderProducts
   #   picture_taken         the card may be another product's
   #   picture_other_studio  the card is of a studio the product is not compared with
   # A word of a person, about the product or its vendor, is never changed by one.
+  #
+  # After the pictures come the answers of a model a person had asked (#165;
+  # ModelAnswers, #by_model), for what titles and pictures left open. They
+  # too settle towards still_listed only (same_statue), and only where the
+  # titles do not speak against it: the class is worked out by the code here,
+  # and an answer that a listing is another statue gives none.
   #
   # A person's word stays as it was written, and counts while what it rested
   # on is still so. It no longer counts, and the product is not_clear with
@@ -134,16 +141,26 @@ module OlderProducts
       # The last of them are of a studio the vendor was once said to be (Classes#former).
       def candidates = %w[not_suppliers left_out].include?(klass) ? [] : classes.candidates(product)
       def fitting = classes.fits(product).map(&:external_id)
-      # The cards the page sets beside the product: the one it is, with the pre-order whose picture found it and those that may be bought in its place, else the candidates.
-      def shown_cards = klass == "still_listed" ? [ card, (pre_order if by_picture?), *on_sale_beside ].compact : candidates
+      # The cards the page sets beside the product: the one it is, with the pre-order that found it and those that may be bought in its place, else the candidates.
+      def shown_cards = klass == "still_listed" ? [ card, (pre_order if by_look?), *on_sale_beside ].compact : candidates
       # The other cards of the studio that are near, beside the card the code found.
       def beside = by_code? ? classes.near(product) - [ card, pre_order, *on_sale_beside ] : []
-      # Of a card found by the picture that can no longer be bought: the other listings that can and name the whole figure.
-      def on_sale_beside = by_picture? ? classes.on_sale_beside(product, [ card, *pre_order ]) : []
+      # Of a card found by the picture, or by the model, that can no longer be bought: the other listings that can and name the whole figure.
+      def on_sale_beside = by_look? ? classes.on_sale_beside(product, [ card, *pre_order ]) : []
       # Whether a picture the product has in the shop was not read yet, or not answered.
       def picture_unread? = classes.picture_unread?(product)
       # The code found the card by the product's picture.
       def by_picture? = reason == "same_picture"
+      # The code found the card by a model's answer (Classes#by_model).
+      def by_model? = reason == "same_statue"
+      # The titles do not say quite the same, and the page says so.
+      def by_look? = by_picture? || by_model?
+      # What the model said of a listing beside the product, where that still holds (ModelComparison), or nil.
+      def model_answer(card) = classes.model_answer(product, card)
+      # Whether the model takes every listing beside the product for another statue (Classes#others_by_model?).
+      def others_by_model? = classes.others_by_model?(product)
+      # Whether a model may be asked about it: the code leaves it open, and no person decided about it.
+      def open_to_the_model? = klass == "not_clear" && basis && decision.nil?
       # The cards of the page that show a picture of the product, or did, and whether that picture says nothing, since many show it.
       def pictured = classes.pictured(product)
       def common_picture? = classes.common_picture?(product)
@@ -180,7 +197,7 @@ module OlderProducts
       # What the page showed of the product: a save that finds another
       # signature leaves the row alone.
       def signature
-        Digest::SHA256.hexdigest([ product.id, product.title, product.vendor, klass, reason, card&.external_id, *pictured.map(&:external_id).sort, *candidates.map { |card| [ card.external_id, card.title ].join(" ") }.sort, decision&.id, *vendor_decision&.id, *others_cards.map { |card, other| [ card, other.id ].join(" ") }.sort ].join("\n"))[0, 24]
+        Digest::SHA256.hexdigest([ product.id, product.title, product.vendor, klass, reason, card&.external_id, *pictured.map(&:external_id).sort, *candidates.map { |card| [ card.external_id, card.title ].join(" ") }.sort, decision&.id, *vendor_decision&.id, *others_cards.map { |card, other| [ card, other.id ].join(" ") }.sort, *candidates.filter_map { |card| model_answer(card)&.asked_digest }.sort ].join("\n"))[0, 24]
       end
 
       # What the shop's title has before the name.
@@ -203,8 +220,10 @@ module OlderProducts
     # writes it => the names of its characters }.
     # history: every row that said which studio a vendor is, or that the supplier lists nothing of it (VendorDecision.history).
     # pictures: which card shows a picture of which product (SamePictures).
+    # answers: what a model said of a product and a card (ModelAnswers).
     def initialize(products, catalogue:, vendors: VendorDecision.current, history: VendorDecision.history, decisions: OlderProductDecision.latest, linked: nil, franchises: nil,
-                   pictures: SamePictures.new(catalogue.supplier, shown: ->(id) { catalogue.card(id) }))
+                   pictures: SamePictures.new(catalogue.supplier, shown: ->(id) { catalogue.card(id) }),
+                   answers: ModelAnswers.new(catalogue.supplier, products: products.index_by(&:id), shown: ->(id) { catalogue.card(id) }))
       @products = products
       @catalogue = catalogue
       @vendors = vendors
@@ -212,6 +231,7 @@ module OlderProducts
       @decisions = decisions
       @linked = linked
       @pictures = pictures
+      @answers = answers
       @franchises = franchises
     end
 
@@ -251,6 +271,18 @@ module OlderProducts
 
     # The products of which that is known.
     def ids_of_others_cards = verdicts.keys.select { |id| others_cards(by_id[id]).any? }
+
+    def model_answer(product, card) = @answers.of(product.id, card.external_id)
+
+    # A hint, and no class (owner, 2026-12-29, on #165): a product that needs
+    # clarification, and the model takes every listing beside it for another
+    # statue. A person confirms that with one click.
+    def others_by_model?(product)
+      verdict = verdict_of(product)
+      verdict.open_to_the_model? && candidates(product).any? && candidates(product).all? { |card| model_answer(product, card)&.another? }
+    end
+
+    def ids_of_others_by_model = verdicts.keys.select { |id| others_by_model?(by_id[id]) }
 
     # The product another word names this card for, or the import linked its
     # listing to, or nil. The product itself is none: one taken in for its
@@ -454,8 +486,56 @@ module OlderProducts
 
     def by_code(product)
       titles = by_titles(product)
-      by_picture(product, titles) || titles
+      by_picture(product, titles) || by_model(product, titles) || titles
     end
+
+    # "Still listed" by a model's answer (owner, 2026-12-29, on #165), or nil:
+    # the model is one more witness for the figure, asked after the titles and
+    # the pictures left the product open, and never against them. Exactly one
+    # card beside the product got a "yes" that counts (ModelComparison#same?),
+    # or a pre-order and an in-stock listing that say the same (#pair?).
+    #
+    # As built, the careful side beyond the owner's words: the model was asked
+    # about every card beside the product and took each other one for another
+    # statue (ModelComparison#another?). So one it was not asked about, was not
+    # sure of, or takes for the statue with a difference holds the product
+    # back, and so does an in-stock listing it takes for another statue than
+    # the pre-order that says the same. The card is one of those that fit the
+    # title, where any does. No card shows a picture of the product. And
+    # everything that is asked of a card with the product's picture besides
+    # the picture (#of_product) is asked of this one.
+    #
+    # Nothing else follows from an answer here: a "no" is a hint (#others_by_model?).
+    def by_model(product, titles)
+      return if titles.klass != "not_clear" || titles.reason == "title_form" || @pictures.telling(product.id).any?
+
+      same, others = candidates(product).partition { |card| model_answer(product, card)&.same? }
+      return if same.empty? || !others.all? { |card| model_answer(product, card)&.another? }
+      return if fits(product).any? && !fits(product).intersect?(same)
+
+      statue = counting(same, product)&.compact if same.one? || pair?(same, subjects.fetch(product.id))
+      return unless statue && statue.to_set == same.to_set && of_product?(statue, product)
+
+      build(product, "still_listed", :same_statue, card: statue.first, pre_order: statue[1])
+    end
+
+    # Whether nothing speaks against a card that a model takes for the product, and its pre-order: what #by_card_shown asks, and two things more, since
+    # the model saw another picture and not the same one: a size stands in both titles or in none, and the model takes the card for no other product.
+    def of_product?(statue, product)
+      subject = subjects.fetch(product.id)
+      (statue - of_figure(product)).empty? &&
+        statue.all? { |one| Fit.same_name?(one.reading, subject, repeats: repeats?(subject)) && Fit.against(one.reading, subject, title: one.title).any? == false && one.reading.scales.any? == subject.scales.any? } &&
+        other_size(statue.first, product).nil? && others_of(statue, product).empty? && statue.none? { |one| owner(one, product) || @answers.products(one.external_id, but: product.id).any? } &&
+        !@catalogue.doubtful?(statue.first) && all_read?(statue, product) && !may_be_followed?(statue.first, statue, product) && !taken_in_with_another?(statue.first, product)
+    end
+
+    # The other products of the shop one of these cards fits, or that have its picture.
+    def others_of(statue, product)
+      statue.flat_map { |one| also_fits(one, product) + @pictures.products(one.external_id, but: product.id).filter_map { |id| by_id[id] } }.uniq(&:id)
+    end
+
+    # Whether every picture of the product and of the cards beside it was read, or cannot be.
+    def all_read?(statue, product) = @pictures.product_read?(product.id) && (statue + near(product) + doubts(product).map(&:first)).all? { |one| @pictures.card_read?(one) }
 
     # What the pictures make of a product after its titles (#165), or nil where
     # they add nothing. Every way out that is not one of the two "still
@@ -492,11 +572,11 @@ module OlderProducts
       speaks = statue.map { |one| Fit.against(one.reading, subject, title: one.title) }.find(&:any?)
       size = other_size(card, product)
       return build(product, "not_clear", :picture_version, speaks: speaks, size: size) if speaks || size
-      others = statue.flat_map { |one| also_fits(one, product) + @pictures.products(one.external_id, but: product.id).filter_map { |id| by_id[id] } }.uniq(&:id)
+      others = others_of(statue, product)
       return build(product, "not_clear", :picture_taken, others: others) if others.any? || statue.any? { |one| owner(one, product) }
       return build(product, "not_clear", :card_missed) if @catalogue.doubtful?(card)
       # A picture of either side that was not read yet may be the same as well: until then the titles decide.
-      return unless @pictures.product_read?(product.id) && (statue + near(product) + doubts(product).map(&:first)).all? { |one| @pictures.card_read?(one) }
+      return unless all_read?(statue, product)
       return if may_be_followed?(card, statue, product) || taken_in_with_another?(card, product)
 
       build(product, "still_listed", :same_picture, card: card, pre_order: pre_order)

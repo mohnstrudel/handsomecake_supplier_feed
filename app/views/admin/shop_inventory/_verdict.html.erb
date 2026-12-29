@@ -22,7 +22,7 @@
   open = choosing && !(verdict.reason == "no_basis" && verdict.decision)
 %>
 <div class="space-y-2 text-sm" data-verdict="<%= verdict.klass %>" data-reason="<%= verdict.reason %>"<% if deciding %> data-controller="compare"<% end %>>
-  <p><%= older_class_badge(verdict.klass) %><% if verdict.by_picture? %> <%= badge "by its picture", :neutral %><% end %> <span data-cell="why"><%= older_reason(verdict, taken_in: group.taken_in?) %></span>
+  <p><%= older_class_badge(verdict.klass) %><% if verdict.by_look? %> <%= badge verdict.by_model? ? "by the model" : "by its picture", :neutral %><% end %> <span data-cell="why"><%= older_reason(verdict, taken_in: group.taken_in?) %></span>
     <% unless deciding || verdict.klass == "not_suppliers" %>
       <%= link_to verdict.klass == "not_clear" ? "Decide on this product" : "Show this product under “#{Admin::InventoryList::CLASS_WORDS.fetch(verdict.klass)}”",
                   admin_shop_inventory_path(tab: verdict.klass, q: group.handle, anchor: "list"), class: "underline" %>
@@ -72,6 +72,13 @@
       </details>
     <% end %>
     <% if choosing && verdict.others_cards.any? %><p data-cell="others"><%= Admin::OlderProductsHelper::OTHERS_CARDS %></p><% end %>
+    <% if choosing && verdict.others_by_model? %>
+      <div class="note note-info space-y-2" data-cell="others-by-model">
+        <p><%= cards.one? ? "The model takes this listing for another statue." : "The model takes each of these listings for another statue." %> It can be wrong, so nothing follows from it by itself. Compare the pictures and the names.</p>
+        <%= tag.button cards.one? ? "Yes, another statue: the supplier no longer lists it" : "Yes, other statues: the supplier no longer lists it", type: "submit", form: "decisions", name: "confirm", value: number, class: "btn btn-secondary btn-sm" %>
+        <p class="text-xs text-muted">One click saves it as your decision, with whatever else you chose on this page.</p>
+      </div>
+    <% end %>
   <% elsif choosing && verdict.basis %>
     <p class="text-muted">The catalogue shows no listing of this studio that has a word of the figure's name.</p>
   <% end %>

@@ -1410,6 +1410,28 @@ beside it" lists the products all of whose listings fit another product
 ([`SHOPIFY.md`](SHOPIFY.md), "Every listing is another product's"). It needs the
 pictures of both sides. A person compares and presses 0, or not.
 
+**After the deploy of #165, the model.** The release phase runs one migration:
+two empty tables (`model_comparison_runs`, `model_comparisons`). Nothing is to be
+set, and nothing asks a model until a person starts it.
+
+* It needs model work on (`IMPORT_AI_ENABLED`), the API key, and the pictures of
+  both sides (the panel "Pictures"). Read them first: a pair without pictures is
+  not asked about.
+* On "Shop inventory", panel "Ask a model", press "See what a run would cost". The
+  page names the questions, the estimate and the ceiling of USD 3. The button there
+  starts the one run.
+* It counts against the budgets of the day and the month. With a budget of USD 3 a
+  day, start it on a day on which the scheduled run needs no model, or raise the
+  day's budget for that day. Otherwise it ends at the budget and goes on with the
+  next run.
+* It works in the web dyno, in slices. Watch the dyno's memory during the first
+  minutes.
+* Afterwards look through "Still listed" with "Listing found: by the model", and
+  confirm or decide what is left under "Needs clarification" with the filter "Each
+  is another statue to the model".
+* The page "Stock file": a file that was made before is made anew, where a row
+  would be another by now.
+
 **After the deploy of #51, the stock file.** The release phase runs one
 migration: four empty tables (`inventory_files`, `inventory_file_rows`,
 `inventory_headers`, `inventory_confirmations`). Nothing is to be set, there is no Scheduler

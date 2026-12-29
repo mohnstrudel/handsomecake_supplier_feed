@@ -22,6 +22,24 @@
     <% if choosing && (other = verdict.others_cards[card.external_id]) %>
       <span class="mt-1 block" data-cell="other"><%= other_words(other) %></span>
     <% end %>
+    <% if (answer = verdict.model_answer(card)) && (choosing || verdict.by_model?) %>
+      <span class="mt-1 block space-y-1" data-cell="model" data-says="<%= answer.answered? ? answer.same_statue : answer.result %>">
+        <span class="block"><%= model_words(answer) %></span>
+        <% if answer.differences.any? %>
+          <span class="flex items-start gap-3">
+            <% if own.any? && card.thumbnail_url.present? %>
+              <span class="flex shrink-0 gap-1" data-cell="side-by-side">
+                <%= render layout: "admin/shop_inventory/opener", locals: { listing: index, own: 0, label: "Your first picture and the listing's, large" } do %><%= render "admin/shared/thumbnail", url: own.first.url %><% end %>
+                <%= render layout: "admin/shop_inventory/opener", locals: { listing: index, own: 0, label: "The listing's picture and your first, large" } do %><%= render "admin/shared/thumbnail", url: card.thumbnail_url %><% end %>
+              </span>
+            <% end %>
+            <ul class="min-w-0 list-disc space-y-0.5 pl-4" aria-label="Differences the model names">
+              <% answer.differences.each do |difference| %><li><%= model_difference(difference) %></li><% end %>
+            </ul>
+          </span>
+        <% end %>
+      </span>
+    <% end %>
     <% if choosing && (owner = verdict.owner(card)) %>
       <span class="mt-1 block" data-cell="owner"><%= owner_words(owner) %></span>
     <% elsif choosing && verdict.basis %>

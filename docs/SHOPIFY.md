@@ -2534,8 +2534,9 @@ product wrongly in it stops selling, a product wrongly missing from it can
 be oversold. So wherever the code is not sure, the class is "needs
 clarification" (`not_clear` in the code), and a person decides.
 
-Nothing here writes to the shop, asks a model, the shop or the supplier, or
-knows a score. The classes are worked out from the database as it is when
+Nothing here writes to the shop, asks the shop or the supplier, or
+knows a score. No model is asked either: what one said before, in a run a person
+started, is read from the database ([The class by the model](#the-class-by-the-model)). The classes are worked out from the database as it is when
 they are asked for, and stored nowhere (`OlderProducts::Classes`, handed the
 reading's products by `Admin::InventoryList#comparison`). Stored are only a
 person's words.
@@ -3173,6 +3174,60 @@ that was held back by `picture_found` alone. What reads the classes later:
 A new version of the fingerprint (`Images::Fingerprint::VERSION`) makes every
 stored one count as not read: "no longer listed" then loses this guard until
 both sides were read again. Read them before a stock file is made.
+
+### The class by the model
+
+The fourth pull request of
+[#165](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/165). For
+what titles and pictures leave open, a person can have a model compare the
+pictures ([`AI.md`](AI.md), "The statue comparison": the question, the pictures,
+the costs, the run). The answers are asked after the pictures
+(`OlderProducts::Classes#by_model`), and they can do two things.
+
+**Still listed by the model** (`same_statue`). The owner's words (2026-12-29): a
+"same statue" counts where the likelihood is at least 90, no difference is
+named, exactly one listing gets a "yes", and the titles do not differ in a
+version word, a number or a scale, which code checks. As built, all of this has
+to hold:
+
+* the titles and the pictures left the product open. The answers never change
+  what these say, and never what a person said;
+* one listing got that "yes", or a pre-order and an in-stock listing with the
+  same words and sizes both did. Then the in-stock one counts;
+* the model was asked about **every** listing beside the product, and says of
+  each other one that it is another statue. A listing it was not asked about, one
+  without a picture, an "unsure" or a "yes" with a difference leaves the product
+  to a person. So does an in-stock listing it calls another statue than the
+  pre-order with the same title;
+* nothing speaks against the listing that would speak against one with the
+  product's picture (the section above): the studio, the name, a version, a
+  number, another size, a material, a second figure, a listing with the same words
+  in another size, another product of the shop, a listing that may be gone or
+  followed by another, pictures not read yet;
+* a size stands in both titles, or in neither. One that only one of them states
+  may be a difference, and a picture does not show it. (Beside a listing with the
+  same picture this is allowed.);
+* the model takes the listing for no other product of the shop, however sure it
+  is of that.
+
+The page says it with the badge "by the model", a sentence and the answer beside
+the listing; the filter "Listing found" has "by the model"; and "Take in for the
+stock" marks such a row, and nothing there is ticked beforehand. For the stock file it is "still
+listed" like any other: the product is not in it. **The model can be wrong**,
+most of all about the version or the size, so look through these products before
+they are taken in.
+
+**Another statue** is a hint. Beside the listing stand the differences the model
+names and both pictures. Where it says so of every listing beside a product, a
+button confirms that with one click: "Yes, another statue: the supplier no longer
+lists it". The click is the person's word, saved like every other. Without it the
+product stays under "Needs clarification": an answer never makes a product "no longer
+listed". The filter "Listings beside it" ("Each is another statue to the model")
+lists these products.
+
+An answer holds for what was asked about. When a title, the listing's picture or
+one of the product's first three pictures changes, it lapses, the class follows at
+once, and the next run asks again.
 
 ### Every listing is another product's
 

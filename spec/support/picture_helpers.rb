@@ -36,6 +36,14 @@ module PictureHelpers
     CardPicture.create!(supplier: card.supplier, external_id: card.external_id, url: url, fingerprint: seed && print_of(seed).to_s, failure: failure, read_at: Time.current, **more)
   end
 
+  # What a model said of a product of the shop (OlderProducts::Classes::Product) and a card, as it stands now with the stored pictures. said: the row's result, or more of it.
+  def model_said(product, card, same = "yes", likelihood: { "yes" => 95, "no" => 3, "unsure" => 50 }[same], differences: [], **said)
+    question = OlderProducts::ModelQuestions.question(product, card, OlderProducts::ModelQuestions.first_pictures([ product.id ])[product.id])
+    run = ModelComparisonRun.first || ModelComparisonRun.create!(requested_by: "anna@example.com", questions_count: 1, state: "complete", finished_at: Time.current)
+    answer = said[:result] ? {} : { result: "answered", same_statue: same, likelihood: likelihood, differences: differences }
+    ModelComparison.create!(model_comparison_run: run, supplier: card.supplier, **question.to_h, asked_digest: question.digest, model: "a", prompt_version: "1", rules_version: "1", **answer, **said)
+  end
+
   # What the shop's API answers to Shopify::Pictures: { product number => media }.
   def media(id, url: shop_picture_url(id), type: "IMAGE", status: "READY")
     { "id" => "gid://shopify/MediaImage/#{id}", "mediaContentType" => type, "status" => status, "image" => (url && { "url" => url }) }

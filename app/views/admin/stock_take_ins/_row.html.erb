@@ -20,6 +20,7 @@
         <span class="list-state"><%= inventory_status(row.group.status) %></span>
         <span class="text-xs text-muted"><%= pluralize(number_with_delimiter(row.units), "unit") %> on offer</span></p>
       <p class="text-muted">Listing: <%= external_link(row.card.title.presence || "Listing #{row.card.external_id}", row.card.url, class: "underline") %><% if card_state(row.card).present? %> <span class="text-xs">(<%= card_state(row.card) %>)</span><% end %></p>
+      <% if row.group.verdict.by_model? %><p data-cell="by-model"><%= badge "by the model", :neutral %> The titles do not say quite the same, and a model compared the pictures. Look at the listing before you tick it: the model can be wrong, most of all about the version or the size.</p><% end %>
       <% if row.group.verdict.by_picture? %><p data-cell="by-picture"><%= badge "by its picture", :neutral %> The titles do not say quite the same. Look at the listing before you tick it: a picture does not tell the version or the size.</p><% end %>
       <% if row.problem %><p class="note note-review" data-cell="problem"><%= Admin::StockTakeInsHelper::PROBLEM_WORDS.fetch(row.problem) %></p><% end %>
       <% if row.why %>

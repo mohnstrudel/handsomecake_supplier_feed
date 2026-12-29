@@ -21,6 +21,7 @@ module Admin
       @failure = ShopInventoryReading.last_failure
       @configured = FeedSettings.shopify_configured?
       @pictures = InventoryPictures.new(@list.comparison) if @list.reading
+      @model_run = ModelComparisonRun.latest
     end
 
     def create

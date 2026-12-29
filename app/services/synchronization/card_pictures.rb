@@ -61,6 +61,14 @@ module Synchronization
       supplier.sync_runs.where(trigger: TRIGGER, started_at: (now - REFUSED_FOR + 1.second)..).maximum(:started_at)&.then { |at| at + REFUSED_FOR }
     end
 
+    # Records that the image host refused a picture, whoever asked for it (OlderProducts::AskModel does as well): a refused run of the synchronisation.
+    def self.refused!(supplier, error, started:, requests:)
+      run = supplier.sync_runs.new(mode: "refresh", trigger: TRIGGER, status: "running", started_at: started, requests_count: requests)
+      run.record_error(scope: "picture", message: error.message, type: error.class.name, status: error.status, url: error.url)
+      run.finish!(error.is_a?(Http::RateLimitedError) ? "partial" : "blocked")
+      EventLog.error("card_pictures.refused", supplier: supplier.slug, run: run.id, error: error.class.name, status: error.status)
+    end
+
     def initialize(supplier, due, clock: -> { Time.current })
       @supplier = supplier
       @due = due
@@ -107,7 +115,7 @@ module Synchronization
       end
       done(:read)
     rescue *Images::SmallFile::REFUSALS => e
-      refused(e, started)
+      self.class.refused!(@supplier, e, started: started, requests: @read + @failed)
       done(:refused)
     end
 
@@ -127,14 +135,6 @@ module Synchronization
       row.update!(failure: e.class.name)
       @failed += 1
       Images::SmallFile.unanswered?(e) ? :unanswered : :failed
-    end
-
-    def refused(error, started)
-      blocked = !error.is_a?(Http::RateLimitedError)
-      run = @supplier.sync_runs.new(mode: "refresh", trigger: TRIGGER, status: "running", started_at: started, requests_count: @read + @failed)
-      run.record_error(scope: "picture", message: error.message, type: error.class.name, status: error.status, url: error.url)
-      run.finish!(blocked ? "blocked" : "partial")
-      EventLog.error("card_pictures.refused", supplier: @supplier.slug, run: run.id, error: error.class.name, status: error.status)
     end
 
     def done(outcome)

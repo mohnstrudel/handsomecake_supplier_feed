@@ -1,0 +1,28 @@
+<%# locals: (run:) -%>
+<%# Where the statue comparison stands (#165; docs/AI.md, "The statue comparison"): the latest run (ModelComparisonRun) in numbers from its rows, the way to the
+    page that says what a run would cost and starts one, and the button that stops the one under way. -%>
+<%
+  pending = run&.pending?
+  answers = run ? run.model_comparisons.group(:result).count : {}
+%>
+<section class="card mt-5" id="model" aria-labelledby="model-title">
+  <h2 class="card-title" id="model-title">Ask a model</h2>
+  <p class="card-subtitle">(A model compares the pictures of a product with the pictures of the listings beside it, for products under “Needs clarification”. Where it is sure that one listing shows the same statue, and nothing in the titles speaks against it, the product becomes “Still listed”. Where it sees another statue, it only says so, and you confirm. It costs money, so it runs only when you start it.)</p>
+  <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+    <% if run %>
+      <p id="model-run"><span class="font-semibold">Last run:</span> asked for by <%= run.requested_by %> <%= timestamp(run.created_at) %>,
+        <%= number_with_delimiter(answers.values.sum) %> of <%= pluralize(number_with_delimiter(run.questions_count), "question") %> done<% if (without = answers.except("answered").values.sum).positive? %>, <%= number_with_delimiter(without) %> of them without an answer<% end %>, estimated cost so far <%= usd(run.spent, 2) %>.</p>
+      <% if pending %>
+        <p class="note note-info" role="status">Asking the model. It runs in the background; open this page again to see how far it is.</p>
+      <% elsif run.asking? %>
+        <p class="note note-review">The run has not moved for <%= ModelComparisonRun::WAIT.inspect %>. The background jobs may not be running. Start a new one: it goes on from there.</p>
+      <% elsif run.ended? %>
+        <p class="note note-review">It ended before every question was asked. <%= run.ended %><% if run.stopped_by %> (<%= run.stopped_by %>, <%= timestamp(run.finished_at) %>)<% end %></p>
+      <% end %>
+    <% end %>
+    <div class="flex flex-wrap gap-3">
+      <% if run&.asking? %><%= button_to "Stop the run", admin_shop_inventory_model_path, method: :delete, class: "btn btn-secondary" %><% end %>
+      <% unless pending %><%= link_to "See what a run would cost", admin_shop_inventory_model_path, class: "btn btn-secondary" %><% end %>
+    </div>
+  </div>
+</section>

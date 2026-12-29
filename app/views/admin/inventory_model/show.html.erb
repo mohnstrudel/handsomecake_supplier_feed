@@ -1,0 +1,42 @@
+<% content_for :title, "Ask a model" %>
+<%# The confirmation of a run of the statue comparison (#165; docs/AI.md, "The statue comparison"): how many questions there are (OlderProducts::ModelQuestions), what
+    they are estimated to cost, where the run ends, and the one button that starts it. The page asks no model. -%>
+<%= back_link "Back to the shop inventory", admin_shop_inventory_path(anchor: "model") %>
+<h1 class="<%= page_title_class("Ask a model") %>">Ask a model</h1>
+
+<section class="card mt-5" aria-labelledby="run-title">
+  <h2 class="card-title px-5" id="run-title">What a run would do</h2>
+  <% if @questions.nil? %>
+    <p class="px-5 pb-4 text-sm">The shop's inventory was not read yet, so there is nothing to compare.</p>
+  <% elsif @questions.size.zero? %>
+    <p class="px-5 pb-4 text-sm" id="nothing">There is nothing to ask: every product under “Needs clarification” whose pictures were read has its answers, or no listing with a picture stands beside it.</p>
+  <% else %>
+    <dl class="fact-list px-5 pb-4">
+      <dt>Questions</dt>
+      <dd id="questions"><span class="font-semibold"><%= number_with_delimiter(@questions.size) %></span>, one for each product and listing beside it: <%= pluralize(number_with_delimiter(@questions.products.size), "product") %>, at most <%= OlderProducts::ModelQuestions::CARDS %> listings each</dd>
+      <dt>In which order</dt>
+      <dd>Products with units on offer first (<%= pluralize(number_with_delimiter(@questions.size_on_offer), "question") %>), then the others</dd>
+      <dt>Estimated cost</dt>
+      <dd id="estimate"><span class="font-semibold">about <%= usd(@questions.estimate, 2) %></span>, with the content review of the pictures</dd>
+      <dt>Ceiling</dt>
+      <dd id="ceiling">The run ends by itself before it costs more than <span class="font-semibold"><%= usd(ModelComparisonRun::CEILING, 2) %></span></dd>
+      <dt>Budgets</dt>
+      <dd>Today <%= usd(@budget[:day][:spent], 2) %> of <%= usd(@budget[:day][:limit], 2) %> used, this month <%= usd(@budget[:month][:spent], 2) %> of <%= usd(@budget[:month][:limit], 2) %>. The run also ends when one of them is used up; the scheduled run then asks no model either until the budget is free again</dd>
+      <dt>Model</dt>
+      <dd><%= Ai::Tasks::CompareStatue::MODEL %></dd>
+      <dt>What the model is shown</dt>
+      <dd>The two titles, up to <%= Ai::Tasks::CompareStatue::MAX_IMAGES %> pictures of your product and the listing's one, and only pictures the content review approved</dd>
+      <dt>What follows</dt>
+      <dd>A sure “the same statue” for one listing makes the product “Still listed”, where the titles do not speak against it. “Another statue” is only a hint: you confirm it. Nothing is written to the shop</dd>
+    </dl>
+  <% end %>
+  <div class="px-5 pb-5 text-sm">
+    <% if @run&.pending? %>
+      <p class="note note-info" role="status">A run is under way already. <%= link_to "See how far it is", admin_shop_inventory_path(anchor: "model"), class: "underline" %>.</p>
+    <% elsif @problem %>
+      <p class="note note-review"><%= @problem %></p>
+    <% elsif @questions&.size.to_i.positive? %>
+      <%= button_to "Ask the model #{pluralize(number_with_delimiter(@questions.size), 'question')}", admin_shop_inventory_model_path, class: "btn btn-primary" %>
+    <% end %>
+  </div>
+</section>

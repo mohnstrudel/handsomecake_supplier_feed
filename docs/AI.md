@@ -81,6 +81,9 @@ A request contains the instructions, the JSON schema, and the material:
   ([The description prompt](#the-description-prompt));
 * for the listing comparison: the two titles and up to three approved photos
   of each listing, scaled as for the analysis. Nothing else of the listings;
+* for the statue comparison: the title of a product of the shop and up to
+  three of its approved pictures, and the title of a listing with its one
+  picture, approved as well ([The statue comparison](#the-statue-comparison));
 * for the variant options: the listing's title, its options with their
   values, the names of the shop's editions and colours, and the lines of
   the supplier's description code kept: no table row, no money amount, no
@@ -204,7 +207,7 @@ A call is sent only if its worst-case cost still fits into every limit.
 | per day | `AI_DAILY_BUDGET_USD` | 3 | calendar day in `BUSINESS_TIME_ZONE` |
 | per month | `AI_MONTHLY_BUDGET_USD` | 30 | calendar month in `BUSINESS_TIME_ZONE` |
 | per product | `AI_MAX_COST_PER_PRODUCT_USD` | 0.50 | rolling 30 days |
-| per run | given by the caller | 5 for a benchmark | the run |
+| per run | given by the caller | 5 for a benchmark, 3 for the statue comparison | the run |
 
 How it works (`Ai::Budget`):
 
@@ -841,6 +844,83 @@ input rate and the answer's token limit (1,500), is USD 0.00136. With
 `gpt-6.1-terra` both are ten times as much. It is about what a product
 analysis costs, and it is asked rarely: only where a candidate's title and
 photos do not carry.
+
+### The statue comparison
+
+Whether an older product of the shop and a listing beside it on the page "Shop
+inventory" are the same statue
+([`SHOPIFY.md`](SHOPIFY.md), "The class by the model"; owner, 2026-12-29, on
+#165). One question for one pair, asked in a run a person starts, and nowhere
+else. No step of the import and no scheduled run asks it.
+
+**The question** (`Ai::Prompts::StatueComparison`). The wording and the schema
+are those of the listing comparison, changed where the case differs: whose the
+two are, and that one photo can show several units of a statue. The model is
+shown the two titles, each in a data block, the first three pictures of the
+product in the shop's order and the one picture the listing shows. No price, no
+stock, no address, and not what the code thinks of the pair. It answers "yes",
+"no" or "unsure", a likelihood from 0 to 100 and the differences it sees.
+
+**The model** is `gpt-6.1-terra` (owner, 2026-12-29), a constant of
+`Ai::Tasks::CompareStatue` with its reasoning effort. The wording was tried with
+this model on a sample before it was built, and the bound of 90 was read from
+its answers, so neither is a setting. Another model, another wording or another
+bound needs another sample.
+
+**The pictures.** Each is fetched from its stored address when the pair is
+asked about (`Images::ComparedPictures`: the shop's from Shopify's picture
+server, the listing's from the supplier's, each through its own client), lies in
+a temporary directory, and is gone afterwards. The content review looks at every
+one no review knows, on contact sheets, like at a gallery; its costs are the
+run's too. Only an approved picture is shown on (`Ai::Photos`). Where a picture
+of a side would exclude a whole product, or none of a side is approved, the
+question is not asked (`held_back`).
+
+**Which questions** (`OlderProducts::ModelQuestions`): the products that need
+clarification and that no person decided about, those with units on offer first;
+of each the six listings nearest to it, those that fit the title first; and only
+where the pictures of both sides were read. No question is asked twice.
+
+**The answer** is a row of `model_comparisons`, with the two titles, the
+addresses of the pictures, the model and the versions of the wording and of the
+content rules. It holds while all of these are the same
+(`ModelComparison.digest_of`): another title, another picture or another version,
+and it says nothing any more. A refusal, an answer that was cut off or cannot be
+read, pictures that were not approved and a picture that is gone are rows too, and
+no answer: a person decides, and the question is not paid for again.
+
+**What follows is the code's** (`OlderProducts::Classes#by_model`). A "yes"
+with a likelihood of at least 90 and no difference is one condition among many.
+A "no" with a likelihood of at most 50 is a hint beside the listing, with the
+differences. The model never says "no longer listed", and nothing here is decided
+by its likelihood alone.
+
+**A run** (`ModelComparisonRun`, `ModelComparisonJob`):
+
+* A person starts it on the page "Ask a model", which says how many questions
+  there are, what they are estimated to cost, and the ceiling. A button stops it.
+* It costs at most USD 3 (owner, 2026-12-29; `ModelComparisonRun::CEILING`, no
+  setting). Before each call the most that call can cost has to fit under the
+  ceiling, beside everything the run spent or has reserved. A call that failed
+  without a word of its cost counts with its whole reservation. Each call is sent
+  once.
+* The budgets of the day and the month hold as well, and the run counts against
+  them. With the default of USD 3 a day a run can use up the day's budget; the
+  scheduled run then asks no model until the next day.
+* One run at a time, in slices of three minutes, behind every other job. A
+  restart or a deploy in the middle does no harm.
+* It ends early, with what was answered kept, where a person stops it, the
+  ceiling or a budget is reached, model work is switched off, a picture server
+  refuses, the model's API refuses the key or the credit, or five products in a
+  row get no answer. The next run goes on from there.
+* A refusal by the supplier's picture server is recorded as the hourly reading
+  of the pictures records one, and holds the same things back
+  ([`SHOPIFY.md`](SHOPIFY.md), "The pictures of the comparison").
+
+**What one question costs.** In the sample, a pair with four pictures (three of 512 px,
+one a little larger) took about 1,500 input and 110 output tokens: about
+USD 0.002. The
+content review of the pictures adds about USD 0.0006 a product.
 
 ### Images and the shop
 
@@ -1627,6 +1707,7 @@ and a `VERSION`.
 | `Translation` | `translation` | 1; `1+lines.2` with lines of the versions ([The lines of the versions](#the-lines-of-the-versions)) |
 | `FranchiseResolution` | `franchise_resolution` | 1 |
 | `ListingComparison` | `listing_comparison` | 1 |
+| `StatueComparison` | `statue_comparison` | 1 |
 | `VariantOptions` | `variant_options` | 4 |
 | `ImageFraming` | `image_framing` | 1 |
 | `VersionLines` | `version_lines` | 1 |
@@ -1646,6 +1727,8 @@ its digest in the version does what a new version would do.
 | `ai_results` | The answer per fingerprint (the result cache). |
 | `image_reviews` | The content review per image file (SHA-256), model, prompt version and rule version. |
 | `description_instructions` | The wordings of the description prompt a person saved, each with the model chosen for the descriptions and their translations, with who and when; rows are only added, the latest is in use ([The description prompt](#the-description-prompt)). |
+| `model_comparison_runs` | The runs of the statue comparison: who started it, how far it is, why it ended. |
+| `model_comparisons` | What the model said of a product of the shop and a listing, with what it was asked about; rows are only added ([The statue comparison](#the-statue-comparison)). |
 
 None of them belongs to the supplier data, and none is delivered by the API,
 the feeds or the MCP endpoint.

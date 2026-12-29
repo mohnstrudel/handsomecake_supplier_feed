@@ -1,0 +1,150 @@
+# Asks a model about the products that need clarification and the listings
+# beside them, on behalf of the confirmed button of the page "Shop inventory"
+# (owner, 2026-12-29, on #165; docs/AI.md, "The statue comparison"). A person
+# starts each run; nothing schedules it.
+#
+# It works in slices like ShopPicturesJob: a slice belongs to one number
+# (ModelComparisonRun#claim!), holds a lock while it works, and queues the
+# next number for RESUME_AFTER before it does, so that a run goes on after a
+# restart. Each slice works out anew what is left to ask
+# (OlderProducts::ModelQuestions): an answered question is not among it.
+#
+# A run ends, with what was answered kept, when a person stops it, its
+# ceiling or a budget is reached, model work is switched off, a picture
+# server refuses, the model's API refuses the key or the credit, or neither
+# answers FAILED_IN_A_ROW products in a row.
+#
+# It writes model_comparisons and its own run, what a paid call records
+# (ai_requests, ai_results, image_reviews), and a refusal of the supplier's
+# picture server as the synchronisation records one. Nothing else: no class, no
+# word of a person, no stock.
+class ModelComparisonJob < ApplicationJob
+  # One slice at a time, in whatever process.
+  module Lock
+    NAMESPACE = 48_221
+    def self.hold(&block) = AdvisoryLock.hold(NAMESPACE, 1, &block)
+  end
+
+  SLICE = 3.minutes
+  RESUME_AFTER = SLICE + 2.minutes
+  LOOK_AGAIN = 1.minute
+  PRIORITY = 50
+  FAILED_IN_A_ROW = 5
+
+  KEPT = "What was answered is kept, and the next run goes on from there.".freeze
+  OFF = "Model work is switched off (IMPORT_AI_ENABLED), so nothing was asked any more. #{KEPT}".freeze
+  NO_KEY = "No model API key is set (OPENAI_API_KEY), so nothing was asked. #{KEPT}".freeze
+  NO_SUPPLIER = "There is no supplier whose catalogue could be compared.".freeze
+  CEILING = "The run reached its ceiling of USD #{ModelComparisonRun::CEILING.to_i}. #{KEPT}".freeze
+  BUDGETS = { daily: "The day's budget for model work is used up (AI_DAILY_BUDGET_USD). #{KEPT}", monthly: "The month's budget for model work is used up (AI_MONTHLY_BUDGET_USD). #{KEPT}" }.freeze
+  HELD_BACK = "The supplier refused a request, so none of its pictures is asked for until a synchronisation has gone through. #{KEPT}".freeze
+  REFUSED = "A picture server refused a request (%s), so the run stopped. #{KEPT} Wait a day before you start it again.".freeze
+  UNANSWERED = "#{FAILED_IN_A_ROW} products in a row could not be asked about, since a picture server or the model's API did not answer. #{KEPT} Try again later.".freeze
+  PROVIDER = "The model's API refused the requests (%s). Whoever runs the application has to look at it. #{KEPT}".freeze
+  NO_LIBRARY = "The app cannot open pictures (%s), so nothing was asked.".freeze
+  BROKE = "The run broke off with an error of the application. #{KEPT}".freeze
+
+  queue_as :default
+  queue_with_priority PRIORITY
+
+  def perform(run_id, slice = 0)
+    run = ModelComparisonRun.find_by(id: run_id)
+    return unless run&.turn?(slice)
+
+    ended = Lock.hold do |held|
+      next :locked unless held
+
+      take_up(run, slice) && work(run)
+    end
+    # Queued once the lock is free, or the next slice would find it taken.
+    case ended
+    when :locked then again(run, slice, wait: LOOK_AGAIN)
+    when :goes_on then again(run, slice + 1)
+    end
+  end
+
+  private
+
+  def again(run, slice, wait: nil)
+    self.class.set(**{ wait: wait }.compact).perform_later(run.id, slice)
+    nil
+  end
+
+  # The turn and the slice that goes on if this one is cut off, both or neither.
+  def take_up(run, slice)
+    run.class.transaction { run.claim!(slice) && (again(run, slice + 1, wait: RESUME_AFTER) || true) }
+  end
+
+  # :goes_on where another slice is needed, or nil.
+  def work(run)
+    ends = Time.current + SLICE
+    return stop(run, OFF) unless FeedSettings.import_ai_enabled?
+    return stop(run, NO_KEY) unless FeedSettings.ai_configured?
+    problem = Images::Processor.problem and return stop(run, format(NO_LIBRARY, problem))
+
+    supplier, products = left(run)
+    return stop(run, NO_SUPPLIER) unless supplier
+    return stop(run, HELD_BACK) if Synchronization::CardPictures.refused_until(supplier) || Shopify::ListingReading.held_back(supplier)
+
+    ask(run, supplier, products, ends)
+  rescue StandardError => e
+    stop(run, BROKE, error: e)
+    raise
+  end
+
+  # The supplier, and the products there is a question about that were not tried TRIES times in this run. The comparison itself is let go of.
+  def left(run)
+    list = Admin::InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB)
+    done = run.done_with
+    [ list.comparison.catalogue.supplier, list.model_questions.products.reject { |product| done.include?(product.id) } ]
+  end
+
+  def ask(run, supplier, products, ends)
+    started = Time.current
+    asker = OlderProducts::AskModel.new(run, supplier)
+    failed = in_a_row = 0
+    products.each do |product|
+      return :goes_on if Time.current >= ends
+      return unless run.take!(product.id)
+
+      in_a_row = asked?(asker, product) ? 0 : in_a_row + 1
+      failed += 1 if in_a_row.positive?
+      return stop(run, UNANSWERED) if in_a_row >= FAILED_IN_A_ROW
+    end
+    failed.zero? ? finish(run) : :goes_on
+  rescue OlderProducts::AskModel::Closed
+    nil
+  rescue OlderProducts::AskModel::SwitchedOff
+    stop(run, OFF)
+  rescue Ai::BudgetExceededError => e
+    stop(run, e.limit == :run ? CEILING : BUDGETS.fetch(e.limit))
+  rescue Ai::AuthenticationError, Ai::QuotaError, Ai::UnknownPriceError, Ai::NotConfiguredError => e
+    stop(run, format(PROVIDER, e.class.name.demodulize), error: e)
+  rescue *Images::SmallFile::REFUSALS => e
+    # The shop's picture server says nothing about the supplier.
+    Synchronization::CardPictures.refused!(supplier, e, started: started, requests: 1) unless Images::SmallFile.at_the_shop?(e.url)
+    stop(run, format(REFUSED, e.status ? "HTTP #{e.status}" : e.class.name.demodulize), error: e)
+  end
+
+  # Whether the product was asked about; false where somebody did not answer, so that it is another time's.
+  def asked?(asker, product)
+    asker.about(product)
+    true
+  rescue Ai::AuthenticationError, Ai::QuotaError
+    raise
+  rescue OlderProducts::AskModel::Unanswered, Ai::ProviderError
+    false
+  end
+
+  def finish(run)
+    run.complete!
+    EventLog.info("statue_comparison.complete", run: run.id, slices: run.slices, answers: run.model_comparisons.count, cost: run.spent.to_s("F"))
+    nil
+  end
+
+  def stop(run, why, error: nil)
+    run.end!(why, error: error)
+    EventLog.warn("statue_comparison.ended", run: run.id, error: error&.class&.name, answers: run.model_comparisons.count, cost: run.spent.to_s("F"))
+    nil
+  end
+end

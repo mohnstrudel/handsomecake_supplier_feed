@@ -12,7 +12,10 @@ it works.
    fallback" for hard pages. The import engine, which prepares products for the
    shop, may call a model API for visual, linguistic and semantic work only
    (reviewing images, analysing a product, recognising franchise and character,
-   descriptions, translations). Never use a model for prices, dates, SKUs,
+   descriptions, translations). Beside it, one question about the shop's older
+   products: whether a product and a listing of the supplier are the same
+   statue (owner, 2026-12-29, on #165), asked only in a run a person starts
+   ("A model's answer about an older product" below). Never use a model for prices, dates, SKUs,
    stock, retries, verification or to decide what the application does next.
    What a model returns is never written into the supplier data (`products`,
    `product_variants`, `product_images`, `product_changes`): the API, the feeds
@@ -120,6 +123,7 @@ it works.
 | `app/services/shopify/inventory.rb`, `app/jobs/shop_inventory_job.rb`, `app/models/shop_inventory_reading.rb`, `shop_inventory_item.rb`, `app/models/concerns/option_values.rb`, `app/services/admin/inventory_list.rb`, `inventory_turn.rb`, `app/controllers/admin/shop_inventory_controller.rb`, `app/helpers/admin/inventory_helper.rb`, `app/views/admin/shop_inventory/` | The page "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's inventory"): `Shopify::Inventory` (every variant of the shop with its product, whether it sells without stock, and its numbers at the stock location: queries only, complete or an error), `ShopInventoryJob` (the reading a person's button queues, with a client built to read; it keeps a complete reading and nothing of another), tables `shop_inventory_readings` (one row a reading, kept) and `shop_inventory_items` (the variants of the complete one, replaced by the next), `Admin::InventoryList` (the one reader of the variants and of the reading the page shows: the rows, the tabs' numbers, the figures), `Admin::InventoryTurn` (the comparison worked out one at a time in a process; docs/SHOPIFY.md, "One comparison at a time"), `OptionValues` (a variant's options as a text, there and in the stock file), and the page, whose controller asks the readings' table itself only for the reading under way and the last that was not kept. Nothing here writes to the shop, and nothing else reads what a reading stores; the list hands it to the comparison and to the stock file, the next two rows. |
 | `app/services/older_products/`, `app/models/older_product_decision.rb`, `vendor_decision.rb`, `shop_product_sighting.rb`, `app/controllers/admin/inventory_decisions_controller.rb`, `inventory_vendors_controller.rb`, `app/helpers/admin/older_products_helper.rb`, `app/views/admin/shop_inventory/_comparison.html.erb`, `_verdict.html.erb`, `_listing.html.erb`, `app/javascript/controllers/decide_controller.js`, `app/views/admin/inventory_vendors/`, `app/services/admin/inventory_vendor_list.rb` | The shop's older products compared with the supplier's catalogue (#51, the second pull request of its revised plan; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): `Fit` (what a shop title and a card's title say, and whether a card is of the studio, near the name or fits the whole title; pure), `Catalogue` (the basis of two complete walks, the cards the catalogue shows, the studios it has ever shown), `Classes` (the class of each product with its reason, worked out anew each time and stored nowhere: still listed, no longer listed, not clear, left out, not this supplier's), `Vendor` (a vendor as its page shows it and a save finds it again), `SamePictures` (which listings show which product's pictures, over all of them at once, from the stored fingerprints; #165; docs/SHOPIFY.md, "The class by the picture"), `Decisions` (the one writer of a person's words), tables `older_product_decisions` and `vendor_decisions` (rows only added; the latest of a product or a vendor holds) and `shop_product_sightings` (when a reading first found a product), the panel and the verdict of the page "Shop inventory" with their words (`Admin::OlderProductsHelper`), the save of a page's decisions, and the vendors' page (`Admin::InventoryVendorList`: its tabs, search and order), where a person says one of three words of a vendor. `Admin::InventoryList` hands the comparison the reading's products and takes the classes back for its tabs. Nothing here writes to the shop, asks a model or sends a request. |
 | `app/services/shopify/pictures.rb`, `app/jobs/shop_pictures_job.rb`, `app/services/synchronization/card_pictures.rb`, `app/services/older_products/pictures.rb`, `app/services/admin/inventory_pictures.rb`, `app/models/shop_picture.rb`, `shop_picture_reading.rb`, `card_picture.rb`, `app/controllers/admin/inventory_pictures_controller.rb`, `app/views/admin/shop_inventory/_pictures.html.erb`, `_opener`, `_pair`, `app/javascript/controllers/compare_controller.js` | The pictures of that comparison (#165; docs/SHOPIFY.md, "The pictures of the comparison"): `Shopify::Pictures` (the addresses of the compared products' pictures: queries only, complete or an error), `ShopPicturesJob` (the reading a person's button queues, in slices behind every other job), `Synchronization::CardPictures` (the hourly portion of the cards' pictures, last in `suppliers:sync`), tables `shop_pictures`, `shop_picture_readings` and `card_pictures` (addresses and fingerprints, no picture), `OlderProducts::Pictures` (what the stored fingerprints say of a product and a listing beside it), `Admin::InventoryPictures` (the panel's numbers), and the large view of both sides. What a picture means for a class is `OlderProducts::Classes`' to say. |
+| `app/services/older_products/model_questions.rb`, `ask_model.rb`, `model_answers.rb`, `app/services/ai/prompts/statue_comparison.rb`, `app/services/ai/tasks/compare_statue.rb`, `app/services/images/compared_pictures.rb`, `app/jobs/model_comparison_job.rb`, `app/models/model_comparison.rb`, `model_comparison_run.rb`, `app/controllers/admin/inventory_model_controller.rb`, `app/views/admin/inventory_model/`, `app/views/admin/shop_inventory/_model.html.erb` | The model's comparison of an older product with the listings beside it (#165; docs/AI.md, "The statue comparison"): which pairs are asked about, in which order and for how much (`ModelQuestions`), one pair from the fetching of its pictures over the content review to the answer (`AskModel`), the answers that still hold, for the classes (`ModelAnswers`), the run a person starts and stops, with its ceiling (`ModelComparisonRun`, `ModelComparisonJob`), the page that says what it would cost, and its panel. Tables `model_comparison_runs` and `model_comparisons` (rows only added). |
 | `app/services/older_products/take_ins.rb`, `take_in_requests.rb`, `take_in.rb`, `pairing.rb`, `pair_again.rb`, `app/services/synchronization/stock_listings.rb`, `app/models/stock_take_in.rb`, `app/jobs/stock_take_in_job.rb`, `app/controllers/admin/stock_take_ins_controller.rb`, `app/helpers/admin/stock_take_ins_helper.rb`, `app/views/admin/stock_take_ins/`, `app/javascript/controllers/ticks_controller.js` | A product the shop had, taken in for its stock alone (#51, the fourth pull request of its revised plan; docs/SHOPIFY.md, "Taken in for the stock"): `TakeIns` (how far each product classed "still listed" is; worked out anew each time), `TakeInRequests` (the one writer of what a person asks for, table `stock_take_ins`), `StockListings` (the hourly portion that reads the listings asked for), `Pairing` (which variant is which; pure), `PairAgain` (the variants that lost their pair with the listing, and the one each is certainly paired with again), `TakeIn` with its job (reads the product in the shop by queries, then `Imports::Decisions#take_in_for_stock`: the hold `stock_only`, the link, the pairs), and the page with its words. Nothing here writes to the shop, takes a stock over or asks a model. |
 | `app/services/older_products/take_overs.rb`, `take_over_requests.rb`, `app/controllers/admin/stock_take_overs_controller.rb`, `app/controllers/concerns/admin/ticked_rows.rb`, `app/helpers/admin/stock_take_overs_helper.rb`, `app/views/admin/stock_take_overs/` | The stock of many products taken in, taken over on one page (#51, the fifth pull request of its revised plan; docs/SHOPIFY.md, "Taking over many"): `TakeOvers` (per variant the shop's number, the proposal of own units and its reason, what the rule makes of it; from the database, worked out anew each time), `TakeOverRequests` (the ticked products, each by `Imports::Decisions#take_over_stock`; one that is not what the page showed is left alone and named), `Admin::TickedRows` (what the forms of this page and of "Take in for the stock" send per ticked product). The undo is `Imports::Decisions#give_stock_back`, `Stock::Policy.put_back` and `shop_variants.giving_back_since`. |
 | `app/services/inventory_files/`, `app/services/stock/storemate/shop_units.rb`, `app/models/inventory_file.rb`, `inventory_file_row.rb`, `inventory_header.rb`, `inventory_confirmation.rb`, `app/controllers/admin/inventory_files_controller.rb`, `app/helpers/admin/inventory_files_helper.rb`, `app/views/admin/inventory_files/` | The stock file (#51, the third pull request of its revised plan; docs/SHOPIFY.md, "The stock file"): the CSV a person downloads and imports in Shopify, which sets the products classed "no longer listed" to the owner's own free units, otherwise to 0. `Plan` (which variants, which numbers, what is left out and why, what holds a file back; from `Admin::InventoryList`, `Stock::Storemate::Holdings` and the database), `Maker` (the one writer of a file and of a person's "I have looked": every condition again, under locks), `Csv` (the columns and the cells; pure), `Header` (the first line of the shop's own export, as a person pastes it; pure), `Reversal` (the undo of a file), `Check` (what a later reading says about the latest file; the job of the reading calls it), `Refused` (why there is no file), `Stock::Storemate::ShopUnits` (the owner's units of every variant of the shop, and where they are in doubt), tables `inventory_files`, `inventory_file_rows`, `inventory_headers` and `inventory_confirmations`, and the pages with their words. Nothing here writes to the shop, sends a request or queues a job. |
@@ -127,7 +131,7 @@ it works.
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/imports/decisions.rb`, `correction_form.rb`, `app/controllers/admin/preparations_controller.rb`, `imports_controller.rb`, `franchises_controller.rb`, `app/jobs/product_preparation_job.rb` | A person's work on prepared products: `Imports::Decisions` (the only way a decision is made, logged), the form values, the admin tabs, and the job a run is queued as. |
 | `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`, `FirstPicture` (`products.first_picture_at`: reading, writing and the backfill `bin/rails suppliers:picture_dates`), `NotFoundCount` (when a "not found" counts). Supplier-independent. |
-| `app/lib/advisory_lock.rb` | `AdvisoryLock`: the session-level advisory lock of PostgreSQL that `Synchronization::Lock`, `Imports::Lock`, `Imports::Automation::Lock`, `Reports::Daily::Lock`, `Daily::Lock`, `Stock::Storemate::Lock` and `ShopPicturesJob::Lock` take: a try, never a wait. Each of them says what it guards and has its number, by which a version being deployed and the one before it exclude each other; `Franchises::Lock` waits and takes its lock itself. Its comment lists the number of every lock of the application, also of those that do not go through it; no two share one. |
+| `app/lib/advisory_lock.rb` | `AdvisoryLock`: the session-level advisory lock of PostgreSQL that `Synchronization::Lock`, `Imports::Lock`, `Imports::Automation::Lock`, `Reports::Daily::Lock`, `Daily::Lock`, `Stock::Storemate::Lock`, `ShopPicturesJob::Lock` and `ModelComparisonJob::Lock` take: a try, never a wait. Each of them says what it guards and has its number, by which a version being deployed and the one before it exclude each other; `Franchises::Lock` waits and takes its lock itself. Its comment lists the number of every lock of the application, also of those that do not go through it; no two share one. |
 | `app/controllers/api/v1/`, `app/serializers/` | Read-only JSON API. |
 | `app/services/api/` | `ProductQuery` (filters, product lookup), `CursorPaginator`, `Timestamp`: shared by the REST API and the MCP tools. |
 | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp/` | MCP endpoint: `Server`, `TokenVerifier`, `Tools::*` (one class per tool). |
@@ -437,8 +441,11 @@ Read `docs/AI.md` first.
   content review, which decides about them, a model is shown a product's
   photos only through `Ai::Photos`: approved images only, each checked
   against the file the review approved, and no part made of any other
-  image. The analysis, the description, the listing comparison and the
-  image framing use it; a later task that shows a model photos uses it too. Do not turn a
+  image. The analysis, the description, the listing comparison, the
+  image framing and the statue comparison use it, the last one for the
+  pictures of the shop and of the catalogue's cards alike: both sides go
+  through the content review first (owner, 2026-12-29, on #165: approved
+  images only on both sides); a later task that shows a model photos uses it too. Do not turn a
   refusal, a missing answer or an error into an approval.
 * **Whether a fetched file is the reviewed one is one rule**
   (`Images::ReviewedFile`, #120; docs/AI.md, "The reviewed file"): its
@@ -2250,7 +2257,7 @@ Read `docs/SHOPIFY.md` first.
   shown beside the product, and the code compares nothing with them
   (`Classes#former`, `VendorDecision.history`). Do not add
   * "no longer listed" by code from fewer than two complete walks, from a
-    model, a score, a share of words or a threshold, for a studio the
+    model's answer, a score, a share of words or a threshold, for a studio the
     catalogue never showed under that spelling (a person's word about the
     vendor apart), for a product nothing
     shows to be older than the walks, or past a card that leaves a doubt;
@@ -2372,8 +2379,8 @@ Read `docs/SHOPIFY.md` first.
     picture that cannot (`Classes#on_sale_beside`);
   * a way past one of these conditions, or a card that fits a title replaced by
     the card with the picture;
-  * a model, a score, a share of pictures, other limits than `Fingerprint`'s,
-    or one of the limits as a setting;
+  * a model that says which pictures are the same, a score, a share of pictures,
+    other limits than `Fingerprint`'s, or one of the limits as a setting;
   * a word in `Fit::TELLING` without an example in
     `spec/services/older_products/fit_spec.rb`, one taken out of it, or an
     unknown word taken for a version;
@@ -2384,6 +2391,47 @@ Read `docs/SHOPIFY.md` first.
   * a class by the pictures kept in a table, or a reader of the classes that
     does not work them out again before it acts on them (the stock file does at
     its download, a save at its signature).
+* **A model's answer about an older product settles "still listed" where the
+  code finds nothing against it, and is a hint otherwise** (#165; docs/AI.md, "The
+  statue comparison"; docs/SHOPIFY.md, "The class by the model"). The owner,
+  2026-12-29, on #165: the model `gpt-6.1-terra`, one question per pair, approved
+  images only on both sides; "the same statue" counts as "still listed" where the
+  likelihood is at least 90, no difference is named, exactly one card gets a
+  "yes", and the titles do not differ in a version word, a number or a scale, all
+  of it checked by code; "another statue" is a hint with both pictures and the
+  named differences, a person confirms it with one click, and it never leads to
+  "no longer listed" by itself; one run over the products that are not clear, at
+  most USD 3 in total. The rest as built, the ceiling of USD 3 for each run
+  included.
+  `Classes#by_model` is asked after the titles and the pictures, for what both left
+  open, and asks everything `#by_picture` asks besides the picture; the model has to
+  have called every other card beside the product another statue; a size stands in
+  both titles or in neither; and the model takes the card for no other product.
+  `OlderProducts::AskModel` asks and is the one writer of `model_comparisons`, a row
+  per question with what it was asked about, which says nothing any more once any of
+  that is another. `ModelComparisonJob` runs it, in slices, one run at a time, started
+  by the POST of the page "Ask a model" and by nothing else. Do not add
+  * a run or a question that no person started: no schedule, no step, no other
+    caller, no run that starts the next one;
+  * a ceiling as a setting or above the owner's, a call past `AskModel#call` (which
+    checks the run, the switch of the model work, the ceiling and the budgets before
+    each one), a retry of a call, or a failed call counted as free;
+  * "no longer listed" by code from an answer, from several, or from their number;
+    or a click that is made for the person;
+  * "still listed" from a likelihood below 90, an answer with a difference, two cards
+    that are no pair, a card beside the product the model was not asked about or was
+    not sure of, or past one of the code's conditions;
+  * a likelihood, the number of listings asked about or the model as a setting; or
+    another wording, model or bound without a sample a person looked at;
+  * a picture shown to the model that the content review did not approve, or one
+    fetched from another address than the stored one;
+  * a price, a stock, an address, or the code's view of the pair in the question;
+  * an answer changed, deleted, or used after what it was asked about changed;
+  * a person's word asked about, changed or preselected by an answer;
+  * "found by the model" left unsaid: the badge, the sentence and the filter of
+    "Still listed", and the note under "Take in for the stock";
+  * a submit button in the form of the decisions before its plain one, which is what
+    the Enter key presses.
 * **"Every listing is another product's" is a hint, never a class** (#165; as
   built; docs/SHOPIFY.md, "Every listing is another product's").
   `Classes#others_cards` names, beside a product that needs clarification, the
@@ -2410,8 +2458,8 @@ Read `docs/SHOPIFY.md` first.
   stored address once). Both stop at a refusal, and after one at the
   supplier's picture server no picture is asked for within a day. Do not add
   * a preselected choice, a decision, a link, a take-over or a stock from a
-    picture, or a reader of the three tables beside the page's and
-    `SamePictures`;
+    picture, or a reader of the three tables beside the page's,
+    `SamePictures` and `ModelQuestions` (the addresses a model is asked with);
   * "the same version", "the same size" or "another statue" said of a
     picture: it says which figure is shown, and another picture says nothing;
   * a model, a score, a share of pictures, other limits than

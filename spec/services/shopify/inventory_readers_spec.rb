@@ -33,6 +33,9 @@ RSpec.describe "The readers of the shop's stored inventory" do
   # The pictures of the comparison (#165): in which order the two readers ask
   # for them is the list's to say. Neither writes a class, a word or a stock.
   PICTURES = %w[app/jobs/shop_pictures_job.rb app/services/synchronization/card_pictures.rb].freeze
+  # The model's comparison (#165): the page that says what a run would cost
+  # and the run's job ask the list which questions there are.
+  MODEL_RUN = %w[app/controllers/admin/inventory_model_controller.rb app/jobs/model_comparison_job.rb].freeze
   STOCK_FILE_MODELS = %w[app/models/inventory_file.rb app/models/inventory_file_row.rb app/models/inventory_confirmation.rb app/models/inventory_header.rb].freeze
   VIEWS = %r{\Aapp/views/admin/(shop_inventory|inventory_vendors|inventory_files|stock_take_ins)/}
 
@@ -71,8 +74,9 @@ RSpec.describe "The readers of the shop's stored inventory" do
   end
 
   it "has one caller of the list, of the job and of the reading of the shop" do
-    expect(without_views(naming(/InventoryList/))).to eq([ CONTROLLER, *COMPARISON, LIST, JOB, STOCK_FILE.first, *TAKE_INS, *PICTURES ].sort)
+    expect(without_views(naming(/InventoryList/))).to eq([ CONTROLLER, *COMPARISON, LIST, JOB, STOCK_FILE.first, *TAKE_INS, *PICTURES, *MODEL_RUN ].sort)
     expect(PICTURES.map { |path| sources.fetch(path).scan(/InventoryList\.new.*$/) }).to eq([ [ "InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB).compared_in_order" ], [ "InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB).cards_in_question.each_with_index.to_h" ] ])
+    expect(MODEL_RUN.map { |path| sources.fetch(path).scan(/InventoryList\.new.*$/) }).to eq([ [ "InventoryList.new({})).reading && @list.model_questions" ], [ "InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB)" ] ])
     expect(sources.fetch(JOB).scan(/^.*InventoryList.*$/).map(&:strip)).to eq([ "InventoryFiles::Check.note!(Admin::InventoryList.new({}, reading: reading, wait: Admin::InventoryTurn::WAIT_OF_JOB)) if kept" ])
     expect(naming(/ShopInventoryJob/)).to eq([ CONTROLLER, JOB ].sort)
     expect(naming(/Shopify::Inventory\b|\bInventory\.new/)).to eq([ JOB ])
@@ -87,7 +91,7 @@ RSpec.describe "The readers of the shop's stored inventory" do
   end
 
   it "keeps the reading out of everything that plans, writes, links or takes over" do
-    writers = sources.keys.grep(%r{\Aapp/services/(shopify|stock|imports|discounts|seal|reports|daily|ops)/|\Aapp/jobs/|\Alib/tasks/|\Aapp/models/}) - [ READING, JOB, *MODELS, *STOCK_FILE_MODELS, *PICTURES ]
+    writers = sources.keys.grep(%r{\Aapp/services/(shopify|stock|imports|discounts|seal|reports|daily|ops)/|\Aapp/jobs/|\Alib/tasks/|\Aapp/models/}) - [ READING, JOB, *MODELS, *STOCK_FILE_MODELS, *PICTURES, *MODEL_RUN ]
 
     expect(writers.size).to be > 100
     writers.each { |path| expect(sources.fetch(path)).not_to match(/ShopInventory|shop_inventory|InventoryList|Shopify::Inventory\b/), path }
@@ -105,17 +109,30 @@ RSpec.describe "The readers of the shop's stored inventory" do
   end
 
   # A class may rest on a picture (#165): the comparison asks one object of its own, and nothing else does.
-  it "keeps the pictures out of everything but their two readers, the comparison and the page: nothing that plans or writes names them" do
+  it "keeps the pictures out of everything but their two readers, the comparison, the model's questions and the page: nothing that plans or writes names them" do
     own = [ *PICTURES, "app/controllers/admin/inventory_pictures_controller.rb", "app/services/admin/inventory_pictures.rb", "app/services/older_products/pictures.rb", "app/services/older_products/same_pictures.rb", "app/models/card_picture.rb", "app/models/shop_picture.rb", "app/models/shop_picture_reading.rb" ]
     named = naming(/ShopPicture\b|CardPicture\b|ShopPictureReading|shop_pictures\b|card_pictures\b|shop_picture_readings/)
-    expect(without_views(named)).to match_array([ *own, TURN, "lib/tasks/suppliers.rake" ])
+    expect(without_views(named)).to match_array([ *own, TURN, "app/services/older_products/model_questions.rb", "lib/tasks/suppliers.rake" ])
     expect(naming(/ShopPicturesJob/)).to eq([ "app/controllers/admin/inventory_pictures_controller.rb", PICTURES.first ])
     expect(without_views(naming(/OlderProducts::Pictures/))).to eq([ LIST ])
-    expect(naming(/SamePictures/)).to eq(%w[app/services/older_products/classes.rb app/services/older_products/same_pictures.rb])
+    expect(naming(/SamePictures/)).to eq(%w[app/services/older_products/classes.rb app/services/older_products/model_questions.rb app/services/older_products/same_pictures.rb])
     expect(naming(/Shopify::Pictures\b/)).to eq([ PICTURES.first ])
     [ *own, "app/services/shopify/pictures.rb", "app/services/images/small_file.rb" ].each do |path|
       expect(sources.fetch(path)).not_to match(/allow_mutations|allow_writes|Mutations|mutation\b|Seal::|Ai::|Decisions|StockEntry|ShopPush/), path
     end
+  end
+
+  # What a model says is written to its own two tables (#165), and a person starts each run.
+  it "keeps the model's comparison away from the shop, from a person's words and from every other caller" do
+    files = sources.keys.select { |path| path.match?(/model_comparison|inventory_model|model_questions|model_answers|ask_model|compare_statue|statue_comparison|compared_pictures/) } - [ "app/models/model_comparison.rb" ]
+
+    expect(files.size).to eq(10)
+    files.grep(/\.rb\z/).each { |path| expect(sources.fetch(path)).not_to match(/allow_mutations|allow_writes|Mutations|mutation\b|Seal::|OlderProductDecision|Decisions\b|StockEntry|ShopPush|PreparedProduct/), path }
+    expect(naming(/ModelComparisonJob/)).to eq(MODEL_RUN)
+    expect(naming(/ModelComparisonRun\.request!|ModelComparisonRun\.create/)).to eq(MODEL_RUN.first(1))
+    expect(naming(/ModelComparison\.create|model_comparisons\.create|AskModel\.new/)).to eq(%w[app/jobs/model_comparison_job.rb app/services/older_products/ask_model.rb])
+    expect(naming(/CompareStatue\.new/)).to eq(%w[app/services/older_products/ask_model.rb])
+    expect(Rails.root.join("config/recurring.yml").read).not_to match(/model/i)
   end
 
   it "builds no writing client and sends no document that changes the shop" do

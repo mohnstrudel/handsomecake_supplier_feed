@@ -27,7 +27,12 @@ module Admin
     private
 
     # { the shop's ID of a product => what was chosen for it }, of the rows a choice was made for.
-    def choices = by_product(:choice).select { |_, choice| choice.present? }
+    # confirm: the one product whose button "another statue" was pressed
+    # beside the model's answers, which says what the choice "none" says.
+    def choices
+      confirmed = text_param(:confirm).to_s[/\A\d{1,18}\z/]
+      by_product(:choice).merge(confirmed ? { ShopProduct.gid(confirmed) => "none" } : {}).select { |_, choice| choice.present? }
+    end
     def seen = by_product(:seen)
 
     def by_product(name) = numbered_param(name).transform_keys { |number| ShopProduct.gid(number) }

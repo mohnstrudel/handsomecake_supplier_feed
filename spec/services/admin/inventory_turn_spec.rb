@@ -35,6 +35,7 @@ RSpec.describe Admin::InventoryTurn do
       "a card's title" => -> { @card.update_columns(title: "【PRE-ORDER】Nimbus Studio Mira") },
       "a picture of a listing" => -> { card_picture(@card, seed: 7) },
       "a picture of the shop" => -> { shop_picture(1, 1, seed: 7) },
+      "an answer of a model" => -> { model_said(older_product(1, "Made-up Saga - Mira | by Nimbus Studio"), @card, "no") },
       "a word of a person" => -> { VendorDecision.create!(vendor: "Nimbus Studio", word: "not_suppliers", decided_by: "anna@example.com") },
       "that word is gone" => -> { VendorDecision.last.delete },
       "a product's title" => -> { ShopInventoryItem.update_all(product_title: "Made-up Saga - Tavi | by Nimbus Studio") }
