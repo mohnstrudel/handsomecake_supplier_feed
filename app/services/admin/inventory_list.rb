@@ -124,6 +124,9 @@ module Admin
     # The number of products the tab and the filters leave.
     def size = @tab ? tab_counts.fetch(@tab) : total
 
+    # Of these, the ones with a unit customers can buy.
+    def size_on_offer = @size_on_offer ||= count(tabbed(filtered, @tab).where(shopify_product_id: products_with(items.where("available > 0"))))
+
     # The products of one page, and what the page links say.
     def page(number)
       page = Page.of(number, total: size, per_page: PER_PAGE)

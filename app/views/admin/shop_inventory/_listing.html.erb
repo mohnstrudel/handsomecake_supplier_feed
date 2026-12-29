@@ -1,0 +1,29 @@
+<%# locals: (card:, index:, verdict:, own:, pictures:, name:, choosing:) -%>
+<%# One listing of the supplier's catalogue beside a product (_verdict): its picture and title, both the supplier's, what the card says, and, where a person decides,
+    the choice "It is this listing" as a field of the page's one form. index: its place among the product's listings, which the large view shows and the keys 1 to 9 name
+    (decide_controller.js). A listing that belongs to another product cannot be chosen: its place says whose it is. -%>
+<% mark = pictures.mark(verdict.product.id, card) %>
+<li class="flex items-start gap-3" data-card="<%= card.external_id %>">
+  <% if card.thumbnail_url.present? %>
+    <%= render layout: "admin/shop_inventory/opener", locals: { listing: index, own: own.index(mark.picture), label: "The picture of “#{card.title.presence || "listing #{card.external_id}"}”, large" } do %><%= render "admin/shared/thumbnail", url: card.thumbnail_url %><% end %>
+  <% else %>
+    <%= render "admin/shared/thumbnail", url: nil %>
+  <% end %>
+  <span class="min-w-0">
+    <span class="block font-medium"><%= external_link(card.title.presence || "Listing #{card.external_id}", card.url, class: "underline") %></span>
+    <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+      <span data-picture="<%= mark.kind %>"><%= picture_mark(mark) %></span>
+      <% if verdict.fitting.include?(card.external_id) %><%= badge "fits the whole title", :good %><% end %>
+      <% if verdict.unseen.include?(card.external_id) %><%= badge "new", :warn %><% end %>
+      <% if card_state(card).present? %><span><%= card_state(card) %></span><% end %>
+      <span>last seen on the catalogue <%= timestamp(card.last_seen_at) %></span>
+      <% if verdict.basis && verdict.classes.catalogue.page_only?(card) %><span>its page could still be opened <%= timestamp(card.page_read_at) %></span><% end %>
+    </span>
+    <% if choosing && (owner = verdict.owner(card)) %>
+      <span class="mt-1 block" data-cell="owner"><%= owner_words(owner) %></span>
+    <% elsif choosing && verdict.basis %>
+      <label class="mt-1 inline-flex items-start gap-2 max-sm:min-h-11 max-sm:items-center"><%= radio_button_tag name, "card:#{card.external_id}", false, id: nil, form: "decisions", data: { key: (index + 1 if index < 9) }.compact, class: "shrink-0 sm:mt-1" %> It is this listing</label>
+      <%= key_hint(index + 1) if index < 9 %>
+    <% end %>
+  </span>
+</li>

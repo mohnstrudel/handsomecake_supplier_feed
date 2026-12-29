@@ -2846,6 +2846,33 @@ as described above, product by product. A word that no longer
 counts stays as a row, is shown with the reason, and is replaced only by
 the person's next word.
 
+**Product by product, with the keys** (#162, pull request 4; as built). Under
+"Needs clarification" a line says how many products are left with the filters,
+and how many of them have units on offer. Beside a product the first three
+listings stand open, and any further one that shows its picture (unless very many
+listings show it) or that is new since a person decided; the rest is folded
+under "n more listings", and each can be chosen as before. "Decide with the
+keys", or a click on a product, marks a product, and while the focus is in the
+list these keys work:
+
+| Key | |
+| --- | --- |
+| n, p | the next product, the previous one |
+| 1 to 9 | "It is this listing", in the order the listings stand in; a folded one opens |
+| 0 | the supplier no longer lists it |
+| x | leave it out |
+| u | not decided yet |
+| v | the pictures large (with keys of its own; Escape closes) |
+| s | save the page |
+
+A key does what a click on the page's own control does and nothing else
+(`decide_controller.js`). Nothing is chosen beforehand, no key goes on to the
+next product by itself, and nothing is saved before "s" or the button. A save
+returns to the same filters and the same page, which then shows the next
+products, or to the last page there is. After a save with "s" the product that
+was marked is marked again, or, where it is decided, the next one still there.
+Not with Control, Alt or Command, in a field, or on the other tabs.
+
 **On the page.** A panel under the reading's figures: the basis and its
 age, the five classes with their numbers (each a link to its tab) and what
 each means, and when a decision stops counting. Five tabs with their

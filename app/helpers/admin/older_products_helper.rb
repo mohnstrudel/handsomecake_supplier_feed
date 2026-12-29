@@ -10,6 +10,9 @@ module Admin
     CLASS_TONES = { "still_listed" => :good, "no_longer_listed" => :bad, "not_clear" => :warn, "left_out" => :neutral, "not_suppliers" => :neutral }.freeze
 
     # What each class means, for the panel and under its tab.
+    # The keys of "Needs clarification" (decide_controller.js), as the line above the list names them.
+    KEYS = { "n" => "next product", "p" => "previous one", "1–9" => "it is this listing", "0" => "no longer listed", "x" => "leave it out", "u" => "not decided", "v" => "pictures large", "s" => "save the page" }.freeze
+
     CLASS_MEANS = {
       "still_listed" => "The supplier still lists this figure: exactly one listing in the supplier's catalogue has the same studio and the same name, or a pre-order and an in-stock listing have, and then the in-stock listing counts; " \
                           "or one listing shows the same picture, and nothing in the two titles speaks against it; or you chose the listing yourself. " \
@@ -43,6 +46,9 @@ module Admin
                       "Products you left out, and vendors that are not this supplier's, always stay as you set them.".freeze
 
     # The word that stands for a vendor, or that it was taken back.
+    # The key that ticks the choice it stands behind; not on a phone, and not read out: the label is the choice's name.
+    def key_hint(key) = tag.span(safe_join([ "key ", tag.kbd(key, class: "font-mono text-ink") ]), class: "ml-2 text-xs text-muted max-sm:hidden", aria: { hidden: true })
+
     def vendor_word(decision)
       case decision.word
       when "not_suppliers" then "Not this supplier's."

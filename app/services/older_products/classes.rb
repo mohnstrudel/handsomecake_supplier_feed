@@ -103,6 +103,8 @@ module OlderProducts
     DOUBTS = %i[name_alike studio_alike title_order franchise_card unnamed_card].freeze
     # The reasons that say of the one card that fits why it does not count: a picture on that card adds nothing to them.
     FITTING_HELD_BACK = %w[card_for_several card_taken card_missed].freeze
+    # So many listings stand open beside a product that is not clear; the others are folded (#162).
+    OPEN = 3
 
     # A product of the shop as the reading found it. kept: the import keeps
     # the stock of one of its variants. linked: the import knows which
@@ -139,6 +141,14 @@ module OlderProducts
       # The cards of the page that show a picture of the product, or did, and whether that picture says nothing, since many show it.
       def pictured = classes.pictured(product)
       def common_picture? = classes.common_picture?(product)
+
+      # [ the listings that stand open beside a product that is not clear, those folded below them ]
+      # (#162): the first OPEN, every one that shows its picture unless very many show it, and one a person was not shown.
+      def cards_in_view
+        seen = shown_cards.first(OPEN).to_set(&:external_id) | unseen
+        seen |= pictured.map(&:external_id) unless common_picture?
+        shown_cards.partition { |card| seen.include?(card.external_id) }
+      end
       # The studio the product is compared as, where the vendor and the studio its title names differ; or nil.
       def compared_as = classes.compared_as(product)
       # The studio a person said the vendor is at the supplier, where the product is compared as that one; or nil.
