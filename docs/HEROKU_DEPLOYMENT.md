@@ -1352,11 +1352,39 @@ the supplier's catalogue").
   "Not clear" ("Newer than the catalogue's readings") until two further
   complete walks, or a person's decision.
 * **Until two walks are complete** every older product is "Not clear" and
-  the panel says what is missing. Vendors can be ticked and products left
+  the panel says what is missing. Vendors can be marked as not this supplier's and products left
   out already.
 * **The basis lasts 30 days** from the older walk's end; the panel names
   the day. After it the code says nothing until the catalogue was read
   again; decisions are kept and count again then.
+
+**After the deploy of #162, the words about a vendor.** The release phase
+runs one migration: three columns of `vendor_decisions` (`word`, `known_as`,
+`products`). Rows that exist keep their meaning, and the version before goes
+on reading and writing the table while the release runs. Do not roll the code
+back past it once one of the two further words was said: the version before
+takes such a vendor for one nothing was said of. Nothing is to be set. The
+page "Shop inventory" gets the button "Vendors: say it once for all their
+products". After saving, look through "No longer listed" again before a stock
+file is made ([`SHOPIFY.md`](SHOPIFY.md), "One word per vendor").
+
+**After the deploy of #165, the pictures.** The release phase runs one
+migration: three empty tables (`shop_pictures`, `shop_picture_readings`,
+`card_pictures`). Nothing is to be set, there is no Scheduler entry, no access
+scope and no cost, and nothing is written to the shop. The page "Shop
+inventory" gets a panel "Pictures" ([`SHOPIFY.md`](SHOPIFY.md), "The pictures
+of the comparison").
+
+* The supplier's side fills by itself: the hourly `suppliers:sync` entry reads
+  up to 600 pictures an hour, ten to twelve hours in all. Its log line is
+  `fnc  pictures  read  read=598 failed=2 left=…`.
+* The shop's side needs a person once: press "Read the shop's pictures", best
+  after "Read the shop's inventory". It runs for one to two hours in the web
+  dyno, in slices. Watch the dyno's memory during the first of them; a restart
+  or a deploy in the middle does no harm.
+* The tab "Not clear" is in a new order: units on offer first, then the
+  products a listing beside them shows a picture of.
+* A roll-back of the deploy leaves the tables; nothing else reads them.
 
 **After the deploy of #51, the stock file.** The release phase runs one
 migration: four empty tables (`inventory_files`, `inventory_file_rows`,

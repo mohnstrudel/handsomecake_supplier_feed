@@ -27,6 +27,9 @@ RSpec.describe "The readers of the shop's stored inventory" do
   # "Take the stock over" (the fifth) asks the list for a remark on a variant
   # the shop sells without stock; what is taken over does not rest on it.
   TAKE_INS = %w[app/controllers/admin/stock_take_ins_controller.rb app/controllers/admin/stock_take_overs_controller.rb].freeze
+  # The pictures of the comparison (#165): in which order the two readers ask
+  # for them is the list's to say. Neither writes a class, a word or a stock.
+  PICTURES = %w[app/jobs/shop_pictures_job.rb app/services/synchronization/card_pictures.rb].freeze
   STOCK_FILE_MODELS = %w[app/models/inventory_file.rb app/models/inventory_file_row.rb app/models/inventory_confirmation.rb app/models/inventory_header.rb].freeze
   VIEWS = %r{\Aapp/views/admin/(shop_inventory|inventory_vendors|inventory_files|stock_take_ins)/}
 
@@ -60,7 +63,8 @@ RSpec.describe "The readers of the shop's stored inventory" do
   end
 
   it "has one caller of the list, of the job and of the reading of the shop" do
-    expect(without_views(naming(/InventoryList/))).to eq([ CONTROLLER, *COMPARISON, LIST, JOB, STOCK_FILE.first, *TAKE_INS ].sort)
+    expect(without_views(naming(/InventoryList/))).to eq([ CONTROLLER, *COMPARISON, LIST, JOB, STOCK_FILE.first, *TAKE_INS, *PICTURES ].sort)
+    expect(PICTURES.map { |path| sources.fetch(path).scan(/InventoryList\S*/) }).to eq([ [ "InventoryList.new({}).compared_in_order" ], [ "InventoryList.new({}).cards_in_question.each_with_index.to_h" ] ])
     expect(sources.fetch(JOB).scan(/^.*InventoryList.*$/).map(&:strip)).to eq([ "InventoryFiles::Check.note!(Admin::InventoryList.new({}, reading: reading)) if kept" ])
     expect(naming(/ShopInventoryJob/)).to eq([ CONTROLLER, JOB ].sort)
     expect(naming(/Shopify::Inventory\b|\bInventory\.new/)).to eq([ JOB ])
@@ -75,7 +79,7 @@ RSpec.describe "The readers of the shop's stored inventory" do
   end
 
   it "keeps the reading out of everything that plans, writes, links or takes over" do
-    writers = sources.keys.grep(%r{\Aapp/services/(shopify|stock|imports|discounts|seal|reports|daily|ops)/|\Aapp/jobs/|\Alib/tasks/|\Aapp/models/}) - [ READING, JOB, *MODELS, *STOCK_FILE_MODELS ]
+    writers = sources.keys.grep(%r{\Aapp/services/(shopify|stock|imports|discounts|seal|reports|daily|ops)/|\Aapp/jobs/|\Alib/tasks/|\Aapp/models/}) - [ READING, JOB, *MODELS, *STOCK_FILE_MODELS, *PICTURES ]
 
     expect(writers.size).to be > 100
     writers.each { |path| expect(sources.fetch(path)).not_to match(/ShopInventory|shop_inventory|InventoryList|Shopify::Inventory\b/), path }
@@ -89,6 +93,18 @@ RSpec.describe "The readers of the shop's stored inventory" do
       .to eq([ JOB, *STOCK_FILE.first(1), *STOCK_FILE_MODELS, "app/helpers/admin/navigation_helper.rb", "config/routes.rb" ].sort)
     (files + STOCK_FILE + STOCK_FILE_MODELS + %w[app/services/stock/storemate/shop_units.rb]).each do |path|
       expect(sources.fetch(path)).not_to match(/allow_mutations|allow_writes|Mutations|mutation\b|Seal::|Http::Client|Shopify::Client|perform_later|perform_now|StockEntry|Purchase\.(create|new)|ShopPush/), path
+    end
+  end
+
+  it "keeps the pictures out of everything but their two readers and the page: nothing that plans, writes or gives a class names them" do
+    own = [ *PICTURES, "app/controllers/admin/inventory_pictures_controller.rb", "app/services/admin/inventory_pictures.rb", "app/services/older_products/pictures.rb", "app/models/card_picture.rb", "app/models/shop_picture.rb", "app/models/shop_picture_reading.rb" ]
+    named = naming(/ShopPicture\b|CardPicture\b|ShopPictureReading|shop_pictures\b|card_pictures\b|shop_picture_readings/)
+    expect(without_views(named)).to match_array([ *own, "lib/tasks/suppliers.rake" ])
+    expect(naming(/ShopPicturesJob/)).to eq([ "app/controllers/admin/inventory_pictures_controller.rb", PICTURES.first ])
+    expect(without_views(naming(/OlderProducts::Pictures/))).to eq([ LIST ])
+    expect(naming(/Shopify::Pictures\b/)).to eq([ PICTURES.first ])
+    [ *own, "app/services/shopify/pictures.rb", "app/services/images/small_file.rb" ].each do |path|
+      expect(sources.fetch(path)).not_to match(/allow_mutations|allow_writes|Mutations|mutation\b|Seal::|Ai::|Decisions|StockEntry|ShopPush/), path
     end
   end
 

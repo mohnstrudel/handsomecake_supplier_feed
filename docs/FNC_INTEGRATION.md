@@ -53,6 +53,10 @@ Independent of the policy, the application never works around access controls:
 * The listings a person asked for on "Take in for the stock"
   ([`SHOPIFY.md`](SHOPIFY.md)) cost what a new product costs, in the ten
   minutes after that and never past minute 25: 10 to 15 listings an hour.
+* The cards' pictures ([`SHOPIFY.md`](SHOPIFY.md), "The pictures of the
+  comparison") cost one `GET` to the CDN per card, once, in the same 0.5 s
+  spacing, in what is left of the time before minute 25, five minutes at most:
+  up to 600 an hour until every card's picture was read, then only new ones.
 
 ## Site facts
 

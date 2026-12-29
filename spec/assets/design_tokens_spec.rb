@@ -172,10 +172,11 @@ RSpec.describe "The design tokens" do
 
   # The page "Shop inventory" (#51) names the tokens from its first line.
   it "finds no colour of Tailwind's own palette in the page of the shop's inventory" do
-    # With the comparison of the older products and the vendors' page (#51, the second pull request), and the stock file's pages (the third).
+    # With the comparison of the older products and the vendors' page (#51, the second pull request), and the stock file's pages (the third);
+    # and the pictures of the comparison (#165).
     views = Rails.root.glob("app/views/admin/{shop_inventory,inventory_vendors,inventory_files}/*.erb")
 
-    expect(views.size).to eq(17)
+    expect(views.size).to eq(22)
     expect(views.select { |file| file.read.match?(PALETTE) }.map { |file| file.basename.to_s }).to eq([])
   end
 

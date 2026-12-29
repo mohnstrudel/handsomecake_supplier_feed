@@ -38,7 +38,8 @@ module Admin
       "name_alike" => "Name written almost the same", "studio_alike" => "Studio written almost the same",
       "title_order" => "Title may be the wrong way round", "franchise_card" => "A listing names the series only", "unnamed_card" => "A listing does not name its figure",
       "studio_unknown" => "Studio not on the catalogue", "new_in_shop" => "Newer than the catalogue's readings",
-      "title_form" => "Title without its studio", "studio_differs" => "Vendor and studio differ", "title_changed" => "Decided, then the title changed",
+      "title_form" => "Title without its studio", "studio_differs" => "Vendor and studio differ", "not_at_studio" => "No listing found at the studio you named",
+      "title_changed" => "Decided, then the title changed",
       "card_gone" => "Decided, then the listing went", "card_renamed" => "Decided, then the listing was renamed", "new_card" => "Decided, then a listing appeared", "no_basis" => "Catalogue not read twice"
     }.freeze
     OFFER_WORDS = { "yes" => "Yes", "no" => "No" }.freeze
@@ -49,6 +50,12 @@ module Admin
       "available" => "sum(coalesce(available, 0)) DESC, min(lower(product_title)) ASC"
     }.freeze
     SORT_WORDS = { "title" => "Title", "vendor" => "Vendor", "available" => "Available, most first" }.freeze
+    # The order of the tab "Not clear" unless another is chosen, and of no
+    # other tab (#165): products with units on offer before the others, and
+    # within each, those whose picture a listing beside them shows first,
+    # since a look decides them; then by title.
+    PICTURE_ORDER = "pictures".freeze
+    PICTURE_ORDER_WORDS = "On offer, same picture first".freeze
     # The filters a chip shows and removes, in their order. The tab has none.
     FILTERS = %w[q vendor status offer why].freeze
     PER_PAGE = 50
@@ -83,13 +90,6 @@ module Admin
     end
     VARIANT_COLUMNS = %i[shopify_product_id shopify_variant_id handle product_title position sku options inventory_policy tracked stocked available on_hand committed].freeze
 
-    # A vendor of the compared products, for the vendors' page: how many of
-    # them it has, how many cards the catalogue shows of the studio (nil
-    # without a basis), whether a walk ever kept one, and the word that holds.
-    Vendor = Data.define(:name, :products, :cards, :known, :decision) do
-      def not_suppliers? = decision&.not_suppliers == true
-    end
-
     attr_reader :reading, :tab, :q, :vendor, :status, :offer, :why, :sort
 
     def initialize(params, reading: ShopInventoryReading.current)
@@ -100,8 +100,11 @@ module Admin
       @status = known(params["status"], statuses)
       @offer = known(params["offer"], OFFER_WORDS.keys)
       @why = known(params["why"], WHY_WORDS.keys)
-      @sort = known(params["sort"], SORTS.keys) || "title"
+      @sort = known(params["sort"], sort_words.keys) || default_sort
     end
+
+    # { an order this tab offers => its words }
+    def sort_words = by_pictures? ? { PICTURE_ORDER => PICTURE_ORDER_WORDS, **SORT_WORDS } : SORT_WORDS
 
     # The statuses the reading's products have, as the shop names them.
     def statuses = @statuses ||= items.distinct.order(:product_status).pluck(:product_status)
@@ -120,9 +123,7 @@ module Admin
     def page(number)
       page = Page.of(number, total: size, per_page: PER_PAGE)
       @pagination = page.to_h
-      ids = tabbed(filtered, @tab).group(:shopify_product_id).order(Arel.sql("#{SORTS.fetch(@sort)}, shopify_product_id ASC"))
-                                  .limit(PER_PAGE).offset(page.offset).pluck(:shopify_product_id)
-      groups(ids)
+      groups(@sort == PICTURE_ORDER ? ids_by_pictures(page.offset) : ordered(tabbed(filtered, @tab), @sort).limit(PER_PAGE).offset(page.offset).pluck(:shopify_product_id))
     end
 
     # Of the page last asked for.
@@ -148,6 +149,25 @@ module Admin
     # OlderProducts::Classes with the catalogue as it stands.
     def comparison = @comparison ||= OlderProducts::Classes.new(shop_products, catalogue: OlderProducts::Catalogue.of_shop)
 
+    # What the pictures say about these products and the cards beside them
+    # (OlderProducts::Pictures; #165). It gives no product a class.
+    def pictures(groups) = (@pictures if @pictures && groups.all? { |group| @pictured.include?(group.product_id) }) || pictures_of(groups.map(&:product_id))
+
+    # The compared products in the order their pictures are read
+    # (ShopPicturesJob): those that are not clear first, and of these and of
+    # the others those with units on offer first.
+    def compared_in_order
+      on_offer = products_on_offer
+      comparison.verdicts.sort_by { |id, verdict| [ verdict.klass == "not_clear" ? 0 : 1, on_offer.include?(id) ? 0 : 1, id ] }.map(&:first)
+    end
+
+    # The IDs of the cards beside the products that are not clear, in the
+    # same order: whose pictures are read first (Synchronization::CardPictures).
+    def cards_in_question
+      unclear = comparison.ids("not_clear").to_set
+      compared_in_order.select { |id| unclear.include?(id) }.flat_map { |id| comparison[id].candidates.map(&:external_id) }.uniq
+    end
+
     # The products classed "still listed", whatever the filters, each with
     # its variants and its verdict: what the page "Take in for the stock"
     # works out from (OlderProducts::TakeIns).
@@ -167,15 +187,17 @@ module Admin
       end
     end
 
-    # The vendors of the compared products, and those a word holds for, by their names.
+    # { vendor => OlderProducts::Vendor }: the vendors of the compared
+    # products, and those a word stands for, whatever the filters. For the
+    # vendors' page (Admin::InventoryVendorList).
     def vendors
-      compared = comparison.verdicts.values.group_by { |verdict| verdict.product.vendor }
-      standing = VendorDecision.current
-      catalogue = comparison.catalogue
-      (compared.keys | standing.select { |_, decision| decision.not_suppliers }.keys).sort_by { |name| [ name.downcase, name ] }.map do |name|
-        keys = OlderProducts::Fit.keys([ name ])
-        Vendor.new(name: name, products: compared.fetch(name, []).size, cards: (catalogue.cards(keys).size if catalogue.basis?),
-                   known: keys.any? { |key| catalogue.known?(key) }, decision: standing[name])
+      @vendors ||= begin
+        compared = comparison.verdicts.values.group_by { |verdict| verdict.product.vendor }
+        said = VendorDecision.current
+        units = items.group(:shopify_product_id).sum("GREATEST(COALESCE(available, 0), 0)")
+        (compared.keys | said.reject { |_, decision| decision.taken_back? }.keys).index_with do |name|
+          OlderProducts::Vendor.new(name, verdicts: compared.fetch(name, []), units: units, classes: comparison, decision: said[name])
+        end
       end
     end
 
@@ -186,9 +208,35 @@ module Admin
 
     # The list's address as the values it took leave it: what a tab, a chip
     # and a page link start from. The order only where it is not the default.
-    def query = active.merge("tab" => @tab, "sort" => (@sort unless @sort == "title")).compact
+    def query = active.merge("tab" => @tab, "sort" => (@sort unless @sort == default_sort)).compact
 
     private
+
+    def by_pictures? = @tab == "not_clear"
+    def default_sort = by_pictures? ? PICTURE_ORDER : "title"
+
+    def ordered(scope, sort) = scope.group(:shopify_product_id).order(Arel.sql(SORTS.fetch(sort)), :shopify_product_id)
+    def products_on_offer = items.where("available > 0").distinct.pluck(:shopify_product_id).to_set
+
+    # The products of the page that starts at this place, in the order
+    # PICTURE_ORDER. The pictures are compared for the products with units on
+    # offer, for those without, or for both: for whichever the page shows.
+    def ids_by_pictures(offset)
+      on_offer = products_on_offer
+      page = offset...(offset + PER_PAGE)
+      start = 0
+      parts = ordered(tabbed(filtered, @tab), "title").pluck(:shopify_product_id).partition { |id| on_offer.include?(id) }.map do |ids|
+        places = start...(start += ids.size)
+        [ ids, places.any? && places.overlap?(page) ]
+      end
+      pictures = pictures_of(parts.select(&:last).flat_map(&:first))
+      parts.flat_map { |ids, shown| shown ? ids.partition { |id| pictures.found?(id) }.flatten : ids }.slice(page) || []
+    end
+
+    def pictures_of(ids)
+      @pictured = ids.to_set
+      @pictures = OlderProducts::Pictures.new(ids.index_with { |id| comparison[id]&.shown_cards.to_a })
+    end
 
     def text(value) = (value.strip.presence if value.is_a?(String))
     def known(value, values) = (value if value.is_a?(String) && values.include?(value))

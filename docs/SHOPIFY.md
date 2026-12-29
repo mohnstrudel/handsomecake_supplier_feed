@@ -94,7 +94,7 @@ are ignored.
 | Creating and maintaining products | `write_products`, `write_inventory`, `write_publications`, `write_translations`, `write_purchase_options` |
 | Optional: creating a studio entry the shop does not have (with a product), or the entry of a franchise a person confirmed ([A franchise's entry](#a-franchises-entry)) | `write_metaobjects` |
 | Keeping the stock: reading the levels and the webhook `inventory_levels/update`, writing stock, price, compare-at price and cost | `read_inventory`, `write_inventory`, `write_products` (all in the rows above) |
-| The page "Shop inventory": every variant with its product and its numbers at the stock location | `read_products`, `read_inventory`, `read_locations` (all in the first row) |
+| The page "Shop inventory": every variant with its product and its numbers at the stock location; the addresses of the older products' pictures | `read_products`, `read_inventory`, `read_locations` (all in the first row) |
 
 A write scope includes reading the same resource. The lists are
 `Shopify::Scopes`; the inspection compares them with what the shop granted and
@@ -2651,14 +2651,49 @@ that studio ("Nimbus Studio EX"). Where the last part names another studio
 altogether, what stands after its "Studio" counts. Both known, neither known, or no vendor:
 `studio_differs`, and nothing is compared.
 
+**A pre-order and an in-stock listing of the same statue**
+(`Classes#pair`, #162). In stock always comes before pre-order for the same
+statue (owner, 2026-12-27): the supplier often lists a figure as a pre-order
+first and in stock later, under the same title, and both cards fit. The
+in-stock listing is then the product's card, whether the pre-order is open or
+closed, whichever of the two is newer, and also while the in-stock one is
+sold out: the stock rule then makes the stock 0, as long as there are no
+units of the owner's own. As built, this holds where
+
+* exactly two cards fit the title;
+* the tag one title begins with says pre-order and that of the other in
+  stock, and nothing else (`Fit.state`): a misspelt tag or "【Sold out】" does
+  not say which;
+* both say the same words and the same scales beyond "with LED" and
+  "Licensed" (`Fit.same?`): the franchise, a material or a scale on one of
+  them only is a difference, and so are letters of another script;
+* neither fits another product of the shop, and neither belongs to one: the
+  two are one statue, so the other product may be it (`card_for_several`,
+  `card_taken`). For the same reason no other product gets the pre-order by
+  code: it still fits this one;
+* the later walk saw the in-stock listing, or something since did
+  (`card_missed`); nothing is asked of the pre-order. An in-stock listing
+  that neither walk nor anything since saw is no card any more, and the pre-order fits alone;
+* no other version is on sale while the in-stock listing cannot be bought
+  (`near_cards`). The pair's own pre-order is no other version and never
+  counts there, open or not;
+* the product was not taken in with the pre-order already. Then a person
+  confirmed that listing and the import reads it, so the product stays
+  `several_cards`.
+
+The page names the pre-order beside the chosen listing. A person who chose
+the pre-order while both were shown keeps it; an earlier choice lapses once
+the in-stock listing appears (`new_card`). Two pre-orders, two in-stock listings, listings per
+scale and three cards that fit are a person's.
+
 **The classes.**
 
 | Class | When |
 | --- | --- |
-| Not this supplier's | A person ticked the product's vendor on the vendors' page. Never the code. |
+| Not this supplier's | A person said so of the product's vendor on the vendors' page. Never the code. |
 | Left out | A person left the product out. Never the code. |
-| Still listed | Exactly one card fits; that card fits no other product of the shop (kept and linked ones included), belongs to none (the import linked its listing to a product of the shop, or a person chose it for another product), and the later walk saw it too, or something since. Other cards of the studio may be near: they do not fit, so such a card and this title do not say the same (one says more, less or something else: a "2.0", a second figure, another scale), and none holds it back (#162), but for the case of `near_cards` below. The page names them, folded, beside the one that fits. Or a person said which card it is. |
-| No longer listed | The catalogue shows no card of the studio that is near, and none that leaves a doubt; a walk has ever kept a card of that studio under this spelling; and a reading of the shop found the product before the older of the two walks began. Or a person said so. |
+| Still listed | Exactly one card fits; that card fits no other product of the shop (kept and linked ones included), belongs to none (the import linked its listing to a product of the shop, or a person chose it for another product), and the later walk saw it too, or something since. Other cards of the studio may be near: they do not fit, so such a card and this title do not say the same (one says more, less or something else: a "2.0", a second figure, another scale), and none holds it back (#162), but for the case of `near_cards` below. The page names them, folded, beside the one that fits. Or exactly two cards fit, a pre-order and an in-stock listing of the same statue: the in-stock one (above). Or a person said which card it is. |
+| No longer listed | The catalogue shows no card of the studio that is near, and none that leaves a doubt; a walk has ever kept a card of that studio under this spelling; and a reading of the shop found the product before the older of the two walks began. Or a person said so, of the product or, where the catalogue has never shown the studio, of the vendor (below). |
 | Not clear | Everything else, with its reason. |
 
 Why a product is not clear, as the page says it in a sentence and as the
@@ -2666,20 +2701,21 @@ filter "Why not clear" names it:
 
 | Reason | What it means |
 | --- | --- |
-| `near_cards` | A card of the studio is near and none fits: another version, edition, scale or theme, or a first version beside its "2.0", from either side. Or, as built, one card fits and is sold out or closed (`out_of_stock`, or a button the app does not know), while a near card that is not sold out names every word of the figure's name (`Classes#passed_over?`): "Mira" as a closed pre-order beside "Mira A version" in stock. The product may be either listing, and the page says so. A fitting card that says "Choose Options" is not taken for sold out. |
-| `several_cards` | More than one card fits the title (a pre-order and the in-stock listing of one figure, say). |
-| `card_for_several` | The one card that fits also fits another product of the shop. |
-| `card_taken` | The one card that fits belongs to another product already; the page names that product. |
-| `card_missed` | One card fits, but whether the catalogue still shows it is in doubt (above). |
+| `near_cards` | A card of the studio is near and none fits: another version, edition, scale or theme, or a first version beside its "2.0", from either side. Or, as built, one card fits and is sold out or closed (`out_of_stock`, or a button the app does not know), while a near card that is not sold out names every word of the figure's name (`Classes#passed_over?`): "Mira" as a closed pre-order beside "Mira A version" in stock. The product may be either listing, and the page says so. A fitting card that says "Choose Options" is not taken for sold out. Of a pair the in-stock listing is asked, and the pair's own pre-order is no such near card. |
+| `several_cards` | More than one card fits the title, and they are no pair of a pre-order and an in-stock listing of the same statue (above): two pre-orders, a listing per scale, three cards. |
+| `card_for_several` | The one card that fits, or a card of the pair, also fits another product of the shop. |
+| `card_taken` | The one card that fits, or a card of the pair, belongs to another product already; the page names that product. |
+| `card_missed` | One card fits, or the in-stock one of a pair would count, but whether the catalogue still shows it is in doubt (above). |
 | `name_alike` | A card of the studio has a word that differs from one of the name's in one letter, or in the order of its letters ("Orrin" and "Orren"). From four letters on; digits have to be the same ("Unit18" and "Unit17" are two). Or the two differ in the length of their vowels: "ou" and "oo" are compared as "o" and "uu" as "u" (`Fit.fold`: "Toshiro" and "Toushirou", "Jotaro Kujo" and "Joutarou Kuujou"). |
 | `studio_alike` | A card shares a word of the title, and its studio is written almost like the product's: one letter differs, one begins with the other, their first word is the same, or the studio stands further back on the card ("Vale × Nimbus Studio Mira"). |
 | `title_order` | A card of the studio names what the shop's title has before the name, where the franchise belongs, and the directory of franchises does not know that as one: the title may be written the wrong way round. |
 | `franchise_card` | A card of the studio names the franchise of the shop's title, or a part of it, and nothing else but what a card says of the listing ("Nimbus Studio 1:6 Made-up Saga" for "Made-up Saga - Mira"; #162): one listing may sell the figures of the series as its options. Where the directory does not know the franchise and the card has all of it, the reason is `title_order`. A person opens the listing. The code never chooses such a card. |
 | `unnamed_card` | A card of the studio does not say in Latin letters which figure it shows. |
-| `studio_unknown` | No walk has ever kept a card under this spelling of the studio: the supplier removed everything of it, or writes it differently. The code cannot tell which, so it does not say "no longer listed". |
+| `studio_unknown` | No walk has ever kept a card under this spelling of the studio: the supplier removed everything of it, or writes it differently. The code cannot tell which, so it does not say "no longer listed". A person can, for all products of the vendor at once (below). |
 | `new_in_shop` | The product was first read from the shop after the older walk began: its listing may be newer than the walks and on no card yet. For a card, the walk's rule asks the same (`known_since`). |
 | `title_form` | The title's last part names no studio ("… \| Limited"), or the name has no Latin letter or digit. |
-| `studio_differs` | The vendor and the studio the title names differ, and the catalogue knows both or neither, or knows one and shows nothing of it that is near or leaves a doubt (above). Or the product has no vendor. |
+| `studio_differs` | The vendor (or the studio a person said it is at the supplier) and the studio the title names differ, and the catalogue knows both or neither, or knows one and shows nothing of it that is near or leaves a doubt (above). Or the product has no vendor. |
+| `not_at_studio` | A person said which studio the vendor is at the supplier, and that studio has no card that is near or leaves a doubt. A wrong pick would otherwise set stock to 0 for products nobody looked at, so a person says "none" of the product. |
 | `no_basis` | The catalogue was not read completely twice within 30 days. |
 | `title_changed`, `card_gone`, `card_renamed`, `card_taken`, `new_card` | A person decided, and what the decision rested on changed (below). |
 
@@ -2697,14 +2733,8 @@ relied on, and leaves a product out that is among them
 (`OlderProducts::Decisions`, the one writer; rows are only added, and the
 latest of a product or a vendor holds):
 
-* *Vendors*, on the vendors' page (`/admin/shop_inventory/vendors`): the
-  vendors of the compared products with their number of products and how
-  many cards the catalogue shows under the name ("nothing under this name"
-  where no walk ever kept one). A tick says "not this supplier's"; one save
-  writes a row for each vendor whose tick the person changed, a removed tick
-  included. The form carries each tick as the page showed it, so that a page
-  opened earlier does not take back what somebody else said since.
-  No code ticks a vendor, and nothing is preselected.
+* *Vendors*, on the vendors' page (`/admin/shop_inventory/vendors`): one
+  word for all products of a vendor. See "One word per vendor" below.
 * *Products*, under the tabs of the classes, 50 a page with one save: for a
   product that is not clear, "It is this listing" beside each card that is
   near or leaves a doubt (with the card's title, picture and address, all
@@ -2728,6 +2758,70 @@ latest of a product or a vendor holds):
   chooses a card for two products, neither of the two is saved, both rows
   say why, and the other rows of the page are saved.
 
+**One word per vendor** (#162, pull request 3; `VendorDecision::WORDS`,
+`OlderProducts::Vendor`). A word about the product itself comes first, also
+one that stopped counting.
+
+| Word | What it does |
+| --- | --- |
+| Not this supplier's | The vendor's products are not compared. |
+| The supplier lists nothing of this studio | The products the page names with it are "no longer listed", by a person (`nothing_listed`). |
+| At the supplier this studio is … | The vendor's products are compared as that studio's, by every rule above: they can become "still listed", or "not clear" for another reason. Never "no longer listed" by the code: where that studio shows nothing near, a product is "not clear" (`not_at_studio`). |
+| Take it back | The word before no longer holds. |
+
+*"The supplier lists nothing of this studio"* sets stock to 0 through the
+stock file, so it is asked last and says little. That it is one word for
+all of a vendor's products is as built: question 3 of #162 is not
+answered by the owner. It counts for a product only where all of this
+holds:
+
+* the page named the product with it, with its units, when it was saved
+  (`vendor_decisions.products`). A product that came to the shop later
+  keeps `studio_unknown`, and the page offers the word again for it;
+* the reason would be `studio_unknown` on today's basis. A card that is near
+  or leaves a doubt gives its own reason, whether it was there before the
+  word or came after it, and so does a title that names another studio or
+  none;
+* the catalogue has shown no card first seen after the word that may be of
+  this studio (`Classes#appeared`): one that names the studio, or a part of a
+  collaboration ("A × B"), anywhere in its title, or one of a studio written
+  alike (`Fit.alike?`). A studio written alike that was there before was
+  offered beside the choice, and its later cards end nothing;
+* no card is near the product, or leaves a doubt, under a studio the vendor
+  was once said to be (`Classes#former`);
+* the two complete walks are there.
+
+Where such a listing ended the word, the page names it beside each product
+concerned before the word can be said again, and so it does for a listing
+that has the studio's name anywhere in its title (`Classes#listing_like`). The
+listing is part of what a save checks. Said again, the word passes over that
+listing.
+
+*"At the supplier this studio is …"* takes a studio the catalogue knows
+(`Catalogue#studios`, named as most of its cards write it); the server
+refuses any other, and the vendor's own name. The page offers up to five
+studios written like the vendor's, the most alike first, as choices of their
+own, and every studio in a list to type into. Nobody chooses one but the
+person. As built: the vendor's own words then are the studio's name in the
+shop, but for those that tell two statues apart (`Fit::APART`: "Nimbus EX"
+still says an edition); cards under the vendor's own name count as well; a
+product whose title names a third studio follows the rule for "Vendor and
+title name different studios", with the studio the person named in the
+vendor's place; a "none" a person said of a product before stops counting
+where a card of that studio is near or leaves a doubt (`new_card`).
+
+*The page* shows 50 vendors with one save, those first whose products that
+are not clear have the most units on offer. Tabs: "Not on the catalogue",
+"Others with products not clear", "Decided". Per vendor: how many products it
+has, how many are not clear, with how many units, and how many cards the
+catalogue shows under the name; the products "nothing of this studio" would
+touch, always in full with their units; the others that are not clear, folded,
+each with its reason. Nothing is chosen beforehand. The form carries a
+signature of each vendor as shown (its products with title, units, class
+and reason, the studios offered, the latest word); the save works them out
+again under a lock, writes one row for each vendor something was chosen for,
+leaves a vendor alone that is another by then, and names it in the answer.
+
 **A decision stays, and counts while its basis holds.** No reading of the
 shop and no walk changes a row. What the code checks at every request:
 
@@ -2739,10 +2833,14 @@ shop and no walk changes a row. What the code checks at every request:
 | The chosen card was chosen for another product too, or the import linked its listing | "Not clear" (`card_taken`), for each product concerned. |
 | A card of the studio is near that was not among those the person was shown, or had another title then | "Not clear" (`new_card`), the card marked "new". This also ends a "none", for which a card that leaves a doubt counts too: the listing may be back. Not a card that only the rules of #162 show beside the product and that the catalogue had when the person decided (`Classes#overlooked?`): one with the franchise alone, or one whose first tag hid its studio. The word was given while it was there, and stands as it did. |
 | The basis is gone | "Not clear" (`no_basis`); the word counts again with the next basis. |
+| A person says of the vendor which studio it is at the supplier | A word given before is asked again against that studio's cards: "not clear" (`new_card`) where one is near, or, for a "none", leaves a doubt. |
+| That word about the vendor is changed or taken back | The cards of every studio the vendor was ever said to be go on being asked (`Classes#unseen`, `#former`; the vendor by letters and digits), so that a "none" a listing ended does not come back past it. They stand beside the product, and the word counts again once the person was shown them and repeats it. The code compares nothing with them. |
 | A card that was shown and not chosen goes; another figure of the studio appears | Nothing: the word counts. |
 
-"Left out" and a vendor's word rest on nothing of the catalogue and stand
-whatever changes, until a person takes them back. A word that no longer
+"Left out", "not this supplier's" and "at the supplier this studio is …"
+rest on nothing of the catalogue and stand whatever changes, until a person
+takes them back; "the supplier lists nothing of this studio" stops counting
+as described above, product by product. A word that no longer
 counts stays as a row, is shown with the reason, and is replaced only by
 the person's next word.
 
@@ -2758,12 +2856,25 @@ listings and the choices. `Admin::OlderProductsHelper` has the sentences.
 * A studio the supplier writes differently than the shop does is never
   matched by code: only where the title names it as the supplier writes it
   (or the vendor does, and the title not) is the product compared with its
-  cards. Its other products are `studio_alike` or `studio_unknown`,
-  decided product by product. There is no word for a whole studio.
+  cards. Its other products are `studio_alike` or `studio_unknown`, until
+  a person says of the vendor which studio it is there. That
+  word alone never makes a product "no longer listed": what is not found at
+  that studio is decided product by product.
+* A listing that was there before "the supplier lists nothing of this studio"
+  was said, and whose title the supplier changes to a studio written alike
+  afterwards, does not end that word: it is not new. It does where it is near
+  the product or leaves a doubt.
+* The list of studios lacks those whose cards say neither a scale nor a
+  "Studio" after the name: the code cannot tell there where the name ends.
 * "with LED" is taken for nothing also where the supplier listed a figure
   again with lighting and the listing without it is gone: the shop's product
   is then paired with the newer listing. Where both are shown, both fit, and
-  a person says which.
+  a person says which, but where one is a pre-order and the other in stock:
+  then the in-stock listing counts (above).
+* A product taken in with a pre-order goes on with that listing when the
+  supplier lists the figure in stock under another address: nothing moves the
+  link, and the product is `several_cards` until its stock is taken over, while
+  the catalogue shows both.
 * One listing for a whole series can be the listing of one product of the
   shop only; its other figures can be left out.
 * A person chooses among the cards shown. A listing that shares no word
@@ -2777,6 +2888,123 @@ listings and the choices. `Admin::OlderProductsHelper` has the sentences.
 * Whether a walk ever showed a studio is read from the beginning of a
   card's title, which also holds the first words of the figure's name.
 * A choice that is not saved is lost when the page is left.
+
+### The pictures of the comparison
+
+The first pull request of
+[#165](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/165).
+The owner asked on 2026-12-28 that the photos of the products that are not
+clear are compared, and that what is left goes into a list for a person. This
+part reads the pictures and shows them: **no picture gives a product a class**
+yet, and nothing is chosen because of one. The rest of this section is as
+built.
+
+**What is compared.** The one picture a listing's card shows in the
+supplier's catalogue, with every picture of the shop's product. Each is
+turned into a visual fingerprint (`Images::Fingerprint`, the one the
+successor listings use), and two are the same picture where
+`Fingerprint#alike?` says so, with its limits as they are: the same photo
+saved again. No model sees a picture, and there is no score.
+
+**What it says and what it does not.** The same picture says which figure a
+listing shows. It does not say which version, edition or size: a supplier
+shows one photo for several. "Another picture" says nothing about the figure:
+many a listing shows a newer photograph of the same one.
+
+| Beside a listing | Means |
+| --- | --- |
+| "Same picture as your 3rd" | The card's picture is the product's third in the shop. |
+| "Showed your 3rd picture before" | The card shows another picture now; the one it showed when the app read it earlier is the product's third. |
+| "Another picture" | Every picture of both sides was read, and none is the same. |
+| "Pictures not read yet" | The card's picture, or one of the product's, was not read yet. |
+| "Pictures cannot be compared" | One of them could not be read, or has too little in it to compare (a flat graphic), and none of the others is the same. |
+| "The listing has no picture" | The card has none. |
+| "Your product has no picture in the shop" | The shop had none for the product when it was asked for the addresses last. A product that was not asked about then (new since, or its only picture was still being processed) says "Pictures not read yet": the app does not know what it has. |
+
+**Three tables** (`shop_pictures`, `shop_picture_readings`, `card_pictures`)
+keep addresses and fingerprints, never a picture. A file lies in a temporary
+file while it is read and is gone after that (`Images::SmallFile`: at most
+4 MB and 6 million pixels, each address asked for once).
+
+**The shop's pictures** are read when a person presses "Read the shop's
+pictures" (`shop_picture_readings`: who, for which shop; one at a time).
+`ShopPicturesJob`
+
+* asks the shop's API for the addresses of every picture of the compared
+  products, 20 products with 20 media each a query, each product to its last
+  picture (`Shopify::Pictures`, queries only, with a client built to read).
+  The address is a small rendition the API itself names, at most 512 pixels a
+  side. A reading that is not complete is an error and keeps nothing; it also
+  remembers which products had no picture. The cost: one query may take 1,000
+  points, whatever the plan. Shopify counts an object as 1 and a list by its
+  `first`, and publishes no formula for a list; counted at the most, such a
+  query is 840. In a trial on 2026-12-28 a query of 8 products took 18, about
+  two points a product, from the app's rate allowance (a store of 2,000 points
+  that refills by 100 a second on the standard plan; a rate, not a number of
+  products). Where Shopify still says that a query costs too much
+  (`MAX_COST_EXCEEDED`), half as many products are asked for, and the reading
+  goes on;
+* then asks Shopify's picture server (`cdn.shopify.com`, the only host its
+  client knows, and it is sent no credential) for one picture after the
+  other, at most five a second: first those of the products that are not
+  clear, those with units on offer before the others;
+* works in slices of three minutes, each a job of its own behind every other
+  job that waits, so that nothing in the application waits for it. A slice
+  that is cut off by a deploy or a restart is made up for five minutes after
+  it began. Two never read at once;
+* stops at a refusal (HTTP 401, 403, 429, 451) or where the server does not
+  answer ten times in a row, and says so on the page. A web page in place of a
+  picture is no answer: it may be a notice or a check of who asks. What was read is kept:
+  the next press goes on from there, reads only pictures that are new or
+  changed, and tries the ones that failed again, last.
+
+Nothing schedules it. A product added to the shop, or a new picture of one,
+is known after the next press.
+
+**The cards' pictures** are read by the hourly `suppliers:sync` entry, as the
+last thing it does (`Synchronization::CardPictures`): after its own run, the
+slice of the catalogue walk and the listings asked for the stock, for at most
+five minutes and never past minute 25, under the supplier's lock, one request
+at a time with the interval, the allow-list and the robots policy of the
+supplier. Each stored address is asked for once, as it is. A picture that did
+not answer, or a web page in its place, is tried again a day later, three
+times in all; one that is gone, was refused (but for HTTP 429) or is no
+picture is not. So a full catalogue takes about ten to twelve hours
+once, those beside products that are not clear first; after that an hour has
+a handful.
+
+A refusal by the supplier's picture server ends the portion and is recorded as
+a run of the synchronisation (`trigger` "card_pictures"). What follows:
+
+* No picture is asked for within a day of it. A server that goes on refusing
+  is so asked once a day, not once an hour.
+* What waits for the supplier's word waits until the next synchronisation has
+  gone through, usually an hour: the listings for the stock, and the readings
+  before a refill or a new product.
+* The further readings of listings that answered "not found"
+  (`Stock::NotFoundCheck`) stop for the rest of the business day, as after a
+  refusal of any kind (`AGENTS.md`, rule 7), also once a synchronisation has
+  gone through. Those listings are read by the morning's job, once a day, so
+  one that is gone is found to be gone later than without the refusal, and
+  the shop offers it until then.
+
+**On the page.** A panel "Pictures": how many of both sides were read, why
+others could not be, where a reading stands, and the button. Under the tabs
+of the classes, each product shows its first three pictures and says beside
+each listing what its picture is. A click on a picture opens both sides large,
+one of each at a time: left and right change the listing, up and down the
+product's picture, Escape closes. A listing that shows one of the product's
+pictures opens beside that one. The tab "Not clear" has an order of its own:
+products with units on offer first, and of each those whose picture a listing
+beside them shows; the other orders can be chosen.
+
+**Limits, as built.** The pictures the browser shows come from the shop's and
+the supplier's servers at the stored addresses. The shop's own were never
+through the import's content review: they are the pictures the shop publishes,
+shown to a signed-in administrator on this page alone. A shop picture that is not at
+`cdn.shopify.com` is neither read nor shown. What one picture shown by many
+listings means (a studio's banner) is not looked at yet: the mark says that
+the pictures are the same, and a person sees the rest.
 
 ### The stock file
 
@@ -4187,6 +4415,9 @@ For the stock:
   whose first three steps are built: the reading of the shop's whole
   inventory ([The shop's inventory](#the-shops-inventory)), the comparison
   with the catalogue, and [the stock file](#the-stock-file).
+* **The pictures as a reason for a class** (#165): they are read and shown
+  ([The pictures of the comparison](#the-pictures-of-the-comparison)) and
+  decide nothing.
 * **For the stock file:** a list of the products no longer listed for eBay,
   whose listings keep their quantity whatever the file says; the shop's
   "continue selling" and "track quantity", which a person changes in

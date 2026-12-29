@@ -335,6 +335,46 @@ RSpec.describe OlderProducts::Fit do
     end
   end
 
+  describe ".subject of a vendor a person said to be another studio" do
+    # [ the title's last part, the vendor, the studio it is at the supplier => what the title says beside it ]
+    {
+      [ "by Nimbuz Studio", "Nimbuz Studio", "Nimbus Studio" ] => [], [ "by Nimbus Collectibles", "Nimbus Collectibles", "Nimbus Studio" ] => [],
+      [ "by Nimbus × Vale Studio", "Nimbus × Vale Studio", "Nimbus Studio" ] => [], [ "Nimbuz Studio", "Nimbuz Studio", "Nimbus Studio" ] => [],
+      [ "by Nimbus Studio", "Nimbuz Studio", "Nimbus Studio" ] => [],
+      [ "by Nimbuz Studio (EX Version)", "Nimbuz Studio", "Nimbus Studio" ] => %w[ex], [ "by Nimbus Studio (EX Version)", "Nimbuz Studio", "Nimbus Studio" ] => %w[ex],
+      [ "by Nimbus Studio 2.0", "Nimbuz Studio", "Nimbus Studio" ] => %w[2 0], [ "by Nimbus EX", "Nimbus EX", "Nimbus Studio" ] => %w[ex], [ "by Nimbus Studio", "Nimbuz EX", "Nimbus Studio" ] => %w[ex], [ "by Nimbuz Bust Studio", "Nimbuz Bust Studio", "Nimbus Studio" ] => %w[bust],
+      [ "by Bust Work", "Bust Work", "Bust Works" ] => [], [ "by Nimbuz Studio with LED", "Nimbuz Studio", "Nimbus Studio" ] => []
+    }.each do |(last, vendor, known_as), beside|
+      it "compares “… | #{last}” of the vendor “#{vendor}” as #{known_as}, with #{beside.inspect} beside it" do
+        # As the comparison asks for it where the last part says more than either name (OlderProducts::Classes).
+        subject = described_class.subject(title: "Made-up Saga - Mira | #{last}", vendor: vendor, known_as: known_as, studio: known_as)
+
+        expect(subject).to have_attributes(studio: known_as, key: Imports::Names.studio_key(known_as), parts: beside, problem: nil)
+        expect(subject.keys).to include(Imports::Names.studio_key(vendor), Imports::Names.studio_key(known_as))
+        expect(described_class.fits?(described_class.read("【PRE-ORDER】#{known_as} Mira"), subject)).to be(beside.empty?)
+      end
+    end
+
+    it "is compared as nothing where the title names a third studio or none, until the caller says which it is" do
+      title = "Made-up Saga - Mira | by Vale Studio EX"
+      expect(described_class.subject(title: title, vendor: "Nimbuz", known_as: "Nimbus Studio")).to have_attributes(studio: nil, problem: :studio_differs)
+      expect(described_class.subject(title: title, vendor: "Nimbuz", known_as: "Nimbus Studio", studio: "Nimbus Studio")).to have_attributes(studio: "Nimbus Studio", parts: %w[ex])
+      expect(described_class.subject(title: title, vendor: "Nimbuz EX", known_as: "Nimbus Studio", studio: "Vale Studio")).to have_attributes(studio: "Vale Studio", parts: %w[ex])
+      expect(described_class.subject(title: "Made-up Saga - Mira | Limited", vendor: "Nimbuz", known_as: "Nimbus Studio")).to have_attributes(studio: nil, problem: :title_form)
+    end
+  end
+
+  describe ".studio_name" do
+    {
+      "【PRE-ORDER】Nimbus Studio 1:6 Mira" => "Nimbus Studio", "【PRE-ORDER】Nimbus 1:6 Mira" => "Nimbus", "[Sold out] Ling Vale STUDIOS Tavi" => "Ling Vale STUDIOS", "Nimbus Studio 1/6 Mira" => "Nimbus Studio",
+      "【Early Bird】Nimbus × Vale Studio 1:4 Mira" => "Nimbus × Vale Studio", "Nimbus Works 1:6 Mira of Studio Vale" => "Nimbus Works", "【Ling Vale Studio】Tavi" => nil,
+      "【PRE-ORDER】Bell Toys Mira" => "Bell Toys", "【PRE-ORDER】Nimbustudio 1:6 Mira" => "Nimbustudio",
+      "【PRE-ORDER】Nimbus Mira" => nil, "【PRE-ORDER】1:6 Mira" => nil, "【PRE-ORDER】米拉 Studio 1:6" => nil, "" => nil, nil => nil
+    }.each do |title, name|
+      it("reads #{name.inspect} in #{title.inspect}") { expect(described_class.studio_name(title)).to eq(name) }
+    end
+  end
+
   describe ".read" do
     it "reads a card's words without the listing's state and the scales, and what its first words spell without the words of a studio's name" do
       reading = described_class.read("【PRE-ORDER】Ling Vale Studio 1:6/1:4 Tavi Orn")
@@ -349,10 +389,19 @@ RSpec.describe OlderProducts::Fit do
       state, tag = [ "【PRE-ORDER】", "【Early Bird】" ].map { |first| described_class.read("#{first}Ling Vale Studio 1:6 Tavi 【Blue】") }
 
       expect(state).to have_attributes(tag: [], words: %w[ling vale studio tavi blue], scales: %w[1:6], studio: %w[ling vale])
-      expect(tag).to eq(state.with(tag: %w[early bird], title: tag.title))
+      expect(tag).to eq(state.with(tag: %w[early bird], state: nil, title: tag.title))
       expect(described_class.read("【Early Bird 1:4】Ling Vale Studio Tavi")).to have_attributes(tag: %w[early bird], scales: %w[1:4], words: %w[ling vale studio tavi])
       expect(described_class.read("【Ling Vale Studio】Tavi")).to have_attributes(tag: [], words: %w[ling vale studio tavi])
       expect(described_class.read("【Early Bird】")).to have_attributes(tag: [], words: %w[early bird])
+    end
+
+    it "reads whether the first tag says pre-order or in stock, and nothing where it says anything else or more" do
+      state = ->(title) { described_class.read(title).state }
+
+      expect([ "【PRE-ORDER】", "[pre order]", " 【Preorders】 " ].map { |tag| state["#{tag}Nimbus Studio Mira"] }).to all(eq(:pre_order))
+      expect([ "【IN-STOCK】", "[In Stock]", "【ＩＮ－ＳＴＯＣＫ】" ].map { |tag| state["#{tag}Nimbus Studio Mira"] }).to all(eq(:in_stock))
+      expect([ "", "【Sold out】", "【OUT OF STOCK】", "【PRE-ODRER】", "【IN-STOC】", "【IN-STOCK 1:4】", "【PRE-ORDER / IN-STOCK】", "【EX IN-STOCK】", "【Nimbus Studio】【IN-STOCK】" ].map { |tag| state["#{tag}Nimbus Studio Mira"] }).to all(be_nil)
+      expect(state["Nimbus Studio Mira 【IN-STOCK】"]).to be_nil
     end
 
     it "says whether a studio can be read: not where the title begins with another script, or has no Latin letter or digit" do

@@ -254,7 +254,8 @@ supplier's ID of a listing, without writing to either. That comparison
 keeps three tables of its own, none of them a supplier's:
 `older_product_decisions` and `vendor_decisions` (a person's words, rows
 only added) and `shop_product_sightings` (when a reading of the shop first
-found a product). A decision names a card by the supplier and the card's
+found a product). A row about a vendor that says the supplier lists nothing
+of the studio keeps the products the page named with it. A decision names a card by the supplier and the card's
 ID, without a foreign key to `catalog_cards`.
 
 **A card becomes a listing** in one more way: where a person asked for its
@@ -267,6 +268,14 @@ shows that it is old, in a run of the synchronisation with its own
 made so that was not read yet (or was given up) is in no queue of the
 synchronisation's own runs (`StockTakeIn.reads_itself`): it waits for the next
 portion.
+
+**The cards' pictures** come last in that entry
+(`Synchronization::CardPictures.after_sync`; #165): each address a card shows
+is asked for once, for its visual fingerprint (`card_pictures`), for at most
+five minutes, never past minute 25 and under the same lock. It writes no
+`sync_runs` row, but for a refusal, which is recorded as a refused run so
+that everything that waits for the supplier's word sees it; no picture is
+asked for within a day of one.
 
 **What a card says about its state** is read by code
 (`Suppliers::Fnc::CatalogParser`): `kind` is the title's marker where the
@@ -506,6 +515,16 @@ picture and is never written to a supplier table. It is how a pre-order
 that returns in stock under a new URL, or a listing in stock the supplier
 replaces with a new one, is recognised by its photos once the title leaves
 the pair to them ([`IMPORT.md`](IMPORT.md), "A successor listing").
+
+`Images::SmallFile` reads the same fingerprint from a small picture behind an
+address that is in no gallery table: a card's picture, with the supplier's
+client, and a small rendition of a picture of the shop, with a client for
+Shopify's CDN alone (#165; [`SHOPIFY.md`](SHOPIFY.md), "The pictures of the
+comparison"). Its limits are lower (4 MB, 6 million pixels), and it runs a
+collection every 25 pictures: libvips' memory hangs on Ruby objects Ruby sees
+no reason to collect. Measured on 2026-12-28 over 1,000 made-up pictures, the
+process stayed within 35 MB of where it began; without the collection it grew
+by 240 MB.
 
 ### API clients
 
@@ -807,6 +826,14 @@ application database.
 * **The shop's jobs**: the dry runs and confirmed writes of the section
   "Shop" (`ShopPreviewJob`, `ShopPushJob`), the webhook's `StockWebhookJob`
   and the reconciliation (`StockReconciliationJob`). None is recurring.
+* **A long job works in slices.** `ShopPicturesJob` has an hour or two of work
+  (#165). It takes three minutes at a time, with a priority behind every other
+  job, one slice at a time under an advisory lock, and queues the next. Before
+  it works it queues the slice that makes up for it if the process ends in the
+  middle; a slice's number is taken once (`ShopPictureReading#claim!`), so the
+  one that is not needed does nothing. It takes one of the `JOB_THREADS`
+  (3 by default) while it works; with a single one, another job waits up to
+  three minutes for it.
 * **What does not.** The scheduled synchronisation is a rake task started by
   Heroku Scheduler in a one-off dyno. A job and the task share the per-supplier
   advisory lock. The scheduled run of the import is one too
