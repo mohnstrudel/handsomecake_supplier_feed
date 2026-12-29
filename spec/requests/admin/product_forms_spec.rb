@@ -148,7 +148,12 @@ RSpec.describe "The forms of a product's page", type: :request do
     # 45, new with #51: "Pair", for a variant that lost its pair with the listing.
     [ "post", "/admin/products/:id/shop/pair_again", %w[commit listed shop_variant], "Pair these two variants? From then on the stock follows this variant of the listing." ],
     # 46, new with #51: "Release", for a pair that is wrong.
-    [ "post", "/admin/products/:id/shop/release_pair", %w[shop_variant], "Release this pair? The app then no longer knows which variant of the listing it is, until you choose one." ]
+    [ "post", "/admin/products/:id/shop/release_pair", %w[shop_variant], "Release this pair? The app then no longer knows which variant of the listing it is, until you choose one." ],
+    # 47, new with #170: "The same statue: join" for a product taken in for its stock, with which variant is which. Row 31 is as it was.
+    [
+      "post", "/admin/products/:id/preparation/successors/:candidate_id/join", %w[commit pairs[:variant_id]],
+      "Join? The stock of the shop's product follows the new listing from now on. Your own units and the ledger stay."
+    ]
   ].freeze
 
   before do
@@ -171,7 +176,7 @@ RSpec.describe "The forms of a product's page", type: :request do
       controls = form.css("input, select, textarea, button").to_a
       controls += page.css("[form='#{form['id']}']").to_a if form["id"].present?
       # The token of the request (off in tests) is no part of what a form sends on purpose.
-      names = controls.filter_map { |control| control["name"].presence&.sub(/\A(seen|units)\[\d+\]\z/, '\1[:shop_variant]') } - %w[authenticity_token]
+      names = controls.filter_map { |control| control["name"].presence&.sub(/\A(seen|units)\[\d+\]\z/, '\1[:shop_variant]')&.sub(/\Apairs\[\d+\]\z/, "pairs[:variant_id]") } - %w[authenticity_token]
       named_buttons = controls.select { |control| control["name"].present? && control["name"] != "commit" && (control.name == "button" || control["type"] == "submit") }
       names += named_buttons.map { |button| "#{button['name']}=#{button['value']}" }
       method = form.at_css("input[name='_method']")&.[]("value") || form["method"]
@@ -450,6 +455,17 @@ RSpec.describe "The forms of a product's page", type: :request do
       look_at(tab(old.supplier_product), old.supplier_product)
       Imports::Decisions.new(old, by: admin.email).join_successor(candidate)
       look_at(tab(candidate.product), candidate.product)
+
+      # The same for a product taken in for its stock (row 47): of these pages the new form alone, as above.
+      kept = taken_in_with_preorder(supplier: supplier, number: 9_170, variants: { "one" => { "Version" => "A" }, "two" => { "Version" => "B" } })
+      returned = returned_in_stock(supplier: supplier)
+      SuccessorCandidate.create!(prepared_product: kept, successor: returned, product: returned.supplier_product, former_product: kept.supplier_product)
+      [ returned, kept ].each do |side|
+        get tab(side.supplier_product)
+        forms = forms_of(side.supplier_product).select { |_, path, _, _| path.include?("/successors/") }
+        expect(forms.map { |_, path, _, _| path.split("/").last }).to eq(%w[join refusal])
+        seen.concat(forms)
+      end
     end
 
     # The supplier data of a listing that needs review, and of one that was reviewed.

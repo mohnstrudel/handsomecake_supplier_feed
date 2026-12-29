@@ -96,10 +96,15 @@ RSpec.describe "The readers of the shop's stored inventory" do
     end
   end
 
-  it "keeps the pictures out of everything but their two readers and the page: nothing that plans, writes or gives a class names them" do
+  # And of a product taken in for its stock they are the evidence of a successor listing (#170): that one file reads them, by their fingerprints and addresses.
+  EVIDENCE = "app/services/imports/successors/taken_in.rb".freeze
+
+  it "keeps the pictures out of everything but their two readers, the page and the evidence of a successor listing: nothing that plans, writes or gives a class names them" do
     own = [ *PICTURES, "app/controllers/admin/inventory_pictures_controller.rb", "app/services/admin/inventory_pictures.rb", "app/services/older_products/pictures.rb", "app/models/card_picture.rb", "app/models/shop_picture.rb", "app/models/shop_picture_reading.rb" ]
     named = naming(/ShopPicture\b|CardPicture\b|ShopPictureReading|shop_pictures\b|card_pictures\b|shop_picture_readings/)
-    expect(without_views(named)).to match_array([ *own, "lib/tasks/suppliers.rake" ])
+    expect(without_views(named)).to match_array([ *own, EVIDENCE, "lib/tasks/suppliers.rake" ])
+    expect(sources.fetch(EVIDENCE).scan(/ShopPicture\.\w+/).uniq).to eq(%w[ShopPicture.where])
+    expect(sources.fetch(EVIDENCE)).not_to match(/CardPicture|ShopPictureReading|Http::|Mutations|Ai::|StockEntry|ShopPush|update|create|delete|destroy/)
     expect(naming(/ShopPicturesJob/)).to eq([ "app/controllers/admin/inventory_pictures_controller.rb", PICTURES.first ])
     expect(without_views(naming(/OlderProducts::Pictures/))).to eq([ LIST ])
     expect(naming(/Shopify::Pictures\b/)).to eq([ PICTURES.first ])

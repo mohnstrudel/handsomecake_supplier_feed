@@ -249,13 +249,16 @@ module Admin
     end
 
     # The new listing is the same statue: it becomes the listing the product
-    # of the shop reads (Imports::Decisions#join_successor).
+    # of the shop reads (Imports::Decisions#join_successor). Of a product
+    # taken in for its stock (#170) the form names the pair of each variant,
+    # and nothing is prepared afterwards.
     def join_successor
       candidate = successor_candidate
-      Imports::Decisions.new(candidate.prepared_product, by: current_admin.email).join_successor(candidate)
-      queue(candidate.prepared_product.reload)
+      product = candidate.prepared_product
+      Imports::Decisions.new(product, by: current_admin.email).join_successor(candidate, choices: numbered_param(:pairs))
+      queue(product.reload)
       redirect_to admin_product_preparation_path(@product),
-                  notice: "Joined. The product of the shop now follows the new listing and is prepared again."
+                  notice: product.stock_only? ? "Joined. The stock of the shop's product now follows the new listing." : "Joined. The product of the shop now follows the new listing and is prepared again."
     end
 
     # Another statue: the new listing is prepared as a product of its own, and

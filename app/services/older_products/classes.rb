@@ -67,6 +67,14 @@ module OlderProducts
   #                  counts as well, but for one the rules before #162 did
   #                  not show and that was there already (#overlooked?);
   #   no_basis       the catalogue has no basis now.
+  # A product that was taken in for its stock and follows a new in-stock
+  # listing since its pre-order closed (#170; Imports::Successors) is that
+  # listing, while the catalogue shows it (followed): the import reads it,
+  # so the join leads, whoever made it. A word about a card given before the
+  # join is kept and no longer counts; one given after it does, for the class
+  # alone, and moves no stock. Where the join is undone, the word before it
+  # counts again.
+  #
   # A product left out, and a vendor that is not this supplier's, rest on
   # nothing of the catalogue and stay whatever changes.
   #
@@ -150,21 +158,26 @@ module OlderProducts
     # named the card for it, or by "import", which linked the listing. title:
     # nil where the reading of the shop does not have that product.
     Owner = Data.define(:id, :title, :by)
+    # The listing a product follows by a join (its ID at the supplier), and since when.
+    Followed = Data.define(:external_id, :at)
 
     attr_reader :catalogue
 
     # linked: { a listing's ID at the supplier => the shop's ID of the
     # product } for the listings the import linked to a product of the shop.
+    # followed: { the shop's ID of a product => Followed }, of those taken in
+    # for their stock that follow a successor listing.
     # franchises: { a name the directory knows, as Imports::Names.title_key
     # writes it => the names of its characters }.
     # history: every row that said which studio a vendor is, or that the supplier lists nothing of it (VendorDecision.history).
-    def initialize(products, catalogue:, vendors: VendorDecision.current, history: VendorDecision.history, decisions: OlderProductDecision.latest, linked: nil, franchises: nil)
+    def initialize(products, catalogue:, vendors: VendorDecision.current, history: VendorDecision.history, decisions: OlderProductDecision.latest, linked: nil, followed: nil, franchises: nil)
       @products = products
       @catalogue = catalogue
       @vendors = vendors
       @history = history.group_by { |word| vendor_key(word.vendor) }
       @decisions = decisions
       @linked = linked
+      @followed = followed
       @franchises = franchises
     end
 
@@ -336,7 +349,10 @@ module OlderProducts
       decision = standing(product)
       return build(product, "left_out", :left_out, by: "person", decision: decision) if decision&.left_out?
       return build(product, "not_clear", :no_basis, decision: decision) unless @catalogue.basis?
-      return by_code(product) unless decision
+      unless decision
+        card = followed[product.id]&.then { |join| @catalogue.card(join.external_id) }
+        return card ? build(product, "still_listed", :followed, card: card) : by_code(product)
+      end
 
       lapse = lapse_of(decision, product)
       if lapse
@@ -453,10 +469,12 @@ module OlderProducts
       )
     end
 
-    # The product's latest word, unless it took the one before back.
+    # The product's latest word, unless it took the one before back, or is
+    # about a card and older than the join by which the product follows
+    # another listing.
     def standing(product)
       decision = @decisions[product.id]
-      decision unless decision&.taken_back?
+      decision unless decision.nil? || decision.taken_back? || (!decision.left_out? && followed[product.id]&.at&.after?(decision.created_at))
     end
 
     def same?(one, other) = Imports::Names.title_key(one) == Imports::Names.title_key(other)
@@ -572,6 +590,13 @@ module OlderProducts
         characters = FranchiseCharacter.pluck(:franchise_id, :name).group_by(&:first).transform_values { |rows| rows.map(&:last) }
         FranchiseAlias.pluck(:name_key, :franchise_id).to_h { |key, id| [ key, characters.fetch(id, []) ] }
       end
+    end
+
+    # A product reads one listing; of its joins the one that listing came by counts.
+    def followed
+      @followed ||= SuccessorCandidate.where(status: "joined").joins(:product, prepared_product: [ :shop_product, :primary_source ])
+                                      .where(prepared_products: { hold: "stock_only" }, products: { supplier_id: @catalogue.supplier&.id }).where("prepared_product_sources.product_id = successor_candidates.product_id")
+                                      .pluck("shop_products.shopify_product_id", "products.external_id", :decided_at).to_h { |id, listing, at| [ id, Followed.new(external_id: listing, at: at) ] }
     end
 
     def linked

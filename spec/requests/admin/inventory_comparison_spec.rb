@@ -68,6 +68,22 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     end
   end
 
+  # The join by which a product taken in for its stock reads its new listing (#170; OlderProducts::Classes).
+  it "says of a product that follows a new in-stock listing that it does" do
+    old = taken_in_with_preorder(supplier: supplier)
+    variant = old.shop_product.shop_variants.sole
+    store_inventory([ *rows, inventory_row(variant.shopify_variant_id[/\d+\z/].to_i, product: old.shop_product.shopify_product_id[/\d+\z/].to_i, title: old.shop_product.title, vendor: "Nimbus Studio") ], at: 1.day.ago)
+    fresh = returned_in_stock(supplier: supplier)
+    fresh.supplier_product.update!(external_id: catalogue_card("【IN-STOCK】Nimbus Studio 1:6 Mira", id: 104, walk: walks.last, kind: "in_stock").external_id)
+    row = SuccessorCandidate.create!(prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product)
+    Imports::Decisions.new(old, by: "anna@example.com").join_successor(row, choices: { old.variants.sole.id.to_s => "default" })
+    open_page(tab: "still_listed")
+
+    number = old.shop_product.shopify_product_id[/\d+\z/]
+    expect(answer(number)).to eq(%w[still_listed followed])
+    expect(why(number)).to eq("This product was taken in for its stock with an earlier listing. The supplier listed the same statue again, and the product follows that listing now. Take the stock over on its page.")
+  end
+
   describe "the panel" do
     it "says what the comparison rests on and how old that is, and numbers each class with a link to its tab" do
       open_page

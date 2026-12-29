@@ -98,6 +98,8 @@ module Admin
       in [ "still_listed", "decided" ] then safe_join([ decided, step ])
       in [ "still_listed", "in_stock_first" ]
         safe_join([ compared_words(verdict), "The supplier's catalogue shows two listings of this studio with exactly this name: an in-stock listing and a pre-order. The in-stock listing counts, even while it is sold out. #{step}" ])
+      in [ "still_listed", "followed" ]
+        "This product was taken in for its stock with an earlier listing. The supplier listed the same statue again, and the product follows that listing now. Take the stock over on its page."
       in [ "still_listed", _ ]
         safe_join([ compared_words(verdict), "The supplier's catalogue shows exactly one listing of this studio with exactly this name. #{step}" ])
       in [ "no_longer_listed", "decided" ] then safe_join([ decided, "If that was a mistake, take it back." ])

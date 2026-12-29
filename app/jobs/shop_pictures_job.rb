@@ -96,7 +96,8 @@ class ShopPicturesJob < ApplicationJob
   def read_addresses(reading)
     return stop(reading, ADDRESSES_BROKE) if reading.slices > ADDRESS_TRIES
 
-    ids = Admin::InventoryList.new({}).compared_in_order
+    # Then those taken in for their stock that are compared no more: a successor listing is recognised by them (#170).
+    ids = Admin::InventoryList.new({}).compared_in_order | ShopProduct.taken_in.order(:id).pluck(:shopify_product_id)
     return stop(reading, NOTHING_COMPARED) if ids.empty?
 
     kept = reading.keep!(Shopify::Pictures.new(client: Shopify::Client.new).call(ids))

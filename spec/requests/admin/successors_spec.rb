@@ -210,6 +210,95 @@ RSpec.describe "Admin successor listings", type: :request do
     end
   end
 
+  # #170 (owner, 2026-12-29): nobody prepared it, so a person says which variant is which.
+  describe "of a product that was taken in for its stock" do
+    let!(:old) { taken_in_with_preorder(supplier: supplier, variants: { "mira-a" => { "Version" => "A" }, "mira-b" => { "Version" => "B" } }) }
+    let!(:fresh) { returned_in_stock(supplier: supplier, variants: [ { key: "x1", scale: "1:6", edition: "Regular", options: { "Version" => "Standard" } }, { key: "x2", scale: "1:6", edition: "Deluxe", options: { "Version" => "Deluxe" } } ]) }
+    let!(:candidate) do
+      SuccessorCandidate.create!(prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product, reasons: %w[incomplete chose_another],
+                                 basis: Imports::Successors::Rule.predecessors(fresh).sole.basis, evidence: evidence)
+    end
+
+    def evidence = Imports::Successors::Evidence.call(old.reload, fresh.reload).to_h.merge("title" => Imports::Successors::Titles.call(old.supplier_product, fresh.supplier_product).to_h)
+    def form = panel.at_css("form#successor-pairs-#{candidate.id}")
+    def row_of(sku) = old.shop_product.shop_variants.find_by!(sku: sku).prepared_variant
+    def join(pairs) = post(join_successor_admin_product_preparation_path(old.supplier_product, candidate_id: candidate.id), params: { pairs: pairs })
+
+    it "shows both side by side on both pages: the shop's pictures and the new listing's photos, and why the import does not join" do
+      [ old, fresh ].each do |side|
+        get tab(side.supplier_product)
+
+        text = panel.text.squish
+        expect(text).to include("0 identical, 3 similar (of 3 pictures the shop shows of the product and 3 of the new listing)", "they carry a join on similar photos", "The title the same apart from")
+        expect(text).to include("not asked: this product was taken in for its stock, so it has no approved photo to show", "#1 in the shop and #1: similar, 2 of 64 bits apart")
+        expect(text).to include("no variant pair; code cannot tell which variant is which for all of them", "a person chose another listing", "Another statue")
+        expect(panel.css("img").map { |image| image["src"] }).to eq(ShopPicture.order(:position).zip(fresh.images.order(:position)).flat_map { |picture, image| [ picture.url, image.product_image.original_url ] })
+        expect(panel.css("form").map { |one| one["action"].split("/").last }).to eq(%w[join refusal])
+      end
+      expect(panel.text.squish).to include("(Made-up Saga - Mira | by Nimbus Studio), a product of the shop whose pre-order")
+    end
+
+    it "shows none of the shop's pictures from another address, and says so where none was read" do
+      ShopPicture.update_all(url: "https://elsewhere.example.com/a.jpg")
+      get tab(old.supplier_product)
+      expect(panel.css("img").map { |image| image["src"] }).to eq(fresh.images.order(:position).map { |image| image.product_image.original_url })
+
+      ShopPicture.delete_all
+      candidate.update!(evidence: evidence)
+      get tab(old.supplier_product)
+      expect(panel.text.squish).to include("No picture of it was read yet.", "of 0 pictures the shop shows")
+    end
+
+    it "asks for each variant of the shop which one it is, with what code found chosen beforehand" do
+      get tab(old.supplier_product)
+
+      expect(form.css("[data-pair]").map { |row| row.at_css("label").text.squish }).to eq([ "mira-a at the old listing: A", "mira-b at the old listing: B" ])
+      expect(form.css("select").map { |select| [ select["name"], select["required"].present?, select.css("option").map { |option| [ option["value"], option.text ] } ] }).to eq(
+        %w[mira-a mira-b].map do |sku|
+          [ "pairs[#{row_of(sku).id}]", true, [ [ "", "Choose…" ], [ "x1", "Regular · 1:6" ], [ "x2", "Deluxe · 1:6" ], [ "stays", "None of these: it stays with the old listing" ] ] ]
+        end
+      )
+      expect(form.css("option[selected]")).to be_empty
+
+      old.supplier_product.variants.find_by!(variant_key: "old-1").update!(options: { "Version" => "Deluxe" })
+      get tab(old.supplier_product)
+      expect(form.css("option[selected]").map { |option| [ option.parent["name"], option["value"] ] }).to eq([ [ "pairs[#{row_of('mira-b').id}]", "x2" ] ])
+    end
+
+    it "joins as the person said, prepares nothing, and offers the undo" do
+      join(row_of("mira-a").id => "x2", row_of("mira-b").id => "x1")
+
+      expect(candidate.reload).to have_attributes(status: "joined", decided_by: admin.email)
+      expect(%w[mira-a mira-b].map { |sku| row_of(sku).supplier_variant.variant_key }).to eq(%w[x2 x1])
+      expect(queued).to eq([])
+      get tab(candidate.product)
+      expect(notice_text).to include("Joined. The stock of the shop's product now follows the new listing.")
+      expect(panel.css("form").map { |one| one.at_css("[name='_method']")&.[]("value") }).to eq([ "delete" ])
+
+      delete undo_join_admin_product_preparation_path(candidate.product, candidate_id: candidate.id)
+      expect(old.reload.supplier_product).to eq(candidate.former_product)
+      expect(queued).to eq([ fresh.id ])
+    end
+
+    it "changes nothing where a variant has no word, and says so" do
+      [ { row_of("mira-a").id => "x2" }, "x2", {} ].each do |pairs|
+        join(pairs)
+        follow_redirect!
+        expect(alert_text).to include("Say for each variant")
+      end
+      expect([ candidate.reload.status, old.reload.supplier_product ]).to eq([ "open", candidate.former_product ])
+    end
+
+    it "is counted and listed among those with a successor proposed, and the product stays out of the list otherwise" do
+      get admin_imports_path
+      expect(page.text.squish).to include("2 with a successor proposed")
+      expect(page.css("tbody tr").map(&:text).join).not_to include(old.import_key)
+
+      get admin_imports_path(successor: "proposed")
+      expect(page.css("tbody tr").map { |row| row.at_css("td[data-cell='product'] .font-mono").text.strip }).to contain_exactly(old.import_key, fresh.import_key)
+    end
+  end
+
   it "refuses: the new listing is prepared as a product of its own" do
     post refuse_successor_admin_product_preparation_path(old.supplier_product, candidate_id: candidate.id)
 

@@ -1491,6 +1491,12 @@ is sent to the shop, no `shop_products` or `shop_variants` row changes, and
 the new listing's prepared product, held `joined`, is never planned
 (`on_hold`), so it cannot become a second product of the shop.
 
+All of this holds for a product taken in for its stock as well (#170; owner,
+2026-12-29): with the in-stock listing its pre-order returns as, its stock and
+its "Released in China" follow that listing. What the rule compares for a
+product nobody prepared, and what a person chooses, is in
+[`IMPORT.md`](IMPORT.md), "A product taken in for its stock".
+
 With the rule for a closed listing (part 1 of #51) the cases are:
 
 | Case | The stock |
@@ -2871,10 +2877,14 @@ listings and the choices. `Admin::OlderProductsHelper` has the sentences.
   is then paired with the newer listing. Where both are shown, both fit, and
   a person says which, but where one is a pre-order and the other in stock:
   then the in-stock listing counts (above).
-* A product taken in with a pre-order goes on with that listing when the
-  supplier lists the figure in stock under another address: nothing moves the
-  link, and the product is `several_cards` until its stock is taken over, while
-  the catalogue shows both.
+* A product taken in with a pre-order goes on with that listing while the
+  pre-order is open, also when the supplier lists the figure in stock under
+  another address: it is `several_cards` until its stock is taken over, while
+  the catalogue shows both. Once the pre-order closed, the new listing is its
+  successor (#170; [`IMPORT.md`](IMPORT.md), "A product taken in for its
+  stock"). After the join the product is that listing, "still listed" with the
+  reason `followed`: a card a person chose before the join is kept and no
+  longer counts, one chosen later counts for the class alone.
 * One listing for a whole series can be the listing of one product of the
   shop only; its other figures can be left out.
 * A person chooses among the cards shown. A listing that shares no word
@@ -2898,6 +2908,11 @@ clear are compared, and that what is left goes into a list for a person. This
 part reads the pictures and shows them: **no picture gives a product a class**
 yet, and nothing is chosen because of one. The rest of this section is as
 built.
+
+One other use of the shop's pictures, since #170: for a product taken in for
+its stock they are the photos by which a new listing is recognised as the
+successor of its closed one, and the panel "A successor listing" shows them,
+small ([`IMPORT.md`](IMPORT.md), "A product taken in for its stock").
 
 **What is compared.** The one picture a listing's card shows in the
 supplier's catalogue, with every picture of the shop's product. Each is
@@ -2931,7 +2946,8 @@ pictures" (`shop_picture_readings`: who, for which shop; one at a time).
 `ShopPicturesJob`
 
 * asks the shop's API for the addresses of every picture of the compared
-  products, 20 products with 20 media each a query, each product to its last
+  products, and after them of the other products taken in for their stock, also
+  those whose stock was taken over (#170), 20 products with 20 media each a query, each product to its last
   picture (`Shopify::Pictures`, queries only, with a client built to read).
   The address is a small rendition the API itself names, at most 512 pixels a
   side. A reading that is not complete is an error and keeps nothing; it also
@@ -3328,7 +3344,7 @@ completes, activates or prices it. A discount is refused until the stock of its
 variant is taken over; then a person's discount is written as for every product
 the shop had ([Discounts](#discounts)). It is in no count and no list of the
 products being prepared; "Shop import" shows it under the hold "Taken in for
-the stock only". A maintenance run does not pair further variants of it: one a
+the stock only", and among those with a successor proposed (#170). A maintenance run does not pair further variants of it: one a
 person left to the shop stays there. "Release" makes it an ordinary prepared
 product, which costs model work; its page says so.
 
@@ -3364,6 +3380,9 @@ ordinary prepared product. The section "Shop" says both.
   anyway, and the release of another hold would prepare it.
 * A listing whose variants change after it was taken in keeps the pairs a
   person confirmed; a variant that is new at the supplier gets none.
+* The product follows a new listing only once the one it was taken in with
+  closed, by a join (#170). Its stock stays while such a successor is proposed,
+  under the conditions of every product.
 
 ### Chosen where the rule leaves room
 
@@ -3387,6 +3406,7 @@ is a small change.
 | A stock given back is never more than the shop had at the take-over, also where units came back meanwhile. | `Stock::Policy.put_back` |
 | A listing shown as closed whose last reading failed is unknown until it is read again (decision 7 of #51); gone is checked first. | `Stock::Supply#listing` |
 | A proposed successor holds a closed, a gone and a sold-out listing, after the own units (decision 1 of #51); a proposal for a listing that was no pre-order holds only with an identical or similar photo stored on the row (#68). | `Stock::Policy::HELD`, `SuccessorCandidate#holds_stock?` |
+| A product taken in for its stock is recognised in a new listing by the listing a person confirmed, the shop's title, the supplier's option words and the shop's own pictures; a letter, or a person's word on "Shop inventory" against it, makes it a person's case (#170). | `Imports::Successors::TakenIn` |
 | The stock is written with the reason `correction`, without a reference document, and with one idempotency key per run and inventory item. | `Shopify::Maintenance` |
 | The receiver takes one topic, a delivery once (`X-Shopify-Webhook-Id`, not the event ID, which several subscriptions share) and no body over 16 KB; the secret falls back to the client secret. A number for a variant whose stock is still the shop's is taken only at the location the import would keep it at. The deliveries are kept, never cleaned up. | `Stock::Webhook` |
 | The reconciliation and the webhook's job are not retried: the next reading or delivery brings the number. | `StockReconciliationJob`, `StockWebhookJob` |

@@ -46,7 +46,8 @@ module OlderProducts
     end
 
     # The one variant of the listing with the options and the scale the pair
-    # was confirmed with (stock_take_ins), where the listing had one such
+    # was made with (stock_take_ins, or the join by which the product follows
+    # this listing; #170), where the listing had one such
     # variant then, has one now, and it is free; else nil. Not where a
     # person has paired the variant again or released its pair since: then
     # what was confirmed no longer says what it is.
@@ -62,8 +63,11 @@ module OlderProducts
 
     def of_shop = ShopVariant.where(shop_product_id: @prepared.shop_product&.id).includes(:prepared_variant)
 
+    # The join by which the product follows the listing it reads now, or nil.
+    def join = @join ||= @prepared.decisions.where(action: "join_successor").where("details->>'listing' = ?", @listing&.id.to_s).order(:id).last
+
     def made_with
-      @made_with ||= begin
+      @made_with ||= join ? said(join.details["listed"].to_h) : begin
         ask = StockTakeIn.where(state: "taken_in").find_by(shopify_product_id: @prepared.shop_product&.shopify_product_id)
         ask && @listing && ask.card_external_id == @listing.external_id ? said(ask.shown["listing"].to_h) : {}
       end
@@ -73,7 +77,7 @@ module OlderProducts
     def said(listed) = Array(listed["variants"]).to_h { |key, _name, options, scale| [ key, [ options, scale.presence || listed["scale"] ] ] }
 
     def by_person?(shop_variant)
-      confirmed = @prepared.decisions.where(action: "take_in_for_stock").maximum(:id).to_i
+      confirmed = [ @prepared.decisions.where(action: "take_in_for_stock").maximum(:id), join&.id ].compact.max.to_i
       said = @prepared.decisions.where(action: "release_pair").or(@prepared.decisions.where(action: "pair_again").where.not(decided_by: Imports::Automation::BY))
       said.where("import_decisions.id > ?", confirmed).any? { |decision| decision.details["shop_variant"] == shop_variant.shopify_variant_id }
     end

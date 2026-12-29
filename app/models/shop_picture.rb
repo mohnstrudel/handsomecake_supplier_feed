@@ -1,5 +1,5 @@
 # A picture of a product of the shop that is compared with the supplier's
-# catalogue (#165; docs/SHOPIFY.md, "The pictures of the comparison"): its
+# catalogue, or was taken in for its stock (#165, #170; docs/SHOPIFY.md, "The pictures of the comparison"): its
 # place among the product's pictures, the address of a small rendition as
 # the shop's API gave it, and its visual fingerprint. No picture is kept.
 #
@@ -7,7 +7,9 @@
 # reading of the addresses (.replace!), a picture whose address did not
 # change keeps its fingerprint, and the others are then asked for one by one
 # in the order of their rows, those that could not be read before last, so
-# that one picture never keeps the others from being read. Read by the page "Shop inventory" alone.
+# that one picture never keeps the others from being read. Read by the page
+# "Shop inventory", and for a product taken in for its stock as the photos
+# a successor listing is recognised by (Imports::Successors::TakenIn).
 class ShopPicture < ApplicationRecord
   # How many rows one INSERT carries.
   SLICE = 1_000
