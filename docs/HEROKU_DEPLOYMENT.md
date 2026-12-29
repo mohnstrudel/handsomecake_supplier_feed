@@ -1404,6 +1404,12 @@ later changes further ones.
   some.
 * What a person decided stays as it is.
 
+**After the deploy of #165, the hint at another product's listings.** No
+migration, nothing to set. Under "Needs clarification" the filter "Listings
+beside it" lists the products all of whose listings fit another product
+([`SHOPIFY.md`](SHOPIFY.md), "Every listing is another product's"). It needs the
+pictures of both sides. A person compares and presses 0, or not.
+
 **After the deploy of #51, the stock file.** The release phase runs one
 migration: four empty tables (`inventory_files`, `inventory_file_rows`,
 `inventory_headers`, `inventory_confirmations`). Nothing is to be set, there is no Scheduler

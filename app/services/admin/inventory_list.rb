@@ -47,6 +47,8 @@ module Admin
     }.freeze
     # How the code found the listing of a product that is still listed: only what is worth a look has a choice.
     FOUND_WORDS = { "picture" => "by its picture" }.freeze
+    # What is known of the listings beside a product that needs clarification, though it gives no class.
+    HINT_WORDS = { "others" => "Each fits another product" }.freeze
     OFFER_WORDS = { "yes" => "Yes", "no" => "No" }.freeze
     # The sort orders, each by its parameter; the product's ID settles a tie.
     SORTS = {
@@ -62,7 +64,7 @@ module Admin
     PICTURE_ORDER = "pictures".freeze
     PICTURE_ORDER_WORDS = "On offer, same picture first".freeze
     # The filters a chip shows and removes, in their order. The tab has none.
-    FILTERS = %w[q vendor status offer why found].freeze
+    FILTERS = %w[q vendor status offer why hint found].freeze
     PER_PAGE = 50
 
     # One product of the shop with its variants (ShopInventoryItem), in the
@@ -95,7 +97,7 @@ module Admin
     end
     VARIANT_COLUMNS = %i[shopify_product_id shopify_variant_id handle product_title position sku options inventory_policy tracked stocked available on_hand committed].freeze
 
-    attr_reader :reading, :tab, :q, :vendor, :status, :offer, :why, :found, :sort
+    attr_reader :reading, :tab, :q, :vendor, :status, :offer, :why, :hint, :found, :sort
 
     # wait: how long another comparison may take that is worked out just then. A job has more time than a page.
     def initialize(params, reading: ShopInventoryReading.current, wait: Admin::InventoryTurn::WAIT)
@@ -107,6 +109,7 @@ module Admin
       @status = known(params["status"], statuses)
       @offer = known(params["offer"], OFFER_WORDS.keys)
       @why = known(params["why"], WHY_WORDS.keys)
+      @hint = known(params["hint"], HINT_WORDS.keys)
       @found = known(params["found"], FOUND_WORDS.keys)
       @sort = known(params["sort"], sort_words.keys) || default_sort
     end
@@ -184,6 +187,9 @@ module Admin
 
     # How many products are "still listed" by their picture (Classes#by_picture), whatever the filters.
     def found_by_picture = comparison.ids_for("same_picture").size
+
+    # { a hint => the products it is given beside }, whatever the filters (HINT_WORDS).
+    def hinted = @hinted ||= { "others" => comparison.ids_of_others_cards }
 
     # The products classed "still listed", whatever the filters, each with
     # its variants and its verdict: what the page "Take in for the stock"
@@ -276,6 +282,7 @@ module Admin
         scope = scope.where(shopify_product_id: products_with(found))
       end
       scope = scope.where(shopify_product_id: comparison.ids_for(@why)) if @why
+      scope = scope.where(shopify_product_id: hinted.fetch(@hint)) if @hint
       scope = scope.where(shopify_product_id: comparison.ids_for("same_picture")) if @found
       on_offer = products_with(items.where("available > 0"))
       case @offer

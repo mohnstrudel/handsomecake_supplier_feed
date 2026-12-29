@@ -166,6 +166,9 @@ module OlderProducts
       # Why "the supplier lists nothing of this studio" does not count for the product (Classes#nothing_listed_ended), or nil.
       def nothing_listed_ended = classes.nothing_listed_ended(product)
 
+      # { a card's ID => the other product of the shop it is the card of }, where that is known of every card beside the product (Classes#others_cards); else empty.
+      def others_cards = classes.others_cards(product)
+
       # Who has a card already, so that it cannot be chosen for this product (Owner), or nil.
       def owner(card) = classes.owner(card, product)
 
@@ -177,7 +180,7 @@ module OlderProducts
       # What the page showed of the product: a save that finds another
       # signature leaves the row alone.
       def signature
-        Digest::SHA256.hexdigest([ product.id, product.title, product.vendor, klass, reason, card&.external_id, *pictured.map(&:external_id).sort, *candidates.map { |card| [ card.external_id, card.title ].join(" ") }.sort, decision&.id, *vendor_decision&.id ].join("\n"))[0, 24]
+        Digest::SHA256.hexdigest([ product.id, product.title, product.vendor, klass, reason, card&.external_id, *pictured.map(&:external_id).sort, *candidates.map { |card| [ card.external_id, card.title ].join(" ") }.sort, decision&.id, *vendor_decision&.id, *others_cards.map { |card, other| [ card, other.id ].join(" ") }.sort ].join("\n"))[0, 24]
       end
 
       # What the shop's title has before the name.
@@ -225,6 +228,29 @@ module OlderProducts
 
     # The older products the import knows which listing they are: not compared here.
     def known_to_import = @products.count { |product| product.linked && !product.kept }
+
+    # A hint, and no class (#165; docs/SHOPIFY.md, "Every listing is another
+    # product's"): { a card's ID => the other product of the shop it is the card
+    # of }, for a product that would be "no longer listed" but for the cards
+    # beside it, and only where all of this is known of every one of them;
+    # else empty. That other product alone fits the card by its title, is
+    # still listed by the code with this very card, and alone shows its
+    # picture on it, on the picture the card has now, which is no common one;
+    # the card names one size at most and is still shown by the catalogue; and it is there for a word of
+    # the title, not for a name spelled alike, the franchise or a title that
+    # does not say its figure. Of the product itself every picture was read
+    # and can be compared, and no listing shows or showed one. All that does
+    # not prove another statue: the page says it, and a person decides.
+    def others_cards(product)
+      (@others_cards ||= {})[product.id] ||= begin
+        cards = hinted?(product) ? candidates(product) : []
+        others = cards.index_with { |card| holder(card, product) }
+        others.any? && others.values.all? ? others.transform_keys(&:external_id) : {}
+      end
+    end
+
+    # The products of which that is known.
+    def ids_of_others_cards = verdicts.keys.select { |id| others_cards(by_id[id]).any? }
 
     # The product another word names this card for, or the import linked its
     # listing to, or nil. The product itself is none: one taken in for its
@@ -566,6 +592,12 @@ module OlderProducts
       end
       return build(product, "not_clear", :near_cards) if near(product).any?
       return build(product, "not_clear", doubts(product).map(&:last).min_by { |doubt| DOUBTS.index(doubt) }) if doubts(product).any?
+      without_cards(product)
+    end
+
+    # What the titles say of a product no card stands beside.
+    def without_cards(product)
+      subject = subjects.fetch(product.id)
       # Compared as the studio a person said the vendor is: a wrong pick must not say "no longer listed" of products nobody looked at.
       return build(product, "not_clear", :not_at_studio) if compared_by_word?(product)
       # The vendor is not the studio the title names: nothing says "no longer listed" of it.
@@ -576,6 +608,27 @@ module OlderProducts
       return build(product, "not_clear", :new_in_shop) unless product.first_read_at && product.first_read_at < @catalogue.since
 
       build(product, "no_longer_listed", :no_card)
+    end
+
+    # Whether a product needs clarification only because of cards that share a word of its title (#others_cards), and none shows a picture of it.
+    def hinted?(product)
+      verdict = verdict_of(product)
+      return false unless %w[near_cards studio_alike].include?(verdict.reason) && doubts(product).all? { |_, doubt| doubt == :studio_alike }
+
+      without_cards(product).klass == "no_longer_listed" && @pictures.cards(product.id).empty? && @pictures.comparable?(product.id)
+    end
+
+    # The one other product of the shop a card is the card of, or nil (#others_cards).
+    def holder(card, product)
+      other = also_fits(card, product).first
+      # A listing of several sizes may sell both.
+      return if other.nil? || !other.compared || @catalogue.doubtful?(card) || card.reading.scales.many?
+
+      # Of two products a card fits neither is that listing by code, and so not of this one and another.
+      verdict = verdict_of(other)
+      return unless verdict.by_code? && [ verdict.card, verdict.pre_order ].compact.include?(card)
+
+      other if @pictures.products(card.external_id, but: product.id) == [ other.id ] && @pictures.shows_now?(card, other.id)
     end
 
     # Whether the card that counts can no longer be bought while a near one that

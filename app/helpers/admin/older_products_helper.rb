@@ -45,6 +45,10 @@ module Admin
                       "when the listing you chose disappears from the catalogue or gets another title, and when a similar listing appears that was not there when you decided. " \
                       "Products you left out, and vendors that are not this supplier's, always stay as you set them.".freeze
 
+    # Below the listings of a product that are all known to be another product's (Classes#others_cards): what is known, and what it does not prove.
+    OTHERS_CARDS = "Every listing here fits another product of your shop by its title and shows that product's picture, and the app found no picture of this product on any listing. " \
+                   "The app does not say by itself that the supplier no longer lists the product: two titles can mean the same figure, and an in-stock listing often has new photos. Compare the names and the pictures, then choose.".freeze
+
     # The key that ticks the choice it stands behind; not on a phone, and not read out: the label is the choice's name.
     def key_hint(key) = tag.span(safe_join([ "key ", tag.kbd(key, class: "font-mono text-ink") ]), class: "ml-2 text-xs text-muted max-sm:hidden", aria: { hidden: true })
 
@@ -147,6 +151,11 @@ module Admin
     def pictures_not_read(failed)
       words = failed.each_with_object(Hash.new(0)) { |(name, count), sums| sums[InventoryPictures::FAILURES.fetch(name, "broken off")] += count }
       "#{pluralize(number_with_delimiter(failed.values.sum), 'picture')} could not be read: #{words.sort_by { |why, count| [ -count, why ] }.map { |why, count| "#{number_with_delimiter(count)} #{why}" }.to_sentence}."
+    end
+
+    # Beside a listing that fits another product of the shop and shows its picture (Classes#others_cards).
+    def other_words(other)
+      safe_join([ "It fits your product ", link_to("“#{other.title}”", admin_shop_inventory_path(q: other.title, anchor: "list"), class: "underline"), " by its title, and shows its picture." ])
     end
 
     # Under a listing that belongs to another product, in the place of its choice: whose it is, and what to do first.

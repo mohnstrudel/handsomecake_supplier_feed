@@ -2384,6 +2384,17 @@ Read `docs/SHOPIFY.md` first.
   * a class by the pictures kept in a table, or a reader of the classes that
     does not work them out again before it acts on them (the stock file does at
     its download, a save at its signature).
+* **"Every listing is another product's" is a hint, never a class** (#165; as
+  built; docs/SHOPIFY.md, "Every listing is another product's").
+  `Classes#others_cards` names, beside a product that needs clarification, the
+  other product of the shop each listing fits by its title and shows the
+  picture of, and the filter "Listings beside it" lists these products. Do not
+  add
+  * "no longer listed" by code from it, or a choice made for the person;
+  * the hint for a product of which one condition is not known: every one is
+    asked of every listing beside it;
+  * a sentence that says more than what was found (the title fits, the picture
+    is there): not "another statue", nor "no longer listed".
 * **The pictures of the comparison are read and shown as they are** (#165; as
   built; docs/SHOPIFY.md, "The pictures of the comparison").
   `OlderProducts::Pictures` says in words whether a

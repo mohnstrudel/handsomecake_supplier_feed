@@ -65,6 +65,15 @@ module OlderProducts
     # Whether a picture the product has in the shop was not.
     def product_unread?(product_id) = asked[product_id] == false
 
+    # Whether the product has pictures in the shop and each of them can be compared: read, and with enough in it.
+    def comparable?(product_id) = asked.key?(product_id) && !incomparable.include?(product_id)
+
+    # Whether the picture a listing shows now, not one it showed before, is one of the product's and says something.
+    def shows_now?(card, product_id)
+      print = shown_now[[ card.external_id, card.thumbnail_url ]]
+      print.present? && found_by.fetch(print, NONE).intersect?(own.fetch(product_id, NONE)) && telling?(print)
+    end
+
     # Whether the picture the card shows now was asked for, or it has none.
     def card_read?(card) = card.thumbnail_url.blank? || card.thumbnail_url.size > CardPicture::LONGEST || done.include?([ card.external_id, card.thumbnail_url ])
 
@@ -113,6 +122,15 @@ module OlderProducts
     end
 
     def by_first(rows) = rows.each_with_object({}) { |(one, other), by| (by[one] ||= []) << other }
+
+    # The products with a picture that has no fingerprint of today's version, or one that says too little (Images::Fingerprint#informative?).
+    def incomparable
+      @incomparable ||= ours.where("fingerprint IS NULL OR NOT (#{CURRENT}) OR length(replace(('x' || substring(fingerprint FROM #{START} FOR 16))::bit(64)::text, '0', '')) NOT BETWEEN ? AND ?",
+                                   Images::Fingerprint::MIN_BITS, Images::Fingerprint::MAX_BITS).distinct.pluck(:shopify_product_id).to_set
+    end
+
+    # { [ a listing's ID, the address of a picture ] => its print }, of the listings that show a picture of the shop.
+    def shown_now = @shown_now ||= theirs.where(CURRENT).where(external_id: prints_of.keys).pluck(:external_id, :url, :fingerprint).to_h { |id, url, print| [ [ id, url ], print ] }
 
     # Every picture a listing showed that was asked for and will not be again soon.
     def done = @done ||= theirs.settled.pluck(:external_id, :url).to_set

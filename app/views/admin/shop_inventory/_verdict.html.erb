@@ -71,6 +71,7 @@
         </ul>
       </details>
     <% end %>
+    <% if choosing && verdict.others_cards.any? %><p data-cell="others"><%= Admin::OlderProductsHelper::OTHERS_CARDS %></p><% end %>
   <% elsif choosing && verdict.basis %>
     <p class="text-muted">The catalogue shows no listing of this studio that has a word of the figure's name.</p>
   <% end %>

@@ -23,6 +23,11 @@
             { include_blank: "All" }, class: "field mt-1 block max-w-64" %>
     </label>
   <% end %>
+  <% if @list.hint || (@list.tab == "not_clear" && @list.hinted.values.any?(&:any?)) %>
+    <label class="field-label">Listings beside it
+      <%= form.select :hint, options_for_select(Admin::InventoryList::HINT_WORDS.map { |value, words| [ "#{words} (#{number_with_delimiter(@list.hinted.fetch(value).size)})", value ] }, @list.hint), { include_blank: "All" }, class: "field mt-1 block max-w-64" %>
+    </label>
+  <% end %>
   <% if @list.tab == "still_listed" || @list.found %>
     <label class="field-label">Listing found
       <%= form.select :found, options_for_select(Admin::InventoryList::FOUND_WORDS.map { |value, words| [ "#{words} (#{number_with_delimiter(@list.found_by_picture)})", value ] }, @list.found), { include_blank: "All" }, class: "field mt-1 block" %>

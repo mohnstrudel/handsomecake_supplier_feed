@@ -1,7 +1,7 @@
 <%# locals: (card:, index:, verdict:, own:, pictures:, name:, choosing:) -%>
 <%# One listing of the supplier's catalogue beside a product (_verdict): its picture and title, both the supplier's, what the card says, and, where a person decides,
     the choice "It is this listing" as a field of the page's one form. index: its place among the product's listings, which the large view shows and the keys 1 to 9 name
-    (decide_controller.js). A listing that belongs to another product cannot be chosen: its place says whose it is. -%>
+    (decide_controller.js). Where every listing beside the product is known to be another product's (Verdict#others_cards), each says whose title and picture it is: a hint, and nothing is chosen for it. A listing that belongs to another product cannot be chosen: its place says whose it is. -%>
 <% mark = pictures.mark(verdict.product.id, card) %>
 <li class="flex items-start gap-3" data-card="<%= card.external_id %>">
   <% if card.thumbnail_url.present? %>
@@ -19,6 +19,9 @@
       <span>last seen on the catalogue <%= timestamp(card.last_seen_at) %></span>
       <% if verdict.basis && verdict.classes.catalogue.page_only?(card) %><span>its page could still be opened <%= timestamp(card.page_read_at) %></span><% end %>
     </span>
+    <% if choosing && (other = verdict.others_cards[card.external_id]) %>
+      <span class="mt-1 block" data-cell="other"><%= other_words(other) %></span>
+    <% end %>
     <% if choosing && (owner = verdict.owner(card)) %>
       <span class="mt-1 block" data-cell="owner"><%= owner_words(owner) %></span>
     <% elsif choosing && verdict.basis %>

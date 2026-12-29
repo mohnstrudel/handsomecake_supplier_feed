@@ -3174,6 +3174,54 @@ A new version of the fingerprint (`Images::Fingerprint::VERSION`) makes every
 stored one count as not read: "no longer listed" then loses this guard until
 both sides were read again. Read them before a stock file is made.
 
+### Every listing is another product's
+
+A hint of the page, and no class (#165, question D; as built;
+`OlderProducts::Classes#others_cards`). A product often needs clarification only
+because listings of its studio share a word of its title, while each of them is
+the listing of another product of the shop. Where the app knows that of every
+listing beside the product, it says so beside each of them, with that other
+product's name: "It fits your product “…” by its title, and shows its picture."
+The filter "Listings beside it" ("Each fits another product") lists exactly
+these products. Nothing is chosen for the person: "The supplier no longer lists
+it" (key 0) is their click, as everywhere.
+
+The hint is given only where all of this holds:
+
+* without the listings beside it the product would be "no longer listed" by
+  the rules above: a basis, a studio the catalogue knows, a product first read
+  before the older walk, a vendor that is the studio its title names. No
+  person has decided about the product before;
+* the listings stand there for a word of the title or a studio written alike.
+  Not where one is there for a name written alike, a title the wrong way round, the
+  franchise alone or a title that does not name its figure;
+* each listing fits another product of the shop by its title, the code
+  calls that product "still listed" with this very listing (or with its pair),
+  and that product's picture is on the listing now. No third product shows a
+  picture of the listing, and the picture is not one very many show;
+* each listing names one size at most, and nothing says that it may have been
+  taken down;
+* every picture of the product was read and can be compared, and no listing
+  of the whole catalogue shows or showed one. A picture that is gone does not
+  count as read here: the hint would rest on less than it says.
+
+**Why the code does not decide this.** "No longer listed" leads to a stock of
+0. The idea was to let the code say it where these conditions hold. A
+measurement on the shop's own data spoke against it (ours, before this was
+built):
+
+* In a good part of the products the listing may be this product's as well, or
+  the titles do not tell. Two products of the shop can be one figure under two
+  spellings, under a short and a full name, or as one figure alone and in a
+  group. The other product's picture on the listing does not exclude that.
+* That the product's own picture is on no listing proves little. For a
+  pre-order it nearly always is on the right listing; for a listing in stock
+  it is missing on more than half, since those have new photographs.
+* The rules that would leave such cases out leave out most of the others too.
+  What remained was too little to be worth an error.
+
+So the page says what is known, and a person looks and chooses.
+
 ### The stock file
 
 The third pull request of the revised plan of
