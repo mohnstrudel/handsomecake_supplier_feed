@@ -57,7 +57,7 @@ RSpec.describe Admin::ShopLinksHelper, type: :helper do
       {
         entry(shop_id: 1, origin: "created", status: "ACTIVE") => "active", entry(shop_id: 1, origin: "existing", status: "DRAFT") => "draft",
         entry(shop_id: 1, origin: "existing", status: "ARCHIVED") => "archived", entry(shop_id: 1, origin: "existing") => "unread",
-        entry(shop_id: 1, origin: "existing", status: "UNLISTED") => "unread", entry => "none", entry(prepared: false) => "not_prepared",
+        entry(shop_id: 1, origin: "existing", status: "UNLISTED") => "unlisted", entry(shop_id: 1, origin: "existing", status: "SOMETHING_NEW") => "unread", entry => "none", entry(prepared: false) => "not_prepared",
         entry(shop_id: 1, origin: "created", missing: true) => "gone"
       }.each { |shown, state| expect(helper.shop_state(shown)).to eq(state) }
       Admin::ShopOutlook::KINDS.each { |kind| expect(helper.shop_state(entry, outlook(kind))).to eq(kind) }
@@ -65,9 +65,9 @@ RSpec.describe Admin::ShopLinksHelper, type: :helper do
       expect(helper.shop_state(entry(shop_id: 1, origin: "created", status: "ACTIVE"), outlook("waits"))).to eq("active")
       expect(helper.shop_state(entry(prepared: false), outlook("waits"))).to eq("not_prepared")
 
-      expect(described_class::MARKS.keys).to match_array(Admin::ShopOutlook::KINDS + %w[active draft archived unread gone none not_prepared])
+      expect(described_class::MARKS.keys).to match_array(Admin::ShopOutlook::KINDS + %w[active draft archived unlisted unread gone none not_prepared])
       expect(described_class::MARKS.group_by { |_, (tone, _)| tone }.transform_values { |marks| marks.map(&:first) }).to eq(
-        success: %w[active draft unread], info: %w[planned preparing], turn: %w[waits review], error: %w[failed excluded gone], rest: %w[archived paused joined not_prepared none]
+        success: %w[active draft unread], info: %w[planned preparing], turn: %w[waits review], error: %w[failed excluded gone], rest: %w[archived unlisted paused joined not_prepared none]
       )
     end
 

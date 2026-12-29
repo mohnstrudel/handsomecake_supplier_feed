@@ -2870,7 +2870,9 @@ Read `docs/design/README.md` first.
   it ends without a person (`DraftCheck::BY_ITSELF`, an allow-list: a reason
   added later waits for a person until it is named there), not where a
   reason a person has to settle stands behind that one
-  (`DraftCheck#line_verdicts`), and never while the run creates no products
+  (`DraftCheck#line_verdicts`; for a number alone `#going_on`, which leaves out
+  the two refusals asked last and stays right only while both end by
+  themselves), and never while the run creates no products
   (`DraftCheck.resting`). It does not know of missing credentials, the run's
   limits or a failed write of the day (docs/IMPORT.md, "What the lists say of
   a ready product"). No run and no writer reads what the lists say, and the
@@ -2878,7 +2880,8 @@ Read `docs/design/README.md` first.
   whole ring of `admin/shared/_shop_mark` (owner, 2026-12-29, #171: always
   the full ring, no steps), in both lists and in the head of a product's
   page: its colour and its sign come from `Admin::ShopLinksHelper::MARKS`,
-  two states of one colour never share a sign, and a word stands beside it.
+  two states of one colour never share a sign (only "Not prepared" and "Not
+  in shop" have none), and a word stands beside it.
   Do not add a half or a filled ring, a ring without its word, or yellow
   without its edges of ink. The supplier catalog's tabs go by that state, not
   by the extraction, which is a filter (owner, #171). They are counted by

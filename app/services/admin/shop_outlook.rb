@@ -59,8 +59,17 @@ module Admin
       end
     end
 
-    # The IDs of the products the run goes on with by itself.
-    def planned_ids = going
+    # The IDs of the products the run goes on with by itself, for the numbers
+    # of the supplier catalog's tabs. Where the line was walked for the rows
+    # of the page, or will be (rows: true), the walk says it. Otherwise the
+    # check is asked for the IDs alone (DraftCheck#going_on), which are the
+    # same and cost far less than the reasons.
+    def planned_ids(rows: false)
+      return [] if resting
+      return going if rows || @line
+
+      @going_on ||= @check.going_on
+    end
 
     private
 

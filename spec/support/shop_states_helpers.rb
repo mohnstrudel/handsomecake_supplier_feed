@@ -24,7 +24,7 @@ module ShopStatesHelpers
     excluded = [ { "code" => "not_a_statue", "detail" => "…" } ]
     not_in_shop = ->(**attributes) { create(:prepared_product, supplier_product: create(:product, :published), **attributes) }
     {
-      "active" => in_the_shop("ACTIVE"), "draft" => in_the_shop("DRAFT"), "archived" => in_the_shop("ARCHIVED", origin: "existing"), "unread" => in_the_shop(nil),
+      "active" => in_the_shop("ACTIVE"), "draft" => in_the_shop("DRAFT"), "archived" => in_the_shop("ARCHIVED", origin: "existing"), "unlisted" => in_the_shop("UNLISTED"), "unread" => in_the_shop(nil),
       "gone" => in_the_shop(:missing), "joined" => not_in_shop.(state: "excluded", hold: "joined"), "excluded" => not_in_shop.(state: "excluded", exclusion_reasons: excluded),
       "paused" => not_in_shop.(state: "ready", hold: "paused"), "none" => not_in_shop.(state: "ready", hold: "stock_only"),
       "preparing" => not_in_shop.(state: "waiting"), "failed" => not_in_shop.(state: "failed"), "review" => not_in_shop.(state: "review"),

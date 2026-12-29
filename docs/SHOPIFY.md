@@ -3763,8 +3763,9 @@ and can be removed.
 whether each listing is in the shop: a ring whose colour says who is next
 (#171; [`design/README.md`](design/README.md), "The column Shop"). It is green when the prepared product
 the listing belongs to has a link, whatever its latest push left open. A draft
-is green too; an archived product is grey.
-A word stands beside the ring: "Active", "Draft", "Archived" or "In shop"
+is green too; an archived product and an unlisted one (only its link shows
+it) are grey.
+A word stands beside the ring: "Active", "Draft", "Archived", "Unlisted" or "In shop"
 (while no push has read the status) of a product of the shop, "No longer in
 the shop" (below), "Not prepared", and of a prepared listing that is not in the shop what happens
 next (the table below, #158).
@@ -3788,9 +3789,17 @@ what the latest push that looked says (`ShopPush.latest_state`,
 each with a filter for it (`?shop=gone`), on the product's page with the time
 of that reading, on the dashboard and in the daily report. Until #171 these
 showed the status the product had before. It is from the database: a product
-deleted in the shop since is found by the next push, and one that is back
-shows its status after the next push that reads it, so "Read the shop (dry
-run)" stays offered. "Push & activate", "Check the draft for activation" and the line on the warehouse
+deleted in the shop since is found by the next push of it, also by one that
+something else stops first (a pause, a product with the same SKU a person
+made by hand): such a push asks the shop for the linked product by its ID
+(`Shopify::ProductState.exists?`, one query), and is blocked as before. Only
+a complete answer without the product counts. Where that request fails, or
+the shop's products could not be read a moment before, nothing is recorded
+and the lists show what they showed. A push that stops before its plan is
+built (references missing or too old, a confirmed dry run that is refused at
+once) and a maintenance run that something stops first do not look. A
+product that is back shows its status after the next push that reads it to
+the end, so "Read the shop (dry run)" stays offered. "Push & activate", "Check the draft for activation" and the line on the warehouse
 location are not, and the scheduled run does not count it as a draft to
 activate. It is in no number of the products in the shop, and "Something
 open" is not said of it. It is not "Not in the shop" either: it is not
@@ -3824,7 +3833,7 @@ products wait in line for the run.
 
 **Shop import** (`/admin/imports`) says the same of each prepared product in
 its column "Shop" (#77, PR 3): the shop's status when a push last read it
-("Active", "Draft", "Archived", "In shop, status not read"), that the shop no
+("Active", "Draft", "Archived", "Unlisted", "In shop, status not read"), that the shop no
 longer has it, or what happens
 next, in the words above; "Something open" where the latest push of a product
 in the shop left something open; and what the latest dry run would do ("Dry

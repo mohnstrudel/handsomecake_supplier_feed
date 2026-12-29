@@ -172,18 +172,18 @@ module Shopify
       @digest = plan.digest
       unread_products(plan)
       blocker("preview_outdated", Preview::CHANGED) if @confirms && Preview.changed?(@confirms, plan)
-      return finish("blocked", plan) if blocked?
+      return stopped(plan) if blocked?
 
       check_scopes(plan)
       # Lowering the stock and the owner's own units need no plan that is ready.
       return maintenance(plan) if @maintain
 
       check_preparation(plan)
-      return finish("blocked", plan) if plan.blocked? || blocked?
+      return stopped(plan) if plan.blocked? || blocked?
       return activation(plan) if @activate
 
       read_released_lines(plan)
-      return finish("blocked", plan) if blocked?
+      return stopped(plan) if blocked?
 
       plan = create_entries(plan) if plan.creates.any?
       return finish(failed? ? "failed" : "blocked", plan) if failed? || plan.blocked? || blocked?
@@ -458,6 +458,31 @@ module Shopify
       mapped = Stock::Mapping.created!(@prepared, link, plan, created.dig("product", "variants", "nodes"), run_id: @run_id, by: @by, now: @now.call)
       @creation_mapped = mapped.size == plan.variants.size
       build_plan
+    end
+
+    # A push that something stops before it read the shop's product. It asks
+    # whether the shop still has the linked one all the same (#171): a product
+    # that is paused, or that a person made again by hand (sku_in_shop), would
+    # otherwise show the status it had before it was deleted. The push is
+    # blocked already, and nothing is sent.
+    def stopped(plan)
+      missed = !@maintain && linked_product_gone?(plan)
+      blocker(ShopPush::MISSING, "The shop no longer has #{@prepared.shop_product.shopify_product_id}. It is not created again: a person decides what becomes of the product.") if missed
+      finish("blocked", plan)
+    end
+
+    # Only a complete answer without the product says so. A request that
+    # failed says nothing, and where the shop's products could not be read a
+    # moment ago it is not asked again. That the shop has the product is not
+    # recorded either: this run did not read it (PushAndActivate.lifted?).
+    def linked_product_gone?(plan)
+      link = @prepared.shop_product
+      return false if link.nil? || plan.blockers.any? { |problem| problem.code == "shop_not_read" }
+
+      !ProductState.exists?(link.shopify_product_id, client: @client)
+    rescue Shopify::Error => e
+      EventLog.warn("shopify.linked_product_not_read", prepared_product: @prepared.id, error: e.class.name)
+      false
     end
 
     # The shop's product as it is; for a dry run of a new product, as the
@@ -823,7 +848,7 @@ module Shopify
 
     def refuse(plan, code, detail)
       blocker(code, detail)
-      finish("blocked", plan)
+      @shop_status ? finish("blocked", plan) : stopped(plan)
     end
 
     # What keeps the draft from being what the plan says. lines: what became

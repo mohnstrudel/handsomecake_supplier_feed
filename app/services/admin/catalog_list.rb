@@ -48,7 +48,7 @@ module Admin
     SHOP_WORDS = {
       "yes" => "In the shop", "no" => "Not in the shop",
       "active" => "Active", "draft" => "Draft", "planned" => "Planned", "waits" => "Ready, waits for you", "review" => "In review", "failed" => "Failed", "excluded" => "Excluded",
-      "not_prepared" => "Not prepared", "gone" => "No longer in the shop", "preparing" => "In preparation", "paused" => "Paused", "joined" => "Joined", "archived" => "Archived",
+      "not_prepared" => "Not prepared", "gone" => "No longer in the shop", "preparing" => "In preparation", "paused" => "Paused", "joined" => "Joined", "archived" => "Archived", "unlisted" => "Unlisted",
       "unread" => "In shop, status not read", "none" => "Not in shop, for its stock only"
     }.freeze
     # "Older when first seen": Product::OLD_AT_FIRST_SIGHT, what the scheduled run leaves to a person (#114).
@@ -162,7 +162,7 @@ module Admin
 
     def tab? = TABS.include?(@shop) || @shop == ShopStates::GONE
 
-    def states = @states ||= ShopStates.new(planned: -> { outlook.planned_ids })
+    def states = @states ||= ShopStates.new(planned: -> { outlook.planned_ids(rows: ShopOutlook::FILTERS.include?(@shop)) })
 
     # "No" leaves out what the shop no longer has: it was there, and has a tab of its own.
     def in_shop(scope)

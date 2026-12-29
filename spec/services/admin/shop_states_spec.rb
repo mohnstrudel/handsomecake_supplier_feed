@@ -26,7 +26,7 @@ RSpec.describe Admin::ShopStates do
     while_creating_drafts do
       world = a_listing_in_every_state
       # Cases between two states: what the row decides first, the database decides first.
-      in_the_shop("UNLISTED")
+      in_the_shop("SOMETHING_NEW")
       in_the_shop("ACTIVE", hold: "paused")
       in_the_shop("DRAFT", hold: "excluded")
       in_the_shop(:missing, hold: "paused")

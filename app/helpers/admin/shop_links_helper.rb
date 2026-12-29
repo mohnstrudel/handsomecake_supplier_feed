@@ -6,20 +6,20 @@ module Admin
   # where they are handed the outlook.
   module ShopLinksHelper
     # The shop's status of a product, as the shop states it.
-    STATUS_WORDS = { "ACTIVE" => "Active", "DRAFT" => "Draft", "ARCHIVED" => "Archived" }.freeze
+    STATUS_WORDS = { "ACTIVE" => "Active", "DRAFT" => "Draft", "ARCHIVED" => "Archived", "UNLISTED" => "Unlisted" }.freeze
 
     # The ring before the word (#171; admin/shared/_shop_mark), by the state
     # #shop_state gives: its tone, and the sign in it. The tone says who is
     # next: green, it is in the shop; blue, the app goes on by itself;
     # yellow, a person; red, excluded, failed or gone; grey, nothing happens now.
-    # The sign tells the states of a tone apart, and a ring without one says
-    # that nothing was done yet.
+    # The sign tells the states of a tone apart. The two rings without one,
+    # "Not prepared" and "Not in shop", say that nothing was done about the shop.
     MARKS = {
       "active" => [ :success, :check ], "draft" => [ :success, :dot ], "unread" => [ :success, :question ],
       "planned" => [ :info, :clock ], "preparing" => [ :info, :dots ],
       "waits" => [ :turn, :play ], "review" => [ :turn, :bang ],
       "failed" => [ :error, :bang ], "excluded" => [ :error, :cross ], "gone" => [ :error, :slash ],
-      "archived" => [ :rest, :minus ], "paused" => [ :rest, :pause ], "joined" => [ :rest, :arrow ], "not_prepared" => [ :rest, nil ], "none" => [ :rest, nil ]
+      "archived" => [ :rest, :minus ], "unlisted" => [ :rest, :link ], "paused" => [ :rest, :pause ], "joined" => [ :rest, :arrow ], "not_prepared" => [ :rest, nil ], "none" => [ :rest, nil ]
     }.freeze
     # The signs, drawn in the 24 units of the ring: our own drawing, inline.
     SIGNS = {
@@ -33,6 +33,7 @@ module Admin
       cross: %(<path d="M9.4 9.4l5.2 5.2M14.6 9.4l-5.2 5.2"/>),
       slash: %(<path d="M9.2 14.8l5.6-5.6"/>),
       minus: %(<path d="M8.7 12h6.6"/>),
+      link: %(<rect x="7.9" y="9.1" width="8.2" height="5.8" rx="2.9"/>),
       pause: %(<path d="M10.1 9v6M13.9 9v6"/>),
       arrow: %(<path d="M8.4 12h7M12.8 9.3l2.7 2.7-2.7 2.7"/>)
     }.transform_values(&:html_safe).freeze
@@ -74,7 +75,7 @@ module Admin
       STATUS_WORDS.key?(entry.status) ? entry.status.downcase : "unread"
     end
 
-    # The supplier catalog's word: "Active", "Draft", "Archived", "In shop"
+    # The supplier catalog's word: "Active", "Draft", "Archived", "Unlisted", "In shop"
     # while no push has read the status, "No longer in the shop", "Not prepared", and for a prepared
     # product that is not in the shop what happens next (OUTLOOK_WORDS).
     def shop_word(entry, outlook = nil)

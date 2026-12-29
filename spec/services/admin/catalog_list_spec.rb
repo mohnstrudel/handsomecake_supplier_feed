@@ -155,7 +155,7 @@ RSpec.describe Admin::CatalogList do
     parts = %w[yes gone no].map { |value| list("shop" => value).scope.map(&:id) }
 
     expect(parts.flatten).to match_array(Product.ids)
-    expect(parts.map(&:size)).to eq([ 4, 1, 10 ])
+    expect(parts.map(&:size)).to eq([ 5, 1, 10 ])
   end
 
   # #158: of what is not in the shop, what goes on by itself and what waits for a person.

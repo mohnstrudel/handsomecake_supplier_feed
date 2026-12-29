@@ -14,7 +14,7 @@ module Admin
   class ShopStates
     # Of a listing the shop has: its status there, "unread" while no push has
     # read it or for a status the app has no word for.
-    IN_SHOP = %w[active draft archived unread].freeze
+    IN_SHOP = %w[active draft archived unlisted unread].freeze
     # The shop had it, and the latest push that looked did not find it.
     GONE = "gone".freeze
     # Of any other: what happens next (ShopOutlook::KINDS), "none" where the
@@ -38,7 +38,7 @@ module Admin
       CASE
         WHEN prepared_products.id IS NULL THEN 'not_prepared'
         WHEN shop_products.id IS NOT NULL AND NOT #{MISSING} THEN
-          CASE looked.product_status WHEN 'ACTIVE' THEN 'active' WHEN 'DRAFT' THEN 'draft' WHEN 'ARCHIVED' THEN 'archived' ELSE 'unread' END
+          CASE looked.product_status WHEN 'ACTIVE' THEN 'active' WHEN 'DRAFT' THEN 'draft' WHEN 'ARCHIVED' THEN 'archived' WHEN 'UNLISTED' THEN 'unlisted' ELSE 'unread' END
         WHEN shop_products.id IS NOT NULL AND NOT #{ShopLinks::EXCLUDED} THEN 'gone'
         WHEN prepared_products.hold = 'joined' THEN 'joined'
         WHEN #{ShopLinks::EXCLUDED} THEN 'excluded'

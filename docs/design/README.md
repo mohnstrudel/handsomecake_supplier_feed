@@ -460,7 +460,7 @@ its release, "Read the shop's stock") and post what they posted.
 Draft, Planned, "Ready, waits for you", In review, Failed, Excluded, Not
 prepared, in the words of the rows. "No longer in the shop" is a tab only
 while there is such a listing. The rarer states (In preparation, Paused,
-Joined, Archived, "In shop, status not read", "Not in shop, for its stock
+Joined, Archived, Unlisted, "In shop, status not read", "Not in shop, for its stock
 only"), and "In the shop" and "Not in the shop" as a whole, are in the
 select "Shop" under "More filters", with a chip. The extraction is a filter
 there too ("Extraction"), with a chip: an address with `status=` from before
@@ -473,7 +473,9 @@ tabs count the same states in the database, in one query over all listings
 state. A new state needs both, and a ring. Which ready products are planned
 is the answer of the scheduled run's check: while the run creates drafts, the
 page asks it every time, and its cost grows with the ready products that wait,
-not with the listings.
+not with the listings. For the numbers alone it asks for the IDs without the
+reasons (`DraftCheck#going_on`). A page with a ready product in its rows shows
+reasons and walks the whole line, once, and the numbers come from that walk.
 
 **The catalog's order** is "First picture" by default (#114): the listing's
 place in the supplier's time (`Product::SUPPLIER_TIME`), which is when its
@@ -609,7 +611,7 @@ the states of a colour apart, also in greyscale:
 | Blue (`info-ink`) | the app goes on by itself | Planned: a clock. In preparation: three dots |
 | Yellow (`tape` between edges of `ink`) | a person's turn | Ready, waits for you: a play sign. In review: an exclamation mark |
 | Red (`error-ink`) | excluded, failed or gone | Excluded: a cross. Failed: an exclamation mark. No longer in the shop: a slash |
-| Grey (`line-strong`) | nothing happens now | Archived: a minus. Paused: two bars. Joined: an arrow. Not prepared, not in shop: no sign |
+| Grey (`line-strong`) | nothing happens now | Archived: a minus. Unlisted: a link of a chain. Paused: two bars. Joined: an arrow. Not prepared, Not in shop: no sign, the only two that look alike |
 
 "No longer in the shop" (#171) is what the latest push that looked for the
 product recorded ([`SHOPIFY.md`](../SHOPIFY.md), "A product the shop no

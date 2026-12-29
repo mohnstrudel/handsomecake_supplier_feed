@@ -341,6 +341,25 @@ RSpec.describe Admin::ShopOutlook do
       end
     end
 
+    # #171: the tabs count what is planned on every page of the catalog.
+    it "gives the planned IDs without the walk where no row needs its reasons, and from the walk where it was made or will be" do
+      in_line = ready_unlinked
+
+      while_creating_drafts do
+        check = check_class.new
+        %i[line_verdicts going_on].each { |name| allow(check).to receive(name).and_call_original }
+        reader = described_class.new(check: check)
+        2.times { expect(reader.planned_ids).to eq([ in_line.id ]) }
+        expect(check).to have_received(:going_on).once
+        expect(check).not_to have_received(:line_verdicts)
+
+        [ described_class.new(check: check).tap { |other| outlooks(in_line, reader: other) }.planned_ids, described_class.new(check: check).planned_ids(rows: true) ].each { |ids| expect(ids).to eq([ in_line.id ]) }
+        expect(check).to have_received(:going_on).once
+        expect(check).to have_received(:line_verdicts).twice
+      end
+      expect(described_class.new.planned_ids).to eq([])
+    end
+
     it "writes nothing" do
       distance_holds
       ready_unlinked(standing: "side")

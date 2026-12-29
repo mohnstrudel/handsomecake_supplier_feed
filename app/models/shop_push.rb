@@ -76,6 +76,17 @@ class ShopPush < ApplicationRecord
     from(scope.select("DISTINCT ON (shop_pushes.prepared_product_id) shop_pushes.*").reorder(:prepared_product_id, id: :desc), :shop_pushes)
   end
 
+  # The latest push of each of these prepared products, with what it came to:
+  # of a step its name and its status alone. What a step sent is a whole
+  # product with its texts, and a page that counts thousands of products reads
+  # none of it. { prepared product ID => push }
+  def self.latest_outcomes(prepared_ids)
+    steps = "ARRAY(SELECT jsonb_build_object('name', step.value->'name', 'status', step.value->'status') " \
+            "FROM jsonb_array_elements(shop_pushes.steps) WITH ORDINALITY AS step(value, position) ORDER BY step.position)"
+    latest_of(where(prepared_product_id: prepared_ids))
+      .select(:id, :prepared_product_id, :dry_run, :status, :action, :started_by, :problems, :created_at, "to_jsonb(#{steps}) AS steps").index_by(&:prepared_product_id)
+  end
+
   def activation? = action == "activate"
   def maintenance? = action == "maintain"
 

@@ -3295,6 +3295,14 @@ there. As built, not the owner's words:
   after it every other ready product of a listing the run takes, one without a
   dry run or whose latest would not create it. They come last, so that they
   stand in no side product's way.
+* The numbers on the supplier catalog's tabs need no reason, and are asked on
+  every page: `DraftCheck#going_on` (#171) gives the IDs that nothing holds or
+  only what ends without a person. It asks the same refusals in the same
+  order, but for the last two, `preparation_due` and `side_distance`: both end
+  without a person and nothing is asked behind them, so that leaving them out
+  changes a reason and never the word. A code that is asked behind them, or
+  one of the two that comes to wait for a person, ends that; the spec compares
+  both ways over every code.
 * `person_at` and `no_dry_run` can hide what a person has to settle: a dry run
   a person made minutes ago is "somebody is working on it" also where it found
   the SKU in the shop. For these two the lists name what the database says
