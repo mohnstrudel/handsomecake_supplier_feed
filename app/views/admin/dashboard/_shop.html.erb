@@ -23,6 +23,9 @@
     <div class="number-wide" id="status-when-read">
       <dt>Status when last read</dt>
       <dd class="number-text"><%= statuses.any? ? statuses.map { |status, count| "#{number_with_delimiter(count)} #{status.downcase}" }.join(" · ") : "—" %></dd>
+      <% if numbers.gone.positive? %>
+        <dd class="number-note"><%= link_to "#{number_with_delimiter(numbers.gone)} no longer in the shop", admin_imports_path(shop: "gone"), class: "dash-link" %></dd>
+      <% end %>
       <% if readings.unread.positive? || readings.oldest %>
         <dd class="number-note">
           <% if readings.unread.positive? %><%= number_with_delimiter(readings.unread) %> not read yet<%= " · " if readings.oldest %><% end %>

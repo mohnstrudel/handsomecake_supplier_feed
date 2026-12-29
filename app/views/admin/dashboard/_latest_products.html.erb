@@ -26,7 +26,7 @@
               <% if product.studio.present? %><span class="block text-muted"><%= product.studio %></span><% end %>
             </td>
             <td role="cell" data-cell="seen" class="text-muted"><%= timestamp(product.first_seen_at) %></td>
-            <td role="cell" data-cell="state"><%= entry.prepared? ? badge(states.fetch(entry.prepared_product_id)) : badge("not prepared", :neutral) %><% if entry.in_shop? %> <span class="block text-sm text-muted">In the shop</span><% end %></td>
+            <td role="cell" data-cell="state"><%= entry.prepared? ? badge(states.fetch(entry.prepared_product_id)) : badge("not prepared", :neutral) %><% if entry.in_shop? %> <span class="block text-sm text-muted">In the shop</span><% elsif entry.gone? %> <span class="block text-sm text-muted">No longer in the shop</span><% end %></td>
             <td role="cell" data-cell="price" class="dash-number whitespace-nowrap font-semibold"><%= price_range(product) %></td>
           </tr>
         <% end %>

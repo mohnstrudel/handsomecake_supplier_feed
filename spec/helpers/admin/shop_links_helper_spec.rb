@@ -5,8 +5,8 @@ require "rails_helper"
 RSpec.describe Admin::ShopLinksHelper, type: :helper do
   let(:read_at) { Time.utc(2026, 12, 18, 9, 30) }
 
-  def entry(prepared: true, shop_id: nil, origin: nil, status: nil)
-    Admin::ShopLinks::Entry.new(prepared_product_id: (7 if prepared), origin: origin, shopify_product_id: shop_id, status: status, read_at: (read_at if status))
+  def entry(prepared: true, shop_id: nil, origin: nil, status: nil, missing: false)
+    Admin::ShopLinks::Entry.new(prepared_product_id: (7 if prepared), origin: origin, shopify_product_id: shop_id, status: status, read_at: (read_at if status || missing), missing: missing)
   end
 
   def outlook(kind, code = nil, why = nil) = Admin::ShopOutlook::Outlook.new(kind: kind, code: code, why: why)
@@ -57,16 +57,17 @@ RSpec.describe Admin::ShopLinksHelper, type: :helper do
       {
         entry(shop_id: 1, origin: "created", status: "ACTIVE") => "active", entry(shop_id: 1, origin: "existing", status: "DRAFT") => "draft",
         entry(shop_id: 1, origin: "existing", status: "ARCHIVED") => "archived", entry(shop_id: 1, origin: "existing") => "unread",
-        entry(shop_id: 1, origin: "existing", status: "UNLISTED") => "unread", entry => "none", entry(prepared: false) => "not_prepared"
+        entry(shop_id: 1, origin: "existing", status: "UNLISTED") => "unread", entry => "none", entry(prepared: false) => "not_prepared",
+        entry(shop_id: 1, origin: "created", missing: true) => "gone"
       }.each { |shown, state| expect(helper.shop_state(shown)).to eq(state) }
       Admin::ShopOutlook::KINDS.each { |kind| expect(helper.shop_state(entry, outlook(kind))).to eq(kind) }
       # The shop's status is said before anything else, and a listing that is not prepared has no outlook.
       expect(helper.shop_state(entry(shop_id: 1, origin: "created", status: "ACTIVE"), outlook("waits"))).to eq("active")
       expect(helper.shop_state(entry(prepared: false), outlook("waits"))).to eq("not_prepared")
 
-      expect(described_class::MARKS.keys).to match_array(Admin::ShopOutlook::KINDS + %w[active draft archived unread none not_prepared])
+      expect(described_class::MARKS.keys).to match_array(Admin::ShopOutlook::KINDS + %w[active draft archived unread gone none not_prepared])
       expect(described_class::MARKS.group_by { |_, (tone, _)| tone }.transform_values { |marks| marks.map(&:first) }).to eq(
-        success: %w[active draft unread], info: %w[planned preparing], turn: %w[waits review], error: %w[failed excluded], rest: %w[archived paused joined not_prepared none]
+        success: %w[active draft unread], info: %w[planned preparing], turn: %w[waits review], error: %w[failed excluded gone], rest: %w[archived paused joined not_prepared none]
       )
     end
 
@@ -93,6 +94,15 @@ RSpec.describe Admin::ShopLinksHelper, type: :helper do
       expect(described_class::SIGNS.keys).to match_array(described_class::MARKS.values.filter_map(&:last).uniq)
       expect(ring("active").at_css("path")["d"]).to eq("M8.6 12.3l2.3 2.3 4.5-5")
     end
+  end
+
+  # #171
+  it "says of a product the shop no longer has that alone, in the word, the sentence and Shop import's row" do
+    gone = entry(shop_id: 1, origin: "existing", missing: true)
+
+    expect(helper.shop_word(gone)).to eq("No longer in the shop")
+    expect(helper.shop_link_text(gone)).to eq("No longer in the shop: not found when last read, 18 Dec 2026 09:30 UTC, the shop had it before")
+    expect(helper.prepared_shop_words(gone, open: true, verdict: "dry_run_blocked")).to eq([ "No longer in the shop" ])
   end
 
   describe "#shop_word" do

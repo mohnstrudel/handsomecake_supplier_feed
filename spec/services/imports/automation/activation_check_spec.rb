@@ -57,12 +57,15 @@ RSpec.describe Imports::Automation::ActivationCheck do
       persons = draft("a-3", linked_by: "owner@example.com")
       active = draft("a-4")
       read_as(active, "ACTIVE")
+      # Read as a draft, and gone when a push last looked (#171).
+      gone = draft("a-6")
+      looked(gone, :missing, action: "activate")
       had = stocked_product(skus: [ "a-5" ], origin: "existing")
       had.shop_product.update_columns(linked_by: by)
       read_as(had, "DRAFT")
 
       expect(check.candidate_ids).to eq([ older.id, newer.id ])
-      expect(check.candidate_ids).not_to include(persons.id, active.id, had.id)
+      expect(check.candidate_ids).not_to include(persons.id, active.id, had.id, gone.id)
     end
   end
 

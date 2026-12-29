@@ -45,6 +45,18 @@ RSpec.describe Admin::ShopNumbers do
     )
   end
 
+  # #171
+  it "counts what the shop no longer has on its own, and neither as in the shop, nor as open, nor by the status it had" do
+    in_the_shop("ACTIVE")
+    in_the_shop("ACTIVE").tap { |prepared| looked(prepared, :missing) }
+    in_the_shop(:missing, state: "excluded")
+    numbers = described_class.new
+
+    expect(numbers).to have_attributes(gone: 1, in_shop: 1, created: 1, something_open: 0)
+    expect(numbers.readings).to have_attributes(statuses: { "ACTIVE" => 1 }, unread: 0)
+    expect(numbers.gone).to eq(Admin::ImportList.new("shop" => "gone").total)
+  end
+
   it "has nothing to count in an empty database" do
     numbers = described_class.new
 

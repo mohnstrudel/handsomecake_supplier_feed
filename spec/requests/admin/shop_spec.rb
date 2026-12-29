@@ -88,6 +88,31 @@ RSpec.describe "Admin shop section", type: :request do
     expect(html.at_css("#released-in-china")).to be_nil
   end
 
+  # #171: from what the pushes recorded; the page asks the shop nothing.
+  it "says of a product the shop no longer has that it is gone, with the time, and offers to read the shop, not to activate it" do
+    prepared = prepared_in
+    prepared.supplier_product.update_columns(availability: "in_stock", last_scraped_at: Time.current)
+    in_the_shop("DRAFT", prepared: prepared)
+    prepared.shop_product.update!(warehouse_location: WarehousePlaceHelpers::IN_PRODUCTION, warehouse_location_read_at: Time.current)
+    activation = -> { html.css("#shop form button").any? { |button| button.text.squish == "Check the draft for activation (dry run)" } }
+    get tab(prepared)
+    expect([ html.at_css("#no-longer-in-the-shop"), html.at_css("#released-in-china").nil?, activation.call ]).to eq([ nil, false, true ])
+
+    looked(prepared, :missing)
+    with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "true") { get tab(prepared) }
+
+    expect(html.at_css("#no-longer-in-the-shop").text.squish).to start_with("no longer in the shop not found when it was last read, ")
+    expect(html.at_css("#no-longer-in-the-shop .badge")["class"].split).to include("badge-error")
+    expect(html.at_css("#no-longer-in-the-shop time[datetime]")).to be_present
+    expect([ html.at_css("#released-in-china"), activation.call, html.at_css("#push-and-activate-form") ]).to eq([ nil, false, nil ])
+    expect(html.at_css("#push-and-activate-refusal").text.squish).to include(Shopify::PushAndActivate::GONE)
+    expect(html.css("#shop form").map { |form| form["action"] }).to include(shop_path(prepared, "preview"))
+    # The head says it too, beside its ring.
+    expect(html.at_css("main dl.product-label svg[data-state]")["data-state"]).to eq("gone")
+    expect(html.at_css("main dl.product-label").text.squish).to include("No longer in the shop")
+    expect(shopify_requests).to eq([])
+  end
+
   it "reads the shop in a job, and the page shows what the job recorded" do
     prepared = prepared_in
 

@@ -30,8 +30,14 @@ class ShopPush < ApplicationRecord
 
   scope :recent, -> { order(id: :desc) }
   scope :written, -> { where(dry_run: false) }
-  # The pushes that read the shop's product: they know its status then.
-  scope :with_product_status, -> { where.not(product_status: nil) }
+  # The code of a push that looked for the shop's product and did not find it.
+  MISSING = "shop_product_missing".freeze
+  # The pushes that looked at the shop's product: they read its status, or
+  # found that the shop no longer has it (#171). Not the push that creates a
+  # product and does not find it right afterwards: the shop may not show it yet.
+  LOOKED = "(shop_pushes.product_status IS NOT NULL OR (shop_pushes.action IS DISTINCT FROM 'create' " \
+           "AND shop_pushes.problems @> '[{\"code\": \"#{MISSING}\"}]'))".freeze
+  scope :looked, -> { where(LOOKED) }
 
   STATUSES.each { |name| define_method(:"#{name}?") { status == name } }
 
@@ -48,9 +54,9 @@ class ShopPush < ApplicationRecord
   # matches a person decides about.
   def self.latest_reading(prepared) = prepared.shop_pushes.where.not(matches: nil).order(:id).last
 
-  # The latest push that read the shop's product: what its status was then
-  # (product_status), without asking the shop.
-  def self.latest_state(prepared) = prepared.shop_pushes.with_product_status.order(:id).last
+  # The latest push that looked at the shop's product: what its status was
+  # then (#status_of), or that it was gone (#missing?), without asking the shop.
+  def self.latest_state(prepared) = prepared.shop_pushes.looked.order(:id).last
 
   # The same for the prepared products of a list, in one query:
   # { prepared product ID => push }. Of each push only what it read and
@@ -59,8 +65,8 @@ class ShopPush < ApplicationRecord
   def self.latest_states(prepared_ids)
     return {} if prepared_ids.empty?
 
-    latest_of(with_product_status.where(prepared_product_id: prepared_ids))
-      .select(:id, :prepared_product_id, :shopify_product_id, :product_status, :finished_at, :created_at).index_by(&:prepared_product_id)
+    latest_of(looked.where(prepared_product_id: prepared_ids))
+      .select(:id, :prepared_product_id, :shopify_product_id, :product_status, :action, :problems, :finished_at, :created_at).index_by(&:prepared_product_id)
   end
 
   # Of each prepared product the latest push of a scope, as a table of its
@@ -77,6 +83,12 @@ class ShopPush < ApplicationRecord
   # from before the link changed read another product and says nothing
   # about this one.
   def status_of(shopify_product_id) = (product_status if self.shopify_product_id == shopify_product_id)
+
+  # Whether this push found that the shop no longer has the product with that
+  # ID. A later one that reads its status says it is back.
+  def missing?(shopify_product_id)
+    product_status.nil? && action != "create" && self.shopify_product_id == shopify_product_id && problems.any? { |problem| problem["code"] == MISSING }
+  end
 
   # When it read the shop.
   def read_at = finished_at || created_at

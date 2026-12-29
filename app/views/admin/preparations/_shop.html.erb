@@ -26,7 +26,10 @@
             <% else %>
               <span class="text-xs text-muted">The app created it, so the link stays.</span>
             <% end %>
-            <% if shop.product_status %>
+            <% if shop.gone? %>
+              <span class="flex items-center gap-1" id="no-longer-in-the-shop"><%= badge "no longer in the shop", :bad %>
+                <span class="text-xs text-muted">not found when it was last read, <%= timestamp(shop.state.read_at) %></span></span>
+            <% elsif shop.product_status %>
               <span class="flex items-center gap-1"><%= badge shop.product_status.downcase %>
                 <span class="text-xs text-muted">in the shop when it was last read, <%= timestamp(shop.state.read_at) %></span></span>
             <% end %>

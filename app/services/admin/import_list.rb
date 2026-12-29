@@ -23,13 +23,13 @@ module Admin
     # you" of (ShopOutlook).
     SHOP = (ShopLinks::FILTERS + ShopOutlook::FILTERS).freeze
     # "In the shop" values the supplier catalog takes too (Admin::CatalogList).
-    COMPATIBLE_SHOP = (%w[yes no] + ShopOutlook::FILTERS).freeze
+    COMPATIBLE_SHOP = (%w[yes gone no] + ShopOutlook::FILTERS).freeze
 
     # The words of the tabs, the selects and the chips, by value.
     STATE_WORDS = { "new" => "Taken in", "waiting" => "Waiting", "failed" => "Failed", "review" => "Review", "ready" => "Ready", "excluded" => "Excluded" }.freeze
     HOLD_WORDS = { "paused" => "Paused", "excluded" => "Excluded by a person", "joined" => "Joined into a product of the shop", "stock_only" => "Taken in for the stock only" }.freeze
     SHOP_WORDS = {
-      "yes" => "In the shop", "created" => "Created by the app", "existing" => "In the shop before the app", "open" => "In the shop, something open",
+      "yes" => "In the shop", "created" => "Created by the app", "existing" => "In the shop before the app", "open" => "In the shop, something open", "gone" => "No longer in the shop",
       "no" => "Not in the shop", "planned" => "Not in the shop: planned", "waits" => "Not in the shop: ready, waits for you", "would_create" => "Dry run: would create", "would_complete" => "Dry run: would add what is missing",
       "dry_run_blocked" => "Dry run: something in the way", "nothing_to_send" => "Dry run: nothing to send"
     }.freeze

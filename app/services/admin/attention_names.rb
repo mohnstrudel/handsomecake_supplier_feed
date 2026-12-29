@@ -14,6 +14,7 @@ module Admin
       successors_proposed: [ :imports, { successor: "proposed" } ],
       franchises_to_confirm: [ :franchises, {} ],
       franchises_not_sorted: [ :franchises, { anchor: "sorting" } ],
+      gone: [ :imports, { shop: "gone" } ],
       something_open: [ :imports, { shop: "open" } ],
       needs_review: [ :products, { flag: "needs_review" } ],
       unknown_price: [ :products, { flag: "unknown_price" } ],

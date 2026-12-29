@@ -9,7 +9,7 @@ module Admin
   # cannot count two ways. The products taken in for their stock alone (#51)
   # are in none of these numbers: they are neither prepared nor pushed.
   class ShopNumbers
-    # Of the products in the shop: how many had which status when a push
+    # Of the products in the shop, without those it no longer has (#gone): how many had which status when a push
     # last read them ({ "ACTIVE" => 3, "DRAFT" => 1 }), how many no push has
     # read, and the time of the oldest of these readings.
     Readings = Data.define(:statuses, :unread, :oldest)
@@ -77,12 +77,16 @@ module Admin
     def existing = shop("existing")
     def something_open = shop("open")
 
+    # Prepared products whose product the shop no longer had when a push last
+    # looked (#171), but for those a person excluded since.
+    def gone = shop("gone")
+
     # Ready, and without a link: an excluded product is never ready.
     def ready_not_in_shop = @ready_not_in_shop ||= ShopLinks.prepared(PreparedProduct.in_state("ready"), "no").count
 
     def readings
       @readings ||= begin
-        links = ShopProduct.where(prepared_product_id: PreparedProduct.prepared_for_shop.select(:id)).pluck(:prepared_product_id, :shopify_product_id)
+        links = ShopProduct.not_missing.where(prepared_product_id: PreparedProduct.prepared_for_shop.select(:id)).pluck(:prepared_product_id, :shopify_product_id)
         states = ShopPush.latest_states(links.map(&:first))
         read = links.filter_map { |prepared, shop_id| states[prepared] if states[prepared]&.status_of(shop_id) }
         Readings.new(statuses: read.map(&:product_status).tally, unread: links.size - read.size, oldest: read.map(&:read_at).min)

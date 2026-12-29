@@ -1094,6 +1094,25 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(a_request(:any, //)).not_to have_been_made
     end
 
+    # #171: a number, a list, and the same words in both places.
+    it "says how many products the shop no longer has, apart from those in the shop, each linked to the list it counts" do
+      in_the_shop("ACTIVE")
+      in_the_shop("ACTIVE").tap { |prepared| looked(prepared, :missing) }
+      in_the_shop(:missing, state: "excluded")
+
+      get "/admin"
+
+      expect(strip("shop-numbers")["In the shop"].first(2)).to eq([ "1", "/admin/imports?shop=yes" ])
+      note = section("shop-numbers").css("a").find { |link| link.text.include?("no longer in the shop") }
+      expect([ note.text, note["href"] ]).to eq([ "1 no longer in the shop", "/admin/imports?shop=gone" ])
+      expect(section("shop-numbers").text.squish).to include("1 active")
+      expect(attention_rows).to include([ "No longer in the shop", 1, "/admin/imports?shop=gone" ])
+      expect(attention_names("gone").size).to eq(1)
+      expect(section("latest-products").css("td[data-cell='state']").map { |cell| cell.text.squish }.tally).to include("ready No longer in the shop" => 1, "ready In the shop" => 1)
+      expect(listed("/admin/imports?shop=gone")).to eq(1)
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
     it "shows nothing to count before anything is in the shop" do
       get "/admin"
 

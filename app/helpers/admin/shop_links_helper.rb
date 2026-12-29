@@ -11,14 +11,14 @@ module Admin
     # The ring before the word (#171; admin/shared/_shop_mark), by the state
     # #shop_state gives: its tone, and the sign in it. The tone says who is
     # next: green, it is in the shop; blue, the app goes on by itself;
-    # yellow, a person; red, excluded or failed; grey, nothing happens now.
+    # yellow, a person; red, excluded, failed or gone; grey, nothing happens now.
     # The sign tells the states of a tone apart, and a ring without one says
     # that nothing was done yet.
     MARKS = {
       "active" => [ :success, :check ], "draft" => [ :success, :dot ], "unread" => [ :success, :question ],
       "planned" => [ :info, :clock ], "preparing" => [ :info, :dots ],
       "waits" => [ :turn, :play ], "review" => [ :turn, :bang ],
-      "failed" => [ :error, :bang ], "excluded" => [ :error, :cross ],
+      "failed" => [ :error, :bang ], "excluded" => [ :error, :cross ], "gone" => [ :error, :slash ],
       "archived" => [ :rest, :minus ], "paused" => [ :rest, :pause ], "joined" => [ :rest, :arrow ], "not_prepared" => [ :rest, nil ], "none" => [ :rest, nil ]
     }.freeze
     # The signs, drawn in the 24 units of the ring: our own drawing, inline.
@@ -31,6 +31,7 @@ module Admin
       play: %(<path d="M10.4 8.9l4.8 3.1-4.8 3.1z" fill="currentColor" stroke="none"/>),
       bang: %(<path d="M12 7.9v4.5"/><circle cx="12" cy="15.8" r="1.3" fill="currentColor" stroke="none"/>),
       cross: %(<path d="M9.4 9.4l5.2 5.2M14.6 9.4l-5.2 5.2"/>),
+      slash: %(<path d="M9.2 14.8l5.6-5.6"/>),
       minus: %(<path d="M8.7 12h6.6"/>),
       pause: %(<path d="M10.1 9v6M13.9 9v6"/>),
       arrow: %(<path d="M8.4 12h7M12.8 9.3l2.7 2.7-2.7 2.7"/>)
@@ -52,27 +53,33 @@ module Admin
 
     def shop_link_text(entry, outlook = nil)
       return "Not in the shop: not prepared yet" unless entry.prepared?
+
+      origin = entry.created? ? "created by the app" : "the shop had it before"
+      return "No longer in the shop: not found when last read, #{shop_read(entry)}, #{origin}" if entry.gone?
       return outlook ? outlook_text(outlook) : "Not in the shop" unless entry.in_shop?
 
-      status = entry.status ? "#{entry.status.downcase}, read #{entry.read_at.utc.strftime('%-d %b %Y %H:%M UTC')}" : "status not read yet"
-      "In the shop: #{status}, #{entry.created? ? 'created by the app' : 'the shop had it before'}"
+      "In the shop: #{entry.status ? "#{entry.status.downcase}, read #{shop_read(entry)}" : "status not read yet"}, #{origin}"
     end
 
     # Which state the mark and the word show (MARKS): the shop's status of a
     # product that is in the shop, "unread" while no push has read it or for a
-    # status the app has no word for; otherwise what happens next.
+    # status the app has no word for; "gone" of one the shop no longer has;
+    # otherwise what happens next. The supplier catalog's tabs count the same
+    # states (Admin::ShopStates).
     def shop_state(entry, outlook = nil)
       return "not_prepared" unless entry.prepared?
+      return "gone" if entry.gone?
       return outlook ? outlook.kind : "none" unless entry.in_shop?
 
       STATUS_WORDS.key?(entry.status) ? entry.status.downcase : "unread"
     end
 
     # The supplier catalog's word: "Active", "Draft", "Archived", "In shop"
-    # while no push has read the status, "Not prepared", and for a prepared
+    # while no push has read the status, "No longer in the shop", "Not prepared", and for a prepared
     # product that is not in the shop what happens next (OUTLOOK_WORDS).
     def shop_word(entry, outlook = nil)
       return "Not prepared" unless entry.prepared?
+      return "No longer in the shop" if entry.gone?
       return outlook ? OUTLOOK_WORDS.fetch(outlook.kind) : "Not in shop" unless entry.in_shop?
 
       entry.status ? status_word(entry.status) : "In shop"
@@ -92,8 +99,11 @@ module Admin
     # where its latest push left something open (Admin::ShopLinks.open_among);
     # what its latest dry run says (Admin::ShopLinks.dry_run_verdicts), unless
     # the line before says already what that found in the way. Why a product
-    # is excluded stands under "Open" in the same row, and not here again.
+    # is excluded stands under "Open" in the same row, and not here again; and
+    # a product the shop no longer has is all there is to say of it.
     def prepared_shop_words(entry, open:, verdict:, outlook: nil)
+      return [ shop_word(entry) ] if entry.gone?
+
       first = entry.in_shop? && entry.status.nil? ? "In shop, status not read" : shop_word(entry, outlook)
       said = outlook&.code == "dry_run_blocked"
       why = shop_why(outlook) unless outlook&.kind == "excluded"
@@ -102,6 +112,7 @@ module Admin
 
     private
 
+    def shop_read(entry) = entry.read_at.utc.strftime("%-d %b %Y %H:%M UTC")
     def status_word(status) = STATUS_WORDS.fetch(status) { status.to_s.capitalize }
 
     def outlook_why(outlook) = outlook.why || (PlainWords::Reasons.label(outlook.code) if outlook.kind == "excluded" && outlook.code)

@@ -3765,19 +3765,38 @@ whether each listing is in the shop: a ring whose colour says who is next
 the listing belongs to has a link, whatever its latest push left open. A draft
 is green too; an archived product is grey.
 A word stands beside the ring: "Active", "Draft", "Archived" or "In shop"
-(while no push has read the status) of a product of the shop, "Not
-prepared", and of a prepared listing that is not in the shop what happens
+(while no push has read the status) of a product of the shop, "No longer in
+the shop" (below), "Not prepared", and of a prepared listing that is not in the shop what happens
 next (the table below, #158).
 The ring's tooltip, which is also its text for screen readers, gives the
 status the shop's product had when a push last read it, with the time, and
 whether the import created the product or the shop had it; of one that is
 not in the shop it says the word and why as one sentence. The ring of a
-prepared listing leads to this section. The filter "In the shop" leaves the
-listings that are in it ("Yes"), those that are not ("No"), and of these the
-planned ones and those that are ready and wait for you. The list reads the
+prepared listing leads to this section. The tabs
+over the list go by these states (#171), each with the number of listings a
+click on it lists within the other filters; the rarer states, "In the shop"
+and "Not in the shop" are in the filter "Shop" (`?shop=`; `Admin::ShopStates`,
+one query for all of them). The list reads the
 links for its page from the database in two queries (`Admin::ShopLinks`), by
 the rules of this section (`ShopPush.latest_state`, `ShopPush#status_of`),
 and asks the shop nothing.
+
+**A product the shop no longer has** (#171). A push that looks for the linked
+product and does not find it records `shop_product_missing`. Where that is
+what the latest push that looked says (`ShopPush.latest_state`,
+`ShopPush#missing?`), the product is "No longer in the shop": in both lists,
+each with a filter for it (`?shop=gone`), on the product's page with the time
+of that reading, on the dashboard and in the daily report. Until #171 these
+showed the status the product had before. It is from the database: a product
+deleted in the shop since is found by the next push, and one that is back
+shows its status after the next push that reads it, so "Read the shop (dry
+run)" stays offered. "Push & activate", "Check the draft for activation" and the line on the warehouse
+location are not, and the scheduled run does not count it as a draft to
+activate. It is in no number of the products in the shop, and "Something
+open" is not said of it. It is not "Not in the shop" either: it is not
+created again. Once a person excluded it, it is "Excluded" like any other.
+A push that creates a product and does not find it right afterwards says
+nothing of the kind: the shop may not show it yet.
 
 **What happens next with a product that is not in the shop** (#158;
 `Admin::ShopOutlook`), the same words in the supplier catalog, in Shop import
@@ -3805,7 +3824,8 @@ products wait in line for the run.
 
 **Shop import** (`/admin/imports`) says the same of each prepared product in
 its column "Shop" (#77, PR 3): the shop's status when a push last read it
-("Active", "Draft", "Archived", "In shop, status not read"), or what happens
+("Active", "Draft", "Archived", "In shop, status not read"), that the shop no
+longer has it, or what happens
 next, in the words above; "Something open" where the latest push of a product
 in the shop left something open; and what the latest dry run would do ("Dry
 run: would create", and so on), but not "something in the way" where the line
@@ -3823,9 +3843,9 @@ shows:
 
 | Number | What it counts | Leads to |
 | --- | --- | --- |
-| In the shop | Prepared products with a link, and how many of them the import created or the shop had | `/admin/imports?shop=yes`, `created`, `existing` |
+| In the shop | Prepared products with a link, without those the shop no longer has, and how many of them the import created or the shop had | `/admin/imports?shop=yes`, `created`, `existing` |
 | Something open | Of these, those whose latest push, a dry run or a write, was `incomplete`, `blocked` or `failed` | `/admin/imports?shop=open` |
-| Status when last read | Of these, how many the latest reading found active, a draft or otherwise, how many no push has read, and the time of the oldest of these readings | no list |
+| Status when last read | Of these, how many the latest reading found active, a draft or otherwise, how many no push has read, and the time of the oldest of these readings. Beside it, how many the shop no longer has | only "no longer in the shop": `/admin/imports?shop=gone` |
 | Prepared | Every prepared product, with how many are `ready` and how many `excluded` | `/admin/imports`, `?state=ready`, `?state=excluded` |
 | Supplier listings | The listings that are not delisted, excluded ones included | no list |
 
@@ -3834,13 +3854,14 @@ Further up on the page, the same reader gives (#77; `docs/design/README.md`,
 
 | Number | Where | What it counts | Leads to |
 | --- | --- | --- | --- |
-| ready, not in the shop (`ready_not_in_shop`) | the strip | `ready` and without a link; an excluded product is never `ready` | `/admin/imports?state=ready&shop=no` |
+| ready, not in the shop (`ready_not_in_shop`) | the strip | `ready` and without a link (one the shop no longer has is not counted here); an excluded product is never `ready` | `/admin/imports?state=ready&shop=no` |
 | Prepared products to review (`review`) | the strip, "wait for you"; "Waits for a person", "Shop import reviews" | Prepared products in the state `review` | `/admin/imports?state=review` |
 | Preparation failed (`failed`) | the strip; "Waits for a person" | Prepared products in the state `failed` | `/admin/imports?state=failed` |
 | Successor listings to decide (`successors_proposed`) | "Waits for a person" | Prepared products with an open proposal of a successor listing, on either side | `/admin/imports?successor=proposed` |
 | Franchises to confirm (`franchises_to_confirm`) | "Waits for a person" | Franchises a model proposed that no person confirmed | `/admin/franchises` |
 | Side products that waited 14 days (`side_waited_out`) | "Waits for a person" | Side products that waited 14 days for their turn in the scheduled run and are a person's to decide (#121; `Imports::Automation::DraftCheck#waited`) | `/admin/imports?draft=side_waited_out` |
 | Franchises not sorted (`franchises_not_sorted`) | "Waits for a person", only once a franchise is sorted as main; until then, where there is any franchise, a sentence says that side products are not spaced out | Franchises nobody sorted into main or side that the page "Franchises" asks to sort (`Admin::FranchiseList#unsorted`) | `/admin/franchises#sorting`, which says the same number |
+| No longer in the shop (`gone`) | "Waits for a person"; the strip "Shop" | Linked products the latest push that looked did not find in the shop, without those a person excluded | `/admin/imports?shop=gone` |
 | In the shop, something open | "Waits for a person" | As above | `/admin/imports?shop=open` |
 | On offer, though the supplier no longer delivers (`Imports::Automation::MaintenanceCheck#to_zero`) | a tile of its own | Products whose stock the app keeps, with units on offer of a variant the supplier sold out or whose listing closed, where the stock rule therefore wants 0. Not among them: a variant the owner has units of, one whose successor is proposed, one the supplier says nothing certain of, a product whose stock the shop keeps itself, and a cut because the supplier states fewer. It says what is so, whether the scheduled run takes the product or not | `/admin/imports?stock=to_zero` |
 | The shop's stock was read (`stock_read_at`) | the tile "Automation" | The time of the latest reading of the shop's stock levels the app recorded (`shop_variants.shop_read_at`); out of date after two days and a quarter of an hour (`Admin::StatusLine`) | no list |
@@ -3851,8 +3872,8 @@ Further up on the page, the same reader gives (#77; `docs/design/README.md`,
 A number is counted with the filter of the list it leads to
 (`Admin::ShopLinks.prepared`), so that the two cannot differ. The latest push
 and the status last read are those of this section: the push with the highest
-ID, dry runs included (`ShopPush.latest_of`), and the latest push that read
-the linked product (`ShopPush.latest_states`, `ShopPush#status_of`).
+ID, dry runs included (`ShopPush.latest_of`), and the latest push that looked at
+the linked product (`ShopPush.latest_states`, `ShopPush#status_of`, `#missing?`).
 
 **The page "Shop import"** (`/admin/imports`) counts the ready products by
 what their latest push says when it is a dry run of a push, a person's or the

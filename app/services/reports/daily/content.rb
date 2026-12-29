@@ -36,7 +36,8 @@ module Reports
       # 12: missing_metadata.option_words, the option words the shop has no entry for that came up in a fifth listing (#99).
       # 13: stock.counts.raised_elsewhere, the variants with more in the shop than the import last wrote; dropped, those not paired with their open listing any more; unanswered, those whose last write got no answer yet (#51).
       # 14: scheduled_stock.places, the products the scheduled run set to "Released in China" because their goods arrived (#168).
-      VERSION = 14
+      # 15: "missing" on a new product's "shop", whose product the shop no longer had when it was last read (#171).
+      VERSION = 15
       # From how many listings on the report names an option word.
       OPTION_WORD_LISTINGS = 5
       # A draft that becomes due within this time after the report is named
@@ -657,7 +658,8 @@ module Reports
         return nil unless link
 
         status = state&.status_of(link.shopify_product_id)
-        { "origin" => link.origin, "url" => Shopify::Overview.admin_url(link.shopify_product_id), "status" => status, "read_at" => (time(state.read_at) if status) }
+        missing = state&.missing?(link.shopify_product_id) == true
+        { "origin" => link.origin, "url" => Shopify::Overview.admin_url(link.shopify_product_id), "status" => status, "missing" => missing, "read_at" => (time(state.read_at) if status || missing) }
       end
 
       # The supplier's full price the preparation priced from, never a
