@@ -108,6 +108,8 @@ module OlderProducts
       # The last of them are of a studio the vendor was once said to be (Classes#former).
       def candidates = %w[not_suppliers left_out].include?(klass) ? [] : classes.candidates(product)
       def fitting = classes.fits(product).map(&:external_id)
+      # The cards the page sets beside the product: the one it is, else the candidates.
+      def shown_cards = klass == "still_listed" ? [ card ].compact : candidates
       # The other cards of the studio that are near, beside the card the code found.
       def beside = by_code? ? classes.near(product) - [ card, pre_order ] : []
       # The pre-order of the same statue, where the in-stock listing counts before it (Classes#pair); or nil.

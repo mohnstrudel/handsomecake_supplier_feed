@@ -40,7 +40,9 @@ namespace :suppliers do
   # on by one slice (Synchronization::CatalogueWalk). Only suppliers:sync
   # says so: the walk has no entry and no schedule of its own. After it come
   # the listings a person asked for on "Take in for the stock"
-  # (Synchronization::StockListings), under the same condition.
+  # (Synchronization::StockListings), and last a portion of the pictures the
+  # catalogue's cards show (Synchronization::CardPictures), under the same
+  # condition.
   def run_sync(slug, mode, walk: false)
     trigger = ENV["DYNO"].to_s.start_with?("scheduler") ? "scheduler" : "cli"
     walks = []
@@ -56,6 +58,7 @@ namespace :suppliers do
       if walk
         walks << (slice = walk_on(supplier, run))
         read_for_stock(supplier, run, slice)
+        read_pictures(supplier, run, slice)
       end
       run
     end
@@ -92,6 +95,17 @@ namespace :suppliers do
   rescue StandardError => e
     EventLog.error("stock.listings_crashed", supplier: supplier.slug, error: e.class.name, backtrace: e.backtrace&.first(5))
     puts format("%-10s for the stock ! %s: no listing was read", supplier.slug, e.class.name)
+  end
+
+  # A portion of the cards' pictures, in the minutes the walk and the
+  # listings leave. A refusal in it is a run of its own and stops the next
+  # portions, not this entry's exit status.
+  def read_pictures(supplier, run, slice)
+    portion = Synchronization::CardPictures.after_sync(supplier, run, walk: slice) or return
+    puts format("%-10s pictures    %-11s read=%d failed=%d left=%d", supplier.slug, portion.outcome, portion.read, portion.failed, portion.left)
+  rescue StandardError => e
+    EventLog.error("card_pictures.crashed", supplier: supplier.slug, error: e.class.name, backtrace: e.backtrace&.first(5))
+    puts format("%-10s pictures    ! %s: the portion ended", supplier.slug, e.class.name)
   end
 
   def walk_action

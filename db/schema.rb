@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_28_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_110000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -113,6 +113,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_100000) do
     t.datetime "updated_at", null: false
     t.index "((released_at IS NULL))", name: "index_automation_stops_one_in_force", unique: true, where: "(released_at IS NULL)"
     t.check_constraint "(released_by IS NULL) = (released_at IS NULL)", name: "automation_stops_released_by_someone"
+  end
+
+  create_table "card_pictures", force: :cascade do |t|
+    t.bigint "supplier_id", null: false
+    t.string "external_id", null: false
+    t.string "url", null: false
+    t.string "fingerprint"
+    t.string "sha256"
+    t.integer "byte_size"
+    t.datetime "read_at", null: false
+    t.integer "attempts", default: 1, null: false
+    t.string "failure"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["supplier_id", "external_id", "url"], name: "index_card_pictures_once_per_address", unique: true
+    t.check_constraint "(fingerprint IS NULL) = (failure IS NOT NULL)", name: "card_pictures_read_or_failed"
+    t.check_constraint "fingerprint IS NULL OR fingerprint::text ~ '^[0-9]+:[0-9a-f]{16}:[0-9a-f]{96}$'::text", name: "card_pictures_fingerprint_is_one"
   end
 
   create_table "catalog_cards", force: :cascade do |t|
@@ -1094,6 +1111,46 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_100000) do
     t.check_constraint "state::text = ANY (ARRAY['reading'::character varying, 'complete'::character varying, 'replaced'::character varying, 'failed'::character varying]::text[])", name: "shop_inventory_readings_state_known"
   end
 
+  create_table "shop_picture_readings", force: :cascade do |t|
+    t.string "requested_by", null: false
+    t.string "shop_domain", null: false
+    t.string "state", default: "reading", null: false
+    t.integer "slices", default: 0, null: false
+    t.datetime "started_at"
+    t.datetime "addresses_at"
+    t.datetime "worked_at"
+    t.datetime "finished_at"
+    t.integer "products_count"
+    t.integer "pictures_count"
+    t.string "without_pictures", default: [], null: false, array: true
+    t.string "failure", limit: 500
+    t.string "error_class"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["state"], name: "index_shop_picture_readings_one_open", unique: true, where: "((state)::text = 'reading'::text)"
+    t.check_constraint "(addresses_at IS NOT NULL) = (products_count IS NOT NULL AND pictures_count IS NOT NULL)", name: "shop_picture_readings_addresses_have_their_counts"
+    t.check_constraint "(state::text = 'failed'::text) = (failure IS NOT NULL)", name: "shop_picture_readings_failed_says_why"
+    t.check_constraint "(state::text = 'reading'::text) = (finished_at IS NULL)", name: "shop_picture_readings_finished_has_its_time"
+    t.check_constraint "state::text <> 'complete'::text OR addresses_at IS NOT NULL", name: "shop_picture_readings_complete_has_addresses"
+    t.check_constraint "state::text = ANY (ARRAY['reading'::character varying, 'complete'::character varying, 'failed'::character varying]::text[])", name: "shop_picture_readings_state_known"
+  end
+
+  create_table "shop_pictures", force: :cascade do |t|
+    t.string "shopify_product_id", null: false
+    t.string "media_id", null: false
+    t.integer "position", null: false
+    t.string "url", null: false
+    t.string "fingerprint"
+    t.datetime "read_at"
+    t.string "failure"
+    t.index ["id"], name: "index_shop_pictures_not_read", where: "(read_at IS NULL)"
+    t.index ["shopify_product_id", "media_id"], name: "index_shop_pictures_once_per_product", unique: true
+    t.check_constraint "\"position\" > 0", name: "shop_pictures_position_counts_from_one"
+    t.check_constraint "fingerprint IS NULL OR fingerprint::text ~ '^[0-9]+:[0-9a-f]{16}:[0-9a-f]{96}$'::text", name: "shop_pictures_fingerprint_is_one"
+    t.check_constraint "read_at IS NULL AND fingerprint IS NULL AND failure IS NULL OR read_at IS NOT NULL AND (fingerprint IS NULL) = (failure IS NOT NULL)", name: "shop_pictures_read_or_failed"
+    t.check_constraint "shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "shop_pictures_product_is_a_product"
+  end
+
   create_table "shop_product_sightings", force: :cascade do |t|
     t.string "shopify_product_id", null: false
     t.datetime "first_read_at", null: false
@@ -1586,6 +1643,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_100000) do
   add_foreign_key "ai_requests", "ai_model_prices", on_delete: :nullify
   add_foreign_key "ai_requests", "products", on_delete: :nullify
   add_foreign_key "ai_results", "ai_requests", on_delete: :nullify
+  add_foreign_key "card_pictures", "suppliers"
   add_foreign_key "catalog_cards", "catalog_walks", column: "first_seen_walk_id"
   add_foreign_key "catalog_cards", "catalog_walks", column: "last_complete_walk_id"
   add_foreign_key "catalog_cards", "catalog_walks", column: "last_seen_walk_id"

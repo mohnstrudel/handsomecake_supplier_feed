@@ -12,6 +12,8 @@
             "offer" => [ "Units available", Admin::InventoryList::OFFER_WORDS ], "why" => [ "Why not clear", Admin::InventoryList::WHY_WORDS ] }
   # Under a tab of the comparison a person decides; "Not this supplier's" is decided on the vendors' page.
   deciding = Admin::InventoryList::CLASS_WORDS.key?(@list.tab) && @list.tab != "not_suppliers" && @groups.any?
+  # There, too, the pictures of the shop and of the supplier stand side by side.
+  pictures = @list.pictures(@groups) if deciding
 %>
 <div class="mt-4" id="list" data-action="change->refresh#changed">
   <%= filter_tabs(@list.tab_counts, @list.total, param: "tab", labels: Admin::InventoryList::TAB_WORDS, current: @list.tab, label: "Products of the shop") %>
@@ -65,7 +67,7 @@
               </tr>
               <% if group.verdict %>
                 <tr class="max-md:block" role="row">
-                  <td role="cell" colspan="6" class="px-4 pb-2.5 max-md:block" data-cell="comparison"><%= render "admin/shop_inventory/verdict", group: group, deciding: deciding, twice: Array(flash[:twice]).include?(group.product_id[/\d+\z/]) %></td>
+                  <td role="cell" colspan="6" class="px-4 pb-2.5 max-md:block" data-cell="comparison"><%= render "admin/shop_inventory/verdict", group: group, deciding: deciding, pictures: pictures, twice: Array(flash[:twice]).include?(group.product_id[/\d+\z/]) %></td>
                 </tr>
               <% end %>
               <% group.items.each do |item| %>

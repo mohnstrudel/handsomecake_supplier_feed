@@ -139,6 +139,10 @@ Rails.application.routes.draw do
       # Both write the two tables of those words and nothing else.
       resource :vendors, only: %i[show update], controller: "inventory_vendors"
       resource :decisions, only: :create, controller: "inventory_decisions"
+      # The pictures of these products (#165; docs/SHOPIFY.md, "The pictures
+      # of the comparison"): the POST asks for a reading, which a job makes,
+      # by queries and from the shop's picture server. Nothing is written to the shop.
+      resource :pictures, only: :create, controller: "inventory_pictures"
       # The products the supplier still lists, taken in for their stock (#51;
       # docs/SHOPIFY.md, "Taken in for the stock"): which listings the hourly
       # synchronisation shall read, and which product is linked with which

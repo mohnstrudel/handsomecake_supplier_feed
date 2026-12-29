@@ -33,14 +33,18 @@ it works.
    rendition) is stored only after a request confirmed it exists. Store URLs
    and hashes, not binaries: an image may be downloaded to a temporary file to
    hash or analyse it (`Images::Download`), and the file is gone when that is
-   done. Do not add an image proxy, for MCP clients either: they receive the
+   done. The same holds for the picture a catalogue card shows and for a small
+   rendition of a picture of the shop, at the address Shopify's API named
+   (`Images::SmallFile`; #165). Do not add an image proxy, for MCP clients either: they receive the
    supplier's URLs, and no token of this application is ever sent to an image
    host.
 6. **All outbound HTTP goes through `Http::Client`**: `for_supplier` for
    supplier sites (allow-list, SSRF protection, robots.txt policy, rate limit,
    retries, size limit) and `for_service` for the APIs the application is a
    customer of (allow-list of exactly that API's hosts, SSRF protection, no
-   redirects, size limit). No `Net::HTTP`, `open-uri` or bare Faraday in
+   redirects, size limit). The shop's pictures are read with a client of the
+   second kind whose allow-list is Shopify's picture server and nothing else
+   (`Images::SmallFile.of_shop`; #165). No `Net::HTTP`, `open-uri` or bare Faraday in
    adapters, jobs or controllers, and no vendor SDK that opens its own
    connections. Mail leaves through Action Mailer with the SMTP settings of
    `FeedSettings`: the server from the settings, the user name and the
@@ -94,7 +98,7 @@ it works.
 | `app/services/http/` | `Client` (`for_supplier`, `for_service`), `UrlGuard` (SSRF), `RobotsTxt`, `RobotsPolicy`, `Throttle`. The only code that opens connections. |
 | `app/services/suppliers/` | `BaseAdapter`, `Registry` and one directory per supplier (`fnc/`: `Adapter`, `CatalogParser`, `ProductParser`, `VariantParser`, `ImageParser`, `PictureTime`, `PageDocument`). No database access here. |
 | `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
-| `app/services/images/`, `lib/tasks/images.rake` | `Download`: fetches a gallery image to a temporary file and records its SHA-256 (`record: false` leaves the row as it is). `ReviewedFile`: whether a fetched file is the one a verdict is of, by its bytes or by the origin's hash, what proves a picture to be another (both hashes of the origin, at the address the verdict was taken at), and whether anything says that a file changed since its review (#120). `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory; `Processor#header` and `Processor#thumbnail` are the only places that open an original, and each closes it before it returns. `Fingerprint`: the visual fingerprint of a photo (a dHash and 48 colour values, `prepared_images.visual_hash`), made by `Processor#fingerprint` from the file the content review fetched, or by `bin/rails imports:fingerprints` (`Imports::Fingerprints`) for photos reviewed before. `Check` (`bin/rails images:check`): that work on the approved images of one listing, on the machine it runs on, without a model and keeping no file. |
+| `app/services/images/`, `lib/tasks/images.rake` | `Download`: fetches a gallery image to a temporary file and records its SHA-256 (`record: false` leaves the row as it is). `ReviewedFile`: whether a fetched file is the one a verdict is of, by its bytes or by the origin's hash, what proves a picture to be another (both hashes of the origin, at the address the verdict was taken at), and whether anything says that a file changed since its review (#120). `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory; `Processor#header` and `Processor#thumbnail` are the only places that open an original, and each closes it before it returns. `Fingerprint`: the visual fingerprint of a photo (a dHash and 48 colour values, `prepared_images.visual_hash`), made by `Processor#fingerprint` from the file the content review fetched, or by `bin/rails imports:fingerprints` (`Imports::Fingerprints`) for photos reviewed before. `Check` (`bin/rails images:check`): that work on the approved images of one listing, on the machine it runs on, without a model and keeping no file. `SmallFile`: the fingerprint of one small picture behind an address, a catalogue card's or the shop's, with limits of its own (#165). |
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Photos` (the approved photos a model is shown), `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. `ConcernEvidence`: the free count of `bin/rails imports:concerns`, and the analysis' answers of version 2 and version 3 side by side (#98). |
@@ -115,6 +119,7 @@ it works.
 | `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb`, `app/services/shopify/auto_preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. `AutoPreview`: the dry run a person's POST queues without a click (#97). `app/services/shopify/push_and_activate.rb`: "Push & activate" (#97), the dry run, the push and the activation of one product as one request, run by `ShopPushJob` with its clients; when it is offered, its steps and how each ends. |
 | `app/services/shopify/inventory.rb`, `app/jobs/shop_inventory_job.rb`, `app/models/shop_inventory_reading.rb`, `shop_inventory_item.rb`, `app/models/concerns/option_values.rb`, `app/services/admin/inventory_list.rb`, `app/controllers/admin/shop_inventory_controller.rb`, `app/helpers/admin/inventory_helper.rb`, `app/views/admin/shop_inventory/` | The page "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's inventory"): `Shopify::Inventory` (every variant of the shop with its product, whether it sells without stock, and its numbers at the stock location: queries only, complete or an error), `ShopInventoryJob` (the reading a person's button queues, with a client built to read; it keeps a complete reading and nothing of another), tables `shop_inventory_readings` (one row a reading, kept) and `shop_inventory_items` (the variants of the complete one, replaced by the next), `Admin::InventoryList` (the one reader of the variants and of the reading the page shows: the rows, the tabs' numbers, the figures), `OptionValues` (a variant's options as a text, there and in the stock file), and the page, whose controller asks the readings' table itself only for the reading under way and the last that was not kept. Nothing here writes to the shop, and nothing else reads what a reading stores; the list hands it to the comparison and to the stock file, the next two rows. |
 | `app/services/older_products/`, `app/models/older_product_decision.rb`, `vendor_decision.rb`, `shop_product_sighting.rb`, `app/controllers/admin/inventory_decisions_controller.rb`, `inventory_vendors_controller.rb`, `app/helpers/admin/older_products_helper.rb`, `app/views/admin/shop_inventory/_comparison.html.erb`, `_verdict.html.erb`, `app/views/admin/inventory_vendors/`, `app/services/admin/inventory_vendor_list.rb` | The shop's older products compared with the supplier's catalogue (#51, the second pull request of its revised plan; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): `Fit` (what a shop title and a card's title say, and whether a card is of the studio, near the name or fits the whole title; pure), `Catalogue` (the basis of two complete walks, the cards the catalogue shows, the studios it has ever shown), `Classes` (the class of each product with its reason, worked out anew each time and stored nowhere: still listed, no longer listed, not clear, left out, not this supplier's), `Vendor` (a vendor as its page shows it and a save finds it again), `Decisions` (the one writer of a person's words), tables `older_product_decisions` and `vendor_decisions` (rows only added; the latest of a product or a vendor holds) and `shop_product_sightings` (when a reading first found a product), the panel and the verdict of the page "Shop inventory" with their words (`Admin::OlderProductsHelper`), the save of a page's decisions, and the vendors' page (`Admin::InventoryVendorList`: its tabs, search and order), where a person says one of three words of a vendor. `Admin::InventoryList` hands the comparison the reading's products and takes the classes back for its tabs. Nothing here writes to the shop, asks a model or sends a request. |
+| `app/services/shopify/pictures.rb`, `app/jobs/shop_pictures_job.rb`, `app/services/synchronization/card_pictures.rb`, `app/services/older_products/pictures.rb`, `app/services/admin/inventory_pictures.rb`, `app/models/shop_picture.rb`, `shop_picture_reading.rb`, `card_picture.rb`, `app/controllers/admin/inventory_pictures_controller.rb`, `app/views/admin/shop_inventory/_pictures.html.erb`, `_opener`, `_pair`, `app/javascript/controllers/compare_controller.js` | The pictures of that comparison (#165; docs/SHOPIFY.md, "The pictures of the comparison"): `Shopify::Pictures` (the addresses of the compared products' pictures: queries only, complete or an error), `ShopPicturesJob` (the reading a person's button queues, in slices behind every other job), `Synchronization::CardPictures` (the hourly portion of the cards' pictures, last in `suppliers:sync`), tables `shop_pictures`, `shop_picture_readings` and `card_pictures` (addresses and fingerprints, no picture), `OlderProducts::Pictures` (what the stored fingerprints say of a product and a listing beside it), `Admin::InventoryPictures` (the panel's numbers), and the large view of both sides. They give no product a class. |
 | `app/services/older_products/take_ins.rb`, `take_in_requests.rb`, `take_in.rb`, `pairing.rb`, `pair_again.rb`, `app/services/synchronization/stock_listings.rb`, `app/models/stock_take_in.rb`, `app/jobs/stock_take_in_job.rb`, `app/controllers/admin/stock_take_ins_controller.rb`, `app/helpers/admin/stock_take_ins_helper.rb`, `app/views/admin/stock_take_ins/`, `app/javascript/controllers/ticks_controller.js` | A product the shop had, taken in for its stock alone (#51, the fourth pull request of its revised plan; docs/SHOPIFY.md, "Taken in for the stock"): `TakeIns` (how far each product classed "still listed" is; worked out anew each time), `TakeInRequests` (the one writer of what a person asks for, table `stock_take_ins`), `StockListings` (the hourly portion that reads the listings asked for), `Pairing` (which variant is which; pure), `PairAgain` (the variants that lost their pair with the listing, and the one each is certainly paired with again), `TakeIn` with its job (reads the product in the shop by queries, then `Imports::Decisions#take_in_for_stock`: the hold `stock_only`, the link, the pairs), and the page with its words. Nothing here writes to the shop, takes a stock over or asks a model. |
 | `app/services/older_products/take_overs.rb`, `take_over_requests.rb`, `app/controllers/admin/stock_take_overs_controller.rb`, `app/controllers/concerns/admin/ticked_rows.rb`, `app/helpers/admin/stock_take_overs_helper.rb`, `app/views/admin/stock_take_overs/` | The stock of many products taken in, taken over on one page (#51, the fifth pull request of its revised plan; docs/SHOPIFY.md, "Taking over many"): `TakeOvers` (per variant the shop's number, the proposal of own units and its reason, what the rule makes of it; from the database, worked out anew each time), `TakeOverRequests` (the ticked products, each by `Imports::Decisions#take_over_stock`; one that is not what the page showed is left alone and named), `Admin::TickedRows` (what the forms of this page and of "Take in for the stock" send per ticked product). The undo is `Imports::Decisions#give_stock_back`, `Stock::Policy.put_back` and `shop_variants.giving_back_since`. |
 | `app/services/inventory_files/`, `app/services/stock/storemate/shop_units.rb`, `app/models/inventory_file.rb`, `inventory_file_row.rb`, `inventory_header.rb`, `inventory_confirmation.rb`, `app/controllers/admin/inventory_files_controller.rb`, `app/helpers/admin/inventory_files_helper.rb`, `app/views/admin/inventory_files/` | The stock file (#51, the third pull request of its revised plan; docs/SHOPIFY.md, "The stock file"): the CSV a person downloads and imports in Shopify, which sets the products classed "no longer listed" to the owner's own free units, otherwise to 0. `Plan` (which variants, which numbers, what is left out and why, what holds a file back; from `Admin::InventoryList`, `Stock::Storemate::Holdings` and the database), `Maker` (the one writer of a file and of a person's "I have looked": every condition again, under locks), `Csv` (the columns and the cells; pure), `Header` (the first line of the shop's own export, as a person pastes it; pure), `Reversal` (the undo of a file), `Check` (what a later reading says about the latest file; the job of the reading calls it), `Refused` (why there is no file), `Stock::Storemate::ShopUnits` (the owner's units of every variant of the shop, and where they are in doubt), tables `inventory_files`, `inventory_file_rows`, `inventory_headers` and `inventory_confirmations`, and the pages with their words. Nothing here writes to the shop, sends a request or queues a job. |
@@ -122,7 +127,7 @@ it works.
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/imports/decisions.rb`, `correction_form.rb`, `app/controllers/admin/preparations_controller.rb`, `imports_controller.rb`, `franchises_controller.rb`, `app/jobs/product_preparation_job.rb` | A person's work on prepared products: `Imports::Decisions` (the only way a decision is made, logged), the form values, the admin tabs, and the job a run is queued as. |
 | `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`, `FirstPicture` (`products.first_picture_at`: reading, writing and the backfill `bin/rails suppliers:picture_dates`), `NotFoundCount` (when a "not found" counts). Supplier-independent. |
-| `app/lib/advisory_lock.rb` | `AdvisoryLock`: the session-level advisory lock of PostgreSQL that `Synchronization::Lock`, `Imports::Lock`, `Imports::Automation::Lock`, `Reports::Daily::Lock`, `Daily::Lock` and `Stock::Storemate::Lock` take: a try, never a wait. Each of them says what it guards and has its number, by which a version being deployed and the one before it exclude each other; `Franchises::Lock` waits and takes its lock itself. |
+| `app/lib/advisory_lock.rb` | `AdvisoryLock`: the session-level advisory lock of PostgreSQL that `Synchronization::Lock`, `Imports::Lock`, `Imports::Automation::Lock`, `Reports::Daily::Lock`, `Daily::Lock`, `Stock::Storemate::Lock` and `ShopPicturesJob::Lock` take: a try, never a wait. Each of them says what it guards and has its number, by which a version being deployed and the one before it exclude each other; `Franchises::Lock` waits and takes its lock itself. Its comment lists the number of every lock of the application, also of those that do not go through it; no two share one. |
 | `app/controllers/api/v1/`, `app/serializers/` | Read-only JSON API. |
 | `app/services/api/` | `ProductQuery` (filters, product lookup), `CursorPaginator`, `Timestamp`: shared by the REST API and the MCP tools. |
 | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp/` | MCP endpoint: `Server`, `TokenVerifier`, `Tools::*` (one class per tool). |
@@ -2228,7 +2233,8 @@ Read `docs/SHOPIFY.md` first.
   * a product the import keeps a variant of, or has linked to a listing,
     among the compared;
   * a request to the supplier or the shop for the comparison: it reads
-    the database, and a walk and a reading start as they did;
+    the database, a walk and a reading start as they did, and the pictures
+    are read by the job of their button and by the hourly portion;
   * a word in the glue, studio, material (`Fit::DESCRIPTION`), listing
     (`Fit::LISTING_WORDS`) or tag words (`Fit::APART`), or a form of title, without an example in
     `spec/services/older_products/fit_spec.rb`, or a listing word that can
@@ -2257,6 +2263,42 @@ Read `docs/SHOPIFY.md` first.
     it by code;
   * a picture, or the order of the shop's or the supplier's IDs, deciding a
     class.
+* **The pictures of the comparison are read and shown, and decide nothing**
+  (#165; owner, 2026-12-28: the photos of the products that are not clear are
+  compared, and what is left goes into a list for a person; the rest as
+  built; docs/SHOPIFY.md, "The pictures of the comparison"). The comparison
+  reads titles. Beside it, `OlderProducts::Pictures` says in words whether a
+  listing shows one of the product's pictures (`Images::Fingerprint#alike?`
+  as it is), for the page and for the order of the tab "Not clear". The
+  shop's pictures are read by the job of the page's button
+  (`ShopPicturesJob`: queries, then Shopify's picture server, in slices of
+  minutes, one at a time, behind every other job), the cards' by the hourly
+  `suppliers:sync` entry as its last work (`Synchronization::CardPictures`:
+  five minutes at most, never past minute 25, under the supplier's lock, each
+  stored address once). Both stop at a refusal, and after one at the
+  supplier's picture server no picture is asked for within a day. Do not add
+  * a class, a preselected choice, a decision, a link, a take-over or a stock
+    from a picture, or a reader of the three tables beside the page's;
+  * "the same version", "the same size" or "another statue" said of a
+    picture: it says which figure is shown, and another picture says nothing;
+  * a model, a score, a share of pictures, other limits than
+    `Fingerprint`'s, or one as a setting;
+  * the shop's pictures shown on another page, or large without a click;
+  * a stored picture, an address made up or changed, a picture shown or
+    fetched from another host than the supplier's and Shopify's picture
+    server, or a credential sent to either;
+  * a reading of the shop's pictures on a schedule, in a request or after
+    another job, one that keeps a part of the addresses, or a job that works
+    longer than its slice or before other jobs;
+  * a reading of the cards' pictures elsewhere than at the end of the hourly
+    entry, before the walk's slice or the listings for the stock, past minute
+    25, without the supplier's lock, within a day of a refusal
+    (`CardPictures::REFUSED_FOR`), or with its length as a setting;
+  * a retry within a portion, or a second request for a picture that is gone,
+    was refused or is none;
+  * "no picture in the shop" said of a product whose pictures were not asked
+    for;
+  * a `card_pictures` row deleted because a card shows another picture.
 * **The stock file is a person's import** (owner, 2026-12-23, as the
   revised plan of #51 gives it; docs/SHOPIFY.md, "The stock file"): made
   from a complete reading and the classes, downloaded, never sent by the
@@ -2702,7 +2744,8 @@ Read `docs/design/README.md` first.
   so that Tailwind finds them.
 * **The logo is the app's own drawing**, written from the grid in its
   comment (`spec/assets/logo_spec.rb`). Do not add a picture that is not
-  ours, other than a product picture at a URL its supplier row stores; for
+  ours, other than a product picture at a URL its supplier row stores, or,
+  on "Shop inventory", at the address the shop's API named; for
   a prepared product, approved images only (rule 5). An icon is an entry of
   `Admin::IconHelper::ICONS`, with its source in `docs/design/LICENSES.md`.
 * **A status is text**, with an icon where one helps; the colour only
@@ -2759,7 +2802,9 @@ Read `docs/design/README.md` first.
   placeholder; of an excluded product only small, and the grid shows the
   placeholder), and the supplier catalog the listing's stored thumbnail
   (of a listing whose prepared product the import excluded, likewise only
-  small), both at the supplier's address (rule 5). Its layout is the stylesheet's:
+  small), both at the supplier's address (rule 5). The page "Shop inventory"
+  shows the shop's own pictures of a product beside the supplier's, small,
+  each at its stored address, and large on a click (#165). Its layout is the stylesheet's:
   one table with its roles written out, laid out as a table, as blocks or
   as cards, and the choice of list or grid is kept in the browser, never on
   the server. What a list says of a prepared product that is not in the shop

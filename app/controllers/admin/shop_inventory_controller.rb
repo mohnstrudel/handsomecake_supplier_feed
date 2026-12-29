@@ -20,6 +20,7 @@ module Admin
       @open = ShopInventoryReading.open
       @failure = ShopInventoryReading.last_failure
       @configured = FeedSettings.shopify_configured?
+      @pictures = InventoryPictures.new(@list.comparison) if @list.reading
     end
 
     def create

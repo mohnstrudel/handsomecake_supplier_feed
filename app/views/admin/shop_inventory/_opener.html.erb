@@ -1,0 +1,3 @@
+<%# locals: (label:, own: nil, listing: nil) -%>
+<%# A small picture as the button that opens the large view of its product (_pair): at which picture of the shop and at which listing. -%>
+<button type="button" class="block shrink-0 cursor-zoom-in rounded" aria-label="<%= label %>" data-action="compare#open"<% if own %> data-compare-own-param="<%= own %>"<% end %><% if listing %> data-compare-listing-param="<%= listing %>"<% end %>><%= yield %></button>

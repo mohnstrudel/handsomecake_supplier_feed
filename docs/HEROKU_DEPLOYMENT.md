@@ -1364,6 +1364,24 @@ page "Shop inventory" gets the button "Vendors: say it once for all their
 products". After saving, look through "No longer listed" again before a stock
 file is made ([`SHOPIFY.md`](SHOPIFY.md), "One word per vendor").
 
+**After the deploy of #165, the pictures.** The release phase runs one
+migration: three empty tables (`shop_pictures`, `shop_picture_readings`,
+`card_pictures`). Nothing is to be set, there is no Scheduler entry, no access
+scope and no cost, and nothing is written to the shop. The page "Shop
+inventory" gets a panel "Pictures" ([`SHOPIFY.md`](SHOPIFY.md), "The pictures
+of the comparison").
+
+* The supplier's side fills by itself: the hourly `suppliers:sync` entry reads
+  up to 600 pictures an hour, ten to twelve hours in all. Its log line is
+  `fnc  pictures  read  read=598 failed=2 left=…`.
+* The shop's side needs a person once: press "Read the shop's pictures", best
+  after "Read the shop's inventory". It runs for one to two hours in the web
+  dyno, in slices. Watch the dyno's memory during the first of them; a restart
+  or a deploy in the middle does no harm.
+* The tab "Not clear" is in a new order: units on offer first, then the
+  products a listing beside them shows a picture of.
+* A roll-back of the deploy leaves the tables; nothing else reads them.
+
 **After the deploy of #51, the stock file.** The release phase runs one
 migration: four empty tables (`inventory_files`, `inventory_file_rows`,
 `inventory_headers`, `inventory_confirmations`). Nothing is to be set, there is no Scheduler
