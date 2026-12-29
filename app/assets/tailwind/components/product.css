@@ -234,6 +234,13 @@
     height: 1.0625rem;
   }
 
+  /* The ring of the shop (admin/shared/_shop_mark) keeps the size it has in a list. */
+  .product-label-link a > svg.shop-mark {
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-block: -0.125rem;
+  }
+
   .product-label .product-label-link dd {
     font-size: 1.0625rem;
   }

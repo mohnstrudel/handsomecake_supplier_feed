@@ -69,8 +69,21 @@ RSpec.describe Admin::ImportList do
 
   it "has words for every value of the filter by the shop, and hands the catalog those it knows" do
     expect(described_class::SHOP_WORDS.keys).to match_array(described_class::SHOP)
-    expect(described_class::COMPATIBLE_SHOP).to eq(Admin::CatalogList::SHOP)
-    Admin::ShopOutlook::FILTERS.each { |value| expect(list("shop" => value).compatible).to eq("shop" => value) }
+    expect(described_class::COMPATIBLE_SHOP).to match_array(described_class::SHOP & Admin::CatalogList::SHOP)
+    described_class::COMPATIBLE_SHOP.each { |value| expect(list("shop" => value).compatible).to eq("shop" => value) }
+  end
+
+  # #171
+  it "lists what the shop no longer has apart from what is in it and what is not" do
+    world
+    gone = in_the_shop(:missing)
+    excluded = in_the_shop(:missing, state: "excluded")
+
+    expect(ids("shop" => "gone")).to eq([ gone.id ])
+    expect(ids("shop" => "yes") & [ gone.id, excluded.id ]).to eq([])
+    expect(ids("shop" => "open")).not_to include(gone.id, excluded.id)
+    expect(ids("shop" => "no") & [ gone.id, excluded.id ]).to eq([ excluded.id ])
+    expect(%w[yes gone no].sum { |value| list("shop" => value).total }).to eq(list.total)
   end
 
   it "combines two filters" do

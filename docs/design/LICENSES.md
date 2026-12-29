@@ -128,9 +128,9 @@ Of the icons in `Admin::IconHelper::ICONS`, these are derived from Feather:
 `chevron-left`, `chevron-right`, `ellipsis`, `external-link`, `info`,
 `lock`, `log-out`, `plus`, `search`, `shopping-bag`, `x`, `zoom-in`.
 
-The dashboard (#77, PR 2) added eleven icons of the same version: `box`,
+The dashboard (#77, PR 2) added ten icons of the same version: `box`,
 `calendar`, `file-x`, `flag`, `git-merge`, `image`, `search`,
-`shopping-bag`, `sparkles`, `store`, `tag`.
+`shopping-bag`, `sparkles`, `tag`.
 
 The product lists (#77, PR 3) added two, unchanged, neither of them derived
 from Feather: `list` (the switch "List · Grid") and `sliders-horizontal`

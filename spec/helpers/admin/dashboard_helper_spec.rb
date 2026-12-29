@@ -177,11 +177,11 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
   describe "#attention_rows" do
     let(:catalog) { instance_double(Admin::CatalogNumbers, needs_review: 48, unknown_price: 1, missing_images: 2, failed: 3) }
     let(:shop) do
-      instance_double(Admin::ShopNumbers, failed: 5, review: 33, successors_proposed: 4, franchises_to_confirm: 6, something_open: 7,
+      instance_double(Admin::ShopNumbers, failed: 5, review: 33, successors_proposed: 4, franchises_to_confirm: 6, something_open: 7, gone: 10,
                                           side_waited_out: 8, main_franchise?: true, franchises?: true, franchises_not_sorted: 9)
     end
 
-    it "gives the eleven rows in their order, each with its number, the list that shows it and names to be read" do
+    it "gives the twelve rows in their order, each with its number, the list that shows it and names to be read" do
       rows = helper.attention_rows(catalog, shop)
 
       expect(rows.map { |row| [ row.label, row.number, row.path ] }).to eq([
@@ -191,6 +191,7 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
         [ "Successor listings to decide", 4, "/admin/imports?successor=proposed" ],
         [ "Franchises to confirm", 6, "/admin/franchises" ],
         [ "Franchises not sorted", 9, "/admin/franchises#sorting" ],
+        [ "No longer in the shop", 10, "/admin/imports?shop=gone" ],
         [ "In the shop, something open", 7, "/admin/imports?shop=open" ],
         [ "Manual supplier checks", 48, "/admin/products?flag=needs_review" ],
         [ "Missing full price", 1, "/admin/products?flag=unknown_price" ],
@@ -205,11 +206,11 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
       allow(catalog).to receive_messages(missing_images: 0)
 
       expect(helper.attention_rows(catalog, shop).map(&:label)).to eq(
-        [ "Failed preparations", "Successor listings to decide", "In the shop, something open", "Manual supplier checks", "Missing full price", "Details not read" ]
+        [ "Failed preparations", "Successor listings to decide", "No longer in the shop", "In the shop, something open", "Manual supplier checks", "Missing full price", "Details not read" ]
       )
 
       nothing = helper.attention_rows(instance_double(Admin::CatalogNumbers, needs_review: 0, unknown_price: 0, missing_images: 0, failed: 0),
-                                      instance_double(Admin::ShopNumbers, failed: 0, review: 0, successors_proposed: 0, franchises_to_confirm: 0, something_open: 0,
+                                      instance_double(Admin::ShopNumbers, failed: 0, review: 0, successors_proposed: 0, franchises_to_confirm: 0, something_open: 0, gone: 0,
                                                                           side_waited_out: 0, main_franchise?: true, franchises_not_sorted: 0))
       expect(nothing).to eq([])
     end

@@ -60,7 +60,7 @@ RSpec.describe Admin::CatalogList do
 
     expect(titles("flag" => "old_at_first_sight", "sort" => "first_seen")).to eq([ old, failed ].map(&:original_title))
     expect(titles("flag" => "old_at_first_sight", "status" => "failed")).to eq([ "Old and failed" ])
-    expect(list("flag" => "old_at_first_sight").status_counts).to eq("complete" => 1, "failed" => 1)
+    expect(list("flag" => "old_at_first_sight").shop_counts).to eq("not_prepared" => 2)
   end
 
   it "combines two filters" do
@@ -120,18 +120,42 @@ RSpec.describe Admin::CatalogList do
     expect(plan.call(Product.new_at_supplier_since(now.beginning_of_day))).to include("index_products_on_supplier_time_and_id")
   end
 
-  # Owner, decision W.
+  # Owner, decision W; by the state in the shop since #171.
   it "counts on every tab what a click on it lists, under every other filter that is set" do
     world
-    [ {}, { "q" => "a" }, { "flag" => "needs_review" }, { "days" => "today" }, { "availability" => "unknown" }, { "shop" => "no", "studio" => "o" },
-      { "status" => "complete", "supplier" => "fnc" } ].each do |params|
-      counts = list(params).status_counts
+    while_creating_drafts do
+      a_listing_in_every_state
+      [ {}, { "q" => "a" }, { "flag" => "needs_review" }, { "days" => "today" }, { "availability" => "unknown" }, { "shop" => "no", "studio" => "o" },
+        { "status" => "complete", "supplier" => "fnc" }, { "status" => "failed", "shop" => "draft" } ].each do |params|
+        filtered = list(params)
 
-      Product::EXTRACTION_STATUSES.each do |status|
-        expect(counts.fetch(status, 0)).to eq(list(params.merge("status" => status)).scope.to_a.size), "#{params} #{status}"
+        expect(filtered.tabs.keys).to start_with(described_class::TABS)
+        Admin::ShopStates::ALL.each do |state|
+          expect(filtered.shop_counts.fetch(state, 0)).to eq(list(params.merge("shop" => state)).scope.to_a.size), "#{params} #{state}"
+        end
+        expect(filtered.total).to eq(list(params.except("shop")).scope.to_a.size), params.to_s
       end
-      expect(list(params).total).to eq(list(params.except("status")).scope.to_a.size), params.to_s
     end
+  end
+
+  it "has a tab for what the shop no longer has only while there is such a listing, or where it is asked for" do
+    world
+    expect(list.tabs.keys).to eq(described_class::TABS)
+    expect(list("shop" => "gone").tabs.keys).to eq(described_class::TABS + %w[gone])
+
+    in_the_shop(:missing).supplier_product.update!(original_title: "Vanished")
+    expect(list.tabs).to include("gone" => "No longer in the shop")
+    expect(list("q" => "alpha").tabs.keys).to eq(described_class::TABS)
+    expect(titles("shop" => "gone")).to eq([ "Vanished" ])
+  end
+
+  # Every listing is in the shop, no longer in it, or not in it: "yes", the tab, "no".
+  it "leaves no listing out of yes, no longer in the shop, and no, and none in two of them" do
+    while_creating_drafts { a_listing_in_every_state }
+    parts = %w[yes gone no].map { |value| list("shop" => value).scope.map(&:id) }
+
+    expect(parts.flatten).to match_array(Product.ids)
+    expect(parts.map(&:size)).to eq([ 5, 1, 10 ])
   end
 
   # #158: of what is not in the shop, what goes on by itself and what waits for a person.
@@ -146,13 +170,15 @@ RSpec.describe Admin::CatalogList do
         filtered = list("shop" => value)
 
         expect(filtered.scope.to_a).to eq([ prepared.supplier_product ])
-        expect(filtered.status_counts).to eq("complete" => 1)
-        expect(filtered.active).to eq("shop" => value)
+        expect(filtered.shop_counts).to eq("planned" => 1, "waits" => 1, "review" => 1, "not_prepared" => 2)
+        # The tab shows it, so no chip does; the address keeps it.
+        expect(filtered.active).to eq({})
+        expect(filtered.query).to eq("shop" => value)
         expect(filtered.outlook.for(Admin::ShopLinks.for(world.values).values).select { |_id, found| found.kind == value }.keys).to eq([ prepared.id ])
         expect(list("shop" => value, "status" => "failed").scope).to be_empty
-        expect(list("shop" => value, "status" => "failed").total).to eq(1)
+        expect(list("shop" => value, "status" => "complete").total).to eq(3)
       end
-      expect(list("shop" => "no").total).to eq(5)
+      expect(list("shop" => "no").scope.to_a.size).to eq(5)
     end
     # While the run creates nothing, no listing is planned.
     expect(titles("shop" => "planned")).to eq([])
@@ -160,7 +186,10 @@ RSpec.describe Admin::CatalogList do
   end
 
   it "has words for every value of the filter by the shop" do
-    expect(described_class::SHOP_WORDS.keys).to eq(described_class::SHOP)
+    expect(described_class::SHOP_WORDS.keys).to match_array(described_class::SHOP)
+    # The tab says what the row says.
+    helper = Class.new { include Admin::ShopLinksHelper }
+    expect(described_class::SHOP_WORDS.slice(*Admin::ShopOutlook::KINDS)).to eq(described_class::SHOP_WORDS.keys.filter_map { |kind| [ kind, helper::OUTLOOK_WORDS[kind] ] if helper::OUTLOOK_WORDS.key?(kind) }.to_h)
   end
 
   # Owner, decision J: "New today" and the list's "today" are the UTC day, not the business day.
@@ -205,9 +234,14 @@ RSpec.describe Admin::CatalogList do
   it "says which filters are set, in a fixed order, and what Shop import takes over" do
     filtered = list("shop" => "yes", "flag" => "delisted", "q" => "messmer", "status" => "complete", "days" => "7", "studio" => " rocket ", "sort" => "title")
 
-    expect(filtered.active).to eq("q" => "messmer", "studio" => "rocket", "days" => "7", "flag" => "delisted", "shop" => "yes")
+    expect(filtered.active).to eq("q" => "messmer", "studio" => "rocket", "days" => "7", "flag" => "delisted", "status" => "complete", "shop" => "yes")
     expect(filtered.compatible).to eq("q" => "messmer", "shop" => "yes")
-    Admin::ShopOutlook::FILTERS.each { |value| expect(list("shop" => value).compatible).to eq("shop" => value) }
+    Admin::ImportList::COMPATIBLE_SHOP.each { |value| expect(list("shop" => value).compatible).to eq("shop" => value) }
+    # A state Shop import has no filter for is not handed over.
+    expect(list("shop" => "draft", "q" => "messmer").compatible).to eq("q" => "messmer")
+    # A state with a tab has no chip, a rarer one has.
+    expect([ list("shop" => "draft").active, list("shop" => "gone").active, list("shop" => "archived").active ]).to eq([ {}, {}, { "shop" => "archived" } ])
+    expect(list("shop" => "draft")).to be_filtered
     expect(list("sort" => "title")).not_to be_filtered
     expect(list("status" => "failed")).to be_filtered
   end

@@ -45,43 +45,56 @@ RSpec.describe Imports::Automation::DraftCheck do
     expect(check.write_refusal(prepared, prepared.shop_pushes.last)).to be_nil
   end
 
+  # A step whose result is created with the product would run now, of these products
+  # (spec/services/imports/version_lines_creation_spec.rb).
+  def prepare_again(prepared)
+    unless @due
+      @due = Set.new
+      allow(Imports::Pipeline).to receive(:new).and_wrap_original do |original, row, **options|
+        original.call(row, **options).tap { |pipeline| allow(pipeline).to receive(:due_for_creation).and_return("version_lines") if @due.include?(row.id) }
+      end
+    end
+    @due << prepared.id
+  end
+
+  # { a code of CODES => what makes a product that nothing else holds wait for it }, with a main franchise and a side product that went out an hour ago.
+  def reasons
+    {
+    "not_ready" => ->(prepared) { prepared.update!(hold: "paused") },
+    # The distance of side products (#121): a product that waited out its 14 days is a person's, whatever else is open.
+    "side_waited_out" => ->(prepared) { DraftWait.create!(prepared_product: prepared, import_run: a_run, waiting_since: now - 14.days) },
+    "old_at_first_sight" => ->(prepared) { prepared.supplier_product.update_columns(first_picture_at: now - 1.year) },
+    "in_shop" => ->(prepared) { ShopProduct.create!(prepared_product: prepared, shopify_product_id: "gid://shopify/Product/9#{prepared.id}", origin: "existing", linked_by: "owner@example.com") },
+    "attempted" => lambda do |prepared|
+      run = ImportRun.create!(stage: "drafts", status: "running", trigger: "cli", started_at: now, batch_limit: 1)
+      ScheduledDraft.create!(prepared_product: prepared, import_run: run, preview: prepared.shop_pushes.last, shop_domain: "test-shop.myshopify.com", started_at: now)
+    end,
+    "person_at" => ->(prepared) { prepared.update_columns(run_requested_at: now - 1.minute) },
+    "person_write_failed" => lambda do |prepared|
+      prepared.shop_pushes.create!(dry_run: false, status: "failed", action: "create", started_by: "owner@example.com", finished_at: now - 2.hours, created_at: now - 2.hours)
+      dry_run(prepared)
+    end,
+    "successor_open" => ->(prepared) { SuccessorCandidate.create!(prepared_product: ready, successor: prepared) },
+    "variant_values_from_model" => ->(prepared) { prepared.variants.sole.update_columns(field_origins: { "edition" => "model" }) },
+    "version_lines_from_model" => lambda do |prepared|
+      prepared.variants.sole.update_columns(edition: "A")
+      prepared.version_lines.create!(label: "A", text: "red dress", source: "photos", field_origins: { "text" => "model" })
+    end,
+    "no_dry_run" => ->(prepared) { prepared.shop_pushes.create!(dry_run: false, status: "blocked", started_by: "owner@example.com", finished_at: now - 1.hour, created_at: now - 1.hour) },
+    "dry_run_blocked" => ->(prepared) { dry_run(prepared, status: "blocked", problems: [ { "code" => "sku_in_shop", "detail" => "…", "blocks" => true } ]) },
+    "not_a_creation" => ->(prepared) { dry_run(prepared, action: "complete", steps: [ { "name" => "sales_channels", "status" => "planned" } ]) },
+    "step_not_planned" => ->(prepared) { dry_run(prepared, steps: created + [ { "name" => "selling_plan", "status" => "skipped" } ]) },
+    "draft_would_lack" => ->(prepared) { dry_run(prepared, problems: [ note("translation_missing") ]) },
+    "studio_alike" => ->(prepared) { dry_run(prepared, problems: [ note("studio_to_create"), note("studio_alike") ]) },
+    # A step whose result is created with the product would run now (spec/services/imports/version_lines_creation_spec.rb).
+    "preparation_due" => ->(prepared) { prepare_again(prepared) },
+    # The distance itself, with a main franchise and a side product that went out an hour ago.
+    "side_distance" => ->(_prepared) { }
+  }
+  end
+
   it "holds a product back for each reason, in the order of CODES" do
-    cases = {
-      "not_ready" => ->(prepared) { prepared.update!(hold: "paused") },
-      # The distance of side products (#121): a product that waited out its 14 days is a person's, whatever else is open.
-      "side_waited_out" => ->(prepared) { DraftWait.create!(prepared_product: prepared, import_run: a_run, waiting_since: now - 14.days) },
-      "old_at_first_sight" => ->(prepared) { prepared.supplier_product.update_columns(first_picture_at: now - 1.year) },
-      "in_shop" => ->(prepared) { ShopProduct.create!(prepared_product: prepared, shopify_product_id: "gid://shopify/Product/9#{prepared.id}", origin: "existing", linked_by: "owner@example.com") },
-      "attempted" => lambda do |prepared|
-        run = ImportRun.create!(stage: "drafts", status: "running", trigger: "cli", started_at: now, batch_limit: 1)
-        ScheduledDraft.create!(prepared_product: prepared, import_run: run, preview: prepared.shop_pushes.last, shop_domain: "test-shop.myshopify.com", started_at: now)
-      end,
-      "person_at" => ->(prepared) { prepared.update_columns(run_requested_at: now - 1.minute) },
-      "person_write_failed" => lambda do |prepared|
-        prepared.shop_pushes.create!(dry_run: false, status: "failed", action: "create", started_by: "owner@example.com", finished_at: now - 2.hours, created_at: now - 2.hours)
-        dry_run(prepared)
-      end,
-      "successor_open" => ->(prepared) { SuccessorCandidate.create!(prepared_product: ready, successor: prepared) },
-      "variant_values_from_model" => ->(prepared) { prepared.variants.sole.update_columns(field_origins: { "edition" => "model" }) },
-      "version_lines_from_model" => lambda do |prepared|
-        prepared.variants.sole.update_columns(edition: "A")
-        prepared.version_lines.create!(label: "A", text: "red dress", source: "photos", field_origins: { "text" => "model" })
-      end,
-      "no_dry_run" => ->(prepared) { prepared.shop_pushes.create!(dry_run: false, status: "blocked", started_by: "owner@example.com", finished_at: now - 1.hour, created_at: now - 1.hour) },
-      "dry_run_blocked" => ->(prepared) { dry_run(prepared, status: "blocked", problems: [ { "code" => "sku_in_shop", "detail" => "…", "blocks" => true } ]) },
-      "not_a_creation" => ->(prepared) { dry_run(prepared, action: "complete", steps: [ { "name" => "sales_channels", "status" => "planned" } ]) },
-      "step_not_planned" => ->(prepared) { dry_run(prepared, steps: created + [ { "name" => "selling_plan", "status" => "skipped" } ]) },
-      "draft_would_lack" => ->(prepared) { dry_run(prepared, problems: [ note("translation_missing") ]) },
-      "studio_alike" => ->(prepared) { dry_run(prepared, problems: [ note("studio_to_create"), note("studio_alike") ]) },
-      # A step whose result is created with the product would run now (spec/services/imports/version_lines_creation_spec.rb).
-      "preparation_due" => lambda do |prepared|
-        allow(Imports::Pipeline).to receive(:new).and_wrap_original do |original, row, **options|
-          original.call(row, **options).tap { |pipeline| allow(pipeline).to receive(:due_for_creation).and_return("version_lines") if row.id == prepared.id }
-        end
-      end,
-      # The distance itself, with a main franchise and a side product that went out an hour ago.
-      "side_distance" => ->(_prepared) { }
-    }
+    cases = reasons
     sort_as("main")
     went_out("side", 1.hour)
     expect(cases.keys).to eq(described_class::CODES)
@@ -421,6 +434,66 @@ RSpec.describe Imports::Automation::DraftCheck do
       expect(named.call(lacking)).to eq("Translation missing")
       [ blocked, lacking ].each { |prepared| expect(detail(prepared)).to include(": #{named.call(prepared)}. ") }
       expect(named.call(other)).to be_nil
+    end
+  end
+
+  # #171: the numbers of the supplier catalog's tabs. It leaves out the two refusals that are asked last, since each ends by itself.
+  describe "the IDs of what the run goes on with, without the reasons" do
+    def by_the_walk = check.line_verdicts.filter_map { |id, found| id if described_class.by_itself?(found) }
+
+    it "are those of the walk, for every refusal: alone, behind somebody at the product, with the preparation due, and of a main product" do
+      sort_as("main")
+      went_out("side", 1.hour)
+      with = { "alone" => ->(_prepared) { }, "a person" => ->(prepared) { prepared.update_columns(run_requested_at: now - 1.minute) }, "due" => ->(prepared) { prepare_again(prepared) } }
+      products = reasons.flat_map do |code, make|
+        with.flat_map do |name, more|
+          %w[side main].map do |standing|
+            prepared = ready(standing: standing)
+            dry_run(prepared, at: now - 2.minutes)
+            make.call(prepared)
+            more.call(prepared)
+            [ [ code, name, standing ], prepared.id ]
+          end
+        end
+      end.to_h
+      line = check.line_verdicts.to_h
+
+      # Every refusal of a candidate is among them, and both answers.
+      expect(line.values.map { |found| found&.code }.uniq).to match_array([ nil, *described_class::CODES - described_class::NO_CANDIDATE - %w[in_shop] ])
+      expect(check.going_on).to match_array(by_the_walk)
+      # A product a person marked as main never waits out: it goes on.
+      expect(products.select { |(_, _, standing), id| standing == "side" && check.going_on.include?(id) }.keys.map(&:first).uniq).to eq(described_class::BY_ITSELF)
+      expect(products.values_at([ "preparation_due", "alone", "main" ], [ "side_distance", "alone", "side" ]) - check.going_on).to eq([])
+      with_env("IMPORT_AUTOMATION_MODEL_VARIANTS" => "true") { expect(check.going_on).to match_array(by_the_walk) }
+    end
+
+    it "rest on the two refusals that are left out being the last that are asked, and ending without a person" do
+      expect(described_class::CODES.last(2)).to eq(%w[preparation_due side_distance])
+      expect(described_class::BY_ITSELF).to include(*described_class::CODES.last(2))
+    end
+
+    it "are none without a start date but what waited out, and none of that" do
+      dry_run(ready)
+      waiting_since(ready, 15.days)
+
+      expect(described_class.new(now: now, since: nil).going_on).to eq([])
+      expect(check.going_on.size).to eq(1)
+    end
+
+    it "ask no step of the preparation, and the same statements for one product and for many, whatever they have" do
+      one_more = lambda do |number|
+        prepared = ready
+        number.times { create(:prepared_variant, prepared_product: prepared, edition: "A") }
+        prepared.version_lines.create!(label: "A", text: "red dress", source: "photos", field_origins: { "text" => "supplier" })
+        dry_run(prepared, steps: created + [ { "name" => "images", "status" => "planned", "variables" => { "text" => "long" } } ])
+      end
+      one_more.call(1)
+      check.going_on
+      expect(Imports::Pipeline).not_to receive(:new)
+      one = statements { check.going_on }
+      5.times { one_more.call(3) }
+
+      expect(statements { expect(check.going_on.size).to eq(6) }.size).to eq(one.size)
     end
   end
 

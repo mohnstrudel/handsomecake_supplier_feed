@@ -139,6 +139,8 @@ module Shopify
     NOT_LATEST = "The product was read or pushed again since the page was shown. Load the page again: the button rests on the latest push.".freeze
     NOT_READY_PRODUCT = "The product is held, not ready or not eligible. Settle its open points, or release it, and then read the shop.".freeze
     BEING_PREPARED = "The product is being prepared. Load the page again once that is done.".freeze
+    GONE = "The shop no longer had this product when it was last read, and the app does not create it a second time. " \
+           "If it is in the shop again, read the shop (#{BUTTON}).".freeze
     NOT_OURS = "The shop had this product before the import met it. Complete it under \"Step by step\"; its status is set in the shop, by a person.".freeze
     ACTIVE = "The shop's product was active when it was last read: there is nothing to activate.".freeze
     NOT_A_DRAFT = "The shop's product was not a draft when it was last read: a person archived or unlisted it. " \
@@ -209,8 +211,10 @@ module Shopify
         return BEING_PREPARED if prepared.run_pending?(now)
 
         link = prepared.shop_product
+        state = ShopPush.latest_state(prepared) if link
+        return GONE if state&.missing?(link.shopify_product_id)
         return NOT_OURS if link && !link.created?
-        status = ShopPush.latest_state(prepared)&.status_of(link.shopify_product_id) if link
+        status = state&.status_of(link.shopify_product_id)
         return ACTIVE if status == ProductState::ACTIVE
         return NOT_A_DRAFT if status && status != ProductState::DRAFT
         return DOUBT if doubt(prepared, except: request)

@@ -301,6 +301,7 @@ module ShopifyHelpers
     "ShopCatalogue" => ->(_) { shop_catalogue([]) },
     "ShopInventory" => ->(_) { shop_inventory([]) },
     "ExistingProduct" => ->(_) { { "product" => nil } },
+    "LinkedProduct" => ->(_) { { "product" => nil } },
     "ProductState" => ->(_) { { "product" => nil } },
     "ProductStateMedia" => ->(_) { { "product" => nil } },
     "ProductStateStock" => ->(_) { { "product" => nil } },
@@ -371,6 +372,7 @@ module ShopifyHelpers
   def shop_product_answers(product, translations = {})
     {
       "ExistingProduct" => shopify_ok({ "product" => product&.slice("id", "title", "status") }),
+      "LinkedProduct" => shopify_ok({ "product" => product&.slice("id") }),
       "ProductState" => shopify_ok({ "product" => product && shop_state_node(product) }),
       "ProductStateMedia" => shopify_ok({ "product" => product && shop_media_node(product) }),
       "ProductStateStock" => ->(variables) { shopify_ok({ "product" => product && shop_stock_node(product, variables["location"]) }) },

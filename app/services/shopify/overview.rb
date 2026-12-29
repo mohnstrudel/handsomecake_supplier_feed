@@ -37,7 +37,7 @@ module Shopify
     def released_in_china_outlook
       return @released_in_china_outlook if defined?(@released_in_china_outlook)
 
-      @released_in_china_outlook = Imports::Automation::PlaceCheck.new(now: now).outlook(prepared)
+      @released_in_china_outlook = (Imports::Automation::PlaceCheck.new(now: now).outlook(prepared) unless gone?)
     end
 
     def other_statues = @other_statues ||= prepared.other_statues.to_a
@@ -52,12 +52,15 @@ module Shopify
     # that was. A person may have changed it since: the next reading says.
     def state = @state ||= ShopPush.latest_state(prepared)
     def product_status = state&.status_of(link&.shopify_product_id)
+    # Whether the shop no longer had it then (#171): nothing is written to it,
+    # and nothing about its status is offered. Reading the shop again is.
+    def gone? = link.present? && state&.missing?(link.shopify_product_id) == true
 
     # Whether activating is asked about at all: only a product the import
-    # created is activated by it, and one that was active when last read
-    # needs nothing. Whether the draft may be activated is what the dry run
+    # created is activated by it, one that was active when last read needs
+    # nothing, and one the shop no longer has cannot be. Whether the draft may be activated is what the dry run
     # of the activation says.
-    def activation_offered? = link&.created? == true && product_status != ProductState::ACTIVE
+    def activation_offered? = link&.created? == true && !gone? && product_status != ProductState::ACTIVE
 
     # { shop product ID => the other prepared product linked to it }
     def taken

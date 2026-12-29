@@ -138,6 +138,7 @@ module Admin
         [ :successors_proposed, "Successor listings to decide", shop.successors_proposed ],
         [ :franchises_to_confirm, "Franchises to confirm", shop.franchises_to_confirm ],
         [ :franchises_not_sorted, "Franchises not sorted", sorting_in_use?(shop) ? shop.franchises_not_sorted : 0 ],
+        [ :gone, "No longer in the shop", shop.gone ],
         [ :something_open, "In the shop, something open", shop.something_open ],
         [ :needs_review, "Manual supplier checks", catalog.needs_review ],
         [ :unknown_price, "Missing full price", catalog.unknown_price ],

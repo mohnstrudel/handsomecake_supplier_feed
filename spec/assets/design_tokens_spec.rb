@@ -67,6 +67,8 @@ RSpec.describe "The design tokens" do
   # A mark: the border of a field or a checkbox, a bar of the chart, the focus ring. 3:1 or better (WCAG 2, 1.4.11).
   marks_on_surface = %w[line-strong ink primary].product(surfaces) + %w[chart-bar].product(%w[card subtle canvas]) +
     [ %w[primary-deep card], %w[tape primary-deep], %w[primary tape], %w[error-ink canvas-deep], %w[primary canvas-deep] ]
+  # The ring of the column "Shop" (#171): each tone on a tile and on a row under the pointer, and the yellow one against its edges of ink.
+  marks_on_surface += Admin::ShopLinksHelper::MARK_TONES.values.map { |name| name.delete_prefix("text-") }.product(%w[card subtle]) + [ %w[tape ink] ]
   marks_on_surface.uniq.each do |mark, surface|
     it "lets #{mark} be seen on #{surface}, on every ground" do
       DesignHelpers::GROUNDS.each { |ground| expect(contrast(token(mark, ground), token(surface, ground))).to be >= 3, ground }

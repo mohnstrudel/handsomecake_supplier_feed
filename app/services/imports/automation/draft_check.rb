@@ -12,6 +12,7 @@ module Imports
     #   check.summary                     # => { "would_create" => n, "waiting" => { code => n }, "first" => [ids] }
     #   check.turn(prepared)              # => the Refusal of a side product that waits for its turn or waited out, for its page
     #   check.line_verdicts               # => [[ID, Refusal or nil]] of the ready products the lists speak of (Admin::ShopOutlook)
+    #   check.going_on                    # => the IDs among them the run goes on with by itself, for the numbers of a list's tabs
     #   DraftCheck.resting                # => why the run creates no product at all now ("stopped"), or nil
     class DraftCheck
       # named: what stands in the way or is lacking, in the words the detail
@@ -174,11 +175,12 @@ module Imports
       # gate: the distance of side products as a walk over the candidates
       # has it by now (#verdicts); without one it is read from the database.
       # known: what such a walk read of all its products at once.
-      def refusal(prepared, preview, gate: nil, known: nil)
+      # last: false leaves out the two that are asked last (#going_on).
+      def refusal(prepared, preview, gate: nil, known: nil, last: true)
         return refuse("not_ready", PlainWords.not_ready(prepared).to_s) unless offered?(prepared)
-        return refuse(WAITED_OUT, waited_out(prepared, preview, known)) if waited_out?(prepared)
+        return refuse(WAITED_OUT, waited_out(prepared, preview, known, last: last)) if waited_out?(prepared)
 
-        other_refusal(prepared, preview, known) || distance_refusal(prepared, gate)
+        other_refusal(prepared, preview, known, last: last) || (distance_refusal(prepared, gate) if last)
       end
 
       # The same, for the write itself: and its dry run is the run's own
@@ -260,6 +262,33 @@ module Imports
         end
       end
 
+      # The IDs of #line_verdicts whose refusal is none or ends without a
+      # person (.by_itself?), for a page that counts them and shows no reason
+      # (Admin::ShopOutlook#planned_ids, #171). The same refusals are asked in
+      # the same order, but for the last two, "preparation_due" and
+      # "side_distance": nothing is asked after them, and both end without a
+      # person, so that a product they hold is among these either way. They
+      # are what costs: the one reads the input of the preparation's steps,
+      # the other needs the whole line in its order. draft_check_spec.rb
+      # compares this with #line_verdicts over every refusal. A reason that
+      # is asked behind these two, or one of them that waits for a person,
+      # ends this shortcut. No run reads this.
+      def going_on
+        ids = line.pluck(:id) | waited.pluck(:id)
+        known = known_of(ids)
+        ids.each_slice(GOING_ON_SLICE).flat_map do |slice|
+          latest = ShopPush.latest_outcomes(slice)
+          PreparedProduct.where(id: slice).includes(*GOING_ON_PRELOAD).filter_map do |prepared|
+            preview = latest[prepared.id]
+            found = refusal(prepared, preview, known: known, last: false)
+            prepared.id if self.class.by_itself?(behind(prepared, preview, found, known, last: false) || found)
+          end
+        end
+      end
+      # What the refusals before the last two read of a product, and how many are in memory at once.
+      GOING_ON_PRELOAD = %i[supplier_product shop_product draft_wait variants version_lines].freeze
+      GOING_ON_SLICE = 500
+
       # The IDs among them that #line_verdicts has. One query, no walk.
       def line_among(ids)
         return [] if ids.empty?
@@ -337,24 +366,24 @@ module Imports
       def offered?(prepared) = prepared.ready? && !prepared.held? && prepared.eligibility == "eligible"
 
       # Every reason but the two of the distance, in the order of CODES.
-      def other_refusal(prepared, preview, known)
+      def other_refusal(prepared, preview, known, last: true)
         return refuse("old_at_first_sight", "The supplier's listing was already old when the app first saw it. Push it yourself.") if prepared.supplier_product&.old_at_first_sight?
         return refuse("in_shop", "The shop has this product already. If something is missing there, push it yourself.") if prepared.shop_product
         return refuse("attempted", "The scheduled run already tried to create it, and it tries only once. Push it yourself.") if attempted?(prepared, known)
         return refuse("person_at", "Somebody is working on this product. The scheduled run waits until they are done.") if person_at?(prepared, preview, known)
 
-        later_refusal(prepared, preview, known)
+        later_refusal(prepared, preview, known, last: last)
       end
 
       # What is asked after whether somebody is at the product.
-      def later_refusal(prepared, preview, known)
+      def later_refusal(prepared, preview, known, last: true)
         return refuse("person_write_failed", "The last push somebody made failed. Read the shop and push it yourself.") if person_write_failed?(prepared, known)
         return refuse("successor_open", "It may be a statue the shop has already. Decide that under \"A successor listing\".") if successor_open?(prepared, known)
         return refuse("variant_values_from_model", "The AI chose an edition or a colour, and the scheduled run does not create such a product (IMPORT_AUTOMATION_MODEL_VARIANTS is off). Check them and push it yourself.") if model_values?(prepared)
         return refuse("version_lines_from_model", "The AI read from the photos what #{model_lines(prepared).to_sentence} #{model_lines(prepared).one? ? 'stands' : 'stand'} for, and the scheduled run does not create such a product (IMPORT_AUTOMATION_MODEL_VARIANTS is off). Check it under \"What the letters stand for\" and push it yourself.") if model_lines(prepared).any?
         return refuse("no_dry_run", "The shop was not read for it yet. The scheduled run does that by itself.") unless preview&.dry_run?
 
-        dry_run_refusal(preview) || preparation_refusal(prepared)
+        dry_run_refusal(preview) || (preparation_refusal(prepared) if last)
       end
 
       # What the database says already that a person has to settle, behind a
@@ -364,10 +393,10 @@ module Imports
       # something has "no dry run" until the run makes one. A list must not
       # call such a product planned (#158). A write that was not carried out
       # (NOT_CARRIED_OUT) says nothing about the product.
-      def behind(prepared, preview, found, known)
+      def behind(prepared, preview, found, known, last: true)
         return nil unless found && %w[person_at no_dry_run].include?(found.code)
 
-        later = later_refusal(prepared, preview, known)
+        later = later_refusal(prepared, preview, known, last: last)
         later = dry_run_refusal(preview) if later&.code == "no_dry_run" && preview&.blocked? && !preview.blockers.all? { |problem| NOT_CARRIED_OUT.include?(problem["code"]) }
         later unless self.class.by_itself?(later)
       end
@@ -480,9 +509,9 @@ module Imports
 
       # What is the matter, then what to do (#118), and what else is open:
       # the product stays on its list with that reason too.
-      def waited_out(prepared, preview, known)
+      def waited_out(prepared, preview, known, last: true)
         since = prepared.draft_wait.waiting_since.in_time_zone(FeedSettings.business_time_zone).strftime("%-d %B")
-        other = other_refusal(prepared, preview, known)
+        other = other_refusal(prepared, preview, known, last: last)
         "Waited #{Spacing::WAIT_LIMIT.in_days.to_i} days for its turn, since #{since}. The scheduled run no longer creates it, also if its franchise is sorted as main. " \
           "Push it yourself, exclude it, or mark this product itself as a main product.#{" Something else is open too: #{other.detail}" if other}"
       end

@@ -84,6 +84,8 @@ module Reports
         return "not in the shop" if shop.nil?
 
         origin = shop["origin"] == "created" ? "created by the import" : "a product the shop had"
+        return "no longer in the shop (#{origin}), as read #{report_time(shop['read_at'], zone_name)}" if shop["missing"]
+
         status = shop["status"] ? "#{shop['status']}, as read #{report_time(shop['read_at'], zone_name)}" : "status not read"
         "in the shop (#{origin}): #{status}"
       end

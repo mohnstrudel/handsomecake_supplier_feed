@@ -3,7 +3,7 @@
     (components/lists.css, .product-list). The picture is the first approved image or the placeholder, never another image.
     The row shows one reason and "+N more" (owner, decision V), marked (`mark-wait`) where a person is asked for something and
     the product is not held. The import key and up to three SKUs stand on one line, cut at its width, whose title has them all; a
-    search that only a SKU has shows that SKU first (sku_line). In a card the picture comes first, then the reason, then the name; the key, the SKUs, the shop and the time are on the product's page. -%>
+    search that only a SKU has shows that SKU first (sku_line). In a card the picture comes first, then the reason, then the name; the key, the SKUs, why the shop says so and the time are on the product's page. -%>
 <%
   into = @joined_into[prepared.id]&.prepared_product
   path = prepared_product_path(into || prepared)
@@ -37,6 +37,11 @@
       if skus.match %><mark class="list-match"><%= skus.match %></mark><span class="list-keys-after"><%= skus.after %></span><% end %><%
       if skus.more.positive? %><span class="shrink-0"> +<%= skus.more %> more</span><% end %></div>
   </td>
+  <td role="cell" data-cell="shop">
+    <% content = safe_join([ render("admin/shared/shop_mark", state: shop_state(entry, outlook)), marked_shop_word(shop_words.first, outlook) ], " ") %>
+    <%= path ? link_to(content, path + "#shop", title: shop_text, data: { turbo_frame: "_top" }, class: "list-link list-shop text-ink") : tag.span(content, title: shop_text, class: "list-shop") %>
+    <% shop_words.drop(1).each do |more_words| %><div class="list-meta list-next cards:hidden"><%= more_words %></div><% end %>
+  </td>
   <td role="cell" data-cell="state">
     <div class="list-state flex flex-wrap gap-1"><%= badge prepared.state, icon: Admin::ImportsHelper::STATE_ICONS[prepared.state] %><% if prepared.paused? || prepared.joined? || prepared.stock_only? %> <%= badge prepared.hold %><% end %></div>
   </td>
@@ -54,11 +59,6 @@
   </td>
   <td role="cell" data-cell="price" class="whitespace-nowrap font-medium tabular-nums text-ink">
     <% if prices.any? %><%= [ prices.min, prices.max ].uniq.map { |price| number_with_precision(price, precision: 0, delimiter: ",") }.join(" – ") %> EUR<% else %><span class="font-normal text-muted">—</span><% end %>
-  </td>
-  <td role="cell" data-cell="shop" class="cards:hidden">
-    <% content = safe_join([ render("admin/shared/shop_mark", in_shop: entry.in_shop?), marked_shop_word(shop_words.first, outlook) ], " ") %>
-    <%= path ? link_to(content, path + "#shop", title: shop_text, data: { turbo_frame: "_top" }, class: "list-link list-shop text-ink") : tag.span(content, title: shop_text, class: "list-shop") %>
-    <% shop_words.drop(1).each do |more_words| %><div class="list-meta list-next"><%= more_words %></div><% end %>
   </td>
   <td role="cell" data-cell="time" class="text-muted cards:hidden"><%= timestamp(prepared.updated_at) %></td>
   <td role="cell" data-cell="action" class="hidden cards:block cards:mt-auto">

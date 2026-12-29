@@ -87,7 +87,7 @@ RSpec.describe Reports::Daily::Content do
       expect(first).to eq(
         "id" => ready.id, "title" => "Elden Ring - Messmer | 1:6 Statue", "state" => "ready", "hold" => nil, "listing_id" => ready.supplier_product.id,
         "codes" => [], "image_url" => "https://cdn.example.com/thumb-3.jpg", "supplier_url" => ready.supplier_product.source_url,
-        "shop" => { "origin" => "created", "url" => "https://handsomecake.myshopify.com/admin/products/7001", "status" => "DRAFT", "read_at" => (now - 80.minutes).iso8601 },
+        "shop" => { "origin" => "created", "url" => "https://handsomecake.myshopify.com/admin/products/7001", "status" => "DRAFT", "missing" => false, "read_at" => (now - 80.minutes).iso8601 },
         "dry_run" => { "verdict" => "would_complete", "blockers" => [], "pushed" => true },
         "variants" => [
           { "name" => "Regular / 1:6", "sku" => "dragon-messmer", "supplier_price_usd" => "609.0", "price_eur" => "649.0", "price_status" => "calculated" },
@@ -104,6 +104,11 @@ RSpec.describe Reports::Daily::Content do
       expect(third).to include("state" => "excluded", "codes" => [ "explicit_content" ], "image_url" => nil, "dry_run" => { "verdict" => nil, "blockers" => [], "pushed" => false })
       # Without a listing: no page in the admin interface and no supplier's link.
       expect(fourth).to include("title" => "fnc:31337", "listing_id" => nil, "supplier_url" => nil)
+      # The shop no longer has it (#171): said, with the time, and not among the drafts.
+      expect(content["waiting"]["drafts"]["total"]).to eq(1)
+      looked(ready, :missing, at: now - 70.minutes)
+      expect(content["new_products"]["items"].first["shop"]).to include("status" => nil, "missing" => true, "read_at" => (now - 70.minutes).iso8601)
+      expect(content["waiting"]["drafts"]).to eq("items" => [], "total" => 0)
       # The latest push is a write: no dry run says anything.
       expect(fifth).to include("dry_run" => { "verdict" => nil, "blockers" => [], "pushed" => true })
     end
@@ -869,7 +874,7 @@ RSpec.describe Reports::Daily::Content do
     report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
 
     expect(report.slice("version", "day", "period", "time_zone")).to eq(
-      "version" => 14, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+      "version" => 15, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
     )
     expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
   end

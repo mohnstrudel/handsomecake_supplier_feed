@@ -1,6 +1,6 @@
 module Admin
   # The list of the supplier catalog (/admin/products) as its filters and
-  # its sort order leave it: the rows, the numbers on its status tabs and
+  # its sort order leave it: the rows, the numbers on its tabs and
   # the filters that are set, from one object, so that no filter is counted
   # a second way. It reads the database alone. A value it does not know is
   # ignored, and so is an array or a hash: only a String counts.
@@ -22,14 +22,20 @@ module Admin
     }.freeze
     DEFAULT_SORT = "first_picture".freeze
     FLAGS = %w[needs_review missing_images unknown_price delisted old_at_first_sight].freeze
-    # In the shop or not, and of what is not, what a row of the list says "Planned" or "Ready, waits for you" of (ShopOutlook).
-    SHOP = (%w[yes no] + ShopOutlook::FILTERS).freeze
-    # The filters a chip shows and removes, in their order. The status is
-    # the tabs' and has no chip.
-    FILTERS = %w[q supplier availability studio franchise days flag shop].freeze
+    # Where a listing stands in the shop: "yes" and "no", or one state of a row's column "Shop" (ShopStates).
+    SHOP = (%w[yes no] + ShopStates::ALL).freeze
+    # The states that have a tab, in their order (#171). "No longer in the
+    # shop" has one only while there is such a listing (#tabs). The rarer
+    # states are under "More filters", as "yes" and "no" are.
+    TABS = %w[active draft planned waits review failed excluded not_prepared].freeze
+    # The filters a chip shows and removes, in their order; the shop only
+    # where no tab shows it (#active). status is the extraction.
+    FILTERS = %w[q supplier availability studio franchise days flag status shop].freeze
 
     # The words of the tabs, the selects and the chips, by value.
     STATUS_WORDS = { "complete" => "Complete", "partial" => "Partial", "pending" => "Pending", "failed" => "Failed" }.freeze
+    # What a row says under "Attention" of a listing whose page was not read completely, with the badge's tone. "complete" says nothing (#171).
+    EXTRACTION_FLAGS = { "partial" => [ "extraction partial", :warn ], "pending" => [ "details not read yet", :info ], "failed" => [ "extraction failed", :bad ] }.freeze
     SORT_WORDS = {
       "first_picture" => "First picture", "first_seen" => "First discovered", "title" => "Title", "studio" => "Studio", "franchise" => "Franchise", "price" => "Full price",
       "variants" => "Variants", "availability" => "Availability", "images" => "Images", "status" => "Extraction"
@@ -38,7 +44,13 @@ module Admin
     # The longest period an address may ask for: ten years. A larger number is this one, so that the date the query
     # counts from stays a date PostgreSQL takes (days=99999999999999999999 gave a 500).
     MAX_DAYS = 3650
-    SHOP_WORDS = { "yes" => "Yes", "no" => "No", "planned" => "No: planned", "waits" => "No: ready, waits for you" }.freeze
+    # The words of the column "Shop", those of the more frequent states first.
+    SHOP_WORDS = {
+      "yes" => "In the shop", "no" => "Not in the shop",
+      "active" => "Active", "draft" => "Draft", "planned" => "Planned", "waits" => "Ready, waits for you", "review" => "In review", "failed" => "Failed", "excluded" => "Excluded",
+      "not_prepared" => "Not prepared", "gone" => "No longer in the shop", "preparing" => "In preparation", "paused" => "Paused", "joined" => "Joined", "archived" => "Archived", "unlisted" => "Unlisted",
+      "unread" => "In shop, status not read", "none" => "Not in shop, for its stock only"
+    }.freeze
     # "Older when first seen": Product::OLD_AT_FIRST_SIGHT, what the scheduled run leaves to a person (#114).
     FLAG_WORDS = { "needs_review" => "Needs review", "missing_images" => "Missing images", "unknown_price" => "Unknown full price", "delisted" => "Delisted", "old_at_first_sight" => "Older when first seen" }.freeze
 
@@ -72,20 +84,25 @@ module Admin
     # names beside a reason on the dashboard (Admin::AttentionNames).
     def first(count) = with_counts.order(ordering, id: :desc).limit(count).to_a
 
-    # { extraction status => count } of what every other filter that is set
+    # { state in the shop => count } of what every other filter that is set
     # leaves: the number on a tab is what a click on it lists (owner,
-    # decision W). One query.
-    def status_counts = @status_counts ||= conditions(Product.all).group(:extraction_status).count
+    # decision W). One query, whatever the number of listings, and the walk
+    # over the ready products (#outlook).
+    def shop_counts = @shop_counts ||= states.counts(conditions(Product.all))
 
-    def total = status_counts.values.sum
+    def total = shop_counts.values.sum
 
-    # The filters that are set, without the status, in the order of
-    # FILTERS: { "q" => "messmer", "flag" => "delisted" }.
-    def active = FILTERS.filter_map { |name| [ name, public_send(name) ] if public_send(name) }.to_h
+    # { state => words } of the tabs, in their order.
+    def tabs = SHOP_WORDS.slice(*TABS, *(ShopStates::GONE if @shop == ShopStates::GONE || shop_counts.key?(ShopStates::GONE)))
+
+    # The filters that are set, in the order of FILTERS, without the shop
+    # where a tab shows it: { "q" => "messmer", "flag" => "delisted" }.
+    def active = FILTERS.filter_map { |name| [ name, public_send(name) ] if public_send(name) && !(name == "shop" && tab?) }.to_h
 
     # What Shop import takes over when the list is switched (owner,
-    # decision X): the search, and "in the shop".
-    def compatible = { "q" => @q, "shop" => @shop }.compact
+    # decision X): the search, and the shop where it is a value both lists
+    # know.
+    def compatible = { "q" => @q, "shop" => (@shop if ImportList::COMPATIBLE_SHOP.include?(@shop)) }.compact
 
     # What a row says of a prepared product that is not in the shop, from
     # the object the filter asks too.
@@ -99,14 +116,14 @@ module Admin
       DAYS_WORDS.fetch(@days) { @days == "1" ? "Last day" : "Last #{@days} days" }
     end
 
-    def filtered? = @status.present? || active.any?
+    def filtered? = @shop.present? || active.any?
 
     # The list's address as the values it took leave it: what a tab, a chip,
     # a sort link and a page link start from, so that none carries a value
     # the list ignored. The order only where it is not the default.
     def query
       order = { "sort" => @sort, "direction" => @direction } unless @sort == DEFAULT_SORT && @direction == "desc"
-      active.merge("status" => @status).merge(order || {}).compact
+      active.merge("shop" => @shop).merge(order || {}).compact
     end
 
     # The listings of a page that the filters "Missing images" and "Unknown
@@ -125,7 +142,7 @@ module Admin
 
     # The two counts are columns the list can be sorted by.
     def with_counts
-      conditions(Product.all).then { |scope| @status ? scope.where(extraction_status: @status) : scope }
+      conditions(Product.all).then { |scope| @shop ? in_shop(scope) : scope }
                              .select(
                                "products.*",
                                "(SELECT COUNT(*) FROM product_images pi WHERE pi.product_id = products.id) AS images_count",
@@ -143,11 +160,20 @@ module Admin
     def text(value) = (value.strip.presence if value.is_a?(String))
     def known(value, values) = (value if value.is_a?(String) && values.include?(value))
 
+    def tab? = TABS.include?(@shop) || @shop == ShopStates::GONE
+
+    def states = @states ||= ShopStates.new(planned: -> { outlook.planned_ids(rows: ShopOutlook::FILTERS.include?(@shop)) })
+
+    # "No" leaves out what the shop no longer has: it was there, and has a tab of its own.
     def in_shop(scope)
-      ShopOutlook::FILTERS.include?(@shop) ? outlook.products(scope, @shop) : ShopLinks.products(scope, in_shop: @shop == "yes")
+      case @shop
+      when "yes" then states.products(scope, *ShopStates::IN_SHOP)
+      when "no" then states.products(scope, *ShopStates::NOT_IN_SHOP)
+      else states.products(scope, @shop)
+      end
     end
 
-    # Every filter but the status.
+    # Every filter but the shop.
     def conditions(scope)
       scope = scope.search(@q) if @q
       scope = scope.for_supplier_slug(@supplier) if @supplier
@@ -156,7 +182,7 @@ module Admin
       scope = scope.where("products.franchise ILIKE ?", "%#{Product.sanitize_sql_like(@franchise)}%") if @franchise
       scope = scope.new_at_supplier_since(@days.to_i.days.ago(@now)) if @days.to_i.positive?
       scope = scope.new_at_supplier_since(@now.beginning_of_day) if @days == "today"
-      scope = in_shop(scope) if @shop
+      scope = scope.where(extraction_status: @status) if @status
 
       case @flag
       when "needs_review" then scope.needing_review

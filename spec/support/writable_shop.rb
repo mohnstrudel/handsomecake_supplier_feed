@@ -161,6 +161,8 @@ class WritableShop
     { "nodes" => variables["ids"].map { |id| products[id] && { "id" => id, "metafield" => (place_of(id) && { "value" => place_of(id) }) } } }
   end
   # Every metafield is read with the digest of its value, which a write may name (set_metafields).
+  def linked_product(variables) = { "product" => products[variables["id"]]&.slice("id") }
+
   def product_state(variables)
     found = products[variables["id"]] or return { "product" => nil }
     node = shop_state_node(found)

@@ -3295,6 +3295,14 @@ there. As built, not the owner's words:
   after it every other ready product of a listing the run takes, one without a
   dry run or whose latest would not create it. They come last, so that they
   stand in no side product's way.
+* The numbers on the supplier catalog's tabs need no reason, and are asked on
+  every page: `DraftCheck#going_on` (#171) gives the IDs that nothing holds or
+  only what ends without a person. It asks the same refusals in the same
+  order, but for the last two, `preparation_due` and `side_distance`: both end
+  without a person and nothing is asked behind them, so that leaving them out
+  changes a reason and never the word. A code that is asked behind them, or
+  one of the two that comes to wait for a person, ends that; the spec compares
+  both ways over every code.
 * `person_at` and `no_dry_run` can hide what a person has to settle: a dry run
   a person made minutes ago is "somebody is working on it" also where it found
   the SKU in the shop. For these two the lists name what the database says
@@ -3592,8 +3600,8 @@ and the daily report. A candidate is a prepared product whose
 `shop_products` row has the origin `created` and was linked by the
 scheduled run (the creating write of the drafts records its name), and
 whose product a push last read as `DRAFT`. A draft a person pushed is a
-person's to activate; one a person activated or archived in the shop drops
-out at the next reading. Oldest draft first (`shop_products.created_at`,
+person's to activate; one a person activated, archived or deleted in the shop
+drops out at the next reading. Oldest draft first (`shop_products.created_at`,
 then the ID), the drafts the run created before this release included
 (decision C). A candidate waits where the first of these holds:
 
@@ -4082,7 +4090,7 @@ never filled in.
 | Section | What it says | Read from |
 | --- | --- | --- |
 | Header | The stage of the scheduled run; each active supplier's last successful synchronisation. | `FeedSettings`, `suppliers` |
-| New products | The listings the import took in during the period, newest first: title, state, the reasons a person has to look at (an excluded product's reasons for the exclusion), the first approved image, the supplier's page, the variants with SKU, the supplier's full price in USD and the shop's price where it is calculated, whether the shop has the product and its status as a push last read it, and what the latest dry run says. Also how many listings first seen since `IMPORT_AUTOMATION_SINCE` were not taken in yet, without those that were old at first sight, which no run takes. | `prepared_*`, `PreparedImage.first_approved_urls`, `Admin::ShopLinks`, `ShopPush.latest_states`, `Imports::Automation::Selection` |
+| New products | The listings the import took in during the period, newest first: title, state, the reasons a person has to look at (an excluded product's reasons for the exclusion), the first approved image, the supplier's page, the variants with SKU, the supplier's full price in USD and the shop's price where it is calculated, whether the shop has the product and its status as a push last read it, or that the shop no longer had it then (version 15, #171; a stored report of version 14 or older shows the status such a product had before), and what the latest dry run says. Also how many listings first seen since `IMPORT_AUTOMATION_SINCE` were not taken in yet, without those that were old at first sight, which no run takes. | `prepared_*`, `PreparedImage.first_approved_urls`, `Admin::ShopLinks`, `ShopPush.latest_states`, `Imports::Automation::Selection` |
 | Joined listings | Each join of a successor listing in the period and each undo, from the log of the product of the shop: the listing it reads now and the one it read before, whether the code joined by itself or a person did, and what it rested on (the same title, identical or similar photos with their numbers, the model's likelihood, a person's decision). Who decided is not part of it. | `import_decisions` (`join_successor`, `undo_join`) |
 | Numbers | Listings the app first saw in the period, and how many of these were older at the supplier (old at first sight, "What a run takes"; version 9, #114; a stored report of an earlier version shows the first number alone), with a link to the supplier catalog's filter "Older when first seen", which lists those of every period, the last seen first; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `first_picture_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
 | Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry; `Admin::StatusLine.stale_suppliers`, the reader of the dashboard's status line, so that the two cannot name different suppliers); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended; the daily run's jobs of the day that were not finished when the report was built (not finished yet, still running, failed, or stopped because the supplier refused), with an error's class; a supplier of which more than five listings behind the kept stock answered "not found" at once in the period, so that none was read again that day (version 10, #110; a stored report from before has no such line and renders without it). A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports`, `daily_job_runs` (`Daily::Status`), `suppliers.not_found_held_at` (`Stock::NotFoundCheck.held_in`) |

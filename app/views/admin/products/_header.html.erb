@@ -24,7 +24,7 @@
   <div class="product-actions"><%= yield %></div>
 </div>
 
-<%= render "admin/products/label", head: head, tab: tab, shop_words: local_assigns[:shop_words] %>
+<%= render "admin/products/label", head: head, tab: tab, shop_words: local_assigns[:shop_words], shop_state: local_assigns[:shop_state] %>
 
 <nav class="tabline mt-4" aria-label="Product">
   <% tabs.each do |key, label, path| %>

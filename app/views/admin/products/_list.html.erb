@@ -1,4 +1,4 @@
-<%# The frame of the supplier catalog: the tabs with their numbers (owner, decision W), the chips of the filters that are
+<%# The frame of the supplier catalog: the tabs with their numbers, by the state in the shop (owner, decision W; #171), the chips of the filters that are
     set, the list and its pages. A request of the frame gets this alone (Admin::ProductsController#index). -%>
 <%
   chips = {
@@ -6,12 +6,12 @@
     "availability" => [ "Availability", Product::AVAILABILITIES.to_h { |value| [ value, value.tr("_", " ").capitalize ] } ],
     "studio" => [ "Studio", nil ], "franchise" => [ "Franchise", nil ],
     "days" => [ "New at the supplier", { @list.days => @list.days_words } ],
-    "flag" => [ "Attention", Admin::CatalogList::FLAG_WORDS ], "shop" => [ "In the shop", Admin::CatalogList::SHOP_WORDS ]
+    "flag" => [ "Attention", Admin::CatalogList::FLAG_WORDS ], "status" => [ "Extraction", Admin::CatalogList::STATUS_WORDS ], "shop" => [ "Shop", Admin::CatalogList::SHOP_WORDS ]
   }
 %>
 <%# context_controller.js keeps this list and its rows' product links in the browser's tab, for back, previous and next on a product's page (owner, decision AB). -%>
 <%= turbo_frame_tag "products", data: { turbo_action: "advance", controller: "context", action: "click->context#follow" } do %>
-  <%= filter_tabs(@list.status_counts, @list.total, param: "status", labels: Admin::CatalogList::STATUS_WORDS, current: @list.status, label: "Extraction") %>
+  <%= filter_tabs(@list.shop_counts, @list.total, param: "shop", labels: @list.tabs, current: @list.shop, label: "In the shop") %>
   <% if @list.active.any? %>
     <div class="list-chips"><%= filter_chips(@list.active, chips) %> <%= clear_all %></div>
   <% end %>
@@ -23,10 +23,10 @@
           <tr role="row">
             <th role="columnheader" scope="col" data-cell="picture"><span class="sr-only">Picture</span></th>
             <%= tag.th sort_link("Product", "title"), role: "columnheader", scope: "col", data: { cell: "product" }, aria: { sort: sort_state("title") } %>
+            <th role="columnheader" scope="col" data-cell="shop">Shop</th>
             <th role="columnheader" scope="col" data-cell="attention">Attention</th>
             <%= tag.th sort_link("Full price", "price"), role: "columnheader", scope: "col", class: "text-right", data: { cell: "price" }, aria: { sort: sort_state("price") } %>
-            <%= tag.th sort_link("Extraction", "status"), role: "columnheader", scope: "col", data: { cell: "state" }, aria: { sort: sort_state("status") } %>
-            <th role="columnheader" scope="col" data-cell="shop">Shop</th>
+            <%= tag.th sort_link("At the supplier", "availability"), role: "columnheader", scope: "col", data: { cell: "state" }, aria: { sort: sort_state("availability") } %>
             <%= tag.th sort_link("First picture", "first_picture"), role: "columnheader", scope: "col", data: { cell: "time" }, aria: { sort: sort_state("first_picture") } %>
           </tr>
         </thead>

@@ -9,6 +9,8 @@ RSpec.describe Admin::ShopOutlook do
 
   around { |example| travel_to(now) { example.run } }
 
+  # The listings with that word, as the supplier catalog lists them (Admin::ShopStates).
+  def listings(reader, word) = Admin::ShopStates.new(planned: -> { reader.planned_ids }).products(Product.all, word)
   def outlooks(*records, reader: described_class.new) = reader.for(Admin::ShopLinks.for_prepared(records.map(&:id)).values)
   def outlook(prepared) = outlooks(prepared)[prepared.id]
   def said(prepared) = outlook(prepared)&.then { |found| [ found.kind, found.why ] }
@@ -61,12 +63,15 @@ RSpec.describe Admin::ShopOutlook do
     end
   end
 
-  it "says nothing of a listing that is in the shop or not prepared" do
+  it "says nothing of a listing that is in the shop, that was in it, or that is not prepared" do
     linked = ready_unlinked.tap { |prepared| link(prepared) }
     not_prepared = create(:product, :published)
 
     while_creating_drafts do
       expect(outlooks(linked)).to eq({})
+      # No longer in the shop (#171) is the word itself; excluded since, it is an excluded product.
+      expect(outlooks(in_the_shop(:missing))).to eq({})
+      expect(said(in_the_shop(:missing, state: "excluded"))).to eq([ "excluded", nil ])
       expect(described_class.new.for(Admin::ShopLinks.for([ not_prepared, linked.supplier_product ]).values)).to eq({})
     end
   end
@@ -83,8 +88,8 @@ RSpec.describe Admin::ShopOutlook do
       expect(outlooks(prepared, reader: reader)[prepared.id]).to have_attributes(kind: "waits", why: why)
       expect(reader.prepared(PreparedProduct.all, "planned")).to be_empty
       expect(reader.prepared(PreparedProduct.all, "waits")).to eq([ prepared ])
-      expect(reader.products(Product.all, "planned")).to be_empty
-      expect(reader.products(Product.all, "waits")).to eq([ prepared.supplier_product ])
+      expect(listings(reader, "planned")).to be_empty
+      expect(listings(reader, "waits")).to eq([ prepared.supplier_product ])
     end
 
     it "calls no ready product planned, for each of the four reasons, and does not walk the line" do
@@ -258,7 +263,7 @@ RSpec.describe Admin::ShopOutlook do
         described_class::FILTERS.each do |filter|
           rows = reader.prepared(PreparedProduct.all, filter)
           expect(rows.pluck(:id)).to match_array(by_kind.call(filter)), filter
-          expect(reader.products(Product.all, filter).pluck(:id)).to match_array(rows.map { |prepared| prepared.supplier_product.id }), filter
+          expect(listings(reader, filter).pluck(:id)).to match_array(rows.map { |prepared| prepared.supplier_product.id }), filter
         end
         expect(reader.prepared(PreparedProduct.where(id: settled.first.id), "waits")).to be_empty
         expect { reader.prepared(PreparedProduct.all, "maybe") }.to raise_error(ArgumentError)
@@ -290,7 +295,7 @@ RSpec.describe Admin::ShopOutlook do
       former = create(:product, :published)
       prepared.sources.create!(product: former, role: "alias", source_url: former.source_url)
 
-      while_creating_drafts { expect(described_class.new.products(Product.all, "planned")).to contain_exactly(prepared.supplier_product, former) }
+      while_creating_drafts { expect(listings(described_class.new, "planned")).to contain_exactly(prepared.supplier_product, former) }
     end
   end
 
@@ -336,6 +341,25 @@ RSpec.describe Admin::ShopOutlook do
       end
     end
 
+    # #171: the tabs count what is planned on every page of the catalog.
+    it "gives the planned IDs without the walk where no row needs its reasons, and from the walk where it was made or will be" do
+      in_line = ready_unlinked
+
+      while_creating_drafts do
+        check = check_class.new
+        %i[line_verdicts going_on].each { |name| allow(check).to receive(name).and_call_original }
+        reader = described_class.new(check: check)
+        2.times { expect(reader.planned_ids).to eq([ in_line.id ]) }
+        expect(check).to have_received(:going_on).once
+        expect(check).not_to have_received(:line_verdicts)
+
+        [ described_class.new(check: check).tap { |other| outlooks(in_line, reader: other) }.planned_ids, described_class.new(check: check).planned_ids(rows: true) ].each { |ids| expect(ids).to eq([ in_line.id ]) }
+        expect(check).to have_received(:going_on).once
+        expect(check).to have_received(:line_verdicts).twice
+      end
+      expect(described_class.new.planned_ids).to eq([])
+    end
+
     it "writes nothing" do
       distance_holds
       ready_unlinked(standing: "side")
@@ -346,7 +370,7 @@ RSpec.describe Admin::ShopOutlook do
         ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
           reader = described_class.new
           reader.for(Admin::ShopLinks.for_prepared(PreparedProduct.ids).values)
-          described_class::FILTERS.each { |filter| reader.products(Product.all, filter).to_a }
+          described_class::FILTERS.each { |filter| listings(reader, filter).to_a }
         end
       end
       expect(writes).to eq([])

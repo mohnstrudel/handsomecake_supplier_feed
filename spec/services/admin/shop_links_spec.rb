@@ -92,7 +92,6 @@ RSpec.describe Admin::ShopLinks do
     link(record, 7001)
 
     expect(described_class.for([ record.supplier_product, former ]).values.map(&:in_shop?)).to eq([ true, true ])
-    expect(described_class.products(Product.all, in_shop: true)).to contain_exactly(record.supplier_product, former)
   end
 
   it "takes the prepared product a listing belongs to as Imports::Intake.linked does: the first" do
@@ -103,25 +102,25 @@ RSpec.describe Admin::ShopLinks do
 
     expect(Imports::Intake.linked(product)).to eq(first)
     expect(described_class.for([ product ])[product.id]).to have_attributes(prepared_product_id: first.id, in_shop?: false)
-    expect(described_class.products(Product.all, in_shop: true)).to be_empty
 
     link(first, 7002)
 
     expect(described_class.for([ product ])[product.id]).to have_attributes(prepared_product_id: first.id, shopify_product_id: "gid://shopify/Product/7002")
-    expect(described_class.products(Product.all, in_shop: true)).to eq([ product ])
   end
 
-  it "filters a scope as the page reads it: in the shop, or not" do
-    not_prepared = listing
-    not_linked = listing.tap { |product| prepare(product) }
-    created = listing.tap { |product| link(prepare(product), 7001) }
-    existing = listing.tap { |product| link(prepare(product), 7002, origin: "existing") }
-    entries = described_class.for(Product.order(:id).to_a)
+  # #171: the shop had it, and the latest push that looked did not find it.
+  it "says that a product is no longer in the shop, with the time, and rests one a person excluded since as excluded" do
+    gone = in_the_shop(:missing, at: now - 3.hours)
+    excluded = in_the_shop(:missing, state: "excluded")
+    back = in_the_shop(:missing).tap { |prepared| looked(prepared, "DRAFT", at: now - 1.hour) }
+    entries = described_class.for([ gone, excluded, back ].map(&:supplier_product)).values
 
-    expect(entries.select { |_, entry| entry.in_shop? }.keys).to contain_exactly(created.id, existing.id)
-    expect(described_class.products(Product.all, in_shop: true)).to contain_exactly(created, existing)
-    expect(described_class.products(Product.all, in_shop: false)).to contain_exactly(not_prepared, not_linked)
-    expect(described_class.products(Product.where.not(id: not_prepared.id), in_shop: false)).to eq([ not_linked ])
+    expect(entries.map { |entry| [ entry.linked?, entry.in_shop?, entry.gone?, entry.status ] }).to eq([ [ true, false, true, nil ], [ true, false, false, nil ], [ true, true, false, "DRAFT" ] ])
+    expect(entries.first.read_at).to eq(now - 3.hours)
+    expect(described_class.for_prepared([ gone, excluded, back ].map(&:id)).values).to eq(entries)
+
+    listed = ->(filter) { described_class.prepared(PreparedProduct.all, filter).to_a }
+    expect(%w[yes created gone no open].index_with(&listed)).to eq("yes" => [ back ], "created" => [ back ], "gone" => [ gone ], "no" => [ excluded ], "open" => [])
   end
 
   it "narrows prepared products to those in the shop, by how they got there, with something open, or not in the shop" do

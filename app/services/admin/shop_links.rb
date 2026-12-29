@@ -3,14 +3,15 @@ module Admin
   # interface: the prepared product it belongs to has a link to a product of
   # the shop (shop_products), whatever its latest push left open. The status
   # is the one a push last read, as the section "Shop" shows it
-  # (Shopify::Overview); nothing here asks the shop. Product learns nothing
+  # (Shopify::Overview); nothing here asks the shop. A product the latest push
+  # that looked did not find is no longer in the shop (#171), and an excluded
+  # one then rests as excluded. Product learns nothing
   # about the import layer: a list reads this for its page.
   module ShopLinks
     # The prepared product a listing belongs to: the first that has it as a
     # source, as Imports::Intake.linked finds it.
     PREPARED = "(SELECT MIN(prepared_product_sources.prepared_product_id) FROM prepared_product_sources " \
                "WHERE prepared_product_sources.product_id = products.id)".freeze
-    IN_SHOP = "EXISTS (SELECT 1 FROM shop_products WHERE shop_products.prepared_product_id = #{PREPARED})".freeze
     # The import excluded that prepared product: by its state, or a person's hold (as a row of Shop import counts it,
     # PreparedProduct#excluded? or #ruled_out?). Read with the link, in the same query: a list then shows the listing's
     # picture small only (admin/shared/_thumbnail, large: false).
@@ -34,9 +35,10 @@ module Admin
     SENDS = "shop_pushes.steps @> '[{\"status\": \"planned\"}]'".freeze
 
     # What a list of prepared products can be narrowed to: in the shop, by
-    # how it got there, in the shop with something open, or not in the shop;
-    # or by what its latest dry run says (DRY_RUNS).
-    FILTERS = (%w[yes created existing open no] + DRY_RUNS).freeze
+    # how it got there, in the shop with something open, no longer in the
+    # shop, or not in the shop; or by what its latest dry run says (DRY_RUNS).
+    # Every prepared product is one of "yes", "gone" and "no".
+    FILTERS = (%w[yes created existing open gone no] + DRY_RUNS).freeze
     # A latest push with one of these left something open: it wrote and the
     # product still lacks something, something stood in the way, or a step
     # was refused or broke.
@@ -44,35 +46,39 @@ module Admin
 
     # What a list shows about a listing. Without a prepared product it has
     # no link either; status (ACTIVE, DRAFT, …) and read_at are nil while no
-    # push has read the shop's product it is linked to. excluded: the import
+    # push has read the shop's product it is linked to. missing: the latest
+    # push that looked did not find it there (ShopPush#missing?), at read_at. excluded: the import
     # excluded the prepared product (EXCLUDED); false without one. state,
     # hold: where the prepared product stands; exclusion: the code of the
     # first reason it is excluded for. nil without one. What a list says of a
     # product that is not in the shop follows from them (ShopOutlook).
-    Entry = Data.define(:prepared_product_id, :origin, :shopify_product_id, :status, :read_at, :excluded, :state, :hold, :exclusion) do
-      def initialize(excluded: false, state: nil, hold: nil, exclusion: nil, **rest) = super(excluded: excluded == true, state: state, hold: hold, exclusion: exclusion, **rest)
+    Entry = Data.define(:prepared_product_id, :origin, :shopify_product_id, :status, :read_at, :excluded, :state, :hold, :exclusion, :missing) do
+      def initialize(missing: false, excluded: false, state: nil, hold: nil, exclusion: nil, **rest) = super(missing: missing, excluded: excluded == true, state: state, hold: hold, exclusion: exclusion, **rest)
 
       def excluded? = excluded
       def prepared? = !prepared_product_id.nil?
-      def in_shop? = !shopify_product_id.nil?
+      def linked? = !shopify_product_id.nil?
+      def in_shop? = linked? && !missing
+      # The shop had it and no longer has it. Once a person excluded it, it is
+      # an excluded product like any other.
+      def gone? = linked? && missing && !excluded?
       def created? = origin == "created"
     end
 
     module_function
 
-    # The listings of a scope that are in the shop, or those that are not.
-    def products(scope, in_shop:) = scope.where(in_shop ? IN_SHOP : "NOT #{IN_SHOP}")
-
     # The prepared products of a scope a filter leaves (FILTERS). "open":
     # in the shop, and the latest push, a dry run or a write, left
     # something open (OPEN).
     def prepared(scope, filter)
-      linked = ShopProduct.select(:prepared_product_id)
+      linked = ShopProduct.not_missing.select(:prepared_product_id)
+      gone = PreparedProduct.where(id: ShopProduct.missing.select(:prepared_product_id)).where("NOT #{EXCLUDED}").select(:id)
       case filter
       when "yes" then scope.where(id: linked)
       when "created", "existing" then scope.where(id: linked.where(origin: filter))
       when "open" then scope.where(id: ShopPush.latest_of(ShopPush.where(prepared_product_id: linked)).where(status: OPEN).select(:prepared_product_id))
-      when "no" then scope.where.not(id: linked)
+      when "gone" then scope.where(id: gone)
+      when "no" then scope.where.not(id: linked).where.not(id: gone)
       when *DRY_RUNS then scope.where(id: dry_runs(filter).select(:prepared_product_id))
       else raise ArgumentError, "unknown filter #{filter.inspect}"
       end
@@ -147,7 +153,8 @@ module Admin
       links.transform_values do |prepared, origin, shop_id, excluded, stage, hold, exclusion|
         state = states[prepared] if shop_id
         status = state&.status_of(shop_id)
-        Entry.new(prepared_product_id: prepared, origin: origin, shopify_product_id: shop_id, status: status, read_at: (state.read_at if status), excluded: excluded,
+        missing = state&.missing?(shop_id) == true
+        Entry.new(prepared_product_id: prepared, origin: origin, shopify_product_id: shop_id, status: status, read_at: (state.read_at if status || missing), missing: missing, excluded: excluded,
                   state: stage, hold: hold, exclusion: exclusion)
       end
     end

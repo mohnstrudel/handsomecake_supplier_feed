@@ -573,7 +573,7 @@ RSpec.describe "Admin shop import", type: :request do
         expect(css_classes(reason.at_css("a"))).to include("text-review-ink")
         action = cells("Gap Statue").fetch("action").at_css("a")
         expect([ action.text.squish, action["href"] ]).to eq([ "Set variant values Gap Statue", "#{page_path}#shop-entries" ])
-        expect(row("Gap Statue").css("td").map { |cell| cell["data-cell"] }).to eq(%w[picture product state reason price shop time action])
+        expect(row("Gap Statue").css("td").map { |cell| cell["data-cell"] }).to eq(%w[picture product shop state reason price time action])
         # The name's link is kept with the list for back, previous and next on the product's page (owner, decision AB).
         expect(cells("Gap Statue").fetch("product").at_css("a")["data-context-target"]).to eq("link")
         frame = page.at_css("turbo-frame#prepared")
@@ -707,7 +707,7 @@ RSpec.describe "Admin shop import", type: :request do
         # The scheduled run creates nothing here: no ready product is planned.
         expect(shop.call(:ready_new).text.squish).to eq("Ready, waits for you Scheduled run: its stage creates none")
         expect(css_classes(shop.call(:created).at_css("svg"))).to include("text-success-ink")
-        expect(css_classes(shop.call(:waiting).at_css("svg"))).to include("text-line-strong")
+        expect(css_classes(shop.call(:waiting).at_css("svg"))).to include("text-info-ink")
       end
     end
 

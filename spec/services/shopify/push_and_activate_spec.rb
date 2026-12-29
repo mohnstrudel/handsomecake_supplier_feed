@@ -1072,6 +1072,23 @@ RSpec.describe Shopify::PushAndActivate do
       expect(offer(prepared).refusal).to eq(described_class::NOT_OURS)
     end
 
+    # #171: from what the pushes recorded; only reading the shop again is left.
+    it "is not made for a product the shop no longer had, whoever created it, until a push finds it again" do
+      prepared = prepared_in
+      draft(prepared)
+      offered = offer(prepared)
+      expect(offered.refusal).not_to eq(described_class::GONE)
+
+      looked(prepared, :missing)
+      expect(offer(prepared).refusal).to eq(described_class::GONE)
+      prepared.shop_product.update_columns(origin: "existing")
+      expect(offer(prepared).refusal).to eq(described_class::GONE)
+
+      prepared.shop_product.update_columns(origin: "created")
+      looked(prepared, "DRAFT")
+      expect(offer(prepared).refusal).not_to eq(described_class::GONE)
+    end
+
     it "is not made for a product that was active, archived or anything but a draft when it was last read" do
       prepared = prepared_in
       Shopify::Push.new(by: by, client: shopify_client(allow_mutations: true), seal: seal, write: true).call(prepared)
@@ -1457,7 +1474,7 @@ RSpec.describe Shopify::PushAndActivate do
 
   it "sends a person to the page's dry run a refusal names" do
     expect(described_class.next_step(nil)).to be_nil
-    %w[DOUBT STOPPED CONFIRMED NOT_WRITTEN OTHER_KIND DECIDED CHANGED IMAGE NO_PUSH IN_THE_WAY NOT_A_DRAFT INCOMPLETE READ LOOK IMAGE_NEXT ENTRY_NEXT].each do |name|
+    %w[DOUBT STOPPED CONFIRMED NOT_WRITTEN OTHER_KIND DECIDED CHANGED IMAGE NO_PUSH IN_THE_WAY NOT_A_DRAFT GONE INCOMPLETE READ LOOK IMAGE_NEXT ENTRY_NEXT].each do |name|
       expect(described_class.next_step(described_class.const_get(name))).to eq(:read), name
     end
     expect(described_class.next_step(described_class::STOCK_READ)).to eq(:stock)

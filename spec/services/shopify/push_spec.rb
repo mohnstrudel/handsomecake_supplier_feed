@@ -699,6 +699,102 @@ RSpec.describe Shopify::Push do
       expect(shop.mutations).to be_empty
       expect(shop.products).to be_empty
     end
+
+    # #171: what stops a push before it reads the product hid that the product is gone, and the lists went on saying "Draft".
+    describe "that something else stops the push of, before it reads the product" do
+      let(:id) { ShopifyHelpers::SHOP_PRODUCT_ID }
+
+      # Linked, read as a draft, and deleted in the shop since.
+      def deleted
+        prepared = prepared_for
+        linked(prepared, existing("status" => "DRAFT"))
+        expect(dry_run(prepared.reload)).to have_attributes(product_status: "DRAFT", status: "planned")
+        shop.products.delete(id)
+        shopify_requests.clear
+        prepared
+      end
+
+      def in_the_way(push) = push.blockers.map { |problem| problem["code"] }
+      def says(prepared) = ShopPush.latest_state(prepared).then { |push| [ push.status_of(id), push.missing?(id) ] }
+
+      it "is recorded as gone while a person paused it, by a dry run and by a write, and nothing is sent" do
+        prepared = deleted
+        Imports::Decisions.new(prepared, by: by).pause(note: "later")
+
+        [ dry_run(prepared), write(prepared) ].each do |push|
+          expect(push).to have_attributes(status: "blocked", action: "complete", product_status: nil)
+          expect(in_the_way(push)).to eq(%w[on_hold shop_product_missing])
+          expect(push.blockers.last["detail"]).to eq("The shop no longer has #{id}. It is not created again: a person decides what becomes of the product.")
+          expect(says(prepared)).to eq([ nil, true ])
+        end
+        expect(sent_operations).to eq([ "query" ])
+        expect(Admin::ShopLinks.for_prepared([ prepared.id ]).fetch(prepared.id)).to be_gone
+      end
+
+      it "is recorded as gone where a person made it again by hand, with the SKU" do
+        prepared = deleted
+        again = "gid://shopify/Product/7999"
+        shop.products[again] = shop_product(id: again, title: "Made by hand", variants: [ shop_variant("sku" => prepared.variants.sole.sku) ])
+
+        push = dry_run(prepared)
+
+        expect(push.status).to eq("blocked")
+        expect(codes(push)).to include("sku_in_shop", "shop_product_missing")
+        expect(says(prepared)).to eq([ nil, true ])
+      end
+
+      it "is not called gone where the shop did not answer whether it has it, and the push says what it said before" do
+        prepared = deleted
+        Imports::Decisions.new(prepared, by: by).pause(note: "later")
+
+        { "a failed request" => { status: 500, body: "" }, "an error beside the data" => shopify_ok({ "product" => nil }).then { |answer| answer.merge(body: JSON.generate(JSON.parse(answer[:body]).merge("errors" => [ { "message" => "Internal error" } ]))) },
+          "an answer without the product" => shopify_ok({}) }.each do |name, answer|
+          shop.respond("LinkedProduct", answer)
+          push = dry_run(prepared)
+
+          expect([ push.status, in_the_way(push), push.steps ]).to eq([ "blocked", %w[on_hold], [] ]), name
+          expect(says(prepared)).to eq([ "DRAFT", false ]), name
+        end
+      end
+
+      it "is not asked for where the shop's products could not be read, nor in a maintenance run, nor without a link" do
+        prepared = deleted
+        asked = -> { shopify_requests.map { |body| Shopify::Document.name(body["query"]) }.include?("LinkedProduct") }
+        shop.uncounted = 1
+        expect(codes(dry_run(prepared))).to include("shop_not_read")
+        shop.uncounted = 0
+        Imports::Decisions.new(prepared, by: by).pause(note: "later")
+        expect(codes(described_class.new(by: by, client: reader, seal: no_seal, maintain: true).call(prepared))).to eq(%w[shop_product_missing])
+        prepared.shop_product.destroy!
+        dry_run(prepared.reload)
+
+        expect(asked.call).to be(false)
+      end
+
+      it "is asked for before an activation is refused, and never by a maintenance run whose dry run no longer holds" do
+        prepared = deleted
+        prepared.shop_product.update_columns(origin: "existing")
+        activation = described_class.new(by: by, client: reader, seal: no_seal, activate: true).call(prepared)
+        expect(in_the_way(activation)).to eq(%w[not_created_by_import shop_product_missing])
+
+        # A preview of a plan that would write something else by now.
+        preview = prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: by, plan_digest: "another", finished_at: Time.current,
+                                               steps: [ { "name" => "stock", "status" => "planned" } ])
+        maintenance = described_class.new(by: by, client: writer, seal: no_seal, maintain: true, write: true).call(prepared.reload, confirms: preview)
+        expect(maintenance.blockers.first["detail"]).to eq(Shopify::Preview::CHANGED)
+        expect(in_the_way(maintenance)).to eq(%w[preview_outdated])
+      end
+
+      # A push that read the product to the end lifts a doubt (Shopify::PushAndActivate.lifted?); this one did not.
+      it "that the shop still has is as before: blocked for its reason, and no status is recorded" do
+        prepared = prepared_for
+        linked(prepared, existing("status" => "DRAFT"))
+        Imports::Decisions.new(prepared.reload, by: by).pause(note: "later")
+
+        push = dry_run(prepared)
+        expect([ push.status, push.product_status, in_the_way(push) ]).to eq([ "blocked", nil, %w[on_hold] ])
+      end
+    end
   end
 
   # The owner, 2026-12-09: SKUs written under an older rule may be corrected,

@@ -99,10 +99,24 @@ module Shopify
         product(id: $id) { translations(locale: $locale) { key value } options { name translations(locale: $locale) { key value } } }
       }
     GRAPHQL
+    EXISTS = <<~GRAPHQL.freeze
+      query LinkedProduct($id: ID!) {
+        product(id: $id) { id }
+      }
+    GRAPHQL
     LISTS = %w[variants metafields sellingPlanGroups resourcePublicationsV2 published].freeze
 
     def self.read(id, locales: [], client: Client.new, namespace: References::NAMESPACE, stock_at: nil)
       new(client, namespace).read(ShopProduct.gid(id), locales, stock_at)
+    end
+
+    # Whether the shop has the product, and nothing else of it. An answer
+    # that does not say so is an error, never a no.
+    def self.exists?(id, client: Client.new)
+      data = client.query(EXISTS, { "id" => ShopProduct.gid(id) }).data
+      raise Error, "The shop's answer does not say whether it has the product #{id}." unless data.is_a?(Hash) && data.key?("product")
+
+      !data["product"].nil?
     end
 
     # The images alone, as they are now: what a push waits for after it sent some.

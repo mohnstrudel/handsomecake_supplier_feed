@@ -9,7 +9,7 @@
 
 <%# Words a person has to save again stand in a field: the page does not load itself anew under them. %>
 <div <%= (busy || @shop&.busy?) && @refused_lines.nil? ? 'data-controller=refresh data-refresh-interval-value=4000' : '' %>>
-  <%= render layout: "admin/products/header", locals: { head: @head, tab: :prepared, shop_words: shop_words } do %>
+  <%= render layout: "admin/products/header", locals: { head: @head, tab: :prepared, shop_words: shop_words, shop_state: (shop_state(@shop_entry, @shop_outlook) if prepared) } do %>
     <% finishing = finishing_note(prepared) if action&.label == "Finish review" %>
     <% case action&.kind %>
     <% when :button %>

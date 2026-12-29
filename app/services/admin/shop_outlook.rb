@@ -10,7 +10,7 @@ module Admin
   #   outlook = Admin::ShopOutlook.new          # one a request: it keeps the walk
   #   outlook.for(entries)                      # { prepared product ID => Outlook }, entries: Admin::ShopLinks::Entry
   #   outlook.prepared(scope, "planned")        # the prepared products of a scope with that word
-  #   outlook.products(scope, "waits")          # the listings of a scope whose prepared product has it
+  #   outlook.planned_ids                       # the IDs of the ready products that are planned (Admin::ShopStates)
   #
   # The verdict on a ready product is Imports::Automation::DraftCheck's and is
   # not worked out a second way here. "Planned" stands only where the run
@@ -40,11 +40,12 @@ module Admin
 
     # What a list says of these entries of Admin::ShopLinks: of those that
     # are prepared and not in the shop. One that is neither has none, nor has
+    # one the shop no longer has (Entry#gone?: that is the word then), nor has
     # a product with a hold that says nothing about its preparation
     # (stock_only). The number of queries does not grow with the entries; the
     # line is walked only where one of them is in it.
     def for(entries)
-      ready, others = entries.select { |entry| entry.prepared? && !entry.in_shop? }.partition { |entry| entry.state == "ready" && entry.hold.nil? }
+      ready, others = entries.select { |entry| entry.prepared? && !entry.in_shop? && !entry.gone? }.partition { |entry| entry.state == "ready" && entry.hold.nil? }
       others.to_h { |entry| [ entry.prepared_product_id, unready(entry) ] }.compact.merge(ready_ones(ready.map(&:prepared_product_id).uniq))
     end
 
@@ -58,13 +59,20 @@ module Admin
       end
     end
 
-    # The listings of a scope whose prepared product (ShopLinks::PREPARED) has
-    # that word.
-    def products(scope, filter) = scope.where("#{ShopLinks::PREPARED} IN (?)", prepared(PreparedProduct.all, filter).select(:id))
+    # The IDs of the products the run goes on with by itself, for the numbers
+    # of the supplier catalog's tabs. Where the line was walked for the rows
+    # of the page, or will be (rows: true), the walk says it. Otherwise the
+    # check is asked for the IDs alone (DraftCheck#going_on), which are the
+    # same and cost far less than the reasons.
+    def planned_ids(rows: false)
+      return [] if resting
+      return going if rows || @line
+
+      @going_on ||= @check.going_on
+    end
 
     private
 
-    # The IDs of the products the run goes on with by itself.
     def going
       @going ||= resting ? [] : line.filter_map { |id, found| id if Imports::Automation::DraftCheck.by_itself?(found) }
     end

@@ -5,8 +5,8 @@ require "rails_helper"
 RSpec.describe Admin::ShopLinksHelper, type: :helper do
   let(:read_at) { Time.utc(2026, 12, 18, 9, 30) }
 
-  def entry(prepared: true, shop_id: nil, origin: nil, status: nil)
-    Admin::ShopLinks::Entry.new(prepared_product_id: (7 if prepared), origin: origin, shopify_product_id: shop_id, status: status, read_at: (read_at if status))
+  def entry(prepared: true, shop_id: nil, origin: nil, status: nil, missing: false)
+    Admin::ShopLinks::Entry.new(prepared_product_id: (7 if prepared), origin: origin, shopify_product_id: shop_id, status: status, read_at: (read_at if status || missing), missing: missing)
   end
 
   def outlook(kind, code = nil, why = nil) = Admin::ShopOutlook::Outlook.new(kind: kind, code: code, why: why)
@@ -46,6 +46,63 @@ RSpec.describe Admin::ShopLinksHelper, type: :helper do
       end
       expect(helper.marked_shop_word("Active", nil, aria: { hidden: true })).to eq('<span aria-hidden="true">Active</span>')
     end
+  end
+
+  # The ring (#171): always whole, its colour says who is next, and the sign tells the states of a colour apart, also in greyscale.
+  describe "the ring" do
+    def ring(state) = Nokogiri::HTML5.fragment(helper.render("admin/shared/shop_mark", state: state)).at_css("svg")
+    def sign(state) = ring(state).children.select(&:element?).drop(ring(state).at_css(".stroke-tape") ? 2 : 1).map(&:to_html).join
+
+    it "has a state for whatever a row can say, with the colour of who is next" do
+      {
+        entry(shop_id: 1, origin: "created", status: "ACTIVE") => "active", entry(shop_id: 1, origin: "existing", status: "DRAFT") => "draft",
+        entry(shop_id: 1, origin: "existing", status: "ARCHIVED") => "archived", entry(shop_id: 1, origin: "existing") => "unread",
+        entry(shop_id: 1, origin: "existing", status: "UNLISTED") => "unlisted", entry(shop_id: 1, origin: "existing", status: "SOMETHING_NEW") => "unread", entry => "none", entry(prepared: false) => "not_prepared",
+        entry(shop_id: 1, origin: "created", missing: true) => "gone"
+      }.each { |shown, state| expect(helper.shop_state(shown)).to eq(state) }
+      Admin::ShopOutlook::KINDS.each { |kind| expect(helper.shop_state(entry, outlook(kind))).to eq(kind) }
+      # The shop's status is said before anything else, and a listing that is not prepared has no outlook.
+      expect(helper.shop_state(entry(shop_id: 1, origin: "created", status: "ACTIVE"), outlook("waits"))).to eq("active")
+      expect(helper.shop_state(entry(prepared: false), outlook("waits"))).to eq("not_prepared")
+
+      expect(described_class::MARKS.keys).to match_array(Admin::ShopOutlook::KINDS + %w[active draft archived unlisted unread gone none not_prepared])
+      expect(described_class::MARKS.group_by { |_, (tone, _)| tone }.transform_values { |marks| marks.map(&:first) }).to eq(
+        success: %w[active draft unread], info: %w[planned preparing], turn: %w[waits review], error: %w[failed excluded gone], rest: %w[archived unlisted paused joined not_prepared none]
+      )
+    end
+
+    it "is one whole ring of the same size and thickness in every state, hidden from screen readers, without a style or a reference" do
+      rings = described_class::MARKS.keys.to_h { |state| [ state, ring(state) ] }
+
+      expect(rings.values.map { |svg| svg.at_css("circle").to_h }.uniq).to eq([ { "cx" => "12", "cy" => "12", "r" => "8.6", "stroke-width" => "4.2" } ])
+      rings.each do |state, svg|
+        expect(svg.to_h).to include("data-state" => state, "aria-hidden" => "true", "focusable" => "false", "fill" => "none", "stroke" => "currentColor")
+        expect(svg["class"].split).to eq([ "shop-mark", "size-6", "flex-none", described_class::MARK_TONES.fetch(described_class::MARKS.fetch(state).first) ])
+        expect(svg.css("[style], image, use, [stroke-dasharray]")).to be_empty
+      end
+      # Yellow alone is too light on a tile: its ring lies between two edges of ink.
+      expect(rings.select { |_, svg| svg.at_css(".stroke-tape") }.keys).to eq(%w[waits review])
+      expect(rings["waits"].at_css("circle.stroke-tape").to_h).to include("r" => "8.6", "stroke-width" => "2.4")
+    end
+
+    it "tells the states of one colour apart by the sign, and leaves the ring empty only where nothing was done yet" do
+      described_class::MARKS.keys.group_by { |state| described_class::MARKS.fetch(state).first }.each do |tone, states|
+        signs = (states - %w[none]).map { |state| sign(state) }
+        expect(signs.uniq.size).to eq(signs.size), tone.to_s
+      end
+      expect(described_class::MARKS.keys.select { |state| sign(state).empty? }).to eq(%w[not_prepared none])
+      expect(described_class::SIGNS.keys).to match_array(described_class::MARKS.values.filter_map(&:last).uniq)
+      expect(ring("active").at_css("path")["d"]).to eq("M8.6 12.3l2.3 2.3 4.5-5")
+    end
+  end
+
+  # #171
+  it "says of a product the shop no longer has that alone, in the word, the sentence and Shop import's row" do
+    gone = entry(shop_id: 1, origin: "existing", missing: true)
+
+    expect(helper.shop_word(gone)).to eq("No longer in the shop")
+    expect(helper.shop_link_text(gone)).to eq("No longer in the shop: not found when last read, 18 Dec 2026 09:30 UTC, the shop had it before")
+    expect(helper.prepared_shop_words(gone, open: true, verdict: "dry_run_blocked")).to eq([ "No longer in the shop" ])
   end
 
   describe "#shop_word" do
