@@ -340,7 +340,7 @@ RSpec.describe "rake ops:check" do
       store_place_entries
       output = check(named.merge("IMPORT_AUTOMATION_STOCK" => "true"))
       expect(line(output, "Stock by itself")).to start_with("ok")
-      expect(line(output, "Released in China")).to match(/\Aok  Released in China\s+0 due, 0 to be read first, 0 written alone today\z/)
+      expect(line(output, "Released in China")).to match(/\Aok  Released in China\s+0 would be set now, 0 to be read first, 0 written alone today\z/)
       expect(line(output, "Stock by itself")).to match(/\Aok  Stock by itself\s+on: it keeps the stock, at most 10 products a run and 40 a business day, a cut to 0 not counted\z/)
       expect(line(output, "Stock writes today")).to match(/0 of 40 counted \(0 attempted, cuts to 0 included\)\z/)
 

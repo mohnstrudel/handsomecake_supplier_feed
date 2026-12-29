@@ -44,7 +44,7 @@ RSpec.describe Imports::Automation::Maintenances, "the warehouse location" do
 
   it "reads what no run read since the goods arrived, sets it where no stock is due, and never again" do
     p = product
-    expect(check(at(10)).summary).to eq("due" => 0, "unread" => 1, "entries" => true, "given_up" => [])
+    expect(check(at(10)).summary).to eq("due" => 0, "waiting" => {}, "unread" => 1, "entries" => true, "given_up" => [])
 
     run = automate(at(10))
 
@@ -137,32 +137,50 @@ RSpec.describe Imports::Automation::Maintenances, "the warehouse location" do
     expect([ first, second ].map { |prepared| released?(prepared) }).to eq([ false, true ])
   end
 
-  it "comes after every stock write, within what they left of the run's limit" do
+  it "comes after every stock write, also where they used the run's or the day's limit up, and takes nothing of either" do
     waiting, sold = product(0), product(1, arrived: false)
     supplier_says(sold, at: at(9), availability: "out_of_stock")
 
     run = automate(at(10), "IMPORT_AUTOMATION_STOCK_PER_RUN" => "1")
 
-    expect(shop.mutations.map(&:first)).to eq([ "SetStock" ])
+    expect(shop.mutations.map(&:first)).to eq(%w[SetStock SetMetafields])
     expect(shop.stock_of(sku_of(1))).to eq(0)
-    expect(counts(run)).to eq([ 1, 0, 0, 1 ])
-    expect(released?(waiting)).to be(false)
-    expect(counts(automate(at(11), "IMPORT_AUTOMATION_STOCK_PER_RUN" => "1"))).to eq([ 0, 1, 0, 0 ])
+    expect(counts(run)).to eq([ 1, 1, 0, 0 ])
+    expect(released?(waiting)).to be(true)
+
+    # Two whose stock is due, and one of the warehouse location alone: the limits hold the stock back, and nothing else.
+    third, = 2.times.map { |number| product(number + 2) }
+    shop.sell(sku_of(0), 2)
+    shop.sell(sku_of(1), 0)
+    shop.sell(sku_of(3), 2)
+    limits = { "IMPORT_AUTOMATION_STOCK_PER_RUN" => "1", "IMPORT_AUTOMATION_STOCK_PER_DAY" => "1" }
+    run = automate(at(11), limits)
+    expect(run.number(:stock_written)).to eq(1)
+    expect(codes(run)).to include("stock_run_limit")
+    expect(released?(third)).to be(true)
   end
 
-  it "has a day's limit of its own, which takes none of the stock's" do
-    products = 2.times.map { |number| product(number) }
-    env = { "IMPORT_AUTOMATION_STOCK_PER_DAY" => "1" }
+  it "has no limit of the day, and takes none of the stock's" do
+    products = 3.times.map { |number| product(number) }
+    env = { "IMPORT_AUTOMATION_STOCK_PER_DAY" => "1", "IMPORT_AUTOMATION_STOCK_PER_RUN" => "1" }
 
-    run = automate(at(10), env)
-    expect(counts(run)).to eq([ 2, 1, 0, 1 ])
-    expect(codes(run)).to include("place_day_limit")
-    expect(ScheduledMaintenance.day_limit_used_up?(Date.new(2026, 12, 16))).to be(false)
+    expect(counts(automate(at(10), env))).to eq([ 3, 3, 0, 0 ])
+    expect(products.map { |prepared| released?(prepared) }).to all(be(true))
+    expect(with_env(env) { ScheduledMaintenance.day_limit_used_up?(Date.new(2026, 12, 16)) }).to be(false)
 
     shop.sell(sku_of(1), 2)
-    run = with_env(env) { automate(at(11), env) }
-    expect(run.number(:stock_written)).to eq(1)
-    expect(products.map { |prepared| released?(prepared) }).to eq([ true, true ])
+    expect(automate(at(11), env).number(:stock_written)).to eq(1)
+  end
+
+  it "begins none once the run's time is over" do
+    p = product
+    allow_any_instance_of(described_class).to receive(:over_time?).and_wrap_original { |_original| p.reload.shop_product.warehouse_location_read_at.present? }
+
+    run = automate(at(10))
+
+    expect(counts(run)).to eq([ 1, 0, 0, 1 ])
+    expect(codes(run)).to include("time_box")
+    expect(released?(p)).to be(false)
   end
 
   it "sets at most a few a run where no stock is due, the one looked at longest ago first" do
@@ -246,22 +264,149 @@ RSpec.describe Imports::Automation::Maintenances, "the warehouse location" do
     expect(Shopify::Maintenance).not_to have_received(:read_listings)
   end
 
-  it "writes nothing where the shop changed between the dry run and the write" do
-    p = product
+  # What happens between the dry run of a product and its write.
+  def between_dry_run_and_write
     allow(Imports::Automation::Writer).to receive(:new).and_wrap_original do |original, **options|
       original.call(**options).tap do |writer|
         allow(writer).to receive(:stock).and_wrap_original do |write, *arguments|
-          set_place(p, WarehousePlaceHelpers::GERMANY)
+          yield
           write.call(*arguments)
         end
       end
     end
+  end
+
+  it "writes nothing where the shop changed between the dry run and the write" do
+    p = product
+    between_dry_run_and_write { set_place(p, WarehousePlaceHelpers::GERMANY) }
 
     run = automate(at(10))
 
     expect(counts(run)).to eq([ 1, 0, 0, 1 ])
     expect(shop.mutations).to eq([])
     expect(p.reload.shop_product.warehouse_location).to eq(WarehousePlaceHelpers::GERMANY)
+  end
+
+  it "never holds a stock write back: where only the warehouse location is not what the dry run showed, the stock goes" do
+    p = product
+    { "another value" => -> { set_place(p, WarehousePlaceHelpers::GERMANY) }, "a reading that failed" => -> { p.supplier_product.update_columns(last_error: { "class" => "Timeout" }) },
+      "goods that arrived just now" => -> { set_place(p, WarehousePlaceHelpers::IN_PRODUCTION) } }.each.with_index(16) do |(name, change), day|
+      supplier_says(p, at: at(9, 50, day: day))
+      p.supplier_product.update_columns(last_error: nil)
+      # Units of the owner's own: what is written does not hang on the supplier.
+      ShopVariant.sole.purchases.create!(quantity: 1, purchased_on: Date.new(2026, 12, day), source: "manual", entered_by: "p@example.com") if day == 16
+      set_place(p, name == "goods that arrived just now" ? WarehousePlaceHelpers::GERMANY : WarehousePlaceHelpers::IN_PRODUCTION)
+      p.shop_product.update!(warehouse_location_released_at: nil, warehouse_location_tried_at: nil)
+      shop.stock!(sku_of(0), 5)
+      shop.mutations.clear
+      between_dry_run_and_write(&change)
+
+      run = automate(at(10, day: day))
+
+      # What is due only now is set after the stock, on a dry run of its own.
+      after = name == "goods that arrived just now" ? [ "SetMetafields" ] : []
+      expect(shop.mutations.map(&:first)).to eq([ "SetStock", *after ]), name
+      expect([ run.number(:stock_written), run.number(:stock_blocked), run.stock_stop ]).to eq([ 1, 0, nil ]), name
+      expect(ScheduledMaintenance.of_stock.last).to have_attributes(status: "done", place_failed?: false), name
+    end
+  end
+
+  it "holds the write back where the stock itself is not what the dry run showed" do
+    p = product
+    shop.sell(sku_of(0), 2)
+    between_dry_run_and_write do
+      set_place(p, WarehousePlaceHelpers::GERMANY)
+      shop.stock!(sku_of(0), 1)
+    end
+
+    expect(automate(at(10)).number(:stock_blocked)).to eq(1)
+    expect(shop.mutations).to eq([])
+  end
+
+  it "counts a value set right before the write as no failure and no try, alone and beside a stock write" do
+    p = product
+    shop.respond("SetMetafields") { |variables| set_place(p, WarehousePlaceHelpers::GERMANY) && shopify_ok(shop.set_metafields(variables)) }
+
+    run = automate(at(10))
+
+    expect(counts(run)).to eq([ 1, 0, 0, 1 ])
+    expect(codes(run)).not_to include("place_failed")
+    expect(attempts.last).to have_attributes(status: "incomplete", place_failed?: false, doubt?: false)
+    expect(p.reload.shop_product.warehouse_location_tries).to eq(0)
+
+    set_place(p, WarehousePlaceHelpers::IN_PRODUCTION)
+    p.shop_product.update!(warehouse_location: WarehousePlaceHelpers::IN_PRODUCTION)
+    # Not kept back: the next run takes it.
+    expect(check(at(11)).summary).to include("due" => 1, "waiting" => {})
+    shop.sell(sku_of(0), 2)
+    run = automate(at(11))
+    expect([ run.number(:stock_written), run.number(:stock_incomplete), run.number(:places_failed) ]).to eq([ 1, 0, 0 ])
+    expect(place_of(p)).to eq(WarehousePlaceHelpers::GERMANY)
+  end
+
+  # Decision D of #30: what the shop does not show waits for a person.
+  it "leaves a stock write the shop did not show in doubt, whatever became of the warehouse location beside it" do
+    { "refused" => -> { shop.refuse("SetMetafields", "Value is invalid") }, "not answered" => -> { shop.respond("SetMetafields", status: 500, body: "") } }.each_with_index do |(name, breaks), number|
+      p = product(number)
+      shop.sell(sku_of(number), 2)
+      shop.forget("SetStock")
+      breaks.call
+      sent = shop.sent("SetStock").size
+
+      run = automate(at(10, day: 16 + number))
+      expect([ run.number(:stock_incomplete), run.number(:stock_failed), run.stock_stop ]).to eq([ 1, 0, "write_differs" ]), name
+      expect(attempts.last).to have_attributes(doubt?: true, place_failed?: true), name
+      expect(codes(run)).to include("place_failed")
+
+      # The next readings show the number the write started from, and it is not written again.
+      2.times { |hour| automate(at(11 + hour, day: 16 + number)) }
+      expect(shop.sent("SetStock").size).to eq(sent + 1), name
+      expect(Imports::Automation::MaintenanceCheck.new(now: at(14, day: 16 + number)).in_doubt).to include(p.id), name
+    end
+  end
+
+  it "leaves a paused or excluded product alone, keeps its stock, and says why it waits" do
+    products = 3.times.map { |number| product(number) }
+    products.each { |prepared| prepared.shop_product.update!(warehouse_location: WarehousePlaceHelpers::IN_PRODUCTION, warehouse_location_read_at: at(8)) }
+    travel_to(at(8, 30)) do
+      Imports::Decisions.new(products[0], by: "p@example.com").pause("checking")
+      Imports::Decisions.new(products[1], by: "p@example.com").exclude("not ours")
+    end
+    products[2].update_columns(state: "excluded", eligibility: "excluded")
+    shop.sell(sku_of(0), 2)
+    supplier_says(products[0], at: at(9), availability: "in_stock", stock_quantity: 1)
+    shop.stock!(sku_of(0), 2)
+
+    expect(check(at(10)).summary).to include("due" => 0, "waiting" => { "paused" => 1, "excluded" => 2 })
+    run = automate(at(10))
+
+    expect(counts(run)[1]).to eq(0)
+    expect(shop.sent("SetMetafields")).to eq([])
+    expect(shop.mutations.map(&:first).uniq).to eq([ "SetStock" ])
+  end
+
+  # The summary asks only the products something is known of; whoever is left out must have no refusal.
+  it "counts as due what the run would take, and names for the others the reason the run has" do
+    products = 8.times.map { |number| product(number) }
+    products.each { |prepared| prepared.shop_product.update!(warehouse_location: WarehousePlaceHelpers::IN_PRODUCTION, warehouse_location_read_at: at(8)) }
+    # Their creation is long ago: no push says anything of them today.
+    ShopPush.update_all(created_at: at(8, day: 10), finished_at: at(8, day: 10))
+    _due, asked, pushed, doubted, errored, tried, set_back, waiting = products
+    travel_to(at(9, 55)) do
+      asked.update_columns(run_requested_at: Time.current)
+      waiting.shop_push_requests.create!(dry_run: true, requested_by: "p@example.com")
+      pushed.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: "p@example.com")
+      stock_attempt(doubted, status: "incomplete", at: at(9, day: 13), push: doubted.shop_pushes.create!(created_at: at(9, day: 13), finished_at: at(9, day: 13), dry_run: false, status: "incomplete", action: "maintain", started_by: Imports::Automation::BY,
+                                                                                     problems: [ { "code" => "differs_after_write", "detail" => "x", "blocks" => false } ]))
+      ImportRun.create!(stage: "dry_run", status: "done", trigger: "cli", started_at: Time.current, finished_at: Time.current, batch_limit: 1, keeps_stock: true, stock_errors: [ errored.id ])
+      tried.shop_product.update!(warehouse_location_tried_at: Time.current, warehouse_location_tries: 1)
+      set_back.shop_product.update!(warehouse_location_released_at: Time.current)
+    end
+    check = check(at(10))
+
+    expect(check.summary).to include("due" => 1, "waiting" => { "set_back" => 1, "tried_today" => 1, "person_at" => 3, "stock_in_doubt" => 1, "stock_error" => 1 })
+    expect(check.due.map(&:prepared_id).count { |id| check.refusal(PreparedProduct.find(id)).nil? }).to eq(1)
+    expect(check.summary["waiting"].keys - Imports::Automation::PlaceCheck::LABELS.keys).to eq([])
   end
 
   it "notes an error of a product, counts it as a try, and goes on with the next" do

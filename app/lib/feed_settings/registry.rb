@@ -193,14 +193,15 @@ module FeedSettings
       define("IMPORT_AUTOMATION_STOCK_PER_RUN", group: :releases, label: "Stock writes a run", type: :integer, default: "10", accepts: 1..50,
              reader: :import_automation_stock_per_run, owner: true, shop: true, description: <<~TEXT),
                Products whose stock one scheduled run writes at most, counted by attempts, not by successes; a cut to 0 comes
-               first, then what else lowers, and last the products of which only the warehouse location is due, 10 at most. The first live run uses 1. There is no value for "no limit". An owner switch.
+               first, then what else lowers. Products of which only the warehouse location is due come after them and are not
+               counted here: 10 a run at most, while its time allows. The first live run uses 1. There is no value for "no limit". An owner switch.
              TEXT
       define("IMPORT_AUTOMATION_STOCK_PER_DAY", group: :releases, label: "Stock writes a day", type: :integer, default: "40", accepts: 1..500,
              reader: :import_automation_stock_per_day, owner: true, shop: true, description: <<~TEXT),
                Products a business day (`BUSINESS_TIME_ZONE`) whose stock the scheduled run writes, counted by attempts. A
                product the rule only cuts to 0 (every variant due goes to 0, none is raised) is not counted and is taken beyond
-               it, within the run's limit; a cut to a number above 0 counts. Products of which only the warehouse location is written are
-               counted on their own, with the same number. The first live day uses 1. An owner switch.
+               it, within the run's limit; a cut to a number above 0 counts. Products of which only the warehouse
+               location is written are not counted. The first live day uses 1. An owner switch.
              TEXT
       define("IMPORT_AUTOMATION_MODEL_VARIANTS", group: :releases, label: "Drafts with a model's variants", type: :boolean, default: "false",
              reader: :import_automation_model_variants?, owner: true, shop: true, production_only: true, description: <<~TEXT),

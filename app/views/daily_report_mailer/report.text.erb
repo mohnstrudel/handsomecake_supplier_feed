@@ -323,8 +323,8 @@ Would be written now: <%= now["lowers"] %> lowered, <%= now["raises"] %> raised<
 <%= more %>.
 <% end %>
 <% end %>
-<% if places.dig("now", "due").to_i.positive? %>
-Would be set to "Released in China" now: <%= places.dig("now", "due") %>.
+<% if places.dig("now", "due").to_i.positive? || places.dig("now", "by_reason").present? %>
+Would be set to "Released in China" now: <%= places.dig("now", "due") %><%= "; waiting: #{report_place_reasons(places.dig('now', 'by_reason'))}" if places.dig("now", "by_reason").present? %>.
 <% end %>
 <% end %>
 <% end %>

@@ -9,9 +9,9 @@
 #
 # A write may also set the warehouse location of goods that arrived to
 # "Released in China" (#168), beside the stock or alone (place_only). The
-# doubts, the day's limit and the attempts of a product are the stock's:
-# what became of that step counts for none of them, and the attempts that
-# made it alone have a day's limit of their own, with the same number.
+# doubts, the limits and the attempts of a product are the stock's: what
+# became of that step counts for none of them, and neither do the attempts
+# that made it alone.
 class ScheduledMaintenance < ApplicationRecord
   include ScheduledAttempt
 
@@ -31,16 +31,12 @@ class ScheduledMaintenance < ApplicationRecord
   # The run's gate and the dashboard ask here (Maintenances, MaintenanceCheck#to_zero_turn).
   def self.day_limit_used_up?(day, more: 0) = on_day(day).counted.count + more >= FeedSettings.import_automation_stock_per_day
 
-  # The same for the warehouse location alone: as many a day as the stock.
-  def self.place_day_limit_used_up?(day) = on_day(day).of_place.count >= FeedSettings.import_automation_stock_per_day
-
   # Whether nothing but the warehouse location went wrong, or cannot be told:
   # the shop answered every stock step the dry run planned, and showed what
   # it took of them.
   def only_the_place_failed?
-    sent = shop_push&.steps_after_readings.to_a
-    place = sent.detect { |step| step["name"] == Shopify::WarehousePlace::STEP } or return false
-    others = sent - [ place ]
+    place = place_step or return false
+    others = shop_push.steps_after_readings - [ place ]
     codes = shop_push.problems.map { |problem| problem["code"] }
     return false if codes.include?("differs_after_write") || others.size != preview.steps.count { |step| step["name"] == "stock" }
     return false unless others.all? { |step| step["status"] == "ok" || Shopify::Maintenance.stale?(step) }
@@ -52,27 +48,31 @@ class ScheduledMaintenance < ApplicationRecord
   def stock_status
     return status unless only_the_place_failed?
 
-    shop_push.steps.any? { |step| Shopify::Maintenance.stale?(step) } ? "incomplete" : "done"
+    shop_push.steps.any? { |step| step["name"] == "stock" && Shopify::Maintenance.stale?(step) } ? "incomplete" : "done"
   end
 
   # Whether the shop took the warehouse location and showed it.
   def place_written?
-    step = shop_push&.steps.to_a.detect { |entry| entry["name"] == Shopify::WarehousePlace::STEP }
-    step.present? && step["status"] == "ok" && shop_push.problems.none? { |problem| problem["code"] == Shopify::WarehousePlace::NOT_SHOWN }
+    place_step.present? && place_step["status"] == "ok" && shop_push.problems.none? { |problem| problem["code"] == Shopify::WarehousePlace::NOT_SHOWN }
   end
 
   # Whether the write of the warehouse location was sent and did not get
-  # there, or cannot be told to have.
+  # there, or cannot be told to have. One the shop refused because its value
+  # had changed since it was read is none: nothing was to be written any more.
   def place_failed?
     return false if place_written?
+    return place_only? && doubtful? if place_step.nil?
 
-    (place_only? && doubtful?) || shop_push&.steps.to_a.any? { |step| step["name"] == Shopify::WarehousePlace::STEP }
+    !Shopify::Maintenance.stale?(place_step)
   end
 
-  # The shop accepted the write and did not show what it wrote.
-  def differed?
-    status == "incomplete" && Array(shop_push&.problems).any? { |problem| problem["code"] == "differs_after_write" }
-  end
+  # Whether the shop refused the write of the warehouse location, for another reason than a changed value.
+  def place_refused? = place_step.present? && place_step["status"] == "refused" && place_failed?
+
+  # The shop accepted the write and did not show what it wrote, whatever else
+  # became of the run: a warehouse location that failed beside it does not
+  # make it a write that did not arrive (decision D of #30).
+  def differed? = Array(shop_push&.problems).any? { |problem| problem["code"] == "differs_after_write" }
 
   # A doubt of the business day: a write that failed, whose outcome is not
   # known, or that the shop did not show as written (decision D of #30).
@@ -81,4 +81,9 @@ class ScheduledMaintenance < ApplicationRecord
 
   # How many doubts the writes whose outcome was written on the business day left.
   def self.doubts_on(day) = on_day(day, by: :finished_at).where(status: [ *DOUBTFUL, "incomplete" ]).includes(:shop_push, :preview).count(&:doubt?)
+
+  private
+
+  # The step of the write that sets the warehouse location, or nil.
+  def place_step = shop_push&.steps.to_a.detect { |step| step["name"] == Shopify::WarehousePlace::STEP }
 end

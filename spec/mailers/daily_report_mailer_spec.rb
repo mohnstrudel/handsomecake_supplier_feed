@@ -328,12 +328,15 @@ RSpec.describe DailyReportMailer do
     stock = report.content["scheduled_stock"]
     expect(stock).to include("today" => 0, "written" => { "lowered" => 0, "raised" => 0 })
     expect([ stock.dig("unfinished", "total"), stock.dig("in_doubt", "total") ]).to eq([ 0, 0 ])
-    expect(stock["places"]).to include("written" => a_hash_including("total" => 1), "failed" => a_hash_including("total" => 1), "given_up" => a_hash_including("total" => 0), "now" => { "due" => 0, "unread" => 0 })
+    expect(stock["places"]).to include("written" => a_hash_including("total" => 1), "failed" => a_hash_including("total" => 1), "given_up" => a_hash_including("total" => 0), "now" => { "due" => 0, "unread" => 0, "by_reason" => {} })
     both = ->(stored) { mail_of(stored).message.then { |mail| [ mail.text_part.body.to_s, CGI.unescapeHTML(mail.html_part.body.to_s) ] } }
     both.call(report).each do |body|
       expect(body).to include("Set to \"Released in China\", in stock at the supplier (1)", "Messmer", "\"Released in China\" not written, tried again on another day (1)", "Malenia")
-      expect(body).not_to include("given up")
+      expect(body).not_to include("given up", "would be set to")
     end
+    stock["places"]["now"] = { "due" => 0, "unread" => 0, "by_reason" => { "looked_at" => 2, "paused" => 1 } }
+    waiting = DailyReport.create!(day: Date.new(2026, 12, 10), period_start: now, period_end: now + 1.day, content: report.content.merge("scheduled_stock" => stock))
+    both.call(DailyReport.find(waiting.id)).each { |body| expect(body).to include("Would be set to \"Released in China\" now: 0; waiting: paused: 1; waits for you: 2.") }
 
     older = DailyReport.create!(day: Date.new(2026, 12, 14), period_start: now, period_end: now + 1.day,
                                 content: report.content.merge("version" => 13, "scheduled_stock" => stock.except("places")))

@@ -74,6 +74,14 @@
           </div>
         <% end %>
 
+        <% if (place = shop.released_in_china_outlook) %>
+          <%# In stock at the supplier, and "In Production" in the shop: why, and what comes next (#168). %>
+          <p id="released-in-china" data-reason="<%= place.code %>">
+            <span class="mr-1 text-muted">Warehouse location</span>
+            <span class="text-xs text-muted">In stock at the supplier, and <%= link.warehouse_location_read_at ? "\"In Production\" in the shop" : "not \"Released in China\" in the shop as far as the app knows" %>. <%= place.detail %></span>
+          </p>
+        <% end %>
+
         <% shop.pending.each do |request| %>
           <% step = shop.chain_step if request.combined? %>
           <% waiting = if step then "Push & activate: step #{step.first} of 4"

@@ -39,8 +39,9 @@ module Imports
     #    locations no run read since the goods arrived, PLACES_READ at once by
     #    one query; then "Released in China" for the products PlaceCheck says
     #    are due and no stock write took along, one by one like a stock write,
-    #    at most PLACES_A_RUN, within what the stock left of the run's limit
-    #    and a day's limit of their own. What goes wrong there is no doubt
+    #    at most PLACES_A_RUN, while the run's time allows. They count for no
+    #    limit of the stock, and come also where the stock used its limit of
+    #    the run or the day up. What goes wrong there is no doubt
     #    about the stock and ends no stock write; it ends these writes for the
     #    run, and the product is tried again on another day, a few times
     #    (ShopProduct#place_by_itself?).
@@ -66,16 +67,14 @@ module Imports
       # request, so that many products taken over at once spread over the next runs.
       PLACES_READ = Shopify::WarehousePlace::BATCH
       # The products a run sets to "Released in China" at most where no stock
-      # is due, whatever the run's limit: the preparation and the drafts wait.
+      # is due, whatever the stock's limits: the preparation and the drafts wait.
       PLACES_A_RUN = 10
       # What a run notes, once, where a limit holds.
       LIMITS = {
         "stock_day_limit" => -> { "The scheduled run wrote the stock of as many products as a business day allows, cuts to 0 aside " \
                                   "(IMPORT_AUTOMATION_STOCK_PER_DAY, #{FeedSettings.import_automation_stock_per_day}): the rest wait for the next day." },
         "stock_run_limit" => -> { "The scheduled run wrote the stock of as many products as a run allows (IMPORT_AUTOMATION_STOCK_PER_RUN, " \
-                                  "#{FeedSettings.import_automation_stock_per_run}): the rest wait for the next run." },
-        "place_day_limit" => -> { "The scheduled run wrote the warehouse location alone of as many products as a business day allows " \
-                                  "(IMPORT_AUTOMATION_STOCK_PER_DAY, #{FeedSettings.import_automation_stock_per_day}): the rest wait for the next day." }
+                                  "#{FeedSettings.import_automation_stock_per_run}): the rest wait for the next run." }
       }.freeze
 
       # stop: why the stock writes ended (STOCK_STOPS), or nil; out_of_time:
@@ -177,16 +176,9 @@ module Imports
         elsif ScheduledMaintenance.doubts_on(day) >= DOUBTS_A_DAY then "doubts_today"
         elsif @dry_runs.stop then "shop_stopped"
         elsif @dry_runs.reading_refused? then "supplier_refused"
-        elsif ScheduledMaintenance.where(import_run_id: @run.id).count >= FeedSettings.import_automation_stock_per_run then "stock_run_limit"
-        elsif item&.place_only then place_gate(day)
-        elsif item && !item.cuts_to_zero && ScheduledMaintenance.day_limit_used_up?(day) then "stock_day_limit"
-        elsif over_time? then "time_box"
-        end
-      end
-
-      # The warehouse location alone: a day's limit of its own.
-      def place_gate(day)
-        if ScheduledMaintenance.place_day_limit_used_up?(day) then "place_day_limit"
+        # The warehouse location alone counts for no limit of the stock: PLACES_A_RUN and the time bound it.
+        elsif !item&.place_only && ScheduledMaintenance.of_stock.where(import_run_id: @run.id).count >= FeedSettings.import_automation_stock_per_run then "stock_run_limit"
+        elsif item && !item.place_only && !item.cuts_to_zero && ScheduledMaintenance.day_limit_used_up?(day) then "stock_day_limit"
         elsif over_time? then "time_box"
         end
       end
@@ -288,16 +280,17 @@ module Imports
 
         status = @attempt.stock_status
         codes = Array(push&.problems).map { |problem| problem["code"] }
-        if (what = breakage(push, error)) && !@attempt.only_the_place_failed?
+        differs = codes.include?("differs_after_write")
+        if (what = breakage(push, error)) && !differs && !@attempt.only_the_place_failed?
           @run.bump(:stock_failed)
           @failed = true
           stop_stock("write_failed", "The stock write of prepared product #{prepared.id} #{what}: no further stock is written in this run, and the product waits " \
                                      "for a person unless the shop still shows the number the write started from.")
         elsif status == "done"
           @run.bump(:stock_written)
-        elsif status == "incomplete"
+        elsif status == "incomplete" || differs
           @run.bump(:stock_incomplete)
-          if codes.include?("differs_after_write")
+          if differs
             stop_stock("write_differs", "The shop does not show what the stock write of prepared product #{prepared.id} wrote: no further stock is written " \
                                         "in this run, and the product waits for a person.")
           end
@@ -350,7 +343,7 @@ module Imports
       # What became of the step, whether it was sent with a stock write or alone.
       def place_decided(prepared, push, error)
         if @attempt.place_written? then @run.bump(:places_written)
-        elsif @attempt.place_failed? then place_failed(prepared.id, breakage(push, error) || "is not shown by the shop")
+        elsif @attempt.place_failed? then place_failed(prepared.id, breakage(push, error) || (@attempt.place_refused? ? "was refused by the shop" : "is not shown by the shop"))
         # Blocked, nothing was sent: the shop changed since the dry run, or something is in the way.
         elsif @attempt.place_only? then @run.bump(:places_waiting)
         end

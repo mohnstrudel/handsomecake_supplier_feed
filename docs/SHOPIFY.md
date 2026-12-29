@@ -2123,6 +2123,7 @@ query of its own (`warehouse_location_not_shown`).
 | `still_in_instalment_plan` | no | Goods in stock, and the product is still in the instalment plan. |
 | `stock_changed_meanwhile` | no | A write was refused because the shop's number changed; the run is `incomplete`. |
 | `differs_after_write` | no | The shop does not show what the run wrote; the run is `incomplete`. |
+| `warehouse_location_changed_meanwhile` | no | The shop refused the warehouse location (`STALE_OBJECT`), because the value changed after it was read; nothing was written over it, and the run is `incomplete`. It says nothing of the stock. |
 | `warehouse_location_not_shown` | no | The shop accepted the warehouse location and does not show it, or it could not be read; the run is `incomplete`. It says nothing of the stock. |
 | `values_left` | no | A run that leaves the values (the scheduled run's, `values: false`): price, cost and discounts are left as they are, and so is every warehouse location but "In Production" for goods that arrived; a person's maintenance run writes them. |
 | `scopes_missing` | yes (a write) | The shop has not granted `read_inventory`, `write_inventory` or `write_products`. |
@@ -2146,20 +2147,35 @@ not the owner's words:
   the primary listing was read as `in_stock`, is not gone, and its latest
   reading did not fail. The shop has one warehouse location for the whole
   product, so nothing is said where a part of it is a pre-order: the title
-  says so, or a version or an add-on behind an active variant does, by its
-  listing or by the words of its option. How old the reading is plays no
+  says so, or a version or an add-on behind a variant does, by its listing
+  or by the words of its option. An active variant counts, and so does one
+  that is excluded or withdrawn while the shop has it (`shop_variants`). How old the reading is plays no
   part: a listing that could not be read, closed or is gone says nothing.
 * **Only from `in-production`**, compared with what the run has just read
   of the shop's product. No value, "Warehouse Germany", "Container Shipped"
   or a value the app does not know stays, and nothing ever goes back to "In
   Production" by itself: a listing that is a pre-order again changes
-  nothing. A run that writes reads the product again first and sends
-  nothing where the step is not what the dry run showed.
+  nothing. A run that writes reads the product again first. Where the step
+  is not what the dry run showed, a run of this step alone sends nothing
+  (`preview_outdated`). The scheduled run's write of a stock leaves the
+  step out and sends the stock: the warehouse location never holds a
+  lowering back.
+* **A value set in between is not written over.** The value is read with its
+  digest (`Metafield.compareDigest`), and `metafieldsSet` sends the digest
+  along (`MetafieldsSetInput.compareDigest`, `null` where the shop has no
+  value). Shopify's documentation of 2026-10 says: the value is set only
+  where the stored one matches the digest; otherwise the answer is a user
+  error, `STALE_OBJECT` ("The metafield has been modified since it was
+  loaded"), and nothing of the call is saved. The run then ends
+  `incomplete` with `warehouse_location_changed_meanwhile`. That is no
+  failure and no try, and the next run reads again.
 * **Both entries must be in the latest reading** of the shop's entries.
   Where one is missing nothing is written and none is created.
-* **A plan that is blocked does not hold it back**, a pause included, like
-  a lowering of the stock. A place a person set on the product's page, and
-  so locked, is obeyed.
+* **A plan that is blocked does not hold it back**, like a lowering of the
+  stock. A place a person set on the product's page, and so locked, is
+  obeyed.
+* **Not by itself for a product that is paused or excluded**, by a person or
+  by the import. Its stock is kept as before. A person's own run sets it.
 * **A person's maintenance run** of a product the import created goes on
   writing what the plan names, also over another value. One thing is new: a
   plan that still names "In Production" for goods that arrived was made
@@ -2175,7 +2191,15 @@ not the owner's words:
 * **Apart from the stock.** The step comes last in a run. Where it fails the
   run is `failed`, and the stock it wrote is read back all the same; where
   the shop does not show it the run is `incomplete` with
-  `warehouse_location_not_shown`. Neither leaves the stock in doubt.
+  `warehouse_location_not_shown`. Neither leaves the stock in doubt. Nor
+  does it lift a doubt: where the shop does not show the stock, the run is
+  `incomplete` with `differs_after_write` whatever became of this step, and
+  the product waits for a person.
+* **The product's page says why**, in the section "Shop", while the listing
+  is in stock and the shop says "In Production"
+  (`Imports::Automation::PlaceCheck#outlook`): the stock is not taken over,
+  the product is paused or excluded, a try did not work, somebody set "In
+  Production" again, or one of the next runs sets it.
 
 `shop_products.warehouse_location` is the entry's ID as a run last read or
 wrote it, `warehouse_location_read_at` when. Every run that reads the
@@ -3714,6 +3738,7 @@ specs hold this table against the code), for a dry run of a push:
 | `images_processing` | Images still in work | The shop is still working on the images. Wait a minute, then press "Read the shop (dry run)". |
 | `still_missing` | Still missing in the shop | After the push the shop still lacks the images and the German title. Press "Read the shop (dry run)". If it finds something to write, press "Push into the shop…" and confirm. |
 | `differs_after_write` | Different in the shop | The shop shows something else than this page for: the price, the crossed-out price or the cost. Change it here or in Shopify. |
+| `warehouse_location_changed_meanwhile` | Warehouse location changed meanwhile | Somebody changed the warehouse location in the shop while the app was working, so the app did not write over it. Press "Check stock and prices (dry run)". If it finds something to write, press "Write the stock and prices…" and confirm. |
 | `warehouse_location_not_shown` | Warehouse location not seen in the shop | The app set the warehouse location, and the shop does not show it. The stock is not affected. Look at the warehouse location of the product in Shopify. |
 | `stock_not_recorded` | Stock not kept by the app | The app cannot tell some variants of the shop's product apart, so it does not keep their stock. Give each variant in Shopify the SKU the app gave it, then press "Check stock and prices (dry run)". |
 | `already_active` | Active already | Customers can see this product already. |

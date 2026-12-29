@@ -64,7 +64,7 @@ module Shopify
             nodes { id sku price compareAtPrice inventoryPolicy selectedOptions { name value } inventoryItem { id tracked unitCost { amount } } }
             pageInfo { hasNextPage }
           }
-          metafields(first: 50, namespace: $namespace) { nodes { key type value } pageInfo { hasNextPage } }
+          metafields(first: 50, namespace: $namespace) { nodes { key type value compareDigest } pageInfo { hasNextPage } }
           sellingPlanGroups(first: 20) { nodes { id name } pageInfo { hasNextPage } }
           resourcePublicationsV2(first: 50, onlyPublished: false) { nodes { publication { id } } pageInfo { hasNextPage } }
           published: resourcePublicationsV2(first: 50, onlyPublished: true) { nodes { publication { id } } pageInfo { hasNextPage } }
@@ -133,7 +133,7 @@ module Shopify
         description_html: product["descriptionHtml"].presence, media_count: images.size, media: images,
         options: product["options"].map { |option| option.slice("id", "name") },
         variants: product.dig("variants", "nodes").map { |node| variant(node, stock) },
-        metafields: product.dig("metafields", "nodes").to_h { |field| [ field["key"], field.slice("type", "value") ] },
+        metafields: product.dig("metafields", "nodes").to_h { |field| [ field["key"], field.slice("type", "value", "compareDigest") ] },
         publications: product.dig("resourcePublicationsV2", "nodes").map { |node| node.dig("publication", "id") },
         published: product.dig("published", "nodes").map { |node| node.dig("publication", "id") },
         selling_plan_groups: product.dig("sellingPlanGroups", "nodes").map { |node| node.slice("id", "name") },

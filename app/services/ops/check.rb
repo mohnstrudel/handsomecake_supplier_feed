@@ -613,7 +613,8 @@ module Ops
       found = Imports::Automation::PlaceCheck.new(now: @now).summary
       return optional("Released in China", "the shop's warehouse locations \"In Production\" and \"Released in China\" are not among the entries read last: none is set") unless found["entries"]
 
-      told = "#{found['due']} due, #{found['unread']} to be read first, #{ScheduledMaintenance.today(@now).of_place.count} written alone today"
+      waiting = found["waiting"].map { |code, count| "#{count} #{Imports::Automation::PlaceCheck::LABELS.fetch(code)}" }.join(", ")
+      told = "#{found['due']} would be set now, #{"waiting: #{waiting}; " if waiting.present?}#{found['unread']} to be read first, #{ScheduledMaintenance.today(@now).of_place.count} written alone today"
       return ok("Released in China", told) if found["given_up"].empty?
 
       optional("Released in China", "#{told}; given up after #{ShopProduct::PLACE_TRIES} tries: prepared #{found['given_up'].join(', ')}, a person sets it")

@@ -69,6 +69,25 @@ RSpec.describe "Admin shop section", type: :request do
                                                                    "It stopped in the middle. Look in the shop whether the product is there before you push it.")
   end
 
+  # #168: the line is Imports::Automation::PlaceCheck#outlook, and asks the shop nothing.
+  it "says why the shop's product is still \"In Production\" though the supplier has it in stock" do
+    prepared = prepared_in
+    prepared.supplier_product.update_columns(availability: "in_stock", last_scraped_at: Time.current)
+    link = prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7301", origin: "existing", linked_by: admin.email,
+                                         warehouse_location: WarehousePlaceHelpers::IN_PRODUCTION, warehouse_location_read_at: Time.current)
+    get tab(prepared)
+
+    line = html.at_css("#released-in-china")
+    expect(line["data-reason"]).to eq("not_taken_over")
+    expect(line.text.squish).to eq("Warehouse location In stock at the supplier, and \"In Production\" in the shop. By itself the app sets \"Released in China\" only where it keeps the stock, " \
+                                   "and it does not keep the stock of this product. Take the stock over below; then one of the next scheduled runs sets it.")
+    expect(shopify_requests).to eq([])
+
+    link.update!(warehouse_location: WarehousePlaceHelpers::RELEASED)
+    get tab(prepared)
+    expect(html.at_css("#released-in-china")).to be_nil
+  end
+
   it "reads the shop in a job, and the page shows what the job recorded" do
     prepared = prepared_in
 

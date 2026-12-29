@@ -11,8 +11,9 @@ module Imports
   # nothing. The shop has one warehouse location for the whole product, so
   # nothing is said either where the supplier offers a part of it as a
   # pre-order: a title that says pre-order, or a version or an add-on behind
-  # one of the product's active variants that is one, by its listing or by the
-  # words of its option. How old the reading is plays no part.
+  # one of the product's variants that is one, by its listing or by the words
+  # of its option. An active variant counts, and so does one that is excluded
+  # or withdrawn while the shop has it (a shop_variants row). How old the reading is plays no part.
   class GoodsArrived
     # since: when the feed last recorded that the listing became in stock,
     # nil where it knows it in stock only.
@@ -50,10 +51,13 @@ module Imports
                            .to_h { |id, listing, _, _| [ id, listing ] }
     end
 
+    IN_SHOP = "prepared_variants.status = 'active' OR EXISTS (SELECT 1 FROM shop_variants WHERE shop_variants.prepared_variant_id = prepared_variants.id)".freeze
+    private_constant :IN_SHOP
+
     def partly_preorder(ids)
       return [] if ids.empty?
 
-      PreparedVariantSource.joins(:prepared_variant, product_variant: :product).where(prepared_variants: { prepared_product_id: ids, status: "active" })
+      PreparedVariantSource.joins(:prepared_variant, product_variant: :product).where(prepared_variants: { prepared_product_id: ids }).where(IN_SHOP)
                            .pluck("prepared_variants.prepared_product_id", "products.availability", "product_variants.availability", "product_variants.name", "product_variants.options")
                            .select { |_, listing, variant, name, options| [ listing, variant ].include?(PREORDER) || worded?([ name, *options.to_h.values ]) }
                            .map(&:first).uniq

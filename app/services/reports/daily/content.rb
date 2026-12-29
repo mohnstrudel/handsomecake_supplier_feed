@@ -577,7 +577,7 @@ module Reports
         written, failed = [ :place_written?, :place_failed? ].map { |what| attempts.select(&what).reverse.map(&:prepared_product_id).uniq }
         {
           "written" => capped(written) { |id| named(id) }, "failed" => capped(failed - written) { |id| named(id) },
-          "given_up" => capped(summary["given_up"]) { |id| named(id) }, "now" => summary.slice("due", "unread")
+          "given_up" => capped(summary["given_up"]) { |id| named(id) }, "now" => summary.slice("due", "unread").merge("by_reason" => summary["waiting"])
         }
       end
 

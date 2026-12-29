@@ -18,6 +18,8 @@ module Shopify
     STEP = "warehouse_location".freeze
     # The note of a write the shop accepted and does not show.
     NOT_SHOWN = "warehouse_location_not_shown".freeze
+    # What the step says about itself where the goods arrived.
+    GOODS_ARRIVED = "goods_arrived".freeze
     # What can fail about the reading alone, while the shop answers other requests.
     FAILURES = [ *Catalogue::FAILURES, NotReadError ].freeze
     # The most products one request asks for.
@@ -54,6 +56,15 @@ module Shopify
 
       prepared = link.prepared_product
       !prepared.locked?(KEY) || prepared.warehouse_location == Imports::WarehouseLocation::WAREHOUSE_CHINA
+    end
+
+    # Why nothing of it is written by itself, whatever the goods do: a person
+    # paused the product ("paused"), or a person or the import excluded it
+    # ("excluded"); nil otherwise. A person's own run may write it.
+    def held(prepared)
+      if prepared.paused? then "paused"
+      elsif prepared.ruled_out? || prepared.excluded? then "excluded"
+      end
     end
 
     # What the shop's products have, by queries. A product the shop no longer

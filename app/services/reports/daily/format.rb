@@ -285,6 +285,13 @@ module Reports
           [ drafts["created"], drafts["unfinished"] ].any? { |list| list && list["total"].to_i.positive? }
       end
 
+      # Why products in stock at the supplier are not set to "Released in China" now (version 14 on), in PlaceCheck's words and order.
+      def report_place_reasons(counts)
+        check = Imports::Automation::PlaceCheck
+        counts.sort_by { |code, _count| [ check::CODES.index(code) || check::CODES.size, code ] }
+              .map { |code, count| "#{check::LABELS.fetch(code) { report_code(code) }}: #{count}" }.join("; ")
+      end
+
       # Whether the section of the stock the scheduled run keeps says
       # anything (version 7 on): while it is on always, otherwise only where
       # something happened or a product is in doubt.

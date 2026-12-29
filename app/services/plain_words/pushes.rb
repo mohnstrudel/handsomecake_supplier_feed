@@ -43,7 +43,7 @@ module PlainWords
       "version_lines_release_outdated" => "Released lines no longer fit", "version_lines_not_confirmed" => "Lines of the letters left out",
       "description_rewritten" => "Description saved in another form", "image_failed" => "The shop could not use an image", "images_processing" => "Images still in work",
       "still_missing" => "Still missing in the shop", "differs_after_write" => "Different in the shop",
-      "warehouse_location_not_shown" => "Warehouse location not seen in the shop", "stock_not_recorded" => "Stock not kept by the app",
+      "warehouse_location_changed_meanwhile" => "Warehouse location changed meanwhile", "warehouse_location_not_shown" => "Warehouse location not seen in the shop", "stock_not_recorded" => "Stock not kept by the app",
       "already_active" => "Active already", "channels_pending" => "Not visible everywhere yet",
       "plan_blocked" => "Only a part can be written", "values_left" => "Prices and discounts left alone", "stock_not_taken_over" => "Stock not taken over",
       "stock_location_changed" => "The stock's location changed", "stock_item_missing" => "Variant unknown in the shop", "stock_not_at_location" => "No stock at the location",
@@ -426,6 +426,10 @@ module PlainWords
 
     def warehouse_location_not_shown(_)
       say("The app set the warehouse location, and the shop does not show it. The stock is not affected.", "Look at the warehouse location of the product in Shopify.")
+    end
+
+    def warehouse_location_changed_meanwhile(_)
+      say("Somebody changed the warehouse location in the shop while the app was working, so the app did not write over it.", PlainWords.write_stock)
     end
 
     # A variant is known again by the SKU the creating push sent (Stock::Mapping), which need not be the one of the page any more.

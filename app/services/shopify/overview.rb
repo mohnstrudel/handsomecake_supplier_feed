@@ -30,6 +30,16 @@ module Shopify
       check = Imports::Automation::ActivationCheck.new(now: now)
       [ check.due_at(prepared), check.refusal(prepared) ]
     end
+
+    # Why the shop's product still says "In Production" though the supplier
+    # has it in stock, and what comes next, in words; or nil (#168;
+    # Imports::Automation::PlaceCheck, from the database).
+    def released_in_china_outlook
+      return @released_in_china_outlook if defined?(@released_in_china_outlook)
+
+      @released_in_china_outlook = Imports::Automation::PlaceCheck.new(now: now).outlook(prepared)
+    end
+
     def other_statues = @other_statues ||= prepared.other_statues.to_a
 
     # The latest push that read what the shop has for the product.

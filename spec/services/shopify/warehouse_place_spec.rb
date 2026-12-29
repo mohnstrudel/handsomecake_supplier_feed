@@ -105,9 +105,42 @@ RSpec.describe Shopify::WarehousePlace do
 
     it "is made though something blocks the plan" do
       goods_arrive(p)
-      Imports::Decisions.new(p, by: by).pause("checking")
+      ShopReference.where(kind: "entry", reference_type: "scale").delete_all
+      p.update_columns(state: "review")
 
-      [ false, true ].each { |values| expect(steps(run(values: values))).to eq([ [ "warehouse_location", "planned" ] ]) }
+      [ false, true ].each do |values|
+        push = run(values: values)
+        expect(codes(push)).to include("plan_blocked")
+        expect(steps(push)).to eq([ [ "warehouse_location", "planned" ] ])
+      end
+    end
+
+    it "is made by a person's run alone where a person paused or excluded the product, or the import excluded it" do
+      goods_arrive(p)
+      [ -> { Imports::Decisions.new(p, by: by).pause("checking") }, -> { Imports::Decisions.new(p, by: by).exclude("not ours") }, -> { p.update_columns(state: "excluded", eligibility: "excluded") } ].each do |left|
+        ApplicationRecord.transaction do
+          left.call
+          own = run
+          expect(steps(own)).to eq([])
+          expect(own.problems.detect { |problem| problem["code"] == "plan_blocked" }&.fetch("detail").to_s).not_to include("Released in China")
+          expect(steps(run(values: true))).to eq([ [ "warehouse_location", "planned" ] ])
+          raise ActiveRecord::Rollback
+        end
+        p.reload
+      end
+    end
+
+    it "says that the product is still in the instalment plan, also of one taken in for its stock alone" do
+      goods_arrive(p)
+      p.update_columns(warehouse_location: nil)
+      group = { "id" => "gid://shopify/SellingPlanGroup/1", "name" => "Partial Payments", "appId" => "Seal" }
+      expect(codes(run)).not_to include("still_in_instalment_plan")
+
+      shop.join_group(link.shopify_product_id, group)
+
+      expect(codes(run)).to include("still_in_instalment_plan")
+      goods_on_order(p)
+      expect(codes(run)).not_to include("still_in_instalment_plan")
     end
 
     it "needs both entries among the shop's" do
@@ -213,8 +246,67 @@ RSpec.describe Shopify::WarehousePlace do
     end
   end
 
+  # metafieldsSet with a compareDigest: "The metafield has been modified
+  # since it was loaded" (STALE_OBJECT), and nothing of the call is saved.
+  describe "a value set between the reading and the write" do
+    before { goods_arrive(p) }
+
+    def set_right_before(value)
+      shop.respond("SetMetafields") { |variables| set_place(p, value) && shopify_ok(shop.set_metafields(variables)) }
+    end
+
+    it "is not written over: no failure, no try, and the next run reads again" do
+      set_right_before(WarehousePlaceHelpers::GERMANY)
+
+      _, push = written
+
+      expect(shop.sent("SetMetafields").sole["metafields"].sole["compareDigest"]).to eq(Digest::SHA256.hexdigest(WarehousePlaceHelpers::IN_PRODUCTION))
+      expect(place_of(p)).to eq(WarehousePlaceHelpers::GERMANY)
+      expect(push.status).to eq("incomplete")
+      expect(codes(push)).to eq(%w[values_left warehouse_location_changed_meanwhile])
+      expect(link).to have_attributes(warehouse_location_tries: 0, warehouse_location_tried_at: nil)
+      expect(run.steps).to eq([])
+      expect(link.warehouse_location).to eq(WarehousePlaceHelpers::GERMANY)
+    end
+
+    it "is not written over by a person's run of what the plan names, where the shop had none" do
+      p.update_columns(warehouse_location: "Warehouse China")
+      set_place(p, nil)
+      set_right_before(WarehousePlaceHelpers::GERMANY)
+
+      _, push = written(values: true)
+
+      expect(shop.sent("SetMetafields").sole["metafields"].sole).to include("compareDigest" => nil)
+      expect(place_of(p)).to eq(WarehousePlaceHelpers::GERMANY)
+      expect(codes(push)).to include("warehouse_location_changed_meanwhile")
+    end
+
+    it "leaves the tries before it as they were" do
+      link.update!(warehouse_location_tried_at: 2.days.ago, warehouse_location_tries: 2)
+      ProductChange.where(product: p.supplier_product).update_all(detected_at: 3.days.ago)
+      before = link.warehouse_location_tried_at
+      set_right_before(WarehousePlaceHelpers::GERMANY)
+
+      written
+
+      expect(link).to have_attributes(warehouse_location_tries: 2, warehouse_location_tried_at: before)
+    end
+  end
+
   describe "what becomes of the write" do
     before { goods_arrive(p) }
+
+    it "is incomplete where the shop refuses it and does not show the stock it took" do
+      shop.sell(sku_of(0), 2)
+      shop.forget("SetStock")
+      shop.refuse("SetMetafields", "Value is invalid")
+
+      _, push = written
+
+      expect(push.status).to eq("incomplete")
+      expect(steps(push)).to eq([ [ "stock", "ok" ], [ "warehouse_location", "refused" ] ])
+      expect(codes(push)).to include("differs_after_write")
+    end
 
     it "fails the run where the shop refuses it, and reads the stock it wrote back all the same" do
       shop.sell(sku_of(0), 2)

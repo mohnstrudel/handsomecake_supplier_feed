@@ -310,10 +310,10 @@ RSpec.describe Imports::Automation::Maintenances do
       travel_to(at(14)) { Imports::Decisions.new(r, by: ScheduledStockHelpers::PERSON).pause("checking") }
       before = maintenances(r).count
 
-      # "Released in China" alone is set: a pause does not hold it back (#168).
+      # Nor is "Released in China" set by itself while it is paused (#168).
       run = automate(time: at(14, 30))
-      expect(shop.mutations.map(&:first)).to eq([ "SetMetafields" ])
-      expect(maintenances(r).count).to eq(before + 2)
+      expect(shop.mutations).to be_empty
+      expect(maintenances(r).count).to eq(before)
       expect(run.number(:stock_waiting)).to eq(0)
 
       travel_to(at(14, 40)) { Imports::Decisions.new(r.reload, by: ScheduledStockHelpers::PERSON).release }

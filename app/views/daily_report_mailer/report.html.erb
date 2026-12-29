@@ -329,7 +329,7 @@
       </ul>
       <% if (more = report_more(list)) %><p><%= more %>.</p><% end %>
     <% end %>
-    <% if places.dig("now", "due").to_i.positive? %><p>Would be set to "Released in China" now: <%= places.dig("now", "due") %>.</p><% end %>
+    <% if places.dig("now", "due").to_i.positive? || places.dig("now", "by_reason").present? %><p>Would be set to "Released in China" now: <%= places.dig("now", "due") %><%= "; waiting: #{report_place_reasons(places.dig('now', 'by_reason'))}" if places.dig("now", "by_reason").present? %>.</p><% end %>
   <% end %>
 <% end %>
 <% if (activations = @content["scheduled_activations"]) && report_activations?(activations) %>

@@ -62,21 +62,28 @@ class ShopProduct < ApplicationRecord
   # that did not get there is made again the next business day at the
   # earliest, PLACE_TRIES times in all.
   def place_by_itself?(arrival, now: Time.current)
-    return false if arrival.after?(warehouse_location_released_at)
+    return false if place_set_back?(arrival)
     return true unless arrival.after?(warehouse_location_tried_at)
 
     warehouse_location_tries < PLACE_TRIES && FeedSettings.business_day(warehouse_location_tried_at) < FeedSettings.business_day(now)
   end
 
+  # Whether the shop had "Released in China" since the goods arrived: another value was set after it.
+  def place_set_back?(arrival) = arrival.after?(warehouse_location_released_at)
+
   # Whether the scheduled run gave the warehouse location up for these goods.
   def place_given_up?(arrival)
-    !arrival.after?(warehouse_location_released_at) && arrival.after?(warehouse_location_tried_at) && warehouse_location_tries >= PLACE_TRIES
+    !place_set_back?(arrival) && arrival.after?(warehouse_location_tried_at) && warehouse_location_tries >= PLACE_TRIES
   end
 
   # Right before the scheduled run sends the write, committed on its own.
+  # Returns what stood there before: where the shop refused the write because
+  # its value had changed since it was read, nothing was tried.
   def place_tried!(arrival, now: Time.current)
     tries = arrival.after?(warehouse_location_tried_at) ? warehouse_location_tries + 1 : 1
+    before = { warehouse_location_tried_at: warehouse_location_tried_at, warehouse_location_tries: warehouse_location_tries }
     update!(warehouse_location_tried_at: now, warehouse_location_tries: tries)
+    before
   end
 
   def number = shopify_product_id[/\d+\z/]

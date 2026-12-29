@@ -31,6 +31,13 @@
       Products that are "In Production" in the shop and in stock at the supplier: <span class="font-semibold text-ink"><%= places["due"] %></span> would be set to "Released in China" now, after the stock.
       <% if places["unread"].positive? %>The app does not know yet what the shop says of <%= pluralize(places["unread"], "more product") %> in stock; it reads at most <%= Imports::Automation::Maintenances::PLACES_READ %> of them a run.<% end %>
     </p>
+    <% if places["waiting"].any? %>
+      <ul class="wait-list mt-3 text-sm" id="places-waiting">
+        <% places["waiting"].each do |code, number| %>
+          <li class="flex items-baseline justify-between gap-3 px-1 py-1.5" title="<%= code %>"><span>Waits: <%= Imports::Automation::PlaceCheck::LABELS.fetch(code) %></span> <span class="font-semibold tabular-nums"><%= number %></span></li>
+        <% end %>
+      </ul>
+    <% end %>
     <% unless places["entries"] %>
       <p class="note note-review mt-2">Nothing is set: the app does not know the shop's warehouse locations "In Production" and "Released in China". Press "Read the shop's entries again" in the product import.</p>
     <% end %>
@@ -47,7 +54,7 @@
       Where an owner switched the stock on (<%= link_to "IMPORT_AUTOMATION_STOCK", admin_setting_path("IMPORT_AUTOMATION_STOCK"), class: "break-all font-mono underline" %>), a run in any stage
       first keeps the stock of the variants the import keeps, by the stock rule: what lowers first (a cut to 0 before anything else), each product on a maintenance dry run of the
       stock it made minutes before. With it, and afterwards also where no stock is due, it sets the warehouse location of goods that arrived from "In Production" to "Released in China":
-      at most <%= Imports::Automation::Maintenances::PLACES_A_RUN %> products a run without a stock write, within the run's limit, and as many a business day as the stock, counted on their own. It writes no price, cost or discount
+      at most <%= Imports::Automation::Maintenances::PLACES_A_RUN %> products a run without a stock write, which count for no limit of the stock. It writes no price, cost or discount
       and no other warehouse location. The limits count attempts.
       <% if keeps %>
         <%= named ? "The stock writes are released for the configured shop (IMPORT_AUTOMATION_SHOP)." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: no stock is written." %>

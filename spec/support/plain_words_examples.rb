@@ -139,6 +139,7 @@ module PlainWordsExamples
     "images_processing" => [ "The shop is still processing 2 of the product's 2 images: read the shop again in a moment." ],
     "still_missing" => [ "media: 2 images.", "translation.de.title: Messmer." ],
     "differs_after_write" => [ "price, compare-at price or cost (dragon-studio-messmer) is not what the run wrote." ],
+    "warehouse_location_changed_meanwhile" => [ "The shop's warehouse location changed after it was read, and nothing was written over it (\"Released in China\" was due). Check again." ],
     "warehouse_location_not_shown" => [ "The shop does not show the warehouse location the run wrote (\"Released in China\")." ],
     "stock_not_recorded" => [ "1 of the variants the import created are not managed: their starting stock is not known." ],
     "already_active" => [ "The shop's product is active already: there is nothing to activate." ],

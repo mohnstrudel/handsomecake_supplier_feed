@@ -1551,15 +1551,22 @@ Read `docs/IMPORT.md` first.
   included (`Shopify::WarehousePlace`). For this one value it replaces the
   decision of 2026-12-10 that the warehouse location is written only for
   products the import created, and that of #30 that the scheduled run
-  writes the stock alone. A plan that is blocked does not hold it back. The
+  writes the stock alone. A plan that is blocked does not hold it back. A
+  product that is paused, or excluded by a person or by the import, gets
+  it from a person's own run only (`Shopify::WarehousePlace.held`). The
   scheduled run does it where it keeps the stock, under the same releases
   and gates: with the stock in one write, or after all stock work for a
   product of which nothing else is due (`Imports::Automation::PlaceCheck`),
-  at most `Maintenances::PLACES_A_RUN` such products a run, within what the
-  stock left of the run's limit, with a day's limit of their own. Such a
+  at most `Maintenances::PLACES_A_RUN` such products a run, while the run's
+  time allows, and also where the stock used its limits up. Such a
   write is marked `place_only` and counts for nothing of the stock: no
-  doubt, no day's limit, no `stock_in_doubt`; nor does the step where it
+  doubt, no limit, no `stock_in_doubt`; nor does the step where it
   went with a stock write (`ScheduledMaintenance#only_the_place_failed?`).
+  Where only this step is not what the dry run showed, it is left out and
+  the stock is written (`Shopify::Maintenance#as_shown?`); a stock the shop
+  does not show stays in doubt, whatever became of this step. It is written
+  with the digest of the value just read (`compareDigest`): a value set in
+  between is not written over, and that is no failure and no try.
   By itself the run writes it once for the goods that arrived: where the
   shop had "Released in China" since then, whoever set "In Production"
   again is left alone until goods arrive anew; and a write that did not get
@@ -1576,8 +1583,9 @@ Read `docs/IMPORT.md` first.
   * another field of a product the shop had, or an entry created for it;
   * a write from a webhook, a job but `ShopPushJob` for a confirmed dry
     run, or the daily run;
-  * a stock write that waits for it, a doubt about the stock because of it,
-    or a write of it alone before the stock's;
+  * a stock write that waits for it, a doubt about the stock because of it
+    or lifted because of it, or a write of it alone before the stock's;
+  * a write of it without the digest it was read with;
   * a request to the supplier for it, or a reading of every product's value
     every hour.
 * **A person reads plain words; the stored text stays** (owner, on the texts

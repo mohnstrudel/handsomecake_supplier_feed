@@ -3894,15 +3894,15 @@ ended them:
    only a shop that refuses the app or throttles it ends the run's requests.
 2. Each due product gets a dry run and a write like a stock write, the one
    the run looked at longest ago first: at most 10 a run
-   (`Maintenances::PLACES_A_RUN`), within what the stock left of
-   `IMPORT_AUTOMATION_STOCK_PER_RUN`. The supplier is asked nothing. A
+   (`Maintenances::PLACES_A_RUN`), and none once the run's time is over. The
+   stock's limits do not count them: they are set also where the stock used
+   its limit of the run or the day up. The supplier is asked nothing. A
    product whose dry run plans stock after all is left to the next run,
    which takes it with the stock, in the stock's order.
 
 **The attempt** is a row of `scheduled_maintenances` with `place_only`. It
-counts for the run's limit, and for the day against a limit of its own with
-the number of `IMPORT_AUTOMATION_STOCK_PER_DAY` (`place_day_limit`): it
-takes nothing from the stock's day, and a cut to 0 stays outside both.
+counts for no limit of the stock, and has no limit of the day: a try a
+business day per product, and 10 products a run, bound it.
 
 **It says nothing of the stock.** A failed write, one without an outcome or
 one the shop does not show ends the writes of the warehouse location alone
@@ -3910,9 +3910,21 @@ for the run (`place_failed`) and no stock write; the run does not end
 `blocked`, the product is not `stock_in_doubt`, and the day's three doubts
 do not count it. The same holds where the step went with a stock write whose
 stock steps were all answered and read back
-(`ScheduledMaintenance#only_the_place_failed?`). Where the process died
+(`ScheduledMaintenance#only_the_place_failed?`). A stock the shop does not
+show is in doubt also where the warehouse location failed beside it, and
+waits for a person (decision D of #30). Where the process died
 during a write of both, what came of the stock is not known, and the
 product is in doubt as before.
+
+**It never holds the stock back.** Where the warehouse location changed
+between the dry run and the write, or a reading failed in between, the step
+is left out of a write that has stock to send. A value set at the last
+moment is not written over: the shop refuses the write (`STALE_OBJECT`), and
+that is neither a failure nor a try.
+
+**Not for a product that is paused or excluded**, by a person or by the
+import; its stock is kept as before. It waits with that reason, and a
+person's own maintenance run sets it.
 
 **It does not repeat.** An attempt is counted on `shop_products` right
 before it is sent: one a business day, three per arrival; then the product
@@ -3922,9 +3934,11 @@ left until goods arrive anew. A product something was in the way of is
 looked at again after `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS`. What holds
 its stock back (a person at it, a stock in doubt) holds this back too.
 
-**What it shows.** The page of the scheduled runs says how many products
-are due, how many are still to be read and which were given up, and each
-run's numbers (`places_read`, `places_written`, `places_failed`,
+**What it shows.** The page of the scheduled runs, the report and
+`ops:check` say how many products the next runs would set, how many wait
+and why (`PlaceCheck::LABELS`), how many are still to be read and which were
+given up. The section "Shop" of a product says why its own is not set. Each
+run's row on the page has its numbers (`places_read`, `places_written`, `places_failed`,
 `places_waiting`); the task prints a line "Released in China". The events
 are `import.automation_stock` as for the stock,
 `import.automation_place_failed` and `import.automation_place_error` (the
@@ -4079,7 +4093,7 @@ never filled in.
 | Stock | The counts of the stock status (version 13: among them the variants with more units in the shop than the app last wrote; a sale behind such a number is not seen), when the shop's levels were last read, the variants whose stock is due to be written (a closed or gone listing among them, with the reason `listing_closed`), and the products with a closed or gone listing that are still on offer: the shop does not state 0 for a variant of theirs. At 0 a product leaves that list by itself. | `Stock::Status`, `shop_variants` |
 | Model work | Images reviewed, by status; paid requests by purpose, and cache hits; the period's cost; what the business day before cost against the day's budget; the month's spending against its budget; why model work stops, if it does. | `image_reviews`, `ai_requests`, `Ai::Budget` (`#summary`, `#spent_on`), `Imports::Pipeline.ai_blocker` |
 | Scheduled drafts (version 5, #28) | The drafts the scheduled run created in the period, with the link to the shop's admin; those whose attempt did not end `done`, with the push's codes and the steps that did not go through (`unknown`: look in the shop); what stage 2 would create now, what waits for which reason, and the first the next run would take; the two limits and today's attempts; an administrator's stop in force; why the runs' writes ended. Shown in the stage `drafts`, and in another stage where something happened. A stored report of version 4 has no such section and renders without it. | `scheduled_drafts`, `Imports::Automation::DraftCheck`, `automation_stops`, `import_runs.write_stop` |
-| Scheduled stock (version 7, #30) | What the scheduled run wrote of the stock in the period (lowered, raised); the products whose latest attempt did not end `done`, with the push's codes (`unknown`: look at the product's stock in the shop); the products in doubt; what it would lower and raise now and what waits for which reason; the two limits and today's counted attempts; an administrator's stop in force; why the runs' stock writes ended. Shown while the stock is released, and otherwise where something happened or a product is in doubt. Beside the stock, and counted for nothing of it (version 14, #168): the products set to "Released in China", those that did not get there, those given up after three tries, and how many would be set now; a stored report of version 13 or older has no such lines. A stored report of version 6 or older has no such section and renders without it. | `scheduled_maintenances`, `Imports::Automation::MaintenanceCheck`, `automation_stops`, `import_runs.stock_stop` |
+| Scheduled stock (version 7, #30) | What the scheduled run wrote of the stock in the period (lowered, raised); the products whose latest attempt did not end `done`, with the push's codes (`unknown`: look at the product's stock in the shop); the products in doubt; what it would lower and raise now and what waits for which reason; the two limits and today's counted attempts; an administrator's stop in force; why the runs' stock writes ended. Shown while the stock is released, and otherwise where something happened or a product is in doubt. Beside the stock, and counted for nothing of it (version 14, #168): the products set to "Released in China", those that did not get there, those given up after three tries, how many would be set now, and why others wait; a stored report of version 13 or older has no such lines. A stored report of version 6 or older has no such section and renders without it. | `scheduled_maintenances`, `Imports::Automation::MaintenanceCheck`, `automation_stops`, `import_runs.stock_stop` |
 | Scheduled activations (version 8, #29) | The drafts the scheduled run activated in the period, with the link to the shop's admin; those whose attempt did not end `done`, with the push's codes (`unknown`: look in the shop whether it is active); the drafts whose waiting time ends before the next report, with their hour; what stage 3 would activate now, what waits for which reason, and the first the next run would take; the waiting time, the two limits and today's attempts; an administrator's stop in force; why the runs' activations ended. Shown in the stage `activate`, and in another stage where something happened. A stored report of version 7 or older has no such section and renders without it. | `scheduled_activations`, `Imports::Automation::ActivationCheck`, `automation_stops`, `import_runs.activate_stop` |
 | Side products (version 11, #121) | While a franchise is sorted as main: how many side products wait for their turn, with the rule (after 3 main products, or a day after the last side one); how many waited 14 days and are a person's to decide, with a link to Shop import's filter, and of these the ones whose 14 days ended in the period, named (at most 30, with how many more) with since when they waited. A product is named at most once: one that was paused or in review when its 14 days ended is in the number once it is back, and is never named; how many franchises nobody sorted, with a link to the page "Franchises". While no franchise is main: one sentence that the scheduled run does not space side products out and where to change that, no number of the franchises, and what waited out all the same. Where the stage creates drafts and the run still creates nothing (no shop named for its writes, an administrator's stop, no first day of new listings): that and why, in the words of the page "Franchises", who can change it and where, instead of who waits for a turn. Shown in a stage that creates drafts, and in another stage only where a product waited out, with that alone. The rule's numbers and why the run creates nothing (`resting`) are stored with the report. A stored report of version 10 or older has no such section and renders without it. | `Imports::Automation::DraftCheck` (`#summary`, `#waited`, `.resting`), `draft_waits`, `Admin::ShopNumbers` (`#main_franchise?`, `#franchises_not_sorted`) |
 | Settings (version 6, #76) | The owner switches changed in the period, newest first (at most 30, with how many more): the key and its label, saved, cleared or taken over from Heroku, when, and the values in effect before and after with their sources; a personal value (`SCRAPER_CONTACT`) as "changed", without values. Never who changed it. Then the saved values that are no longer accepted, so that their default holds. Shown where there is something. A stored report of version 5 or older has no such section and renders without it. | `setting_changes`, `FeedSettings::History` (the reader of the settings page) |

@@ -58,6 +58,19 @@ RSpec.describe Imports::GoodsArrived do
     end
   end
 
+  it "says nothing where a version left out that is a pre-order has a variant in the shop" do
+    listing.variants.order(:position).last.update_columns(availability: "preorder")
+    left_out = prepared.variants.order(:position).last
+    link = ShopProduct.create!(prepared_product: prepared, shopify_product_id: "gid://shopify/Product/7001", origin: "existing", linked_by: "p@example.com")
+    %w[excluded withdrawn].each do |status|
+      left_out.update_columns(status: status)
+      expect(arrival).to be_present
+      own = ShopVariant.create!(prepared_variant: left_out, shop_product: link, shopify_variant_id: "gid://shopify/ProductVariant/7101", inventory_item_id: "gid://shopify/InventoryItem/7201", basis: "paired")
+      expect(described_class.of([ prepared.id ])).to eq({}), status
+      own.destroy!
+    end
+  end
+
   it "says nothing where an add-on behind a version is a pre-order of its own" do
     addon = supplier_listing(supplier: supplier, original_title: "Dragon Studio Base", availability: "preorder")
     prepared.variants.first.sources.create!(product_variant: addon.variants.sole, role: "addon")

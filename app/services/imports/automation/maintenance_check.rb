@@ -95,7 +95,7 @@ module Imports
       # (scopes_missing), or a note a run of the stock alone cannot make (the
       # price and discount notes) or that only a write makes. Each holds the
       # product back for a person.
-      NOTES_THAT_WAIT = (%w[scopes_missing price_kept discount_variant_missing stock_changed_meanwhile differs_after_write warehouse_location_not_shown] + Discounts::Policy::STOPS).freeze
+      NOTES_THAT_WAIT = (%w[scopes_missing price_kept discount_variant_missing stock_changed_meanwhile differs_after_write warehouse_location_not_shown warehouse_location_changed_meanwhile] + Discounts::Policy::STOPS).freeze
 
       # What a dry run of the scheduled run was blocked for, or noted, that
       # only a person lifts: such a product is not looked at again before
@@ -241,7 +241,7 @@ module Imports
         return false unless attempt.open? || attempt.doubt?
         return false if person_after?(prepared, attempt)
 
-        !(attempt.doubtful? && starting_numbers_shown?(attempt))
+        !(attempt.doubtful? && !attempt.differed? && starting_numbers_shown?(attempt))
       end
 
       private
