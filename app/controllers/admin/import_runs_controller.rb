@@ -2,7 +2,8 @@ module Admin
   # The scheduled runs of the import (Imports::Automation::Run), as each
   # recorded itself, what stage 2 would create now (DraftCheck), what stage
   # 3 would activate now (ActivationCheck, #29), and what it would write of
-  # the stock now (MaintenanceCheck, #30). It changes
+  # the stock now (MaintenanceCheck, #30), and which products it would set
+  # to "Released in China" (PlaceCheck, #168). It changes
   # nothing: no run is started here, and the stage and the stock's switch
   # are an owner's settings (IMPORT_AUTOMATION, IMPORT_AUTOMATION_STOCK).
   # The button that stops the scheduled run's writes is
@@ -30,6 +31,8 @@ module Admin
       @stock = check.summary
       @stock_doubts = PreparedProduct.where(id: check.in_doubt).order(:id).to_a
       @stock_today = numbers.stock_attempts
+      @places = Imports::Automation::PlaceCheck.new.summary
+      @places_given_up = PreparedProduct.where(id: @places["given_up"]).includes(:sources).order(:id).to_a
     end
   end
 end

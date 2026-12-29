@@ -11,9 +11,9 @@ module Admin
   #
   # A dry run is one of a push, (activate) one of activating the draft the
   # import created, or (maintain) one of keeping the stock and, for a
-  # product the import created, its price, cost and warehouse location, and
-  # the discounts a person entered, which lower a price (also of a product
-  # the shop had): the kinds are never mixed, and a write is of the kind its
+  # product the import created, its price, cost and warehouse location (of one
+  # whose stock a person took over, "Released in China"), and the discounts a
+  # person entered, which lower a price (also of a product the shop had): the kinds are never mixed, and a write is of the kind its
   # dry run was.
   #
   # The stock's decisions (purchases, taking the stock of a product the shop

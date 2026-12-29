@@ -103,13 +103,13 @@ it works.
 | `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/image_order.rb`, `steps/order_images.rb`, `app/services/ai/prompts/image_framing.rb`, `app/services/ai/tasks/describe_framing.rb` | The first two images of a new product in the shop: the model's description of each approved photo (`ImageFraming`), the rule that picks the first and the second (`ImageOrder`), the one reader of the shop's order (`ImageOrder.arrange`, `PreparedProduct#shop_images`), the step `image_order`, and the two places on `prepared_products`. |
 | `app/services/imports/version_lines.rb`, `version_line_evidence.rb`, `line_names.rb`, `steps/explain_versions.rb`, `app/services/ai/prompts/version_lines.rb`, `app/services/ai/tasks/describe_versions.rb`, `app/models/prepared_version_line.rb`, `app/views/admin/preparations/_version_lines.html.erb`, `_version_lines_release.html.erb`, `app/services/imports/version_line_release.rb`, `app/services/shopify/released_lines.rb`, `app/services/admin/unexplained_letters.rb` | What a letter of the variants stands for, as lines of the description (#117): `VersionLines` (the rule, pure code: the labels, each line's source and checks, the set's line, what the description shows in each language and which lines are to be translated), `LineNames` (which lines are names and stay, and whether a translated line kept its names), `DescribeVersions` (what the photos show of versions the supplier's words do not name, with the six checks of code), the step `translation` writes the translations, the step `version_lines`, table `prepared_version_lines` (one row per product and label, beside the description), `VersionLineEvidence` (the free count of `bin/rails imports:version_lines`), and the panel "What the letters stand for". For a product the shop has: `VersionLineRelease` (a person's release of exactly these lines, and whether it still holds), `Shopify::ReleasedLines` (what a push adds to the shop's description and its translations, or why it adds nothing) and `Admin::UnexplainedLetters` (the filter "Letters not explained in the shop" of Shop import). |
-| `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/models/scheduled_draft.rb`, `app/models/scheduled_maintenance.rb`, `app/models/concerns/scheduled_attempt.rb`, `app/models/automation_stop.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/controllers/admin/automation_stops_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), `Drafts` (the stages `drafts` and `activate`: creates new products as drafts; one attempt per product, table `scheduled_drafts`; an administrator's stop, table `automation_stops`), `DraftCheck` (why it does not create a product by itself), `Activations` (the stage `activate`: activates the run's own drafts; one attempt per product, table `scheduled_activations`, `app/models/scheduled_activation.rb`), `ActivationCheck` (which drafts, and why one waits), `Writer` (the third place that writes: builds the scheduled run's writing clients), `Maintenances` (keeps the stock where the owner released it; its attempts, table `scheduled_maintenances`), `OneWrite` (what these three writers do alike: how late in a run a product is still begun, and one write with the outcome of its row), `ScheduledAttempt` (what a row of these three tables is: committed before anything is sent, its outcome written once, never changed or deleted afterwards), `MaintenanceCheck` (what calls for a maintenance run, and why a product waits), `Mode` (what the scheduled run may write now, for the pill of the dashboard and of Shop import's status bar: the stage and the releases, read through `Writer::RELEASES`; it decides nothing, and no run and no writer calls it), and its page and panel in the admin interface. |
+| `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/models/scheduled_draft.rb`, `app/models/scheduled_maintenance.rb`, `app/models/concerns/scheduled_attempt.rb`, `app/models/automation_stop.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/controllers/admin/automation_stops_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), `Drafts` (the stages `drafts` and `activate`: creates new products as drafts; one attempt per product, table `scheduled_drafts`; an administrator's stop, table `automation_stops`), `DraftCheck` (why it does not create a product by itself), `Activations` (the stage `activate`: activates the run's own drafts; one attempt per product, table `scheduled_activations`, `app/models/scheduled_activation.rb`), `ActivationCheck` (which drafts, and why one waits), `Writer` (the third place that writes: builds the scheduled run's writing clients), `Maintenances` (keeps the stock where the owner released it; its attempts, table `scheduled_maintenances`), `OneWrite` (what these three writers do alike: how late in a run a product is still begun, and one write with the outcome of its row), `ScheduledAttempt` (what a row of these three tables is: committed before anything is sent, its outcome written once, never changed or deleted afterwards), `MaintenanceCheck` (what calls for a maintenance run, and why a product waits), `PlaceCheck` (which products are due for "Released in China", and whose warehouse location is read first, #168), `Mode` (what the scheduled run may write now, for the pill of the dashboard and of Shop import's status bar: the stage and the releases, read through `Writer::RELEASES`; it decides nothing, and no run and no writer calls it), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/`, `app/services/admin/franchise_list.rb`, `app/views/admin/franchises/` | `Directory`: the shop's franchises, their spellings and characters, and the category a person files one under (#115: one of the shop's categories of the latest reading, `Shopify::References#categories`; the shop's own products come first). `Admin::FranchiseList`: what the page "Franchises" reads, from the database alone. `ShopEntry`: the one write of that page, the entry of a franchise a person confirmed (#115: a fresh and complete reading of the type under `Lock`, an entry of the name linked instead, `Similarity` for a similar one, `metaobjectCreate` once, the read-back); `app/jobs/franchise_push_job.rb`, the fourth place that builds a writing client, and its ledger, table `franchise_pushes` (`app/models/franchise_push.rb`); the row's words in `app/helpers/admin/franchises_helper.rb`. |
 | `app/services/admin/option_words.rb`, `app/controllers/admin/option_words_controller.rb`, `app/views/admin/option_words/` | The page "Option words" (#99): `Admin::OptionWords`, the one reader of the words of the supplier's options the shop has no entry for, with how many listings use each; the daily report reads it too. |
 | `app/services/imports/standing.rb`, `Franchises::Directory#sort`, `Imports::Decisions#set_standing` | Main or side (#121): `Imports::Standing`, the one reader of whether a prepared product is a main or a side product and whose word that is (the product's, its franchise's, or nobody's: not sorted and no franchise count as side); the sorting of the page "Franchises" (`franchises.standing`, with who and when; one form for the whole table) and the exception per product (`prepared_products.standing`, a decision). |
 | `app/services/imports/automation/spacing.rb`, `app/models/draft_wait.rb` | The distance of side products in the scheduled run (#121): `Spacing` (whether a side product may go now: after 3 main products, or a day after the last side one; from the database alone), and since when a side product waits for its turn (table `draft_waits`, written by `Drafts` alone, never changed). `DraftCheck` asks the distance last (`side_distance`) and, second, whether a product waited out its 14 days and is a person's (`side_waited_out`); `DraftCheck#waited` is those products as one query, for the dashboard's row, the daily report's section "Side products" and the line of `ops:check`; `DraftCheck.resting` is why the run creates no product at all now, for the page "Franchises", that section and that line. |
-| `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
+| `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, for a product the import created its price, cost and warehouse location, and "Released in China" for goods that arrived), `WarehousePlace` (that step's rule, the shop's two entries and the reading of the value for many products; with `Imports::GoodsArrived`, which says whose goods arrived, #168), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
 | `app/services/stock/`, `app/services/stock/storemate/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `storemate_upload.rb`, `storemate_purchase.rb`, `storemate_warehouse.rb`, `app/controllers/admin/storemate_uploads_controller.rb`, `storemate_warehouses_controller.rb`, `app/views/admin/storemate_uploads/`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `NotFoundCheck` (a listing that was not found, read again once an answer counts), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`); StoreMate's purchases export as a person uploads it (`Storemate::Export`, `Units`, `UnlinkedSales`, `Table`, `Intake`, `Lock`: read in the request, kept without a customer's data; `Storemate::Holdings`: the free units per variant, for the page "Purchases" and the proposal at a take-over; tables `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); whether the shop has a studio before its entry is created (`StudioNames`: when two names may be one studio; `StudioCheck`: the shop's studios read anew for the scheduled run; `EntryReading`: every entry of a type, to the last page, which `Franchises::ShopEntry` reads through too; #159); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
 | `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb`, `app/services/shopify/auto_preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. `AutoPreview`: the dry run a person's POST queues without a click (#97). `app/services/shopify/push_and_activate.rb`: "Push & activate" (#97), the dry run, the push and the activation of one product as one request, run by `ShopPushJob` with its clients; when it is offered, its steps and how each ends. |
@@ -1261,7 +1261,8 @@ Read `docs/IMPORT.md` first.
   (the rule after them). Do not add a fifth stage, a switch, or a value
   that counts as either, that writes to a shop, or a stage that writes
   without naming what it includes; a completion, a price, a cost, a
-  warehouse location or a discount on a schedule is the owner's to
+  warehouse location other than "Released in China" for goods that arrived
+  (#168, below) or a discount on a schedule is the owner's to
   release, ticket by ticket (#30 part 2). Nothing else starts a preparation on a schedule, and
   nothing but the four places below writes to a shop (rule 12 applies in
   spirit).
@@ -1472,12 +1473,13 @@ Read `docs/IMPORT.md` first.
   * the daily run, a recurring task, a job or `shopify:push` on a schedule
     as a second way.
 * **Where the owner switched it on, the scheduled run keeps the stock by
-  itself, and writes nothing else of a product the shop has** (owner,
-  2026-12-16, #30: "The scheduled run may write the stock by itself once
-  the owner switches `IMPORT_AUTOMATION_STOCK` on"; part 1, the stock
-  alone; `docs/IMPORT.md`, "The stock, by itself").
+  itself, and writes nothing else of a product the shop has but "Released
+  in China"** (owner, 2026-12-16, #30: "The scheduled run may write the
+  stock by itself once the owner switches `IMPORT_AUTOMATION_STOCK` on";
+  `docs/IMPORT.md`, "The stock, by itself"; the warehouse location: the
+  rule after this one).
   `Imports::Automation::Maintenances` makes maintenance runs of the stock
-  alone (`Shopify::Push` with `maintain` and `values: false`) for the
+  (`Shopify::Push` with `maintain` and `values: false`) for the
   products the database says the stock rule wants another number for than
   the shop last stated (`Imports::Automation::MaintenanceCheck`, which
   reads the database and nothing else). `Imports::Automation::Run` calls it
@@ -1489,9 +1491,9 @@ Read `docs/IMPORT.md` first.
   stopped the run's writes (`automation_stops`); nobody is at the product
   (`Imports::Automation.person_at?`); no earlier write of the run left it in
   doubt; and the write rests on a maintenance dry run this run made minutes
-  before, that plans stock steps only and notes nothing but what
-  `MaintenanceCheck::NOTES_THAT_PASS` names. The write is `Shopify::Push` as
-  it is, told which dry run it rests on, so that every rule of the stock
+  before, that plans stock steps and "Released in China" only and notes
+  nothing but what `MaintenanceCheck::NOTES_THAT_PASS` names. The write is
+  `Shopify::Push` as it is, told which dry run it rests on, so that every rule of the stock
   (below) holds as for a person's run. What lowers comes first (a cut to
   0 before any other) and asks the supplier nothing; a refill reads a listing again within the run's
   limit of listings, and none after the supplier refused one or another
@@ -1515,7 +1517,7 @@ Read `docs/IMPORT.md` first.
   the next business day (`stock_error`); the run goes on. Do
   not add
   * a creation, a completion, an activation, `REPLACE_OWN_SKUS`, a price, a
-    cost, a warehouse location, a discount or a request to Seal to it;
+    cost, another warehouse location, a discount or a request to Seal to it;
   * a write for a variant the import does not keep, or a take-over by code;
   * a write that rests on a person's dry run, on one of an earlier run, or
     on none, or that the push does not check again under the lock
@@ -1537,6 +1539,47 @@ Read `docs/IMPORT.md` first.
     or a default of the registry (specs set it against the stand-ins only);
   * the daily run, a recurring task, a job or `shopify:push` on a schedule
     as a second way.
+* **Goods in stock at the supplier are "Released in China" in the shop**
+  (owner, 2026-12-29, #168: „"IN STOCK" bei FNC sollte bei uns gleich zu
+  "Released in CHina" werden"; the rest of this rule is as built, not the
+  owner's words; `docs/SHOPIFY.md`, "Released in China"). A maintenance run
+  sets the warehouse location of a product from the shop's entry
+  `in-production` to its entry `warehouse-china` where the primary listing
+  was read as in stock and nothing the product offers is a pre-order
+  (`Imports::GoodsArrived`), for a product the import created and for one
+  whose stock a person took over, those taken in for their stock alone
+  included (`Shopify::WarehousePlace`). For this one value it replaces the
+  decision of 2026-12-10 that the warehouse location is written only for
+  products the import created, and that of #30 that the scheduled run
+  writes the stock alone. A plan that is blocked does not hold it back. The
+  scheduled run does it where it keeps the stock, under the same releases
+  and gates: with the stock in one write, or after all stock work for a
+  product of which nothing else is due (`Imports::Automation::PlaceCheck`),
+  at most `Maintenances::PLACES_A_RUN` such products a run, within what the
+  stock left of the run's limit, with a day's limit of their own. Such a
+  write is marked `place_only` and counts for nothing of the stock: no
+  doubt, no day's limit, no `stock_in_doubt`; nor does the step where it
+  went with a stock write (`ScheduledMaintenance#only_the_place_failed?`).
+  By itself the run writes it once for the goods that arrived: where the
+  shop had "Released in China" since then, whoever set "In Production"
+  again is left alone until goods arrive anew; and a write that did not get
+  there is tried on another day, `ShopProduct::PLACE_TRIES` times in all.
+  What the shop has is what a run last read or wrote
+  (`shop_products.warehouse_location`), read first for at most
+  `Maintenances::PLACES_READ` products a run, by one query. Do not add
+  * a write over any value but `in-production`: none, "Warehouse Germany",
+    "Container Shipped" or a value the app does not know stays;
+  * a way back to "In Production" by itself, or for a listing that is a
+    pre-order again;
+  * a write for a linked product whose stock nobody took over, or is giving
+    back, or for a listing that could not be read, closed or is gone;
+  * another field of a product the shop had, or an entry created for it;
+  * a write from a webhook, a job but `ShopPushJob` for a confirmed dry
+    run, or the daily run;
+  * a stock write that waits for it, a doubt about the stock because of it,
+    or a write of it alone before the stock's;
+  * a request to the supplier for it, or a reading of every product's value
+    every hour.
 * **A person reads plain words; the stored text stays** (owner, on the texts
   as they were: "Finde die Texte auch unverständlich an sich"; #118;
   docs/IMPORT.md, "What a person reads"). `PlainWords` turns a code and its
@@ -1621,7 +1664,8 @@ Read `docs/SHOPIFY.md` first.
      under its own release: the creation of a new product as a draft, in
      the stages `drafts` and `activate`, for `Imports::Automation::Drafts`,
      with the entry of its studio where the shop lacks it (#159);
-     a maintenance run of the stock alone, under `IMPORT_AUTOMATION_STOCK`,
+     a maintenance run of the stock, and of "Released in China" for goods
+     that arrived (owner, 2026-12-29, #168), under `IMPORT_AUTOMATION_STOCK`,
      for `Imports::Automation::Maintenances` (owner, 2026-12-16, #30); and
      the activation of a draft the scheduled run created, in the stage
      `activate`, for `Imports::Automation::Activations` (owner, 2026-12-17,
@@ -1800,8 +1844,9 @@ Read `docs/SHOPIFY.md` first.
   the owner's: a maintenance run lowers it, and offers the owner's own
   units, also while the plan is blocked, because the shop must not go on
   selling what the supplier no longer delivers and the owner's units are
-  his whatever the supplier does. A refill, a price, a cost and a warehouse
-  location wait for a plan nothing blocks, and so do the start and the
+  his whatever the supplier does. A refill, a price, a cost and the warehouse
+  location the plan names wait for a plan nothing blocks ("Released in
+  China" for goods that arrived does not: #168), and so do the start and the
   follow of a discount of a product the import created. A discount is the
   other exception (owner, 2026-12-13: the end of a discount is always
   written; for a product the shop had, the plan plays no part for
@@ -1861,9 +1906,11 @@ Read `docs/SHOPIFY.md` first.
   has, also where the plan says something else. A push does not touch title,
   status, tags, template, price and stock of an existing product; the
   maintenance run writes its stock once the import keeps it, a discount a
-  person entered (owner, 2026-12-10: the discount below), and for a
+  person entered (owner, 2026-12-10: the discount below), for a
   product the import created a higher price, its cost and its warehouse
-  location (owner, 2026-12-08 and 2026-12-10: the stock rule below). Do not
+  location (owner, 2026-12-08 and 2026-12-10: the stock rule below), and for
+  one whose stock a person took over "Released in China" in place of "In
+  Production" (owner, 2026-12-29, #168). Do not
   turn a difference into an overwrite, and do not add an assumed value (a
   release date that stands in for a missing one) to a product the shop
   already has. The one exception is the owner's (2026-12-09): a SKU the
@@ -1978,8 +2025,8 @@ Read `docs/SHOPIFY.md` first.
   `Shopify::Push` with `maintain` is that run: in the task, in
   `ShopPushJob`, and, where the owner switched it on
   (`IMPORT_AUTOMATION_STOCK`, owner, 2026-12-16, #30), in the scheduled run,
-  for the stock alone (`Imports::Automation::Maintenances`), and nowhere
-  else: recorded in `shop_pushes` like every push, from the admin
+  for the stock and "Released in China" (#168) alone
+  (`Imports::Automation::Maintenances`), and nowhere else: recorded in `shop_pushes` like every push, from the admin
   interface only on a confirmed dry run, from the scheduled run only on a
   dry run it made itself in the same run, read back, and every number
   the shop accepted entered at once in `stock_entries`, a ledger that is
@@ -2032,15 +2079,15 @@ Read `docs/SHOPIFY.md` first.
     stock, and so a new product, for a closed listing
     (`Stock::Policy.starting`);
   * write the stock of a product the shop had before a person took it over
-    and stated the owner's own units per variant, or ever write its cost or
-    warehouse location, or its price but for a discount (owner,
-    2026-12-10); or lower a price other than by a discount a person
+    and stated the owner's own units per variant, or ever write its cost,
+    its warehouse location but for "Released in China" (owner, 2026-12-29,
+    #168), or its price but for a discount (owner, 2026-12-10); or lower a price other than by a discount a person
     entered (owner, 2026-12-07 and 2026-12-10);
   * follow sales through orders: no `read_orders`, no order webhooks, no
     customer data; the stock levels say what was sold (owner, 2026-12-10);
   * let anything write stock by itself but the scheduled run under
     `IMPORT_AUTOMATION_STOCK` (owner, 2026-12-16, #30, which releases that
-    and nothing more; until then: owner, 2026-12-10): no other schedule, no
+    and, since #168, "Released in China", and nothing more; until then: owner, 2026-12-10): no other schedule, no
     recurring task, no webhook, no job but `ShopPushJob` for one confirmed
     dry run, and never the daily run. The
     starting stock of a draft the scheduled run creates is part of the
@@ -2246,7 +2293,8 @@ Read `docs/SHOPIFY.md` first.
   revised plan of #51 gives it, not the owner's words; docs/SHOPIFY.md, "Taken
   in for the stock"): on the hold `stock_only` no step runs, no model is
   asked, it is never `ready`, and nothing of it is created, completed or
-  activated; its price changes only by a discount a person enters, and that
+  activated; its warehouse location changes only to "Released in China" once
+  its stock is taken over (#168); its price changes only by a discount a person enters, and that
   only once the stock of the variant is taken over (then the rule of a product
   the shop had holds). Once its stock is taken over, that stock follows the
   same rule as a product's the import created, a refill included (owner,

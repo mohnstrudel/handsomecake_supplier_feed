@@ -2,7 +2,7 @@
 # run of it in the admin interface (docs/SHOPIFY.md, "Pushing from the admin
 # interface"). It is one of the four places a client that may write is
 # built; the others are the task shopify:push, the scheduled run's writer
-# (its drafts in the stages drafts and activate, the stock alone under
+# (its drafts in the stages drafts and activate, the stock with "Released in China" under
 # IMPORT_AUTOMATION_STOCK, the activation of its own drafts in the stage
 # activate) and FranchisePushJob, for the entry of one franchise
 # (AGENTS.md).

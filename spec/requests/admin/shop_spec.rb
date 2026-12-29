@@ -1152,6 +1152,28 @@ RSpec.describe "Admin shop section", type: :request do
       prepared.reload
     end
 
+    # #168.
+    it "names the warehouse location alone where only the goods arrived, before and on the page that confirms it" do
+      prepared = sold_in_shop
+      shop.stock!(sku, 2)
+      goods_arrive(prepared)
+      released do
+        check_stock(prepared)
+        dry_run = latest
+        expect(dry_run.steps.map { |step| step["name"] }).to eq([ "warehouse_location" ])
+        expect(page_text).to include("Released in China")
+
+        get confirmation_path(prepared, dry_run)
+        expect(page_text).to include("\"In Production\" becomes \"Released in China\" where the supplier has the goods in stock.", "Warehouse location")
+          .or include("\"In Production\" becomes \"Released in China\" where the supplier has the goods in stock.", "warehouse location")
+        confirm(prepared, dry_run)
+        perform_enqueued_jobs(only: ShopPushJob)
+        expect(latest).to have_attributes(dry_run: false, status: "done")
+        expect(shop.mutations.map(&:first)).to eq(%w[SetMetafields])
+        expect(place_of(prepared)).to eq(WarehousePlaceHelpers::RELEASED)
+      end
+    end
+
     it "shows each variant's stock, is checked by a dry run, confirmed on its own page and written in a job" do
       prepared = sold_in_shop
       variant = ShopVariant.sole

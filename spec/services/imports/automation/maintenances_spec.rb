@@ -310,9 +310,10 @@ RSpec.describe Imports::Automation::Maintenances do
       travel_to(at(14)) { Imports::Decisions.new(r, by: ScheduledStockHelpers::PERSON).pause("checking") }
       before = maintenances(r).count
 
+      # "Released in China" alone is set: a pause does not hold it back (#168).
       run = automate(time: at(14, 30))
-      expect(shop.mutations).to be_empty
-      expect(maintenances(r).count).to eq(before)
+      expect(shop.mutations.map(&:first)).to eq([ "SetMetafields" ])
+      expect(maintenances(r).count).to eq(before + 2)
       expect(run.number(:stock_waiting)).to eq(0)
 
       travel_to(at(14, 40)) { Imports::Decisions.new(r.reload, by: ScheduledStockHelpers::PERSON).release }
@@ -329,8 +330,9 @@ RSpec.describe Imports::Automation::Maintenances do
       run = automate(time: at(14, 30))
 
       expect(asked).to be_empty
-      expect(shop.mutations).to be_empty
-      expect(maintenances(r).count).to eq(before)
+      expect(stock_writes).to be_empty
+      # "Released in China" alone, which asks the supplier nothing (#168).
+      expect(maintenances(r).count).to eq(before + 2)
       expect(run.number(:stock_waiting)).to eq(1)
       expect(Imports::Automation::MaintenanceCheck.new(now: at(14, 30)).summary["waiting"]).to eq("supplier_refused" => 1)
     end

@@ -489,9 +489,12 @@ creates no draft that business day. Nothing is created twice.
 Where the owner switches `IMPORT_AUTOMATION_STOCK` on (owner, 2026-12-16,
 #30), a scheduled run in every stage but `off` first keeps the
 stock of the variants the import keeps, by the stock rule, each product on a
-maintenance dry run of the stock alone it made minutes before
-([`IMPORT.md`](IMPORT.md), "The stock, by itself"). It writes no price,
-cost, warehouse location or discount, and sends Seal nothing. The switch is
+maintenance dry run it made minutes before
+([`IMPORT.md`](IMPORT.md), "The stock, by itself"). With it, and after it
+where no stock is due, it sets goods that are in stock at the supplier from
+"In Production" to "Released in China" (#168; "Released in China, by
+itself"). It writes no price, cost or discount and no other warehouse
+location, and sends Seal nothing. The switch is
 off after the merge. Every step is the owner's.
 
 1. **Deploy**, then `heroku run bin/rails ops:check`. The verdict says
@@ -525,7 +528,8 @@ The webhook subscription stays optional: without it the run reads the
 levels itself at its start, every hour.
 
 **What to watch first**: `import.automation_stock`,
-`import.automation_stock_stopped` and `import.automation_stock_unknown` in
+`import.automation_stock_stopped`, `import.automation_stock_unknown` and
+`import.automation_place_failed` in
 `heroku logs --process-type scheduler`; `shopify.push` with
 `"dry_run":false`; `/admin/import_runs`; the report's section.
 

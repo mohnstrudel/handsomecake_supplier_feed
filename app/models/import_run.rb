@@ -61,6 +61,12 @@ class ImportRun < ApplicationRecord
   # stock_waiting:     products whose stock is due that it did not reach (the
   #                    limits, the time, a stop) or that wait for a person
   #                    (Imports::Automation::MaintenanceCheck)
+  # places_read:       products whose warehouse location it read first (#168)
+  # places_written, places_failed:
+  #                    products it set to "Released in China" because their
+  #                    goods arrived, and writes of it that failed, have no
+  #                    outcome or that the shop does not show
+  # places_waiting:    products whose goods arrived that it did not reach or left
   # activations_done, activations_incomplete, activations_failed, activations_blocked:
   #                    the drafts it set out to activate (stage activate,
   #                    #29), by what the write came to
@@ -76,6 +82,7 @@ class ImportRun < ApplicationRecord
     dry_runs_create dry_runs_complete dry_runs_blocked dry_runs_nothing dry_runs_left dry_runs_waiting listings_read
     drafts_created drafts_incomplete drafts_failed drafts_blocked drafts_left drafts_waiting drafts_spaced
     stock_written stock_incomplete stock_failed stock_blocked stock_nothing stock_left stock_waiting
+    places_read places_written places_failed places_waiting
     activations_done activations_incomplete activations_failed activations_blocked activations_nothing activations_left activations_waiting
   ].freeze
   DRY_RUNS = %w[dry_runs_create dry_runs_complete dry_runs_blocked dry_runs_nothing].freeze

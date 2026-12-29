@@ -4,7 +4,8 @@
 #
 # activate: the dry run is one of activating the product's draft; maintain:
 # one of a maintenance run (the stock, and the price, cost and warehouse
-# location of a product the import created). A write has no kind of its
+# location of a product the import created, or "Released in China" of one
+# whose stock a person took over). A write has no kind of its
 # own: it does what the dry run it confirms did.
 #
 # combined: "Push & activate" (#97; Shopify::PushAndActivate): a write that

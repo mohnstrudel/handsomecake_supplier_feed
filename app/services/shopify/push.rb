@@ -10,8 +10,9 @@ module Shopify
   # which the confirmed admin action queues, each for a write a person
   # confirmed, and Imports::Automation::Writer, the scheduled run, for one
   # product on its own dry run: the creation of a new product as a draft in
-  # the stages drafts and activate, a maintenance run of the stock alone
-  # where the owner released it (IMPORT_AUTOMATION_STOCK, #30), and the
+  # the stages drafts and activate, a maintenance run of the stock,
+  # with "Released in China" for goods that arrived (#168), where the owner
+  # released it (IMPORT_AUTOMATION_STOCK, #30), and the
   # activation of a draft it created itself in the stage activate (#29)
   # (docs/SHOPIFY.md, AGENTS.md).
   #
@@ -67,15 +68,16 @@ module Shopify
   #
   # `maintain: true` makes the run a maintenance run (Shopify::Maintenance):
   # the stock the stock rule wants for the variants the import manages, for
-  # a product the import created its price, cost and warehouse location, and
-  # for a product of either origin the discounts a person entered: the one
-  # way a run lowers a price, and the one price it writes of a product the
-  # shop had. It creates and completes nothing either. supplier_reader: what reads the
+  # a product the import created its price, cost and warehouse location, for
+  # one whose stock a person took over "Released in China" once its goods
+  # arrived (#168), and for a product of either origin the discounts a person
+  # entered: the one way a run lowers a price, and the one price it writes of
+  # a product the shop had. It creates and completes nothing either. supplier_reader: what reads the
   # supplier's listings again before a refill (the synchronisation).
   #
-  # `values: false` keeps a maintenance run to the stock alone: no price,
-  # cost, warehouse location or discount is asked for or sent, and the note
-  # values_left says so. The scheduled run's maintenance runs are such runs
+  # `values: false` keeps a maintenance run to the stock and "Released in
+  # China": no price, cost or discount is asked for or sent, no other
+  # warehouse location is written, and the note values_left says so. The scheduled run's maintenance runs are such runs
   # (Imports::Automation::Maintenances, #30); a person's run keeps the
   # default and is what it always was.
   #
@@ -484,8 +486,21 @@ module Shopify
       location = plan.stock_location&.dig("id") if stock
       state = ProductState.read(plan.target["id"], locales: references.translation_locales, client: @client, stock_at: location)
       @shop_status = state&.status
+      place_read(state)
       state
     end
+
+    # What every run that read the shop's product keeps of it: its warehouse
+    # location, so that the scheduled run need not read the product again to
+    # know what it is (#168; ShopProduct#record_place!).
+    def place_read(state)
+      link = @prepared.shop_product
+      return unless state && link&.shopify_product_id == state.id
+
+      link.record_place!(state.metafields.dig(WarehousePlace::KEY, "value").presence, released: place_entries&.to&.shop_id, now: @now.call)
+    end
+
+    def place_entries = WarehousePlace.entries(references)
 
     # --- what the product lacks -------------------------------------------------
 

@@ -199,7 +199,7 @@
           <div class="mt-1 space-y-1.5 text-xs text-muted">
             <p>A dry run only looks: it changes nothing in the shop<%= ". It also reads the supplier's listing again if the last reading is older than #{FeedSettings.stock_supplier_max_age_hours} hours" unless link %>. It runs in the background, and this page shows what it found.</p>
             <% if link %>
-              <p>After "Check stock and prices (dry run)" you can write what it found: the stock<%= ", a higher price, the cost, the warehouse location" if link.created? %> and the discounts below. Nothing else is written. Only a discount lowers a price.</p>
+              <p>After "Check stock and prices (dry run)" you can write what it found: the stock<%= ", a higher price, the cost, the warehouse location" if link.created? %> and the discounts below<%= ", and \"Released in China\" where the goods are in stock at the supplier" unless link.created? %>. Nothing else is written. Only a discount lowers a price.</p>
             <% end %>
             <% if shop.activation_offered? %>
               <p>After "Check the draft for activation (dry run)" you can activate the draft, if nothing is missing in the shop and everything is the same as here. Until then customers do not see it.</p>

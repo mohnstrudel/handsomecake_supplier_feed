@@ -1,5 +1,5 @@
-<%# locals: (summary:, doubts:, today:) -%>
-<%# What the scheduled run would write of the stock now (Imports::Automation::MaintenanceCheck), and the products whose last write is in doubt. -%>
+<%# locals: (summary:, doubts:, today:, places:, given_up:) -%>
+<%# What the scheduled run would write of the stock now (Imports::Automation::MaintenanceCheck), the products whose last write is in doubt, and those it would set to "Released in China" (Imports::Automation::PlaceCheck). -%>
 <%
   check = Imports::Automation::MaintenanceCheck
   keeps = FeedSettings.import_automation_keeps_stock?
@@ -8,7 +8,7 @@
 %>
 <section class="card p-4" id="scheduled-stock" aria-labelledby="scheduled-stock-title">
   <h2 class="card-title p-0" id="scheduled-stock-title">What the scheduled run would write of the stock now</h2>
-  <p class="mt-1 text-sm text-muted">Products whose number in the shop is not the one the stock rule wants. The run changes the stock and nothing else, at most <%= FeedSettings.import_automation_stock_per_run %> products a run and <%= FeedSettings.import_automation_stock_per_day %> a business day. What has to go down comes first; a product that only goes to 0 does not count for the day, but does for the run (<%= today.count %> attempted today, <%= today.counted.count %> of them counted).</p>
+  <p class="mt-1 text-sm text-muted">Products whose number in the shop is not the one the stock rule wants. The run changes the stock, and "In Production" to "Released in China" for goods that arrived, and nothing else: the stock of at most <%= FeedSettings.import_automation_stock_per_run %> products a run and <%= FeedSettings.import_automation_stock_per_day %> a business day. What has to go down comes first; a product that only goes to 0 does not count for the day, but does for the run (<%= today.count %> attempted today, <%= today.counted.count %> of them counted).</p>
   <% if !keeps %>
     <p class="note note-info mt-2"><%= FeedSettings.import_automation_stock? ? "The stock is switched on, but the stage is off: no stock is written." : "The run does not keep the stock: its switch is off. The numbers show what it would start with." %></p>
   <% elsif !named %>
@@ -25,12 +25,30 @@
     </p>
   <% end %>
   <div class="mt-2"><%= render "admin/import_runs/figures", figures: [ check::LOWERS, check::RAISES ].map { |code| [ check::LABELS.fetch(code).capitalize, summary[code], code ] }, waiting: summary["waiting"], labels: check::LABELS, filter: :stock %></div>
+  <div class="mt-3 border-t border-line pt-3" id="scheduled-places">
+    <h3 class="part-title">"Released in China"</h3>
+    <p class="mt-1 text-sm text-muted">
+      Products that are "In Production" in the shop and in stock at the supplier: <span class="font-semibold text-ink"><%= places["due"] %></span> would be set to "Released in China" now, after the stock.
+      <% if places["unread"].positive? %>The app does not know yet what the shop says of <%= pluralize(places["unread"], "more product") %> in stock; it reads at most <%= Imports::Automation::Maintenances::PLACES_READ %> of them a run.<% end %>
+    </p>
+    <% unless places["entries"] %>
+      <p class="note note-review mt-2">Nothing is set: the app does not know the shop's warehouse locations "In Production" and "Released in China". Press "Read the shop's entries again" in the product import.</p>
+    <% end %>
+    <% if given_up.any? %>
+      <p class="note note-review mt-2" id="places-given-up">
+        The scheduled run tried <%= ShopProduct::PLACE_TRIES %> times to set <%= given_up.one? ? "this product" : "these products" %> to "Released in China" and does not try again:
+        <%= safe_join(given_up.map { |prepared| link_to(prepared.id, prepared_product_path(prepared), class: "underline") }, ", ") %>. Set it in Shopify, or press "Check stock and prices (dry run)" and write it.
+      </p>
+    <% end %>
+  </div>
   <details class="disclosure mt-3 text-xs text-muted">
     <summary><%= icon "chevron-right" %>The exact rule</summary>
     <p class="mt-1">
       Where an owner switched the stock on (<%= link_to "IMPORT_AUTOMATION_STOCK", admin_setting_path("IMPORT_AUTOMATION_STOCK"), class: "break-all font-mono underline" %>), a run in any stage
       first keeps the stock of the variants the import keeps, by the stock rule: what lowers first (a cut to 0 before anything else), each product on a maintenance dry run of the
-      stock alone it made minutes before, and nothing else (no price, cost, warehouse location or discount). The limits count attempts.
+      stock it made minutes before. With it, and afterwards also where no stock is due, it sets the warehouse location of goods that arrived from "In Production" to "Released in China":
+      at most <%= Imports::Automation::Maintenances::PLACES_A_RUN %> products a run without a stock write, within the run's limit, and as many a business day as the stock, counted on their own. It writes no price, cost or discount
+      and no other warehouse location. The limits count attempts.
       <% if keeps %>
         <%= named ? "The stock writes are released for the configured shop (IMPORT_AUTOMATION_SHOP)." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: no stock is written." %>
       <% elsif FeedSettings.import_automation_stock? %>

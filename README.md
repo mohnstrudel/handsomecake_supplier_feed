@@ -407,7 +407,7 @@ repository deploys nothing by itself.
 
 The rest of the import engine: availability beyond the stock, a connection to StoreMate (purchases are a person's entries until
 then; its export can be uploaded, and proposes units at a take-over), and every other write to the shop by itself: the completion of a
-product, and its price, cost, warehouse location and discounts on a
+product, and its price, cost and discounts on a
 schedule. The preparation of products exists with its admin
 views (`docs/IMPORT.md`) and uses the model work (`docs/AI.md`); the
 scheduled run prepares and makes dry runs once the owner set its stage. In
@@ -415,10 +415,11 @@ the stages `drafts` and `activate` it also creates new products as drafts,
 in the stage `activate` it activates the drafts it created itself once
 they have waited (#29), and where the owner switched the stock on
 (`IMPORT_AUTOMATION_STOCK`, in every stage but `off`) it keeps their
-stock; it writes nothing else. A product is completed only through a push
+stock and sets goods in stock at the supplier from "In Production" to
+"Released in China" (#168); it writes nothing else. A product is completed only through a push
 a person confirmed, becomes visible in the shop only through an activation
 a person confirmed or the scheduled run's own in the stage `activate`, and its
-price, cost, warehouse location and discounts change only through a
+price, cost, any other warehouse location and discounts change only through a
 maintenance run a person confirmed (`docs/SHOPIFY.md`). Until the engine is
 complete, the MCP endpoint lets an AI client read the feed, and what that
 client does with the data (drafts in a shop, e-mails) happens outside this

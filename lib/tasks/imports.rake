@@ -63,6 +63,7 @@ namespace :imports do
       if run.keeps_stock
         puts format("Stock: written %d, incomplete %d, failed %d, blocked %d; nothing to send %d, left %d, waiting %d.",
                     *numbers.call(:stock_written, :stock_incomplete, :stock_failed, :stock_blocked, :stock_nothing, :stock_left, :stock_waiting))
+        puts format("Released in China: set %d, failed %d, waiting %d; warehouse locations read %d.", *numbers.call(:places_written, :places_failed, :places_waiting, :places_read))
         puts "The stock writes ended: #{Imports::Automation::STOCK_STOPS.fetch(run.stock_stop, run.stock_stop)} (#{run.stock_stop})." if run.stock_stop
       end
       if run.activates?

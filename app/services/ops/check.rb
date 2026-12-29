@@ -584,7 +584,7 @@ module Ops
     # what its attempts recorded. Like the drafts, a missing part is a !!
     # only while the switch is on.
     def scheduled_stock
-      if FeedSettings.import_automation_keeps_stock? then ok("IMPORT_AUTOMATION_STOCK", "on: the scheduled run keeps the stock by itself")
+      if FeedSettings.import_automation_keeps_stock? then ok("IMPORT_AUTOMATION_STOCK", "on: the scheduled run keeps the stock by itself, and sets goods that arrived to \"Released in China\"")
       elsif FeedSettings.import_automation_stock? then for_stock("IMPORT_AUTOMATION_STOCK", "on, but the stage is off: no stock is written")
       else optional("IMPORT_AUTOMATION_STOCK", "off#{origin('IMPORT_AUTOMATION_STOCK')}: the scheduled run writes no stock")
       end
@@ -594,8 +594,9 @@ module Ops
       if (stop = AutomationStop.active)
         for_stock("Writes stop (stock)", "in force since #{at(stop.created_at)}: no stock is written until an administrator releases it")
       end
-      today = ScheduledMaintenance.today(@now)
+      today = ScheduledMaintenance.today(@now).of_stock
       ok("Stock writes today", "#{today.counted.count} of #{FeedSettings.import_automation_stock_per_day} counted (#{today.count} attempted, cuts to 0 included)")
+      places
       doubts = ScheduledMaintenance.doubts_on(FeedSettings.business_day(@now))
       if doubts >= Imports::Automation::Maintenances::DOUBTS_A_DAY
         missing("Stock doubts today", "#{doubts} failed, not known or not shown as written: no further stock is written today", need: :health)
@@ -605,6 +606,17 @@ module Ops
 
       missing("Stock in doubt", "prepared #{doubts.size == 1 ? 'product' : 'products'} #{doubts.join(', ')}: a stock write of the scheduled run failed, did not read back " \
                                 "or has no outcome; a person runs \"Check stock and prices\" for each", need: :health)
+    end
+
+    # "Released in China" (#168): it runs under the stock's switch and holds back nothing of the stock.
+    def places
+      found = Imports::Automation::PlaceCheck.new(now: @now).summary
+      return optional("Released in China", "the shop's warehouse locations \"In Production\" and \"Released in China\" are not among the entries read last: none is set") unless found["entries"]
+
+      told = "#{found['due']} due, #{found['unread']} to be read first, #{ScheduledMaintenance.today(@now).of_place.count} written alone today"
+      return ok("Released in China", told) if found["given_up"].empty?
+
+      optional("Released in China", "#{told}; given up after #{ShopProduct::PLACE_TRIES} tries: prepared #{found['given_up'].join(', ')}, a person sets it")
     end
 
     def webhook

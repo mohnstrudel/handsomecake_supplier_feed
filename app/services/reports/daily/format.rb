@@ -290,7 +290,7 @@ module Reports
       # something happened or a product is in doubt.
       def report_scheduled_stock?(stock)
         stock["on"] || stock["stop"] || stock["stock_stops"].present? || stock["written"].to_h.values.sum.positive? ||
-          [ stock["unfinished"], stock["in_doubt"] ].any? { |list| list && list["total"].to_i.positive? }
+          [ stock["unfinished"], stock["in_doubt"], *stock["places"].to_h.values_at("written", "failed", "given_up") ].any? { |list| list && list["total"].to_i.positive? }
       end
 
       # Whether the section of the scheduled activations says anything

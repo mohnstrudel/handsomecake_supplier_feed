@@ -309,6 +309,37 @@ RSpec.describe DailyReportMailer do
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each { |body| expect(body).not_to match(/stock by the scheduled run/i) }
   end
 
+  # #168.
+  it "tells what the scheduled run set to \"Released in China\" in both parts, apart from the stock, and renders a stored report of version 13" do
+    run = ImportRun.create!(stage: "dry_run", status: "done", trigger: "scheduler", started_at: now - 1.hour, finished_at: now - 50.minutes, batch_limit: 10, keeps_stock: true)
+    attempt = lambda do |title, step, status|
+      prepared = create(:prepared_product, title: title, state: "ready", supplier_product: create(:product, :published))
+      preview, push = [ true, false ].map do |dry_run|
+        prepared.shop_pushes.create!(dry_run: dry_run, status: dry_run ? "planned" : status, action: "maintain", started_by: Imports::Automation::BY, finished_at: now - 1.hour,
+                                     steps: [ { "name" => "warehouse_location", "status" => dry_run ? "planned" : step } ])
+      end
+      ScheduledMaintenance.create!(prepared_product: prepared, import_run: run, preview: preview, shop_push: push, shop_domain: "handsomecake.myshopify.com", lowers: false, place_only: true,
+                                   started_at: now - 1.hour, status: status, finished_at: now - 50.minutes)
+    end
+    attempt.call("Messmer", "ok", "done")
+    attempt.call("Malenia", "refused", "failed")
+
+    report = with_env("IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_STOCK" => "true") { stored_report }
+    stock = report.content["scheduled_stock"]
+    expect(stock).to include("today" => 0, "written" => { "lowered" => 0, "raised" => 0 })
+    expect([ stock.dig("unfinished", "total"), stock.dig("in_doubt", "total") ]).to eq([ 0, 0 ])
+    expect(stock["places"]).to include("written" => a_hash_including("total" => 1), "failed" => a_hash_including("total" => 1), "given_up" => a_hash_including("total" => 0), "now" => { "due" => 0, "unread" => 0 })
+    both = ->(stored) { mail_of(stored).message.then { |mail| [ mail.text_part.body.to_s, CGI.unescapeHTML(mail.html_part.body.to_s) ] } }
+    both.call(report).each do |body|
+      expect(body).to include("Set to \"Released in China\", in stock at the supplier (1)", "Messmer", "\"Released in China\" not written, tried again on another day (1)", "Malenia")
+      expect(body).not_to include("given up")
+    end
+
+    older = DailyReport.create!(day: Date.new(2026, 12, 14), period_start: now, period_end: now + 1.day,
+                                content: report.content.merge("version" => 13, "scheduled_stock" => stock.except("places")))
+    both.call(DailyReport.find(older.id)).each { |body| expect(body).to match(/stock by the scheduled run/i).and(satisfy { |text| text.exclude?("Released in China") }) }
+  end
+
   # #29.
   it "tells the scheduled activations in both parts, with the drafts due before the next report, and renders a stored report of version 7, which has none" do
     prepared = create(:prepared_product, title: "Messmer", state: "ready", eligibility: "eligible", supplier_product: create(:product, :published))
@@ -555,7 +586,7 @@ RSpec.describe DailyReportMailer do
     confirmed_save("SCRAPER_CONTACT", "contact@example.com", owner: owner)
     SettingChange.update_all(created_at: now - 1.hour)
     report = stored_report
-    expect(report.content["version"]).to eq(13)
+    expect(report.content["version"]).to eq(14)
     mail = mail_of(report).message
 
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|

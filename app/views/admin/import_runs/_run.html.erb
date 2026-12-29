@@ -41,6 +41,7 @@
       <% if run.keeps_stock %>
         <%= run_counts([ run_count(run, :stock_written, "written"), run_count(run, :stock_incomplete, "incomplete"), run_count(run, :stock_failed, "failed", :bad), run_count(run, :stock_blocked, "blocked") ]) %>
         <%= run_counts([ run_count(run, :stock_nothing, "nothing"), run_count(run, :stock_left, "left"), run_count(run, :stock_waiting, "wait") ]) %>
+        <% if %i[places_written places_failed places_waiting].any? { |name| run.number(name).positive? } %><div class="mt-1" data-places>"Released in China": <%= run_counts([ run_count(run, :places_written, "set"), run_count(run, :places_failed, "failed", :bad), run_count(run, :places_waiting, "wait") ]) %></div><% end %>
         <% if run.stock_stop %><div class="mt-1"><%= badge run.stock_stop, %w[write_failed write_differs doubts_today supplier_refused stock_error].include?(run.stock_stop) ? :bad : :warn %></div><% end %>
       <% else %>
         —

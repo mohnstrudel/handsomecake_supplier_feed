@@ -335,7 +335,12 @@ RSpec.describe "rake ops:check" do
       expect(line(check(named), "Stock by itself")).to match(/\Aok  Stock by itself\s+off; ready to be switched on: the owner's word, then IMPORT_AUTOMATION_STOCK=true/)
 
       output = check(named.merge("IMPORT_AUTOMATION_STOCK" => "true"))
-      expect(line(output, "IMPORT_AUTOMATION_STOCK")).to match(/\Aok  IMPORT_AUTOMATION_STOCK\s+on: the scheduled run keeps the stock by itself\z/)
+      expect(line(output, "IMPORT_AUTOMATION_STOCK")).to match(/\Aok  IMPORT_AUTOMATION_STOCK\s+on: the scheduled run keeps the stock by itself, and sets goods that arrived to "Released in China"\z/)
+      expect(line(output, "Released in China")).to match(/\A--  Released in China\s+the shop's warehouse locations .* are not among the entries read last: none is set\z/)
+      store_place_entries
+      output = check(named.merge("IMPORT_AUTOMATION_STOCK" => "true"))
+      expect(line(output, "Stock by itself")).to start_with("ok")
+      expect(line(output, "Released in China")).to match(/\Aok  Released in China\s+0 due, 0 to be read first, 0 written alone today\z/)
       expect(line(output, "Stock by itself")).to match(/\Aok  Stock by itself\s+on: it keeps the stock, at most 10 products a run and 40 a business day, a cut to 0 not counted\z/)
       expect(line(output, "Stock writes today")).to match(/0 of 40 counted \(0 attempted, cuts to 0 included\)\z/)
 

@@ -40,11 +40,13 @@ module Admin
       "activations_nothing" => [ :done, "active already", "active already" ],
       "stock_written" => [ :done, "stock write", "stock writes" ],
       "stock_nothing" => [ :done, "stock check without a change", "stock checks without a change" ],
+      "places_written" => [ :done, "set to \"Released in China\"", "set to \"Released in China\"" ],
       "products_failed" => [ :wrong, "product not prepared because of an error", "products not prepared because of an error" ],
       "drafts_failed" => [ :wrong, "draft failed", "drafts failed" ],
       "drafts_incomplete" => [ :wrong, "draft incomplete", "drafts incomplete" ],
       "stock_failed" => [ :wrong, "stock write failed", "stock writes failed" ],
       "stock_incomplete" => [ :wrong, "stock write did not end as planned", "stock writes did not end as planned" ],
+      "places_failed" => [ :wrong, "warehouse location not written", "warehouse locations not written" ],
       "activations_failed" => [ :wrong, "activation failed", "activations failed" ],
       "activations_incomplete" => [ :wrong, "activation did not end as planned", "activations did not end as planned" ],
       "dry_runs_blocked" => [ :held, "dry run", "dry runs" ],
@@ -57,13 +59,14 @@ module Admin
       "drafts_waiting" => [ :waits, "draft", "drafts" ],
       "drafts_spaced" => [ :waits, "side product until its turn", "side products until their turn" ],
       "stock_waiting" => [ :waits, "stock", "stocks" ],
+      "places_waiting" => [ :waits, "warehouse location", "warehouse locations" ],
       "activations_waiting" => [ :waits, "activation", "activations" ],
       "products_left" => [ :left, "product to prepare", "products to prepare" ],
       "dry_runs_left" => [ :left, "dry run", "dry runs" ],
       "drafts_left" => [ :left, "draft", "drafts" ],
       "stock_left" => [ :left, "stock", "stocks" ],
       "activations_left" => [ :left, "activation", "activations" ],
-      "steps_run" => [ :silent ], "ai_requests" => [ :silent ], "listings_read" => [ :silent ]
+      "steps_run" => [ :silent ], "ai_requests" => [ :silent ], "listings_read" => [ :silent ], "places_read" => [ :silent ]
     }.freeze
     FEED_TONES = { good: "dash-ok", warn: "dash-review", bad: "dash-warn", nil => "text-muted" }.freeze
     # How the counts of a kind that is no doing are put together.

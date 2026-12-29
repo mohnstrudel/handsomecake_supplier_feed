@@ -156,6 +156,10 @@ class WritableShop
     super(listed, count: listed.size + uncounted)
   end
   def existing_product(variables) = { "product" => products[variables["id"]]&.slice("id", "title", "status") }
+  # Answers WarehousePlaces (Shopify::WarehousePlace.read).
+  def warehouse_places(variables)
+    { "nodes" => variables["ids"].map { |id| products[id] && { "id" => id, "metafield" => (place_of(id) && { "value" => place_of(id) }) } } }
+  end
   def product_state(variables) = { "product" => products[variables["id"]]&.then { |found| shop_state_node(found) } }
 
   def product_state_media(variables)
@@ -327,6 +331,16 @@ class WritableShop
     end
     { "inventorySetQuantities" => { "inventoryAdjustmentGroup" => { "id" => "gid://shopify/InventoryAdjustmentGroup/#{next_id}" }, "userErrors" => [] } }
   end
+
+  # The warehouse location of a product, as a person set it in the shop: an
+  # entry's ID, nil for none.
+  def place!(id, value)
+    nodes = products.fetch(id)["metafields"]["nodes"]
+    nodes.reject! { |node| node["key"] == "warehouse_location" }
+    nodes << { "key" => "warehouse_location", "type" => "metaobject_reference", "value" => value } if value
+  end
+
+  def place_of(id) = products.fetch(id)["metafields"]["nodes"].detect { |node| node["key"] == "warehouse_location" }&.dig("value")
 
   # Seal added the product to its group.
   def join_group(product_id, group) = products.fetch(product_id)["sellingPlanGroups"]["nodes"] << group

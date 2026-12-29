@@ -33,7 +33,7 @@ module Imports
     AS_FRANCHISE = "as its franchise".freeze
 
     # Why a product taken in for its stock is on hold, as its page says it.
-    STOCK_ONLY_NOTE = "Taken in for its stock alone: the app prepares nothing and changes nothing else of it in the shop, but for a discount you enter once its stock is taken over.".freeze
+    STOCK_ONLY_NOTE = "Taken in for its stock alone: the app prepares nothing and changes nothing else of it in the shop, but for \"Released in China\" once the goods are in stock and a discount you enter, both only after its stock is taken over.".freeze
 
     # What to do with such a product once its link was removed.
     STOCK_ONLY_UNLINKED = "This product was taken in for its stock only, and its link was removed. To take it in again, open \"Shop inventory\", \"Take in for the stock\". " \

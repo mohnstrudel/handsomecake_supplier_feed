@@ -744,7 +744,7 @@ the supplier replaced with a new one).
   own kind (`Shopify::Push` with `maintain`, `Shopify::Maintenance`), written
   in the task, in `ShopPushJob` and, where the owner switched it on
   (`IMPORT_AUTOMATION_STOCK`, in every stage but `off`), by the
-  scheduled run (`Imports::Automation::Maintenances`, the stock alone,
+  scheduled run (`Imports::Automation::Maintenances`, the stock and "Released in China",
   through `Imports::Automation::Writer`, the third place that writes, which
   also creates its drafts and activates them). `Stock::Policy` is the owner's rule
   as a function of numbers; `shop_variants` says which variant of the shop a

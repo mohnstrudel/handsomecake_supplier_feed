@@ -42,9 +42,10 @@ module PlainWords
       "version_lines_removed" => "Lines of the letters not in the shop",
       "version_lines_release_outdated" => "Released lines no longer fit", "version_lines_not_confirmed" => "Lines of the letters left out",
       "description_rewritten" => "Description saved in another form", "image_failed" => "The shop could not use an image", "images_processing" => "Images still in work",
-      "still_missing" => "Still missing in the shop", "differs_after_write" => "Different in the shop", "stock_not_recorded" => "Stock not kept by the app",
+      "still_missing" => "Still missing in the shop", "differs_after_write" => "Different in the shop",
+      "warehouse_location_not_shown" => "Warehouse location not seen in the shop", "stock_not_recorded" => "Stock not kept by the app",
       "already_active" => "Active already", "channels_pending" => "Not visible everywhere yet",
-      "plan_blocked" => "Only a part can be written", "values_left" => "Only the stock", "stock_not_taken_over" => "Stock not taken over",
+      "plan_blocked" => "Only a part can be written", "values_left" => "Prices and discounts left alone", "stock_not_taken_over" => "Stock not taken over",
       "stock_location_changed" => "The stock's location changed", "stock_item_missing" => "Variant unknown in the shop", "stock_not_at_location" => "No stock at the location",
       "refill_waits" => "Refill waits", "successor_proposed" => "Stock waits for your decision", "supplier_unknown" => "The supplier's stock is not known",
       "price_kept" => "Price kept", "discount_variant_missing" => "Discount for a missing variant", "compare_at_in_shop" => "A discount made by hand",
@@ -423,6 +424,10 @@ module PlainWords
       ].compact
     end
 
+    def warehouse_location_not_shown(_)
+      say("The app set the warehouse location, and the shop does not show it. The stock is not affected.", "Look at the warehouse location of the product in Shopify.")
+    end
+
     # A variant is known again by the SKU the creating push sent (Stock::Mapping), which need not be the one of the page any more.
     def stock_not_recorded(_)
       link = @c.prepared&.shop_product
@@ -443,7 +448,7 @@ module PlainWords
     def plan_blocked(_)
       say("Something is in the way of this product, so nothing is refilled. The app still lowers the stock where it has to.", settle_first)
     end
-    def values_left(_) = say("This run only looks after the stock. Price, cost and discounts stay as they are.")
+    def values_left(_) = say("This run looks after the stock, and sets \"In Production\" to \"Released in China\" once the goods are in stock. Price, cost and discounts stay as they are.")
     # The form is there once the app knows which variant of the shop is which.
     def stock_not_taken_over(_)
       ready = @c.prepared&.shop_product&.shop_variants&.any?

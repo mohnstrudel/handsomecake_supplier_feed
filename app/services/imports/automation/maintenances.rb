@@ -3,10 +3,13 @@ module Imports
     # The scheduled run keeps the stock by itself where the owner switched
     # that on (IMPORT_AUTOMATION_STOCK, in a stage that runs; owner,
     # 2026-12-16, #30, part 1; docs/IMPORT.md, "The stock, by itself"):
-    # maintenance runs of the stock alone, each on a maintenance dry run of
-    # the same run, for the products MaintenanceCheck says are due. It writes
-    # no price, cost, warehouse location or discount, sends Seal nothing,
-    # and creates, completes and activates nothing.
+    # maintenance runs of the stock, each on a maintenance dry run of
+    # the same run, for the products MaintenanceCheck says are due. With it,
+    # and also where no stock is due, it sets the warehouse location of goods
+    # that arrived from "In Production" to "Released in China" (owner,
+    # 2026-12-29, #168). It writes no price, cost or discount and no other
+    # warehouse location, sends Seal nothing, and creates, completes and
+    # activates nothing.
     #
     # Imports::Automation::Run calls it, first in the run, and nothing else
     # does: in the task's process, under the run's lock. It writes through
@@ -32,6 +35,15 @@ module Imports
     #    (#write_refusal) and the gates again; the attempt row, committed
     #    before anything is sent; the write (Writer#stock), which the push
     #    checks again under the lock against the dry run; its outcome.
+    # 6. After the stock, and only where nothing ended it: the warehouse
+    #    locations no run read since the goods arrived, PLACES_READ at once by
+    #    one query; then "Released in China" for the products PlaceCheck says
+    #    are due and no stock write took along, one by one like a stock write,
+    #    at most PLACES_A_RUN, within what the stock left of the run's limit
+    #    and a day's limit of their own. What goes wrong there is no doubt
+    #    about the stock and ends no stock write; it ends these writes for the
+    #    run, and the product is tried again on another day, a few times
+    #    (ShopProduct#place_by_itself?).
     #
     # A write that failed, or whose outcome is not known, ends the stock
     # writes of the run and leaves the product in doubt; so does one the
@@ -50,12 +62,20 @@ module Imports
       # not known, or that the shop did not show as written, before it ends
       # the day's stock writes (decision D of #30).
       DOUBTS_A_DAY = 3
+      # The products whose warehouse location a run reads first at most: one
+      # request, so that many products taken over at once spread over the next runs.
+      PLACES_READ = Shopify::WarehousePlace::BATCH
+      # The products a run sets to "Released in China" at most where no stock
+      # is due, whatever the run's limit: the preparation and the drafts wait.
+      PLACES_A_RUN = 10
       # What a run notes, once, where a limit holds.
       LIMITS = {
         "stock_day_limit" => -> { "The scheduled run wrote the stock of as many products as a business day allows, cuts to 0 aside " \
                                   "(IMPORT_AUTOMATION_STOCK_PER_DAY, #{FeedSettings.import_automation_stock_per_day}): the rest wait for the next day." },
         "stock_run_limit" => -> { "The scheduled run wrote the stock of as many products as a run allows (IMPORT_AUTOMATION_STOCK_PER_RUN, " \
-                                  "#{FeedSettings.import_automation_stock_per_run}): the rest wait for the next run." }
+                                  "#{FeedSettings.import_automation_stock_per_run}): the rest wait for the next run." },
+        "place_day_limit" => -> { "The scheduled run wrote the warehouse location alone of as many products as a business day allows " \
+                                  "(IMPORT_AUTOMATION_STOCK_PER_DAY, #{FeedSettings.import_automation_stock_per_day}): the rest wait for the next day." }
       }.freeze
 
       # stop: why the stock writes ended (STOCK_STOPS), or nil; out_of_time:
@@ -74,6 +94,7 @@ module Imports
         @now = now
         @elapsed = elapsed
         @check = MaintenanceCheck.new(now: now)
+        @places = PlaceCheck.new(now: now, stock: @check)
         @writer = Writer.new(now: now)
         @waiting = Set.new
       end
@@ -108,6 +129,7 @@ module Imports
             break
           end
         end
+        places unless @stop || @out_of_time
       end
 
       # --- what a process that died left --------------------------------------------
@@ -118,6 +140,8 @@ module Imports
       def close_open
         ScheduledMaintenance.open.order(:id).each do |attempt|
           attempt.update!(status: "unknown", finished_at: @now.call)
+          next place_failed(attempt.prepared_product_id, "has no outcome: its process stopped during the write") if attempt.place_only?
+
           @closed_unknown = true
           @run.note("stock_unknown", "The scheduled run's stock write of prepared product #{attempt.prepared_product_id} has no outcome: its process stopped " \
                                      "during the write. It waits for a person (\"Check stock and prices\").")
@@ -134,7 +158,7 @@ module Imports
         code = gate_code(item) or return nil
         case code
         # A limit is noted once a run, however often it is met.
-        when "stock_day_limit", "stock_run_limit" then note_limit(code)
+        when *LIMITS.keys then note_limit(code)
         when "time_box"
           @out_of_time = true
           @run.note("time_box", TIME_BOX) unless @run.noted?("time_box")
@@ -154,7 +178,15 @@ module Imports
         elsif @dry_runs.stop then "shop_stopped"
         elsif @dry_runs.reading_refused? then "supplier_refused"
         elsif ScheduledMaintenance.where(import_run_id: @run.id).count >= FeedSettings.import_automation_stock_per_run then "stock_run_limit"
+        elsif item&.place_only then place_gate(day)
         elsif item && !item.cuts_to_zero && ScheduledMaintenance.day_limit_used_up?(day) then "stock_day_limit"
+        elsif over_time? then "time_box"
+        end
+      end
+
+      # The warehouse location alone: a day's limit of its own.
+      def place_gate(day)
+        if ScheduledMaintenance.place_day_limit_used_up?(day) then "place_day_limit"
         elsif over_time? then "time_box"
         end
       end
@@ -187,30 +219,39 @@ module Imports
 
       def one(prepared, item)
         Imports::Lock.with_prepared_product(prepared) do |acquired|
-          next left unless acquired
+          next left(item) unless acquired
 
           prepared.reload
+          check = item.place_only ? @places : @check
           # A product that waits for a person is skipped without a request:
           # the page and the report count it (MaintenanceCheck#summary).
-          next @waiting << prepared.id if @check.refusal(prepared, item)
+          next wait(prepared, item) if check.refusal(prepared, item)
 
           # A lowering asks the supplier nothing: it rests on the last reading.
-          preview = @dry_runs.maintenance_for(prepared, reading: !item.lowers)
-          next left if preview.nil?
-          next @run.bump(:stock_left) unless preview.planned?
-          next @run.bump(:stock_nothing) unless Shopify::Preview.sends?(preview)
-          next @run.bump(:stock_left) if @check.write_refusal(prepared.reload, preview, since: @run.started_at, item: item)
+          # The warehouse location alone asks it nothing either.
+          preview = @dry_runs.maintenance_for(prepared, reading: !item.lowers && !item.place_only)
+          next left(item) if preview.nil? || !preview.planned?
+          next (@run.bump(:stock_nothing) unless item.place_only) unless Shopify::Preview.sends?(preview)
+
+          # What the dry run plans says which limits it counts for: a stock
+          # that moved since is the next run's, in its order.
+          stock = preview.steps.any? { |step| step["name"] == "stock" }
+          next left(item) if item.place_only && stock
+
+          item = MaintenanceCheck::Due.place(prepared.id) unless stock
+          next left(item) if @check.write_refusal(prepared.reload, preview, since: @run.started_at, item: item)
           next if gate(item)
 
           write_once(prepared, preview, item)
         end
       rescue Imports::Busy
-        left
+        left(item)
       rescue StandardError => e
-        errored(prepared, e)
+        item.place_only ? place_errored(prepared, e) : errored(prepared, e)
       end
 
-      def left = @run.bump(:stock_left)
+      def left(item) = @run.bump(item.place_only ? :places_waiting : :stock_left)
+      def wait(prepared, item) = item.place_only ? left(item) : @waiting << prepared.id
 
       # An error of the product's work that the write itself did not catch
       # (write_once does, and closes its attempt): noted by its class alone,
@@ -232,18 +273,22 @@ module Imports
       def write_once(prepared, preview, item)
         attempt = begin
           ScheduledMaintenance.create!(prepared_product: prepared, import_run: @run, preview: preview, shop_domain: FeedSettings.import_automation_shop,
-                                       lowers: item.lowers, cuts_to_zero: item.cuts_to_zero, started_at: @now.call)
+                                       lowers: item.lowers, cuts_to_zero: item.cuts_to_zero, place_only: item.place_only, started_at: @now.call)
         rescue ActiveRecord::RecordNotUnique
-          return left
+          return left(item)
         end
+        @attempt = attempt
         with_outcome(attempt) { @writer.stock(prepared, preview) }
       end
 
       def decide(prepared, push, error)
         log_write("import.automation_stock", prepared, push, error)
-        status = push&.status
+        place_decided(prepared, push, error)
+        return if @attempt.place_only?
+
+        status = @attempt.stock_status
         codes = Array(push&.problems).map { |problem| problem["code"] }
-        if (what = breakage(push, error))
+        if (what = breakage(push, error)) && !@attempt.only_the_place_failed?
           @run.bump(:stock_failed)
           @failed = true
           stop_stock("write_failed", "The stock write of prepared product #{prepared.id} #{what}: no further stock is written in this run, and the product waits " \
@@ -263,6 +308,71 @@ module Imports
             stop_stock("write_blocked", "The stock write of prepared product #{prepared.id} was blocked: no further stock is written in this run.")
           end
         end
+      end
+
+      # --- the warehouse location of goods that arrived -----------------------------------
+
+      # After the stock: what is not known yet is read, then written one by
+      # one. A product that waits costs no request, and none of PLACES_A_RUN.
+      def places
+        read_places
+        begun = 0
+        items = @places.due
+        items.each_with_index do |item, index|
+          if begun >= PLACES_A_RUN || @places_ended || gate(item)
+            @run.bump(:places_waiting, items.size - index)
+            break
+          end
+          prepared = PreparedProduct.find_by(id: item.prepared_id) or next
+          next left(item) if @places.refusal(prepared, item)
+
+          begun += 1
+          one(prepared, item)
+          @run.save!
+        end
+      end
+
+      # A reading that fails is told and leaves the rest of the run as it is,
+      # but where the shop refuses to be asked at all.
+      def read_places
+        links = @places.unread.first(PLACES_READ)
+        return if links.empty?
+
+        found = Shopify::WarehousePlace.read(links.map(&:shopify_product_id), client: @dry_runs.reading_client)
+        released = Shopify::WarehousePlace.entries(Shopify::References.latest)&.to&.shop_id
+        links.each { |link| link.record_place!(found[link.shopify_product_id], released: released, now: @now.call) }
+        @run.bump(:places_read, links.size)
+      rescue Shopify::Error => e
+        @run.note("places_not_read", "The warehouse locations of the shop's products could not be read (#{e.class.name}): the next run reads them.")
+        @dry_runs.shop_failed(e) unless Shopify::WarehousePlace::FAILURES.any? { |failure| e.is_a?(failure) }
+      end
+
+      # What became of the step, whether it was sent with a stock write or alone.
+      def place_decided(prepared, push, error)
+        if @attempt.place_written? then @run.bump(:places_written)
+        elsif @attempt.place_failed? then place_failed(prepared.id, breakage(push, error) || "is not shown by the shop")
+        # Blocked, nothing was sent: the shop changed since the dry run, or something is in the way.
+        elsif @attempt.place_only? then @run.bump(:places_waiting)
+        end
+      end
+
+      def place_failed(id, what)
+        @places_ended = true
+        @run.bump(:places_failed)
+        @run.note("place_failed", "The write of the warehouse location (\"Released in China\") of prepared product #{id} #{what}. Its stock is not in doubt; no further " \
+                                  "warehouse location is written alone in this run, and the product is tried again on another day, #{ShopProduct::PLACE_TRIES} times in all.")
+        EventLog.warn("import.automation_place_failed", run: @run.id, prepared_product: id)
+      end
+
+      # An error of the work on a product whose warehouse location alone was
+      # due: it counts as an attempt, so that it does not come first every hour.
+      def place_errored(prepared, error)
+        link = prepared.reload.shop_product
+        arrival = GoodsArrived.of([ prepared.id ])[prepared.id]
+        link.place_tried!(arrival, now: @now.call) if link && arrival && !link.warehouse_location_tried_at&.>=(@run.started_at)
+        @run.bump(:places_failed)
+        @run.note("place_error", "The work on a warehouse location broke off with an error (#{error.class.name}): the run went on with the next product.") unless @run.noted?("place_error")
+        EventLog.error("import.automation_place_error", run: @run.id, prepared_product: prepared.id, error: error.class.name)
       end
     end
   end

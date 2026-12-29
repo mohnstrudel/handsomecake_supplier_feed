@@ -33,9 +33,13 @@ module Imports
       # of it; cuts_to_zero: the rule takes every variant due of it to 0 and
       # raises none (the day's limit does not count it); reasons: the rule's
       # reasons of the variants due; skus: their SKUs; listings: the
-      # supplier's listings behind a refill.
-      Due = Data.define(:prepared_id, :lowers, :cuts_to_zero, :reasons, :skus, :listings) do
-        def refills_only? = reasons.all?("refill")
+      # supplier's listings behind a refill; place_only: no stock is due, and
+      # the goods arrived (PlaceCheck, #168).
+      Due = Data.define(:prepared_id, :lowers, :cuts_to_zero, :reasons, :skus, :listings, :place_only) do
+        def initialize(place_only: false, **rest) = super
+        # The warehouse location of a product, and none of its stock.
+        def self.place(prepared_id) = new(prepared_id: prepared_id, lowers: false, cuts_to_zero: false, reasons: [], skus: [], listings: [], place_only: true)
+        def refills_only? = reasons.any? && reasons.all?("refill")
       end
       Refusal = Data.define(:code, :detail)
       # A product still on offer though the supplier no longer delivers
@@ -71,6 +75,8 @@ module Imports
       # product now or it waits: what the dashboard shows (#to_zero).
       TO_ZERO = "to_zero".freeze
       NO_LONGER_DELIVERS = %i[sold_out closed].freeze
+      # The steps a write of the scheduled run may make.
+      WRITES = [ "stock", Shopify::WarehousePlace::STEP ].freeze
       # Only for the writer: the dry run is not the run's own and fresh, or
       # not one a stock write may rest on.
       NOT_OWN = "not_own_dry_run".freeze
@@ -89,7 +95,7 @@ module Imports
       # (scopes_missing), or a note a run of the stock alone cannot make (the
       # price and discount notes) or that only a write makes. Each holds the
       # product back for a person.
-      NOTES_THAT_WAIT = (%w[scopes_missing price_kept discount_variant_missing stock_changed_meanwhile differs_after_write] + Discounts::Policy::STOPS).freeze
+      NOTES_THAT_WAIT = (%w[scopes_missing price_kept discount_variant_missing stock_changed_meanwhile differs_after_write warehouse_location_not_shown] + Discounts::Policy::STOPS).freeze
 
       # What a dry run of the scheduled run was blocked for, or noted, that
       # only a person lifts: such a product is not looked at again before
@@ -175,7 +181,7 @@ module Imports
       # The same, for the write itself: and its dry run is the run's own, of
       # this run (since: when the run started), at most FRESH old, a
       # maintenance run that found nothing in the way, would send stock steps
-      # and nothing else, and notes nothing but what NOTES_THAT_PASS names.
+      # and "Released in China" (#168) and nothing else, and notes nothing but what NOTES_THAT_PASS names.
       def write_refusal(prepared, preview, since:, item: due.detect { |entry| entry.prepared_id == prepared.id })
         refusal(prepared, item) || dry_run_refusal(prepared, preview, since)
       end
@@ -219,7 +225,7 @@ module Imports
       # scheduled run failed, did not read back, or has no outcome, and
       # nothing lifted it yet. For the page, ops:check and the report.
       def in_doubt
-        ids = ScheduledMaintenance.where(status: [ nil, *ScheduledMaintenance::DOUBTFUL, "incomplete" ]).distinct.pluck(:prepared_product_id)
+        ids = ScheduledMaintenance.of_stock.where(status: [ nil, *ScheduledMaintenance::DOUBTFUL, "incomplete" ]).distinct.pluck(:prepared_product_id)
         PreparedProduct.where(id: ids).order(:id).select { |prepared| in_doubt?(prepared) }.map(&:id)
       end
 
@@ -228,9 +234,10 @@ module Imports
       # shop did not show what it wrote. A maintenance run of a person after
       # it lifts it; and where it failed or has no known outcome, a reading
       # of the shop after it that shows every number the write started from
-      # does (nothing arrived), so that the next run writes it anew.
+      # does (nothing arrived), so that the next run writes it anew. An attempt
+      # that wrote the warehouse location alone says nothing of the stock.
       def in_doubt?(prepared)
-        attempt = prepared.scheduled_maintenances.order(:id).last or return false
+        attempt = prepared.scheduled_maintenances.of_stock.order(:id).last or return false
         return false unless attempt.open? || attempt.doubt?
         return false if person_after?(prepared, attempt)
 
@@ -290,7 +297,7 @@ module Imports
 
       def refuse(code, detail) = Refusal.new(code: code, detail: detail)
 
-      def restless?(prepared) = prepared.scheduled_maintenances.on_day(FeedSettings.business_day(now)).count >= PER_PRODUCT
+      def restless?(prepared) = prepared.scheduled_maintenances.of_stock.on_day(FeedSettings.business_day(now)).count >= PER_PRODUCT
 
       # A run of this business day noted an error of the product's stock work.
       def errored?(prepared)
@@ -346,8 +353,10 @@ module Imports
         end
         return refuse("nothing_to_send", "The shop's stock is right. There is nothing to do.") unless Shopify::Preview.sends?(preview)
 
-        other = preview.steps_after_readings.reject { |step| step["name"] == "stock" && step["status"] == "planned" }
-        return refuse("not_stock_alone", "More than the stock would change, and the scheduled run writes only the stock. #{PlainWords.write_stock}") if other.any?
+        other = preview.steps_after_readings.reject { |step| WRITES.include?(step["name"]) && step["status"] == "planned" }
+        if other.any?
+          return refuse("not_stock_alone", "More would change than the stock and \"Released in China\", and the scheduled run writes nothing else of a product the shop has. #{PlainWords.write_stock}")
+        end
 
         lacking = preview.notes.reject { |problem| NOTES_THAT_PASS.include?(problem["code"]) }
         refuse("notes_wait", "Something should be looked at first: #{Automation.in_words(lacking)}. Look under \"Shop\".") if lacking.any?

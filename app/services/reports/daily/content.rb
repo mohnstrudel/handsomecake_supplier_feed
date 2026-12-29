@@ -35,7 +35,8 @@ module Reports
       # 11: "side_products", the distance of side products: how many wait their turn, which waited out, the franchises not sorted (#121).
       # 12: missing_metadata.option_words, the option words the shop has no entry for that came up in a fifth listing (#99).
       # 13: stock.counts.raised_elsewhere, the variants with more in the shop than the import last wrote; dropped, those not paired with their open listing any more; unanswered, those whose last write got no answer yet (#51).
-      VERSION = 13
+      # 14: scheduled_stock.places, the products the scheduled run set to "Released in China" because their goods arrived (#168).
+      VERSION = 14
       # From how many listings on the report names an option word.
       OPTION_WORD_LISTINGS = 5
       # A draft that becomes due within this time after the report is named
@@ -543,11 +544,15 @@ module Reports
       # #30): what it wrote in the period, what did not end done, the
       # products whose stock is in doubt, what it would write now and what
       # waits, the limits, an administrator's stop and why its stock writes
-      # ended. Read from scheduled_maintenances and MaintenanceCheck;
-      # nothing about the shop is asked.
+      # ended. places: the warehouse locations it set to "Released in China"
+      # (#168), those that did not get there, what it would set now, and what
+      # it gave up; they count for nothing of the stock. Read from
+      # scheduled_maintenances, MaintenanceCheck and PlaceCheck; nothing
+      # about the shop is asked.
       def scheduled_stock
-        attempts = ScheduledMaintenance.where(finished_at: @period).includes(:shop_push).order(:finished_at, :id).to_a
-        done, unfinished = attempts.partition { |attempt| attempt.status == "done" }
+        all = ScheduledMaintenance.where(finished_at: @period).includes(:shop_push, :preview).order(:finished_at, :id).to_a
+        attempts = all.reject(&:place_only?)
+        done, unfinished = attempts.partition { |attempt| attempt.stock_status == "done" }
         check = Imports::Automation::MaintenanceCheck.new(now: @end)
         summary = check.summary
         stop = AutomationStop.active
@@ -561,8 +566,18 @@ module Reports
                      "by_reason" => summary["waiting"] },
           "limits" => { "per_run" => FeedSettings.import_automation_stock_per_run, "per_day" => FeedSettings.import_automation_stock_per_day },
           "today" => ScheduledMaintenance.today(@end).counted.count,
+          "places" => scheduled_places(all, check),
           "stop" => (stop && { "since" => time(stop.created_at) }),
           "stock_stops" => ImportRun.where(updated_at: @period).where.not(stock_stop: nil).group(:stock_stop).count.sort.to_h
+        }
+      end
+
+      def scheduled_places(attempts, check)
+        summary = Imports::Automation::PlaceCheck.new(now: @end, stock: check).summary
+        written, failed = [ :place_written?, :place_failed? ].map { |what| attempts.select(&what).reverse.map(&:prepared_product_id).uniq }
+        {
+          "written" => capped(written) { |id| named(id) }, "failed" => capped(failed - written) { |id| named(id) },
+          "given_up" => capped(summary["given_up"]) { |id| named(id) }, "now" => summary.slice("due", "unread")
         }
       end
 
@@ -610,7 +625,7 @@ module Reports
 
       def stock_entry(attempt)
         named(attempt.prepared_product_id).merge(
-          "status" => attempt.status, "at" => time(attempt.finished_at),
+          "status" => attempt.stock_status, "at" => time(attempt.finished_at),
           "codes" => Array(attempt.shop_push&.problems).map { |problem| problem["code"] }.uniq
         )
       end
