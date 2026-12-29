@@ -486,7 +486,7 @@ RSpec.describe "The successor listing of a product taken in for its stock" do
       expect(Imports::GoodsArrived.of([ old.id ])).to be_empty
     end
 
-    it "lets a person pair one that stayed with the new listing after all; it is that listing's from then on, and the undo takes it back" do
+    it "lets a person pair one that stayed with the new listing after all; released, it follows the old listing again, and the undo takes it back" do
       before = snapshot(old)
       join(one: "x1", two: "stays")
       two = ShopVariant.find_by!(sku: "two")
@@ -495,12 +495,22 @@ RSpec.describe "The successor listing of a product taken in for its stock" do
       decisions(old).pair_again(two, key: "x2")
       expect([ follows("two"), OlderProducts::PairAgain.new(old.reload).left?(two.reload) ]).to eq([ [ row.product_id, "x2" ], false ])
 
-      # Without its pair it waits for a person like every other: the listing is open, so its stock stays.
+      # Where the supplier takes the row away, it waits for a person like every other: it is that listing's, which is open.
       ActiveRecord::Base.transaction do
-        decisions(old).release_pair(two)
+        two.reload.prepared_variant.sources.destroy_all
         expect(Stock::Status.rows.detect { |found| found.sku == "two" }).to have_attributes(dropped?: true)
         raise ActiveRecord::Rollback
       end
+
+      # Released, also a second time, it is the old listing's: with the new one its two units would stay for good.
+      2.times do |round|
+        decisions(old).pair_again(two.reload, key: "x2") if round == 1
+        expect(OlderProducts::PairAgain.new(old.reload).left_once_released?(two.reload, two.prepared_variant.supplier_variant)).to be(true)
+        decisions(old).release_pair(two)
+        expect([ follows("two"), prepared_key("two") ]).to eq([ nil, "former:#{row.former_product_id}:old-1" ])
+        expect(Stock::Status.rows.detect { |found| found.sku == "two" }).to have_attributes(dropped?: false, supplier: have_attributes(kind: :closed, listings: [ row.former_product_id ]))
+      end
+      expect(OlderProducts::PairAgain.call(by: Imports::Automation::BY)).to eq(0)
 
       decisions(old).undo_join(row.reload)
       expect(snapshot(old)).to eq(before)
@@ -558,6 +568,8 @@ RSpec.describe "The successor listing of a product taken in for its stock" do
       decisions(old).release_pair(ShopVariant.find_by!(sku: "two"))
       decisions(old).pair_again(ShopVariant.find_by!(sku: "two"), key: z2)
       expect(follows("two")).to eq([ again.product_id, z2 ])
+      decisions(old).release_pair(ShopVariant.find_by!(sku: "two"))
+      expect(prepared_key("two")).to eq("former:#{row.former_product_id}:old-1")
 
       decisions(old).undo_join(again.reload)
       expect(snapshot(old)).to eq(before)

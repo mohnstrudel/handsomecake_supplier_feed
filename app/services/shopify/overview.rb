@@ -182,6 +182,9 @@ module Shopify
     # The variants whose pair a person may release (Imports::Decisions#release_pair).
     def paired_rows = (prepared.stock_only? ? stock_rows.select { |row| listed_variants.key?(row.variant.prepared_variant_id) } : [])
 
+    # Whether such a variant follows an earlier listing once it is released: it stayed there at a join (#170).
+    def earlier_once_released?(row) = pair_again.left_once_released?(row.variant, listed_variants.fetch(row.variant.prepared_variant_id))
+
     # StoreMate's export in use (#107; docs/SHOPIFY.md, "StoreMate's
     # export"), or nil, and what it says about a variant (nil where it names
     # no purchase of it): the units a person may state at the take-over.

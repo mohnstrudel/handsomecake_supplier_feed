@@ -45,6 +45,16 @@ module Imports
       # Whether a variant with this key stayed with another listing than this one.
       def self.left?(key, listing_id) = listing_of(key).then { |id| !id.nil? && id != listing_id }
 
+      # The key once the pair with a variant of this listing is released
+      # (Decisions#release_pair). One that had stayed with an earlier listing
+      # and was paired with this one afterwards names the earlier one again:
+      # as this one's, which is open, its units would stay on offer for good.
+      # Every other key stays as it is.
+      def self.released(key, listing_id)
+        earlier = key.to_s.delete_prefix("#{PREFIX}:#{listing_id}:")
+        tombstone?(earlier) ? earlier : key
+      end
+
       def initialize(product, successor)
         @product = product
         @successor = successor

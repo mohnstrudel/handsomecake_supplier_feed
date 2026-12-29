@@ -2515,7 +2515,8 @@ Read `docs/SHOPIFY.md` first.
   one variant of the listing has the options and the scale the pair was
   confirmed with, and by a person otherwise. A wrong pair is released by a
   person (`Imports::Decisions#release_pair`), and code does not pair that
-  variant again. The ledger counts from a variant's latest
+  variant again; one that had stayed with an earlier listing at a join
+  follows that listing again. The ledger counts from a variant's latest
   take-over on (`StockEntry.counting`). Do not add
   * a take-over without a person's tick, a tick set beforehand, a "Tick all"
     that ticks a product whose proposed own units are more than the shop

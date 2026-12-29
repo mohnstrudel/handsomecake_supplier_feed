@@ -7,21 +7,31 @@ module Admin
   # decision checks what comes back (Imports::Decisions#join_successor).
   class SuccessorPairs
     # id: the prepared variant's; listed: the variant of the old listing it is
-    # paired with, or nil; chosen: the key of the new listing's variant, or nil.
-    Row = Data.define(:id, :sku, :listed, :chosen)
+    # paired with, or nil; chosen: the key of the new listing's variant, or nil;
+    # earlier: it stayed with a listing before the old one at another join.
+    Row = Data.define(:id, :sku, :listed, :chosen, :earlier)
+
+    # old, fresh: the words for what is left over of the product's listing
+    # and of the new one; earlier: how many variants of the product stayed
+    # with a listing before that at another join and have no pair here.
+    LeftOver = Data.define(:old, :fresh, :earlier)
 
     # What is left over on each side of a stored proposal (basis["unpaired"]),
-    # in the words the two listings have for it: [ those of the product's
-    # listing, those of the new one ]. By the listings themselves, so that it
-    # says the same after a join; a variant a listing no longer has is counted.
-    def self.left_over(candidate)
+    # in the words the two listings have for it. By the listings themselves,
+    # so that it says the same after a join; a variant a listing no longer has
+    # is counted.
+    def self.left_over(candidate, &words)
       unpaired = candidate.basis.to_h["unpaired"].to_h
-      [ [ unpaired["product"], candidate.former_product ], [ unpaired["listing"], candidate.product ] ].map do |keys, listing|
-        rows = listing ? listing.variants.index_by(&:variant_key) : {}
-        named, others = Array(keys).partition { |key| rows.key?(key) }
-        [ *named.map { |key| yield rows.fetch(key) }, ("#{others.size} more" if others.any?) ].compact
-      end
+      earlier, own = Array(unpaired["product"]).partition { |key| Imports::Successors::Join.left?(key, candidate.former_product_id) }
+      LeftOver.new(old: named(own, candidate.former_product, &words), fresh: named(unpaired["listing"], candidate.product, &words), earlier: earlier.size)
     end
+
+    def self.named(keys, listing, &words)
+      rows = listing ? listing.variants.index_by(&:variant_key) : {}
+      known, others = Array(keys).partition { |key| rows.key?(key) }
+      [ *rows.values_at(*known).map(&words), ("#{others.size} #{known.any? ? 'more' : 'variant'.pluralize(others.size)}" if others.any?) ].compact
+    end
+    private_class_method :named
 
     def initialize(old, fresh)
       @old = old
@@ -38,7 +48,8 @@ module Admin
         found = @taken_in.proposed(@pairing&.pairs.to_a, offered, @fresh.supplier_product)
         @taken_in.in_shop.map do |read|
           variant = read.variant
-          Row.new(id: variant.id, sku: variant.shop_variant.sku || variant.shop_variant.shopify_variant_id, listed: variant.supplier_variant, chosen: found[variant.id]&.variant_key)
+          Row.new(id: variant.id, sku: variant.shop_variant.sku || variant.shop_variant.shopify_variant_id, listed: variant.supplier_variant, chosen: found[variant.id]&.variant_key,
+                  earlier: Imports::Successors::Join.left?(variant.variant_key, @old.supplier_product&.id))
         end
       end
     end

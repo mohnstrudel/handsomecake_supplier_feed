@@ -1438,7 +1438,9 @@ person releases a wrong pair on its page ("A pair is wrong", the decision
 `release_pair`), also where the supplier uses a label for another variant now.
 The variant is then not paired: while the listing is open nothing is lowered
 or refilled for it but the owner's own units, and code does not pair it again. The
-person chooses the right one under "Pair with the listing again". A pair
+person chooses the right one under "Pair with the listing again". One that had
+stayed with an earlier listing at a join (#170) follows that listing again once
+it is released: its own units while that one is closed, otherwise 0. A pair
 that is given to the wrong variant is released first, so that it is free.
 
 A refusal by the supplier (401, 403, 451, robots.txt, a challenge) stops

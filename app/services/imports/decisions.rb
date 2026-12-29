@@ -433,7 +433,7 @@ module Imports
         listed = again.free.detect { |variant| variant.variant_key == key.to_s } or raise Error, "Choose a variant of the listing that is still free. Load the page again."
 
         variant = shop_variant.prepared_variant
-        # One that stayed with an earlier listing at a join is this listing's from now on (Successors::Join).
+        # One that stayed with an earlier listing at a join is this listing's from now on, until the pair is released (Successors::Join).
         variant.update!(variant_key: Successors::Join.tombstone(listed.product_id, variant.variant_key)) if again.left?(shop_variant)
         variant.sources.create!(product_variant: listed, role: "base")
         { "shop_variant" => shop_variant.shopify_variant_id, "listed" => listed.variant_key, "options" => listed.options }
@@ -444,15 +444,20 @@ module Imports
     # wrong pair, or a label the supplier uses for another variant now. Only a
     # person does it, and only for a product taken in for its stock. The
     # variant is unpaired then until a person pairs it (#pair_again): code
-    # never does again (OlderProducts::PairAgain#certain).
+    # never does again (OlderProducts::PairAgain#certain). One that had stayed
+    # with an earlier listing at a join, before it was paired with this one,
+    # follows that listing again (Successors::Join.released).
     def release_pair(shop_variant)
       change("release_pair") do
         raise Error, "This product was not taken in for its stock alone: its preparation pairs its variants." unless @prepared.stock_only?
         raise Error, "That variant does not belong to this product. Load the page again." unless shop_variant.shop_product_id == @prepared.shop_product&.id
 
-        source = shop_variant.prepared_variant.sources.find_by(role: "base") or raise Error, "This variant is not paired with the listing. Load the page again."
+        variant = shop_variant.prepared_variant
+        source = variant.sources.find_by(role: "base") or raise Error, "This variant is not paired with the listing. Load the page again."
+        listed = source.product_variant
         source.destroy!
-        { "shop_variant" => shop_variant.shopify_variant_id, "listed" => source.product_variant.variant_key, "options" => source.product_variant.options }
+        variant.update!(variant_key: Successors::Join.released(variant.variant_key, listed.product_id))
+        { "shop_variant" => shop_variant.shopify_variant_id, "listed" => listed.variant_key, "options" => listed.options }
       end
     end
 

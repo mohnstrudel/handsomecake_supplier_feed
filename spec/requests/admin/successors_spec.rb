@@ -22,7 +22,10 @@ RSpec.describe "Admin successor listings", type: :request do
 
   before { sign_in_admin(admin) }
 
-  def page = Nokogiri::HTML(response.body)
+  attr_reader :shop
+
+  # With an argument it is the stand-in shop's (ShopifyHelpers#page).
+  def page(*nodes) = nodes.empty? ? Nokogiri::HTML(response.body) : super
   def panel = page.at_css("#successor-#{candidate.id}")
   def notice_text = page.at_css("[role='status']")&.text&.strip
   def alert_text = page.at_css("[role='alert']")&.text&.strip
@@ -266,6 +269,33 @@ RSpec.describe "Admin successor listings", type: :request do
 
       fresh.variants.where(variant_key: %w[x2 x3]).update_all(status: "withdrawn")
       expect(says.call(%w[Regular Deluxe])).to include("Regular / 1:6; no pair for Deluxe of the old listing; a pre-order")
+
+      # One the old listing no longer has has no name there.
+      candidate.update!(basis: candidate.basis.merge("unpaired" => { "product" => [ "gone" ], "listing" => [] }))
+      get tab(old.supplier_product)
+      expect(panel.at_css("dd").text.squish).to include("Regular / 1:6; no pair for 1 variant of the old listing; a pre-order")
+    end
+
+    # A second join: mira-b was left with the listing before the old one, which the old one never had.
+    it "does not count one that stayed with a listing before the old one as the old listing's" do
+      earlier = create(:product, :published, supplier: supplier, availability: "discontinued")
+      row_of("mira-b").update!(variant_key: "former:#{earlier.id}:v")
+      rule = lambda do
+        candidate.update!(basis: Imports::Successors::Rule.predecessors(fresh.reload).sole.basis)
+        get tab(old.supplier_product)
+        panel.at_css("dd").text.squish
+      end
+      expect(candidate.reload.basis["unpaired"]["product"]).to eq(%w[old-0 old-1])
+      expect(rule.call).to include("no pair for A of the old listing, and none for Regular · 1:6 and Deluxe · 1:6 of the new one; 1 variant stayed with an earlier listing; a pre-order")
+      expect(form.css("[data-pair]").last.at_css("label").text.squish).to eq("mira-b at an earlier listing: B")
+      expect(form.css("select").map { |select| select.css("option").last.text }).to eq([ "None of these: it stays with the old listing", "None of these: it stays with the earlier listing" ])
+      row_of("mira-b").sources.destroy_all
+      get tab(old.supplier_product)
+      expect(form.css("[data-pair]").last.at_css("label").text.squish).to eq("mira-b at an earlier listing")
+
+      candidate.update!(basis: candidate.basis.merge("unpaired" => { "product" => [ "former:#{earlier.id}:v" ], "listing" => [] }))
+      get tab(old.supplier_product)
+      expect(panel.at_css("dd").text.squish).to include("no variant pair; 1 variant stayed with an earlier listing; a pre-order")
     end
 
     it "asks for each variant of the shop which one it is, with what code found chosen beforehand" do
@@ -368,6 +398,49 @@ RSpec.describe "Admin successor listings", type: :request do
         expect(offered).to eq("mira-b" => %w[x2])
         pair("mira-b", "x2")
         expect(paired).to eq(%w[x1 x2])
+      end
+
+      # As the new listing's, which is open, its two units would stay on offer for good.
+      it "gives one that had stayed back to the earlier listing once it is released: the next run takes its units off, and the undo is exact" do
+        with_env(TakeInHelpers::SHOP_ENV) do
+          @shop = WritableShop.new(self, products: [ in_shop(old, "mira-a" => 2, "mira-b" => 2) ])
+          Shopify::ReferenceSync.call(client: shopify_client)
+          read_waiting
+          take_over(old)
+          reading = ->(ids) { Product.where(id: ids).update_all(last_scraped_at: Time.current) && [] }
+          stock = -> { maintain(old, reader: reading) && %w[mira-a mira-b].map { |sku| shop.stock_of(sku) } }
+          before = old.reload.variants.order(:id).map { |variant| [ variant.variant_key, variant.base_source.product_variant_id ] }
+          join(row_of("mira-a").id => "x1", row_of("mira-b").id => "stays")
+
+          # Still paired with the earlier listing's variant: released, it follows that listing all the same.
+          get tab(candidate.product)
+          expect(page.at_css("#released-to-earlier").text.squish).to start_with("mira-b stayed with the earlier listing when this product followed the new one. Once released, it follows that listing")
+          release("mira-b")
+          pair("mira-b", "x2")
+          expect(stock.call).to eq([ 2, 2 ])
+
+          get tab(candidate.product)
+          wrong = page.at_css("#release-pair")
+          expect(wrong.at_css("p").text.squish).to eq("Release it, then choose the right variant of the listing. While the listing is open, the stock of mira-a stays as it is until then.")
+          expect(wrong.at_css("#released-to-earlier").text.squish).to start_with("mira-b stayed with the earlier listing")
+          expect(wrong.css("form").map { |one| one["data-turbo-confirm"] }).to match([ /no longer knows which variant/, /follows the earlier listing it stayed with/ ])
+          release("mira-b")
+
+          get tab(candidate.product)
+          expect(page.at_css("#left-behind").text).to include("mira-b")
+          expect(offered).to eq("mira-b" => %w[x2])
+          expect(stock.call).to eq([ 2, 0 ])
+
+          delete undo_join_admin_product_preparation_path(candidate.product, candidate_id: candidate.id)
+          expect(old.reload.variants.order(:id).map { |variant| [ variant.variant_key, variant.base_source.product_variant_id ] }).to eq(before)
+        end
+      end
+
+      it "says nothing of an earlier listing where no variant stayed with one" do
+        join(row_of("mira-a").id => "x1", row_of("mira-b").id => "x2")
+        get tab(candidate.product)
+        expect(page.at_css("#release-pair p").text.squish).to eq("Release it, then choose the right variant of the listing. While the listing is open, the stock stays as it is until then.")
+        expect(page.at_css("#released-to-earlier")).to be_nil
       end
     end
 

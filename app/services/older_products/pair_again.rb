@@ -46,6 +46,11 @@ module OlderProducts
     # it with this one, a person may.
     def left?(shop_variant) = Imports::Successors::Join.left?(shop_variant.prepared_variant.variant_key, @listing&.id)
 
+    # Whether it would be such a one (again) once its pair with this variant of the supplier's is released.
+    def left_once_released?(shop_variant, listed)
+      Imports::Successors::Join.left?(Imports::Successors::Join.released(shop_variant.prepared_variant.variant_key, listed.product_id), @listing&.id)
+    end
+
     # The variants of the listing no variant here is paired with; none where the listing is gone or its last reading failed.
     def free
       return [] if @listing.nil? || @listing.delisted? || @listing.last_error.present?

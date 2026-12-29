@@ -90,13 +90,18 @@
       <details class="disclosure border-t border-line px-5 py-4" id="release-pair">
         <summary><%= icon("chevron-right") %>A pair is wrong</summary>
         <div class="mt-2 space-y-2 text-sm text-ink">
-          <p>Release it, then choose the right variant of the listing. While the listing is open, the stock stays as it is until then.</p>
+          <% earlier, own = paired.partition { |row| shop.earlier_once_released?(row) } %>
+          <p>Release it, then choose the right variant of the listing.<% if own.any? %> While the listing is open, the stock<% if earlier.any? %> of <span class="font-mono text-xs font-medium wrap-anywhere"><%= own.map(&:sku).join(", ") %></span><% end %> stays as it is until then.<% end %></p>
+          <% if earlier.any? %>
+            <%# At a join a person left them with the earlier listing (#170): the stock rule follows it once the pair is gone. %>
+            <p id="released-to-earlier"><span class="font-mono text-xs font-medium wrap-anywhere"><%= earlier.map(&:sku).join(", ") %></span> stayed with the earlier listing when this product followed the new one. Once released, it follows that listing: while it is closed, the app offers your own units where it keeps the stock, otherwise 0.</p>
+          <% end %>
           <% paired.each do |row| %>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span class="font-mono text-xs font-medium wrap-anywhere sm:w-56"><%= row.sku %></span>
               <span class="wrap-anywhere"><%= listed_words(shop.listed_variants.fetch(row.variant.prepared_variant_id)) %></span>
               <%= button_to "Release", release_pair_admin_product_shop_path(@product), params: { shop_variant: row.variant.id }, class: "btn btn-secondary btn-sm", disabled: shop.busy?, "aria-label": "Release the pair of #{row.sku}",
-                    form: { data: { turbo_confirm: "Release this pair? The app then no longer knows which variant of the listing it is, until you choose one." } } %>
+                    form: { data: { turbo_confirm: earlier.include?(row) ? "Release this pair? The variant then follows the earlier listing it stayed with, until you choose another one." : "Release this pair? The app then no longer knows which variant of the listing it is, until you choose one." } } %>
             </div>
           <% end %>
         </div>
