@@ -23,9 +23,9 @@ RSpec.describe ModelComparisonJob do
     seed_ai_prices
     walk
     names = %w[Mira Tavi Orrin]
-    store_inventory(names.each.with_index(1).map { |name, id| inventory_row(id, title: "Made-up Saga - #{name} | 1:6 Resin Statue | by Nimbus Studio", vendor: "Nimbus Studio", level: [ id == 3 ? 5 : 0, 5, 0 ]) }, at: 7.days.ago)
+    store_inventory(names.each.with_index(1).map { |name, id| inventory_row(id, title: "Made-up Saga - #{name} Orn | 1:6 Resin Statue | by Nimbus Studio", vendor: "Nimbus Studio", level: [ id == 3 ? 5 : 0, 5, 0 ]) }, at: 7.days.ago)
     names.each.with_index(1) do |name, id|
-      card = catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Harbour #{name}", id: 100 + id, walk: walk, thumbnail_url: card_picture_url(100 + id))
+      card = catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 #{name}", id: 100 + id, walk: walk, thumbnail_url: card_picture_url(100 + id))
       card_picture(card, seed: 100 + id)
       shop_picture(id, 1, seed: id)
       stub_picture(shop_picture_url("#{id}-1"), seed: id)
@@ -51,7 +51,7 @@ RSpec.describe ModelComparisonJob do
   it "writes its own tables, the costs and the reviews, and nothing else" do
     run
     everything = lambda do
-      ApplicationRecord.connection.tables.without("model_comparisons", "model_comparison_runs", "ai_requests", "ai_results", "image_reviews", "http_throttles").sort
+      ApplicationRecord.connection.tables.without("model_comparisons", "model_comparison_runs", "ai_requests", "ai_results", "image_reviews", "http_throttles", "held_back_pictures").sort
                        .to_h { |table| [ table, ApplicationRecord.connection.select_all("SELECT * FROM #{table} ORDER BY 1").to_a ] }
     end
     before = everything.call
@@ -179,6 +179,11 @@ RSpec.describe ModelComparisonJob do
       expect(supplier.sync_runs).to be_empty
     end
 
+    it "where the API does not know the model" do
+      comparing { openai_http(openai_error(code: "model_not_found"), status: 404) }
+      ended("HTTP 404", asked: 0)
+    end
+
     it "where nobody answers again and again" do
       stub_const("#{described_class}::FAILED_IN_A_ROW", 2)
       comparing { openai_http(openai_error, status: 503) }
@@ -197,6 +202,74 @@ RSpec.describe ModelComparisonJob do
     slice(1)
     expect(asked).to eq([ 101, 102, 103 ])
     expect(run.reload).to be_complete
+  end
+
+  describe "a product that cannot be asked about" do
+    def compared = openai_requests.select { |body| openai_schema(body) == "listing_comparison" }.map { |body| openai_text(body)[/Mira|Tavi|Orrin/] }
+    def again = ModelComparisonRun.request!(by: "owner@example.com", questions: 3).tap { |another| described_class.perform_now(another.id) }.reload
+
+    it "is noted, is no sign of a service that is down, and costs nothing where the API did not run the question" do
+      stub_const("#{described_class}::FAILED_IN_A_ROW", 1)
+      comparing { |body| openai_http(openai_error(code: "invalid_prompt"), status: 400) if openai_text(body).match?(/Orrin|Mira/) }
+      slice
+      expect(asked).to eq([ 102 ])
+      expect(run.reload).to have_attributes(state: "complete", failures: { "gid://shopify/Product/1" => "question", "gid://shopify/Product/3" => "question" })
+      expect(enqueued_jobs.size).to eq(1)
+      expect(AiRequest.where(status: "failed").sum(:reserved_cost)).to be_positive
+      expect(ModelComparisonRun.spent).to eq(AiRequest.sum(:estimated_cost))
+    end
+
+    it "is not tried again where the run goes on for another" do
+      comparing { |body| { "Orrin" => openai_http(openai_error, status: 400), "Mira" => openai_http(openai_error, status: 503) }[openai_text(body)[/Orrin|Mira/]] }
+      slice
+      slice(1)
+      expect(compared).to eq(%w[Orrin Mira Tavi Mira])
+      expect(run.reload.failures).to eq("gid://shopify/Product/1" => "no_answer", "gid://shopify/Product/3" => "question")
+    end
+
+    it "is asked about by the next run, after all others" do
+      comparing { |body| openai_http(openai_error, status: 503) if openai_text(body).include?("Orrin") }
+      slice
+      slice(1)
+      slice(2)
+      expect(compared).to eq(%w[Orrin Mira Tavi Orrin])
+      expect(run.reload).to have_attributes(state: "complete", failures: { "gid://shopify/Product/3" => "no_answer" })
+      ModelComparison.delete_all
+      AiResult.delete_all
+      openai_requests.clear
+      comparing { nil }
+      expect(again.failures).to eq({})
+      expect(compared).to eq(%w[Mira Tavi Orrin])
+      # It was answered, so it is no longer behind the others.
+      ModelComparison.delete_all
+      expect(ModelComparisonRun.failed).to be_empty
+      expect(again).to be_complete
+      expect(asked).to eq([ 103, 101, 102 ])
+    end
+
+    it "does not end a run in five that fail with their pictures, and the picture of one that breaks off keeps nobody back" do
+      stub_const("#{described_class}::FAILED_IN_A_ROW", 1)
+      stub_page(shop_picture_url("3-1"))
+      file = picture_file(1)
+      stub_picture(shop_picture_url("1-1"), body: file.byteslice(0, file.bytesize / 2))
+      slice
+      expect(ModelComparison.order(:id).pluck(:external_id, :result)).to eq([ %w[101 unavailable], %w[102 answered] ])
+      expect(run.reload).to have_attributes(state: "complete", failures: { "gid://shopify/Product/3" => "picture" })
+    end
+
+    it "is noted where a picture breaks the work on it, and the run goes on" do
+      allow(Images::ContactSheet).to receive(:new).and_wrap_original { |new, *args, **more| (@sheets = @sheets.to_i + 1) == 1 ? raise(Images::ProcessingError, "Broken") : new.call(*args, **more) }
+      slice
+      expect(asked).to eq([ 101, 102 ])
+      expect(run.reload).to have_attributes(state: "complete", failures: { "gid://shopify/Product/3" => "picture" })
+    end
+
+    it "is noted as cut off where the run ended in the middle of it" do
+      comparing { |body| raise(PictureHelpers::Killed) if openai_text(body).include?("Orrin") }
+      expect { slice }.to raise_error(PictureHelpers::Killed)
+      expect(run.reload.failures).to eq("gid://shopify/Product/3" => "cut_off")
+      expect(ModelComparisonRun.failed.to_a).to eq([ "gid://shopify/Product/3" ])
+    end
   end
 
   it "closes with the error of the application, and passes it on" do
@@ -244,6 +317,15 @@ RSpec.describe ModelComparisonJob do
       ]
       costs = largest.map { |one| Ai::Cost.worst_case(Ai::PriceList.price_for!("openai", one.model), input_tokens: Ai::Estimate.input_tokens(one), max_output_tokens: one.max_output_tokens) }
       expect(costs.max).to be_between(described_class::ROOM / 2, described_class::ROOM)
+    end
+
+    it "counts nothing for a call the API did not run, and all of one whose outcome is not known" do
+      described_class::NOT_RUN.each { |status| ask(status: "failed", cost_basis: "none", reserved_cost: "1", estimated_cost: 0, error: { "class" => "a", "status" => status.to_i }) }
+      expect(described_class.spent).to eq(0)
+      expect(described_class.limit).to eq(3)
+      [ { "status" => 500 }, { "status" => 408 }, { "class" => "a" }, nil ].each { |error| ask(status: "failed", cost_basis: "none", reserved_cost: "0.1", estimated_cost: 0, error: error) }
+      expect(described_class.spent).to eq(BigDecimal("0.4"))
+      expect(described_class.limit).to eq(BigDecimal("2.6"))
     end
 
     it "counts what a call may have cost that was sent and not answered, of every run" do

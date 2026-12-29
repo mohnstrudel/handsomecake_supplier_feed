@@ -40,7 +40,7 @@ module PictureHelpers
   def model_said(product, card, same = "yes", likelihood: { "yes" => 95, "no" => 3, "unsure" => 50 }[same], differences: [], **said)
     question = OlderProducts::ModelQuestions.question(product, card, OlderProducts::ModelQuestions.first_pictures([ product.id ])[product.id])
     run = ModelComparisonRun.first || ModelComparisonRun.create!(requested_by: "anna@example.com", questions_count: 1, state: "complete", finished_at: Time.current)
-    answer = said[:result] ? {} : { result: "answered", same_statue: same, likelihood: likelihood, differences: differences }
+    answer = said[:result] ? {} : { result: "answered", same_statue: same, likelihood: likelihood, differences: differences, shown_pictures: question.product_pictures }
     ModelComparison.create!(model_comparison_run: run, supplier: card.supplier, **question.to_h, asked_digest: question.digest, model: "a", prompt_version: "1", rules_version: "1", **answer, **said)
   end
 

@@ -8,7 +8,8 @@ module OlderProducts
   #   2. The content review looks at those no review knows
   #      (Ai::Tasks::ReviewGallery). Only an approved picture is shown on.
   #      A side with a picture that excludes a whole product is not shown at
-  #      all, nor is a side of which none is approved: held_back.
+  #      all, nor is a side of which none is approved: held_back. What was not
+  #      approved is noted, so that no page shows it (HeldBackPicture).
   #   3. One question per pair (Ai::Tasks::CompareStatue), each answer
   #      written at once (ModelComparison).
   #
@@ -20,8 +21,10 @@ module OlderProducts
     class Closed < StandardError; end
     # Model work was switched off meanwhile.
     class SwitchedOff < StandardError; end
-    # A picture was not answered: another time.
+    # A picture server did not answer, or with an error of its own: another time.
     class Unanswered < StandardError; end
+    # It answered, and with no picture: a web page, a redirect to nowhere.
+    class NoPicture < StandardError; end
 
     def initialize(run, supplier, workspaces: Images::Workspace, pictures: Images::ComparedPictures.new(supplier))
       @run = run
@@ -55,6 +58,7 @@ module OlderProducts
       wanted = [ *product.questions.first.product_pictures.map { |url| [ "shop", url ] }, *product.questions.map { |question| [ "listing", question.card_picture ] } ].uniq
       had = wanted.map { |side, url| Images::ComparedPictures::Picture.new(side: side, original_url: url) }.select { |picture| fetched?(picture, workspace) }
       found = had.empty? ? [] : Ai::Tasks::ReviewGallery.new(client: self, workspace: workspace).call(nil, images: had).verdicts
+      HeldBackPicture.note!(found.to_h { |verdict| [ verdict.image.original_url, verdict.status ] })
       by_place = found.index_by { |verdict| [ verdict.image.side, verdict.image.original_url ] }
       ->(side, url) { by_place[[ side, url ]] }
     end
@@ -64,9 +68,10 @@ module OlderProducts
     rescue *Images::SmallFile::REFUSALS
       raise
     rescue Http::Error, Images::Error => e
-      raise Unanswered, e.class.name if Images::SmallFile.unanswered?(e)
+      # A file that is gone, is none or is damaged is an answer: the product goes on with its other pictures.
+      return false unless Images::SmallFile.unanswered?(e)
 
-      false
+      raise (e.is_a?(Http::RequestFailedError) || e.try(:status).to_i >= 500 ? Unanswered : NoPicture), e.class.name
     end
 
     # The pictures of a side that may be shown, :held_back or :unavailable.
@@ -83,7 +88,7 @@ module OlderProducts
       return keep(question, result: side.to_s) if side
 
       answer = Ai::Tasks::CompareStatue.new(client: self, workspace: workspace).call(shop: [ question.product_title, shop ], listing: [ question.card_title, listing.first ])
-      keep(question, **answer.to_h)
+      keep(question, **answer.to_h, shown_pictures: shop.map { |verdict| verdict.image.original_url })
     end
 
     # Only while the run is open: one that was stopped writes nothing more.

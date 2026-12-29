@@ -6,6 +6,8 @@
 #   be asked, with what it was asked about: the titles, the addresses of the
 #   pictures and the versions. Rows are only added; a row counts while the
 #   product and the listing are what it was asked about (asked_digest).
+# * held_back_pictures: the pictures the content review did not approve on
+#   the way, by their address, so that the page does not show them.
 #
 # Nothing is filled here: ModelComparisonJob does that.
 class CreateModelComparisons < ActiveRecord::Migration[8.1]
@@ -19,6 +21,8 @@ class CreateModelComparisons < ActiveRecord::Migration[8.1]
       t.integer :questions_count, null: false
       # The products it set out to ask about, once per try.
       t.string :tried, array: true, null: false, default: []
+      # { a product it has no answer for => why }.
+      t.jsonb :failures, null: false, default: {}
       # The last sign of life of its job.
       t.datetime :worked_at
       t.datetime :finished_at
@@ -53,6 +57,8 @@ class CreateModelComparisons < ActiveRecord::Migration[8.1]
       t.string :same_statue
       t.integer :likelihood
       t.jsonb :differences, null: false, default: []
+      # Which of the product's pictures the model was shown.
+      t.string :shown_pictures, array: true, null: false, default: []
       t.datetime :created_at, null: false
 
       t.index :asked_digest, unique: true, name: "index_model_comparisons_once_per_question"
@@ -63,6 +69,15 @@ class CreateModelComparisons < ActiveRecord::Migration[8.1]
       t.check_constraint "(result = 'answered') = (same_statue IS NOT NULL AND likelihood IS NOT NULL)", name: "model_comparisons_answered_has_its_answer"
       t.check_constraint "same_statue IN ('yes', 'no', 'unsure')", name: "model_comparisons_same_statue_known"
       t.check_constraint "likelihood BETWEEN 0 AND 100", name: "model_comparisons_likelihood_is_one"
+    end
+
+    create_table :held_back_pictures do |t|
+      t.string :url, null: false
+      t.string :status, null: false
+      t.timestamps
+
+      t.index :url, unique: true
+      t.check_constraint "status IN ('manual_review', 'excluded')", name: "held_back_pictures_status_known"
     end
   end
 end

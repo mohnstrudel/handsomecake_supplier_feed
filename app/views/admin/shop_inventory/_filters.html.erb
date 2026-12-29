@@ -33,6 +33,11 @@
       <%= form.select :found, options_for_select(Admin::InventoryList::FOUND_WORDS.map { |value, words| [ "#{words} (#{number_with_delimiter(@list.found_counts.fetch(value))})", value ] }, @list.found), { include_blank: "All" }, class: "field mt-1 block" %>
     </label>
   <% end %>
+  <% if @list.review || @list.held_back.any? %>
+    <label class="field-label">Content review
+      <%= form.select :review, options_for_select(Admin::InventoryList::REVIEW_WORDS.map { |value, words| [ "#{words} (#{number_with_delimiter(@list.held_back.size)})", value ] }, @list.review), { include_blank: "All" }, class: "field mt-1 block" %>
+    </label>
+  <% end %>
   <label class="field-label">Sort by
     <%= form.select :sort, options_for_select(@list.sort_words.invert, @list.sort), {}, class: "field mt-1 block" %>
   </label>

@@ -1,7 +1,8 @@
-<%# locals: (run:, hints:) -%>
+<%# locals: (run:, hints:, held: 0) -%>
 <%# Where the statue comparison stands (#165; docs/AI.md, "The statue comparison"): the latest run (ModelComparisonRun) in numbers from its rows, the way to the
     page that says what a run would cost and starts one, and the button that stops the one under way. What all runs cost
-    together, and what people said to the hint "another statue" (OlderProductDecision.after_hint). -%>
+    together, what people said to the hint "another statue" (OlderProductDecision.after_hint), and held: how many products have a picture in the shop that the
+    content review held back. -%>
 <%
   pending = run&.pending?
   answers = run ? run.model_comparisons.group(:result).count : {}
@@ -20,11 +21,17 @@
       <% elsif run.ended? %>
         <p class="note note-review">It ended before every question was asked. <%= run.ended %><% if run.stopped_by %> (<%= run.stopped_by %>, <%= timestamp(run.finished_at) %>)<% end %></p>
       <% end %>
+      <% if !run.asking? && run.failures.any? %>
+        <p class="note note-review" id="model-without"><%= pluralize(number_with_delimiter(run.failures.size), "product") %> got no answer: <%= without_answer(run.failures) %>. The next run asks about <%= run.failures.one? ? "it" : "them" %> again, after all others.</p>
+      <% end %>
     <% end %>
     <p id="model-spent"><span class="font-semibold">Cost:</span> <%= usd(ModelComparisonRun.spent, 2) %> of <%= usd(ModelComparisonRun::CEILING, 2) %> spent by all runs together, as estimated.</p>
     <% if hints.any? %>
       <% confirmed, listing, left_out = hints.values_at("none", "card", "left_out").map(&:to_i) %>
       <p id="model-hints"><span class="font-semibold">“Another statue”:</span> confirmed by a person for <%= pluralize(number_with_delimiter(confirmed), "product") %>, decided otherwise for <%= number_with_delimiter(listing + left_out) %><% if listing + left_out > 0 %> (one of the listings chosen: <%= number_with_delimiter(listing) %>, left out: <%= number_with_delimiter(left_out) %>)<% end %>.</p>
+    <% end %>
+    <% if held.positive? %>
+      <p id="model-held-back"><span class="font-semibold">Pictures held back:</span> the content review did not approve a picture of <%= link_to pluralize(number_with_delimiter(held), "product"), admin_shop_inventory_path(review: "held_back", anchor: "list"), class: "underline" %>. Please look at <%= held == 1 ? "it" : "them" %> in your shop.</p>
     <% end %>
     <% if !pending && ModelComparisonRun.used_up? %><p class="note note-review" id="model-used-up"><%= Admin::InventoryModelController::USED_UP %></p><% end %>
     <div class="flex flex-wrap gap-3">

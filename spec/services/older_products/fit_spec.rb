@@ -150,6 +150,39 @@ RSpec.describe OlderProducts::Fit do
   end
 
   # What speaks against a card that shows the product's picture (#165): as the phrases the titles say, "scales", "material", "figures: card" "figures: shop" or "script".
+  # The words of one title only, which a model's yes does not pass (#165).
+  describe ".one_sided" do
+    def one_sided(title, card, vendor: "Nimbus Studio") = described_class.one_sided(described_class.read(card), subject_of(title, vendor))
+
+    saga = ->(name, parts = "1:6 Resin Statue") { "Made-up Saga - #{name} | #{parts} | by Nimbus Studio" }
+    [
+      [ "nothing beside the studio, the franchise, the state, the scale and the filler", saga["Mira"], "【PRE-ORDER】Nimbus Studio 1:4 Made-up Saga Mira PVC Statue with LED Licensed", [], [] ],
+      [ "one word of the franchise", saga["Mira"], "【IN-STOCK】Nimbus Studio Saga Mira", [], [] ],
+      [ "a state nobody knows", saga["Mira"], "【Early Bird】Nimbus Studio Mira", [], [] ],
+      [ "less of the name on the listing", saga["Mira Vale"], "【PRE-ORDER】Nimbus Studio Mira", [], [] ],
+      [ "a name written with other gaps or long vowels", saga["Hanako Toushirou"], "【PRE-ORDER】Nimbus Studio Hana ko Toshirou", %w[hana ko], [] ],
+      [ "a name in one word", saga["Mira Vale"], "【PRE-ORDER】Nimbus Studio MiraVale", [], [] ],
+      [ "a long vowel", saga["Toushirou"], "【PRE-ORDER】Nimbus Studio Toshiro", [], [] ],
+      [ "two words that say the same", saga["Mira", "Gold"], "【PRE-ORDER】Nimbus Studio Golden Mira", [], [] ],
+      [ "a theme on the listing", saga["Mira"], "【PRE-ORDER】Nimbus Studio Harbour Mira", %w[harbour], [] ],
+      [ "a theme the listing has in its first brackets", saga["Mira", "Harbour"], "【PRE-ORDER Harbour】Nimbus Studio Mira", [], [] ],
+      [ "a studio's word that stands on the listing as a theme", "Made-up Saga - Mira | 1:6 | by Harbour Studio", "【PRE-ORDER】Nimbus Studio 1:6 Harbour Mira", %w[harbour], [] ],
+      [ "a partner studio the listing names as a word", "Made-up Saga - Mira | 1:6 | by Nimbus Studio × Vale Works", "【PRE-ORDER】Nimbus Studio Vale Works Mira", [], [] ],
+      [ "a theme on both", saga["Mira", "Harbour"], "【PRE-ORDER】Nimbus Studio Harbour Mira", [], [] ],
+      [ "more of a name on the listing", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira Vale", %w[vale], [] ],
+      [ "a word between the shop's bars", saga["Mira", "Harbour | 1:6"], "【PRE-ORDER】Nimbus Studio Mira", [], %w[harbour] ],
+      [ "a word in the brackets of the shop's name", saga["Mira (Harbour)"], "【PRE-ORDER】Nimbus Studio Mira", [], %w[harbour] ],
+      [ "a word beside the studio", "Made-up Saga - Mira | 1:6 | by Nimbus Studio (Spoken Version)", "【PRE-ORDER】Nimbus Studio Mira", [], %w[spoken] ],
+      [ "a partner studio both name", "Made-up Saga - Mira | 1:6 | by Nimbus Studio × Vale Works", "【PRE-ORDER】Nimbus Studio × Vale Works Mira", [], [] ],
+      [ "a figure of its own on the listing", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira x Tavi", %w[tavi], [] ],
+      [ "a partner studio the listing names alone", saga["Mira"], "【PRE-ORDER】Nimbus Studio × Orrin Works Mira", %w[orrin works], [] ]
+    ].each do |what, title, card, theirs, ours|
+      it "is #{[ *theirs, *ours ].empty? ? 'nothing' : [ *theirs, *ours ].join(', ')} for #{what}" do
+        expect(one_sided(title, card)).to eq([ theirs, ours ])
+      end
+    end
+  end
+
   describe ".against" do
     def against(title, card, vendor: "Nimbus Studio")
       found = described_class.against(described_class.read(card), subject_of(title, vendor), title: card)
@@ -158,6 +191,11 @@ RSpec.describe OlderProducts::Fit do
     end
 
     saga = ->(name, parts = "Resin Statue") { "Made-up Saga - #{name} | #{parts} | by Nimbus Studio" }
+
+    it "has the words of a dearer, a plainer and an adult version, and those of a collector's" do
+      expect(described_class::TELLING).to include(*%w[basic lite luxury elite sp collector collectors nsfw sfw])
+      expect(against(saga["Mira"], "【PRE-ORDER】Nimbus Studio 1:6 Mira Collector's Edition")).to be_present
+    end
 
     # Every word of TELLING, each beside the name on the card alone and in the shop's title alone.
     OlderProducts::Fit::TELLING.uniq.each do |word|
@@ -193,7 +231,14 @@ RSpec.describe OlderProducts::Fit do
       [ "type beside any other word", saga["Mira"], "【PRE-ORDER】Nimbus Studio Harbour Type Mira", [] ],
       [ "two words for one", saga["Mira cast off"], "【PRE-ORDER】Nimbus Studio Mira castoff", [] ],
       [ "a genitive is no S version", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira's Harbour", [] ],
-      [ "an x that joins nothing", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira X", [] ],
+      [ "a number in Roman letters after the filler", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira Statue V", [ "V" ] ],
+      [ "a figure whose whole name is such a letter", saga["X"], "【PRE-ORDER】Nimbus Studio X", [] ],
+      [ "such a letter between the shop's bars", saga["Mira", "X | 1:6"], "【PRE-ORDER】Nimbus Studio Mira", [ "shop: X" ] ],
+      [ "a number in Roman letters at the end", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira X with LED", [ "X" ] ],
+      [ "one beside version", saga["Mira VI version"], "【PRE-ORDER】Nimbus Studio Version VII Mira", [ "Version VII", "shop: VI version" ] ],
+      [ "one that ends a part of the shop's title", saga["Mira", "Harbour IX | 1:6"], "【PRE-ORDER】Nimbus Studio Mira", [ "shop: IX" ] ],
+      [ "one that a word of the figure follows", saga["Mira"], "【PRE-ORDER】Nimbus Studio V Mira", [] ],
+      [ "an x that joins two studios", saga["Mira"], "【PRE-ORDER】Nimbus Studio X Vale Studio Mira", [] ],
       [ "a dash before the figure", saga["Mira"], "【PRE-ORDER】Nimbus Studio - Mira", [] ],
       [ "a franchise with an x in it", "Lantern x Lantern - Mira | by Nimbus Studio", "【PRE-ORDER】Nimbus Studio Lantern x Lantern Mira", [] ],
       [ "a word in another script", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira 豪华版", %w[script] ],

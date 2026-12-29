@@ -72,9 +72,16 @@ module Images
       open(url) { |path, sha256, bytes| Result.new(fingerprint: fingerprint(path).to_s, sha256: sha256, byte_size: bytes) }
     end
 
-    # The file itself, for as long as the block runs: its path, its SHA-256 and its size. It may be opened: it is a picture and a small one.
+    # The file itself, for as long as the block runs: its path, its SHA-256 and
+    # its size. It may be opened: it is a small picture and was decoded whole,
+    # so one that breaks off after a good header raises here (ProcessingError),
+    # and not where several pictures are put together.
     def file(url)
-      open(url) { |path, sha256, bytes| small!(path) && yield(path, sha256, bytes) }
+      open(url) do |path, sha256, bytes|
+        info = small!(path)
+        @processor.load(path, box: [ info.width, info.height ].max)
+        yield path, sha256, bytes
+      end
     end
 
     private

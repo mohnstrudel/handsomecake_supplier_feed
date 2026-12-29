@@ -2,14 +2,18 @@
 # inventory" (#165; docs/AI.md, "The statue comparison"):
 #
 # * asking:   asked for; ModelComparisonJob works on it, slice by slice. At most one.
-# * complete: every question there was has been asked.
+# * complete: every question there was has been asked, as far as it can be:
+#             failures has the products that got no answer.
 # * ended:    it ended before that, and says why: a person stopped it, the
 #             ceiling or a budget was reached, or something refused. What was
 #             answered is kept, and the next run goes on from there.
 #
 # slices counts how many slices took it up, each once (#claim!). tried has
 # the products it set out to ask about: written before the first request, so
-# that one that ends the process is not taken up for ever (TRIES).
+# that one that ends the process is not taken up for ever (TRIES). failures
+# has why a product has no answer (FAILURES), from the moment it is taken up
+# until it has one. It is asked about again by the next run, after all others
+# (.failed), so that no product keeps the others from being asked.
 class ModelComparisonRun < ApplicationRecord
   STATES = %w[asking complete ended].freeze
   # The most all runs together may ever cost, in USD (owner, 2026-12-29, on
@@ -25,6 +29,17 @@ class ModelComparisonRun < ApplicationRecord
   # After this long without a sign of life the page offers a new run.
   WAIT = 15.minutes
   TRIES = 2
+  # Why a product has no answer:
+  #   cut_off    the run ended in the middle of it, or did not come back to it
+  #   no_answer  a picture server or the model's API did not answer, or with an
+  #              error of its own: asked once more within the run
+  #   picture    a picture could not be had or used, though its server answered
+  #   question   the model's API did not take the question, or gave no answer to it
+  FAILURES = %w[cut_off no_answer picture question].freeze
+  # Those a second try within the run would not mend.
+  OF_THE_PRODUCT = %w[picture question].freeze
+  # What an API answers that did not run a request (HTTP): it costs nothing.
+  NOT_RUN = %w[400 401 403 404 413 422 429].freeze
   BROKEN_OFF = "The run had not moved for #{WAIT.inspect} when the next one was asked for. What was answered is kept.".freeze
   STOPPED = "Stopped by hand. What was answered is kept.".freeze
 
@@ -51,10 +66,13 @@ class ModelComparisonRun < ApplicationRecord
       nil
     end
 
+    # The products that got no answer when a run took them up last.
+    def failed = order(:id).pluck(:tried, :failures).each_with_object(Set.new) { |(tried, failures), products| products.subtract(tried).merge(failures.keys) }
+
     # What all runs cost or have reserved, the content reviews made for them
     # included. A call that failed without a word of what it used is
     # recorded with no cost; it may have been billed, so its whole
-    # reservation counts here.
+    # reservation counts here. Not so one the API did not run (NOT_RUN).
     def spent = requests.committed_cost + unbooked
     def left = [ CEILING - spent, BigDecimal("0") ].max
     def used_up? = left < ROOM
@@ -66,7 +84,7 @@ class ModelComparisonRun < ApplicationRecord
     private
 
     def requests = AiRequest.for_run(KEY)
-    def unbooked = requests.where(status: "failed", cost_basis: "none").sum(:reserved_cost)
+    def unbooked = requests.where(status: "failed", cost_basis: "none").where("COALESCE(error->>'status', '') NOT IN (?)", NOT_RUN).sum(:reserved_cost)
   end
 
   # Takes the run up for the slice of this number, once.
@@ -80,10 +98,19 @@ class ModelComparisonRun < ApplicationRecord
   def alive!(now: Time.current) = open_row.update_all(worked_at: now, updated_at: now) == 1
 
   # Notes that it sets out to ask about a product. False where the run was closed meanwhile.
-  def take!(product_id, now: Time.current) = open_row.update_all([ "tried = array_append(tried, :id), worked_at = :now, updated_at = :now", { id: product_id, now: now } ]) == 1
+  def take!(product_id, now: Time.current)
+    open_row.update_all([ "tried = array_append(tried, :id), failures = failures || jsonb_build_object(:id, 'cut_off'), worked_at = :now, updated_at = :now", { id: product_id, now: now } ]) == 1
+  end
+
+  # What came of it: an answer, or why there is none (FAILURES).
+  def answered!(product_id) = open_row.update_all([ "failures = failures - :id", { id: product_id } ])
+  def failed!(product_id, why) = open_row.update_all([ "failures = failures || jsonb_build_object(:id, :why)", { id: product_id, why: why } ])
 
   # The products it does not take up again.
-  def done_with = self.class.where(id: id).pick(:tried).tally.select { |_, times| times >= TRIES }.keys.to_set
+  def done_with
+    tried, failures = self.class.where(id: id).pick(:tried, :failures)
+    tried.tally.select { |_, times| times >= TRIES }.keys.to_set | failures.select { |_, why| OF_THE_PRODUCT.include?(why) }.keys
+  end
 
   def turn?(slice) = asking? && slices == slice
   def pending?(now = Time.current) = asking? && (worked_at || created_at) > now - WAIT

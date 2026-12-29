@@ -44,6 +44,9 @@ module OlderProducts
 
     def mark(product_id, card) = (@marks ||= {})[[ product_id, card.external_id ]] ||= compare(product_id, card)
 
+    # What the content review said of the picture at an address it did not approve (HeldBackPicture), or nil: such a one is not shown.
+    def held_back(url) = (@held_back ||= HeldBackPicture.statuses)[url]
+
     # Whether one of the cards beside the product shows, or showed, a picture of it.
     def found?(product_id) = @cards.fetch(product_id, []).any? { |card| mark(product_id, card).found? }
 

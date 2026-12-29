@@ -10,7 +10,8 @@
   named = "max-md:before:block max-md:before:text-xs max-md:before:font-normal max-md:before:text-muted max-md:before:content-[attr(data-label)]"
   chips = { "q" => [ "Search", nil ], "vendor" => [ "Vendor", nil ], "status" => [ "Status in the shop", @list.statuses.index_with(&:downcase) ],
             "offer" => [ "Units available", Admin::InventoryList::OFFER_WORDS ], "why" => [ "Why it needs clarification", Admin::InventoryList::WHY_WORDS ],
-            "hint" => [ "Listings beside it", Admin::InventoryList::HINT_WORDS ], "found" => [ "Listing found", Admin::InventoryList::FOUND_WORDS ] }
+            "hint" => [ "Listings beside it", Admin::InventoryList::HINT_WORDS ], "found" => [ "Listing found", Admin::InventoryList::FOUND_WORDS ],
+            "review" => [ "Content review", Admin::InventoryList::REVIEW_WORDS ] }
   # Under a tab of the comparison a person decides; "Not this supplier's" is decided on the vendors' page.
   deciding = Admin::InventoryList::CLASS_WORDS.key?(@list.tab) && @list.tab != "not_suppliers" && @groups.any?
   # There, too, the pictures of the shop and of the supplier stand side by side.
@@ -84,7 +85,7 @@
               </tr>
               <% if group.verdict %>
                 <tr class="max-md:block" role="row">
-                  <td role="cell" colspan="6" class="px-4 pb-2.5 max-md:block" data-cell="comparison"><%= render "admin/shop_inventory/verdict", group: group, deciding: deciding, pictures: pictures, twice: Array(flash[:twice]).include?(group.product_id[/\d+\z/]) %></td>
+                  <td role="cell" colspan="6" class="px-4 pb-2.5 max-md:block" data-cell="comparison"><%= render "admin/shop_inventory/verdict", group: group, deciding: deciding, pictures: pictures, held: @list.held_back.fetch(group.product_id, []), twice: Array(flash[:twice]).include?(group.product_id[/\d+\z/]) %></td>
                 </tr>
               <% end %>
               <% group.items.each do |item| %>

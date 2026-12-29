@@ -36,7 +36,7 @@ RSpec.describe OlderProducts::AskModel do
 
     expect(rows).to eq([ [ 100, "answered", "yes", 95 ], [ 101, "answered", "yes", 95 ] ])
     expect(ModelComparison.first).to have_attributes(
-      product_title: shop_title, card_title: titles[100], product_pictures: own, card_picture: card_picture_url(100), model_comparison_run_id: run.id,
+      product_title: shop_title, card_title: titles[100], product_pictures: own, card_picture: card_picture_url(100), model_comparison_run_id: run.id, shown_pictures: own,
       model: "gpt-6.1-terra", prompt_version: "1", rules_version: Ai::ContentRules::VERSION, asked_digest: product.questions.first.digest
     )
     expect(compared.map { |body| [ body["model"], openai_images(body).size ] }).to eq([ [ "gpt-6.1-terra", 4 ] ] * 2)
@@ -66,6 +66,18 @@ RSpec.describe OlderProducts::AskModel do
       ask
       expect(compared.map { |body| openai_images(body).size }).to eq([ 3, 3 ])
       expect(openai_text(compared.first)).to include("The 2 photos that follow are")
+      expect(ModelComparison.pluck(:shown_pictures).uniq).to eq([ [ own[0], own[2] ] ])
+    end
+
+    it "notes what was not approved, also where no answer follows, and lets go of what is approved later" do
+      HeldBackPicture.create!(url: own[0], status: "excluded")
+      HeldBackPicture.create!(url: "https://another.example/1.jpg", status: "excluded")
+      review[2] = [ "excluded", "exposed_genitals" ]
+      review[5] = [ "uncertain", "possible_minor" ]
+      allow(self).to receive(:comparison).and_return(->(_body) { openai_http(openai_error, status: 400) })
+      expect { ask }.to raise_error(Ai::ProviderError)
+      expect(rows).to be_empty
+      expect(HeldBackPicture.statuses).to eq("https://another.example/1.jpg" => "excluded", own[1] => "excluded", card_picture_url(101) => "manual_review")
     end
 
     it "asks nothing about a listing whose picture was not approved, and about none where the shop has no approved one" do
@@ -112,6 +124,24 @@ RSpec.describe OlderProducts::AskModel do
       expect { ask }.to raise_error(described_class::Unanswered)
       expect(openai_requests).to be_empty
       expect(rows).to be_empty
+      stub_request(:get, own.last).to_return(status: 503)
+      expect { ask }.to raise_error(described_class::Unanswered)
+    end
+
+    it "is the product's own matter where the server answered with no picture" do
+      stub_page(own.last)
+      expect { ask }.to raise_error(described_class::NoPicture)
+      stub_request(:get, own.last).to_return(status: 418)
+      expect { ask }.to raise_error(described_class::NoPicture)
+      expect(openai_requests).to be_empty
+    end
+
+    it "goes without one whose data breaks off after a good header" do
+      file = picture_file(2)
+      stub_picture(own[1], body: file.byteslice(0, file.bytesize / 2))
+      ask
+      expect(rows.map(&:second)).to eq(%w[answered answered])
+      expect(ModelComparison.first.shown_pictures).to eq([ own[0], own[2] ])
     end
 
     it "passes a refusal on, before a model is asked" do

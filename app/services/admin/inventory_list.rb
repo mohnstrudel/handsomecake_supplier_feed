@@ -50,6 +50,8 @@ module Admin
     FOUND_REASONS = { "picture" => "same_picture", "model" => "same_statue" }.freeze
     # What is known of the listings beside a product that needs clarification, though it gives no class.
     HINT_WORDS = { "others" => "Each fits another product", "model" => "Each is another statue to the model" }.freeze
+    # Products with a picture in the shop that the content review did not approve on the way to the model: for a person to look at.
+    REVIEW_WORDS = { "held_back" => "Held back a picture" }.freeze
     OFFER_WORDS = { "yes" => "Yes", "no" => "No" }.freeze
     # The sort orders, each by its parameter; the product's ID settles a tie.
     SORTS = {
@@ -65,7 +67,7 @@ module Admin
     PICTURE_ORDER = "pictures".freeze
     PICTURE_ORDER_WORDS = "On offer, same picture first".freeze
     # The filters a chip shows and removes, in their order. The tab has none.
-    FILTERS = %w[q vendor status offer why hint found].freeze
+    FILTERS = %w[q vendor status offer why hint found review].freeze
     PER_PAGE = 50
 
     # One product of the shop with its variants (ShopInventoryItem), in the
@@ -98,7 +100,7 @@ module Admin
     end
     VARIANT_COLUMNS = %i[shopify_product_id shopify_variant_id handle product_title position sku options inventory_policy tracked stocked available on_hand committed].freeze
 
-    attr_reader :reading, :tab, :q, :vendor, :status, :offer, :why, :hint, :found, :sort
+    attr_reader :reading, :tab, :q, :vendor, :status, :offer, :why, :hint, :found, :review, :sort
 
     # wait: how long another comparison may take that is worked out just then. A job has more time than a page.
     def initialize(params, reading: ShopInventoryReading.current, wait: Admin::InventoryTurn::WAIT)
@@ -112,6 +114,7 @@ module Admin
       @why = known(params["why"], WHY_WORDS.keys)
       @hint = known(params["hint"], HINT_WORDS.keys)
       @found = known(params["found"], FOUND_WORDS.keys)
+      @review = known(params["review"], REVIEW_WORDS.keys)
       @sort = known(params["sort"], sort_words.keys) || default_sort
     end
 
@@ -191,6 +194,9 @@ module Admin
 
     # { a hint => the products it is given beside }, whatever the filters (HINT_WORDS).
     def hinted = @hinted ||= { "others" => comparison.ids_of_others_cards, "model" => comparison.ids_of_others_by_model }
+
+    # { a product's ID => the places of its pictures the content review held back (HeldBackPicture) }, whatever the filters.
+    def held_back = @held_back ||= HeldBackPicture.in_the_shop.then { |held| held.any? ? held.slice(*items.where(shopify_product_id: held.keys).distinct.pluck(:shopify_product_id)) : held }
 
     # What a model can be asked about these products (#165), in the order it is asked.
     def model_questions = @model_questions ||= OlderProducts::ModelQuestions.new(comparison, ids: compared_in_order, on_offer: products_on_offer)
@@ -288,6 +294,7 @@ module Admin
       scope = scope.where(shopify_product_id: comparison.ids_for(@why)) if @why
       scope = scope.where(shopify_product_id: hinted.fetch(@hint)) if @hint
       scope = scope.where(shopify_product_id: comparison.ids_for(FOUND_REASONS.fetch(@found))) if @found
+      scope = scope.where(shopify_product_id: held_back.keys) if @review
       on_offer = products_with(items.where("available > 0"))
       case @offer
       when "yes" then scope.where(shopify_product_id: on_offer)

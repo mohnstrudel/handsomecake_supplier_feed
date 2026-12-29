@@ -872,13 +872,24 @@ asked about (`Images::ComparedPictures`: the shop's from Shopify's picture
 server, the listing's from the supplier's, each through its own client), lies in
 a temporary directory, and is gone afterwards. The content review looks at every
 one no review knows, on contact sheets, like at a gallery; its costs are the
-run's too. Only an approved picture is shown on (`Ai::Photos`). Where a picture
+run's too. Only an approved picture is shown on (`Ai::Photos`), and the answer keeps
+which ones of the product were (`shown_pictures`). Where a picture
 of a side would exclude a whole product, or none of a side is approved, the
-question is not asked (`held_back`).
+question is not asked (`held_back`). A picture is decoded whole when it is fetched.
+One that is gone or damaged is left out, and the product goes on with its others;
+where a side has none left, the question is not asked (`unavailable`).
+
+**A picture the review did not approve** is noted by its address
+(`held_back_pictures`) as soon as it was looked at. The page "Shop inventory" shows
+it nowhere: a tile with its status stands in its place. A product with such a
+picture in the shop has a line that says so, under every tab, and the filter
+"Content review" lists these products, so that a person looks at them in the shop.
+The code decides nothing by it.
 
 **Which questions** (`OlderProducts::ModelQuestions`): the products that need
 clarification, that no person decided about and that were not taken in for their
-stock, those with units on offer first;
+stock, those with units on offer first, and those that got no answer in an earlier
+run after all others;
 of each the six listings nearest to it, those that fit the title first; and only
 where the pictures of both sides were read. No question is asked twice.
 
@@ -887,7 +898,7 @@ addresses of the pictures, the model and the versions of the wording and of the
 content rules. It holds while all of these are the same
 (`ModelComparison.digest_of`): another title, another picture or another version,
 and it says nothing any more. A refusal, an answer that was cut off or cannot be
-read, pictures that were not approved and a picture that is gone are rows too, and
+read, pictures that were not approved and a side without a usable picture are rows too, and
 no answer: a person decides, and the question is not paid for again.
 
 **What follows is the code's** (`OlderProducts::Classes#by_model`). A "yes"
@@ -910,8 +921,9 @@ confirmed ones (2026-12-29), whether the click is still needed.
   total; `ModelComparisonRun::CEILING`, no setting). What counts is every
   comparison and every content review made for one, in whichever run. Before each
   call the most that call can cost has to fit under the ceiling, beside what was
-  spent or is reserved. A call that failed without a word of its cost counts with
-  its whole reservation. Each call is sent once. A run that ended early can be
+  spent or is reserved. A call that failed without a word of its cost (a timeout, an
+  HTTP 5xx) counts with its whole reservation. One the API says it did not run (HTTP
+  400, 401 or 429, for example; `NOT_RUN`) costs nothing. Each call is sent once. A run that ended early can be
   started again, and goes on within what is left. Where less is left than one call
   can cost (`ROOM`), there is no button any more, and the page says why. More needs
   the owner's word and a change of the constant.
@@ -923,8 +935,16 @@ confirmed ones (2026-12-29), whether the click is still needed.
   restart or a deploy in the middle does no harm.
 * It ends early, with what was answered kept, where a person stops it, the
   ceiling or a budget is reached, model work is switched off, a picture server
-  refuses, the model's API refuses the key or the credit, or five products in a
-  row get no answer. The next run goes on from there.
+  refuses, the model's API refuses the key or the credit or does not know the model,
+  or five products in a row get no answer because a server does not answer (no
+  connection, an HTTP 5xx or a 429). The next run goes on from there.
+* A product whose question the API does not take, or whose picture's server sends
+  something else than a picture, is noted, and the run goes on: that is no sign that
+  a service is down. One a server did not answer for is tried once more within the
+  run. A run that is complete has therefore tried every question, and need not have
+  an answer to each: the panel says how many products got none, and why
+  (`ModelComparisonRun#failures`). The next run asks about these again, after all
+  others.
 * A refusal by the supplier's picture server is recorded as the hourly reading
   of the pictures records one, and holds the same things back
   ([`SHOPIFY.md`](SHOPIFY.md), "The pictures of the comparison").
@@ -932,7 +952,10 @@ confirmed ones (2026-12-29), whether the click is still needed.
 **What one question costs.** In the sample, a pair with four pictures (three of 512 px,
 one a little larger) took about 1,500 input and 110 output tokens: about
 USD 0.002. The
-content review of the pictures adds about USD 0.0006 a product.
+content review of the pictures adds about USD 0.0008 a product: 0.0006 for the
+contact sheet, and 0.0002 for the closer looks at single pictures, the stronger
+model's among them. The estimate on the page includes both. How many pictures need a
+closer look differs, so it can be off.
 
 ### Images and the shop
 
@@ -1741,6 +1764,7 @@ its digest in the version does what a new version would do.
 | `description_instructions` | The wordings of the description prompt a person saved, each with the model chosen for the descriptions and their translations, with who and when; rows are only added, the latest is in use ([The description prompt](#the-description-prompt)). |
 | `model_comparison_runs` | The runs of the statue comparison: who started it, how far it is, why it ended. |
 | `model_comparisons` | What the model said of a product of the shop and a listing, with what it was asked about; rows are only added ([The statue comparison](#the-statue-comparison)). |
+| `held_back_pictures` | The addresses of the pictures the content review did not approve for that comparison, so that the page does not show them. |
 
 None of them belongs to the supplier data, and none is delivered by the API,
 the feeds or the MCP endpoint.

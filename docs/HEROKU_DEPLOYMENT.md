@@ -1426,7 +1426,7 @@ beside it" lists the products all of whose listings fit another product
 pictures of both sides. A person compares and presses 0, or not.
 
 **After the deploy of #165, the model.** The release phase runs one migration:
-two empty tables (`model_comparison_runs`, `model_comparisons`). Nothing is to be
+three empty tables (`model_comparison_runs`, `model_comparisons`, `held_back_pictures`). Nothing is to be
 set, and nothing asks a model until a person starts it.
 
 * It needs model work on (`IMPORT_AI_ENABLED`), the API key, and the pictures of
@@ -1441,6 +1441,10 @@ set, and nothing asks a model until a person starts it.
   next day, and it goes on.
 * It works in the web dyno, in slices. Watch the dyno's memory during the first
   minutes.
+* When it is done, the panel says how many products got no answer, and why. A second
+  run asks about these again.
+* Look at the products under the filter "Content review: Held back a picture" in the
+  shop: the review did not approve a picture customers see there. It can be wrong.
 * Afterwards look through "Still listed" with "Listing found: by the model", and
   confirm or decide what is left under "Needs clarification" with the filter "Each
   is another statue to the model".

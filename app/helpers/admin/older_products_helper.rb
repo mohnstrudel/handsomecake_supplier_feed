@@ -49,11 +49,40 @@ module Admin
     OTHERS_CARDS = "Every listing here fits another product of your shop by its title and shows that product's picture, and the app found no picture of this product on any listing. " \
                    "The app does not say by itself that the supplier no longer lists the product: two titles can mean the same figure, and an in-stock listing often has new photos. Compare the names and the pictures, then choose.".freeze
 
+    # Why a product got no answer in a run (ModelComparisonRun::FAILURES).
+    MODEL_WITHOUT = {
+      "cut_off" => "because the run ended there", "no_answer" => "because a server did not answer",
+      "picture" => "because a picture could not be used", "question" => "because the model's API did not answer the question"
+    }.freeze
+
     # Why the model said nothing of a listing (ModelComparison::RESULTS).
     MODEL_NOTHING = {
       "refused" => "it declined.", "unusable" => "its answer could not be read.",
-      "held_back" => "the content review did not approve the pictures.", "unavailable" => "a picture is no longer there."
+      "held_back" => "the content review did not approve the pictures.", "unavailable" => "a picture is gone or damaged."
     }.freeze
+
+    # A picture the content review did not approve, in the place it would stand in (HeldBackPicture::STATUSES).
+    HELD_BACK = { "excluded" => "Held back by the content review", "manual_review" => "Not approved by the content review" }.freeze
+
+    # What follows where a person says that the supplier no longer lists a product the app found by its look.
+    NONE_MEANS = "The product then goes to “No longer listed”: the stock file sets what customers can buy of it to your own free units, else 0. You can take that back there.".freeze
+
+    # The large view of such a picture.
+    def held_back_tile(status) = tag.span(HELD_BACK.fetch(status), class: "flex h-[52vh] items-center justify-center bg-subtle p-4 text-center text-sm text-muted max-sm:h-[36vh]", data: { held_back: status })
+
+    # Of a product with such pictures in the shop. positions: their places there.
+    def held_back_words(positions)
+      "The content review of the app did not approve your #{positions.map(&:ordinalize).to_sentence} #{'picture'.pluralize(positions.size)}, so #{positions.one? ? 'it is' : 'they are'} not shown here, and no model compared #{positions.one? ? 'it' : 'them'}. " \
+        "The review can be wrong, and nothing follows from it by itself. Please look at the pictures of this product in your shop."
+    end
+
+    # Why a model's yes does not count by itself: words that stand in one of the two titles only (Verdict#one_sided).
+    def one_sided_words(words) = "But #{words.first(4).map { |word| "“#{word}”" }.to_sentence} #{words.one? ? 'stands' : 'stand'} in one of the two titles only, and a picture may not show what that means. So the app leaves it to you."
+
+    # Why products got no answer in a run (ModelComparisonRun#failures): "2 since a picture could not be used".
+    def without_answer(failures)
+      failures.values.tally.sort_by { |why, count| [ -count, why ] }.map { |why, count| "#{number_with_delimiter(count)} #{MODEL_WITHOUT.fetch(why)}" }.to_sentence
+    end
 
     # The key that ticks the choice it stands behind; not on a phone, and not read out: the label is the choice's name.
     def key_hint(key) = tag.span(safe_join([ "key ", tag.kbd(key, class: "font-mono text-ink") ]), class: "ml-2 text-xs text-muted max-sm:hidden", aria: { hidden: true })
@@ -238,14 +267,16 @@ module Admin
         elsif pictured.include?(verdict.card.external_id) then "An in-stock listing of the supplier's catalogue shows the same picture as this product, and there is a pre-order with the same title. The in-stock listing counts, even while it is sold out"
         else "A pre-order of the supplier's catalogue shows the same picture as this product, and there is an in-stock listing with the same title. The in-stock listing counts, even while it is sold out"
         end
-      "#{shown}. By the titles alone the app could not tell, but nothing in them speaks against it. If it is another version or size, leave the product out.#{on_sale_words(verdict.on_sale_beside)}"
+      "#{shown}. By the titles alone the app could not tell, but nothing in them speaks against it. If it is another version or size, #{not_it_words(verdict)}.#{on_sale_words(verdict.on_sale_beside)}"
     end
+
+    def not_it_words(verdict) = verdict.none_offered? ? "leave the product out or say that the supplier no longer lists it" : "leave the product out"
 
     # Of a product the code found by a model's answer.
     def same_statue_words(verdict)
       pair = " There is a pre-order and an in-stock listing of it, and the in-stock listing counts, even while it is sold out." if verdict.pre_order
       "A model compared the pictures and takes #{pair ? 'both listings' : 'this listing'} for the same statue.#{pair} By the titles alone the app could not tell, but nothing in them speaks against it. " \
-        "The model can be wrong: if it is another figure, version or size, leave the product out.#{on_sale_words(verdict.on_sale_beside, not_it: 'the model sees another statue in')}"
+        "The model can be wrong: if it is another figure, version or size, #{not_it_words(verdict)}.#{on_sale_words(verdict.on_sale_beside, not_it: 'the model sees another statue in')}"
     end
 
     # The listing found by the picture can no longer be bought, and others of the figure can.

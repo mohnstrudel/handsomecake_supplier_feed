@@ -380,6 +380,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_120000) do
     t.check_constraint "status::text = ANY (ARRAY['confirmed'::character varying::text, 'proposed'::character varying::text])", name: "franchises_status_known"
   end
 
+  create_table "held_back_pictures", force: :cascade do |t|
+    t.string "url", null: false
+    t.string "status", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["url"], name: "index_held_back_pictures_on_url", unique: true
+    t.check_constraint "status::text = ANY (ARRAY['manual_review'::character varying, 'excluded'::character varying]::text[])", name: "held_back_pictures_status_known"
+  end
+
   create_table "http_throttles", force: :cascade do |t|
     t.string "host", null: false
     t.datetime "next_request_at", null: false
@@ -546,6 +555,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_120000) do
     t.integer "slices", default: 0, null: false
     t.integer "questions_count", null: false
     t.string "tried", default: [], null: false, array: true
+    t.jsonb "failures", default: {}, null: false
     t.datetime "worked_at"
     t.datetime "finished_at"
     t.string "ended", limit: 500
@@ -576,6 +586,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_120000) do
     t.string "same_statue"
     t.integer "likelihood"
     t.jsonb "differences", default: [], null: false
+    t.string "shown_pictures", default: [], null: false, array: true
     t.datetime "created_at", null: false
     t.index ["asked_digest"], name: "index_model_comparisons_once_per_question", unique: true
     t.index ["model_comparison_run_id"], name: "index_model_comparisons_on_model_comparison_run_id"

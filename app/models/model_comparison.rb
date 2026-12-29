@@ -15,7 +15,11 @@ require "digest"
 #   unusable     its answer was cut off or could not be read
 #   held_back    the content review approved no picture of one side, so
 #                nothing was asked
-#   unavailable  a picture of one side is gone, or is none: nothing was asked
+#   unavailable  no picture of one side can be used (gone, damaged, none):
+#                nothing was asked
+#
+# shown_pictures: which of the product's pictures the model was shown, those
+# the content review approved; the listing's one was shown wherever it answered.
 class ModelComparison < ApplicationRecord
   RESULTS = %w[answered refused unusable held_back unavailable].freeze
   # From here on "the same statue" counts (owner, 2026-12-29, on #165).

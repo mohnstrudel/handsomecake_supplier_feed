@@ -17,10 +17,12 @@ module OlderProducts
     CARDS = 6
     # What a question costs on average, and the content review of the
     # pictures of one product with its listings, in USD, as measured with
-    # some dozens of pairs. For the estimate on the page alone: the ceiling
-    # rests on what is recorded.
+    # some dozens of pairs: a contact sheet, 0.0006, and 0.0002 for the closer
+    # looks at single pictures it could not decide about, the stronger model's
+    # among them. For the estimate on the page alone: the ceiling rests on
+    # what is recorded.
     PAIR_COST = BigDecimal("0.0021")
-    REVIEW_COST = BigDecimal("0.0006")
+    REVIEW_COST = BigDecimal("0.0008")
 
     # Everything the model is asked about, and nothing else.
     Question = Data.define(:shopify_product_id, :external_id, :product_title, :card_title, :product_pictures, :card_picture) do

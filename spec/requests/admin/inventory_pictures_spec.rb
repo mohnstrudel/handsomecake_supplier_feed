@@ -157,7 +157,7 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
       expect(order).to eq([ 1, 4 ])
       expect(product(1).css(".badge").map { |badge| words(badge) }).to include("Still listed", "by its picture")
       expect(product(4).css(".badge").map { |badge| words(badge) }).not_to include("by its picture")
-      expect(why(1)).to eq("A listing of the supplier's catalogue shows the same picture as this product. By the titles alone the app could not tell, but nothing in them speaks against it. If it is another version or size, leave the product out. It can be taken in for its stock.")
+      expect(why(1)).to eq("A listing of the supplier's catalogue shows the same picture as this product. By the titles alone the app could not tell, but nothing in them speaks against it. If it is another version or size, leave the product out or say that the supplier no longer lists it. It can be taken in for its stock.")
       expect(product(1).css("[data-picture]").map { |mark| words(mark) }).to eq([ "Same picture as your 1st" ])
       expect(words(html.at_css("#found-by-picture"))).to eq("1 product found by its picture: the titles do not say quite the same there, so please look through them before you take them in.")
 
@@ -264,7 +264,7 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
 
       other.update!(button: "out_of_stock")
       tab(1, "still_listed")
-      expect(why(1)).to end_with("If it is another version or size, leave the product out. It can be taken in for its stock.")
+      expect(why(1)).to end_with("If it is another version or size, leave the product out or say that the supplier no longer lists it. It can be taken in for its stock.")
     end
 
     it "says beside “no longer listed” that a picture of the shop could not be read" do

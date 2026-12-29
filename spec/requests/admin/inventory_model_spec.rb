@@ -10,8 +10,8 @@ RSpec.describe "Admin shop inventory: the model", type: :request do
   let(:supplier) { create(:fnc_supplier) }
   let(:now) { Time.utc(2026, 12, 29, 10) }
   let(:walk) { catalogue_walks(supplier).last }
-  let(:mira) { older_product(1, "Made-up Saga - Mira | 1:6 Resin Statue | by Nimbus Studio") }
-  let!(:harbour) { listing(101, "Harbour Mira") }
+  let(:mira) { older_product(1, "Made-up Saga - Mira Orn | 1:6 Resin Statue | by Nimbus Studio") }
+  let!(:harbour) { listing(101, "Mira") }
 
   around do |example|
     travel_to(now) { with_env("OPENAI_API_KEY" => AiHelpers::TEST_API_KEY, "IMPORT_AI_ENABLED" => "true", **PictureHelpers::SHOP_ENV) { example.run } }
@@ -157,6 +157,30 @@ RSpec.describe "Admin shop inventory: the model", type: :request do
       expect(listed).to be_empty
     end
 
+    it "can be overruled: the supplier no longer lists it, which says what follows, and is taken back" do
+      listing(102, "Winter Mira").tap { |winter| model_said(mira, winter, "no") }
+      get admin_shop_inventory_path(tab: "still_listed")
+      choice = row(1).at_css("input[value='none']")
+      expect([ words(choice.parent), choice["checked"] ]).to eq([ "It is none of these: the supplier no longer lists it", nil ])
+      expect(words(row(1).at_css("[data-cell='none-means']"))).to eq(Admin::OlderProductsHelper::NONE_MEANS)
+      expect(words(row(1).at_css("[data-cell='beside']"))).to start_with("1 other listing may be similar")
+
+      decide = lambda do |tab, said|
+        get admin_shop_inventory_path(tab: tab)
+        post admin_shop_inventory_decisions_path, params: { choice: { "1" => said }, seen: { "1" => row(1).at_css("input[name='seen[1]']")["value"] } }
+      end
+      decide.call("still_listed", "none")
+      expect(OlderProductDecision.sole.candidates.map { |card| card["id"] }).to match_array(%w[101 102])
+      get admin_shop_inventory_path(tab: "no_longer_listed")
+      expect(listed).to include(1)
+      # What the sentence says of the stock file.
+      list = Admin::InventoryList.new({})
+      expect(list.comparison[mira.id]).to have_attributes(klass: "no_longer_listed", by: "person")
+      decide.call("no_longer_listed", "take_back")
+      get admin_shop_inventory_path(tab: "still_listed")
+      expect(listed).to eq([ 1 ])
+    end
+
     it "is marked under “Take in for the stock”, and not ticked" do
       get admin_shop_inventory_take_ins_path
       note = html.at_css("[data-cell='by-model']")
@@ -239,6 +263,75 @@ RSpec.describe "Admin shop inventory: the model", type: :request do
       expect(row(1).at_css("button[name='confirm']")).to be_nil
       expect(words(row(1).at_css("[data-card='102'] [data-cell='model']"))).to start_with("The model could not tell whether it is the same statue")
     end
+  end
+
+  it "says why a sure yes does not count where one title has a word the other has not" do
+    model_said(mira, listing(102, "Harbour Mira Spring"))
+    model_said(mira, listing(103, "Winter Mira"), "no")
+    get admin_shop_inventory_path(tab: "not_clear")
+    expect(words(row(1).at_css("[data-card='102'] [data-cell='one-sided']"))).to start_with("But “harbour” and “spring” stand in one of the two titles only")
+    expect(row(1).at_css("[data-card='103'] [data-cell='one-sided']")).to be_nil
+  end
+
+  describe "a picture the content review held back" do
+    before do
+      [ 2, 3, 4 ].each { |place| shop_picture(1, place, seed: 10 + place) }
+      model_said(mira, harbour, "no", differences: [ { "aspect" => "pose", "detail" => "Another pose." } ], shown_pictures: [ shop_picture_url("1-2"), shop_picture_url("1-3") ])
+      HeldBackPicture.create!(url: shop_picture_url("1-1"), status: "manual_review")
+    end
+
+    def pictures(node) = node.css("img").map { |image| image["src"] }.uniq
+
+    it "is a tile with its status in every place of the page, and stands beside no difference: only what was sent does" do
+      get admin_shop_inventory_path(tab: "not_clear")
+      expect(html.css("img").map { |image| image["src"] }).not_to include(shop_picture_url("1-1"))
+      expect(pictures(row(1).at_css("[data-cell='side-by-side']"))).to eq([ shop_picture_url("1-2"), shop_picture_url("1-3"), card_picture_url(101) ])
+      expect(row(1).css("[data-cell='side-by-side'] button").map { |button| button["data-compare-own-param"] }).to eq(%w[1 2 1])
+      expect(row(1).css("[data-held-back='manual_review']").map { |tile| words(tile) }.uniq).to eq([ "Not approved by the content review" ])
+      expect(row(1).css("[data-held-back]").size).to eq(2)
+      expect(row(1).css("[data-held-back] button, button [data-held-back]")).to be_empty
+
+      HeldBackPicture.create!(url: card_picture_url(101), status: "excluded")
+      get admin_shop_inventory_path(tab: "not_clear")
+      expect(html.css("img").map { |image| image["src"] }).not_to include(card_picture_url(101))
+      expect(row(1).css("[data-held-back='excluded']").map { |tile| words(tile) }.uniq).to eq([ "Held back by the content review" ])
+    end
+
+    it "is said of the product under every tab, with a filter, and decides nothing" do
+      HeldBackPicture.create!(url: shop_picture_url("1-3"), status: "excluded")
+      # Of a listing, and of a product the reading does not have: not among them.
+      HeldBackPicture.create!(url: card_picture_url(101), status: "excluded")
+      HeldBackPicture.create!(url: shop_picture(9, 1, seed: 9).url, status: "excluded")
+      before = Admin::InventoryList.new({}).comparison[mira.id].signature
+      get admin_shop_inventory_path
+      expect(words(row(1).at_css("[data-cell='held-back']"))).to start_with("The content review of the app did not approve your 1st and 3rd pictures, so they are not shown here").and end_with("Please look at the pictures of this product in your shop.")
+      expect(row(2).at_css("[data-cell='held-back']")).to be_nil
+      expect(words(html.at_css("#model-held-back"))).to include("a picture of 1 product.")
+      expect(html.css("select[name='review'] option").map { |option| words(option) }).to eq([ "All", "Held back a picture (1)" ])
+      get admin_shop_inventory_path(review: "held_back")
+      expect(listed).to eq([ 1 ])
+      expect(words(html.at_css(".list-chips"))).to include("Content review", "Held back a picture")
+      HeldBackPicture.delete_all
+      expect(Admin::InventoryList.new({}).comparison[mira.id].signature).to eq(before)
+      get admin_shop_inventory_path
+      expect(html.at_css("select[name='review']")).to be_nil
+      expect(html.at_css("#model-held-back")).to be_nil
+    end
+  end
+
+  it "says how many products got no answer in the last run, and why" do
+    run = ModelComparisonRun.create!(requested_by: "anna@example.com", questions_count: 9, state: "complete", finished_at: Time.current, failures: { "a" => "question", "b" => "no_answer", "c" => "question" })
+    get admin_shop_inventory_path
+    expect(words(html.at_css("#model-without"))).to eq("3 products got no answer: 2 because the model's API did not answer the question and 1 because a server did not answer. The next run asks about them again, after all others.")
+    run.update!(failures: {})
+    get admin_shop_inventory_path
+    expect(html.at_css("#model-without")).to be_nil
+    # While it runs, some of them are tried again.
+    run.update!(failures: { "a" => "no_answer" }, state: "asking", finished_at: nil)
+    get admin_shop_inventory_path
+    expect(html.at_css("#model-without")).to be_nil
+    expect(Admin::OlderProductsHelper::MODEL_WITHOUT.keys).to eq(ModelComparisonRun::FAILURES)
+    expect(Admin::OlderProductsHelper::HELD_BACK.keys).to match_array(HeldBackPicture::STATUSES)
   end
 
   it "says of a listing the model gave no answer about why, and of a yes with a difference what it is" do

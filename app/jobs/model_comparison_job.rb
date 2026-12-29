@@ -11,11 +11,16 @@
 #
 # A run ends, with what was answered kept, when a person stops it, the
 # ceiling of all runs or a budget is reached, model work is switched off, a picture
-# server refuses, the model's API refuses the key or the credit, or neither
-# answers FAILED_IN_A_ROW products in a row.
+# server refuses, the model's API refuses the key, the credit or the model,
+# or one of them does not answer FAILED_IN_A_ROW products in a row. A
+# product that cannot be asked about, since the API does not take its question
+# or a picture of it is none, is noted (ModelComparisonRun#failures), and the
+# run goes on: that is no sign of a service that is down. Products that got no
+# answer before are asked about after all others.
 #
 # It writes model_comparisons and its own run, what a paid call records
-# (ai_requests, ai_results, image_reviews), and a refusal of the supplier's
+# (ai_requests, ai_results, image_reviews), the pictures that review did not
+# approve (held_back_pictures), and a refusal of the supplier's
 # picture server as the synchronisation records one. Nothing else: no class, no
 # word of a person, no stock.
 class ModelComparisonJob < ApplicationJob
@@ -93,26 +98,30 @@ class ModelComparisonJob < ApplicationJob
     raise
   end
 
-  # The supplier, and the products there is a question about that were not tried TRIES times in this run. The comparison itself is let go of.
+  # The supplier, and the products there is a question about that this run is not
+  # done with, those that got no answer before last. The comparison itself is let go of.
   def left(run)
     list = Admin::InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB)
-    done = run.done_with
-    [ list.comparison.catalogue.supplier, list.model_questions.products.reject { |product| done.include?(product.id) } ]
+    done, failed = run.done_with, ModelComparisonRun.failed
+    [ list.comparison.catalogue.supplier, list.model_questions.products.reject { |product| done.include?(product.id) }.partition { |product| failed.exclude?(product.id) }.flatten ]
   end
 
   def ask(run, supplier, products, ends)
     started = Time.current
     asker = OlderProducts::AskModel.new(run, supplier)
-    failed = in_a_row = 0
+    once_more = false
+    in_a_row = 0
     products.each do |product|
       return :goes_on if Time.current >= ends
       return unless run.take!(product.id)
 
-      in_a_row = asked?(asker, product) ? 0 : in_a_row + 1
-      failed += 1 if in_a_row.positive?
+      why = no_answer(asker, product)
+      why ? run.failed!(product.id, why) : run.answered!(product.id)
+      in_a_row = why == "no_answer" ? in_a_row + 1 : 0
+      once_more ||= why == "no_answer"
       return stop(run, UNANSWERED) if in_a_row >= FAILED_IN_A_ROW
     end
-    failed.zero? ? finish(run) : :goes_on
+    once_more ? :goes_on : finish(run)
   rescue OlderProducts::AskModel::Closed
     nil
   rescue OlderProducts::AskModel::SwitchedOff
@@ -121,31 +130,40 @@ class ModelComparisonJob < ApplicationJob
     stop(run, e.limit == :run ? CEILING : BUDGETS.fetch(e.limit))
   rescue Ai::AuthenticationError, Ai::QuotaError, Ai::UnknownPriceError, Ai::NotConfiguredError => e
     stop(run, format(PROVIDER, e.class.name.demodulize), error: e)
+  rescue Ai::ProviderError => e
+    # Only what says that the API has no such model gets here (#no_answer).
+    stop(run, format(PROVIDER, "HTTP #{e.status}"), error: e)
   rescue *Images::SmallFile::REFUSALS => e
     # The shop's picture server says nothing about the supplier.
     Synchronization::CardPictures.refused!(supplier, e, started: started, requests: 1) unless Images::SmallFile.at_the_shop?(e.url)
     stop(run, format(REFUSED, e.status ? "HTTP #{e.status}" : e.class.name.demodulize), error: e)
   end
 
-  # Whether the product was asked about; false where somebody did not answer, so that it is another time's.
-  def asked?(asker, product)
+  # Asks about the product: nil, or why there is no answer (ModelComparisonRun::FAILURES).
+  def no_answer(asker, product)
     asker.about(product)
-    true
+    nil
   rescue Ai::AuthenticationError, Ai::QuotaError
     raise
-  rescue OlderProducts::AskModel::Unanswered, Ai::ProviderError
-    false
+  rescue OlderProducts::AskModel::Unanswered
+    "no_answer"
+  rescue OlderProducts::AskModel::NoPicture, Images::Error
+    "picture"
+  rescue Ai::ProviderError => e
+    raise if e.status == 404
+
+    e.retryable? ? "no_answer" : "question"
   end
 
   def finish(run)
     run.complete!
-    EventLog.info("statue_comparison.complete", run: run.id, slices: run.slices, answers: run.model_comparisons.count, spent: ModelComparisonRun.spent.to_s("F"))
+    EventLog.info("statue_comparison.complete", run: run.id, slices: run.slices, answers: run.model_comparisons.count, without: run.failures.size, spent: ModelComparisonRun.spent.to_s("F"))
     nil
   end
 
   def stop(run, why, error: nil)
     run.end!(why, error: error)
-    EventLog.warn("statue_comparison.ended", run: run.id, error: error&.class&.name, answers: run.model_comparisons.count, spent: ModelComparisonRun.spent.to_s("F"))
+    EventLog.warn("statue_comparison.ended", run: run.id, error: error&.class&.name, answers: run.model_comparisons.count, without: run.failures.size, spent: ModelComparisonRun.spent.to_s("F"))
     nil
   end
 end

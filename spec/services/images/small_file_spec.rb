@@ -40,6 +40,20 @@ RSpec.describe Images::SmallFile do
     end
   end
 
+  it "gives a file to work with only where it was decoded whole, of whatever format" do
+    Dir.mktmpdir do |dir|
+      File.binwrite(File.join(dir, "a.png"), picture_file(1))
+      Images::Processor.new.resize(File.join(dir, "a.png"), output: File.join(dir, "a.jpg"), max_side: 180)
+      { "image/png" => File.binread(File.join(dir, "a.png")), "image/jpeg" => File.binread(File.join(dir, "a.jpg")) }.each do |type, file|
+        stub_picture(shop_url, body: file, headers: { "Content-Type" => type })
+        expect(of_shop.file(shop_url) { |path, _, bytes| [ File.size(path), bytes ] }).to eq([ file.bytesize ] * 2)
+        # The header is good, the rest of the data is not there.
+        stub_picture(shop_url, body: file.byteslice(0, file.bytesize * 2 / 3), headers: { "Content-Type" => type })
+        expect { |block| of_shop.file(shop_url, &block) }.to raise_error(Images::ProcessingError)
+      end
+    end
+  end
+
   it "stops at a file of too many bytes, and opens no picture of too many pixels" do
     stub_picture(shop_url, body: "\x89PNG".b + ("x" * described_class::MAX_BYTES))
     expect { of_shop.read(shop_url) }.to raise_error(Http::ResponseTooLargeError)

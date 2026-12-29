@@ -115,7 +115,7 @@ RSpec.describe "The readers of the shop's stored inventory" do
   it "keeps the pictures out of everything but their two readers, the comparison, the model's questions, the page and the evidence of a successor listing: nothing that plans or writes names them" do
     own = [ *PICTURES, "app/controllers/admin/inventory_pictures_controller.rb", "app/services/admin/inventory_pictures.rb", "app/services/older_products/pictures.rb", "app/services/older_products/same_pictures.rb", "app/models/card_picture.rb", "app/models/shop_picture.rb", "app/models/shop_picture_reading.rb" ]
     named = naming(/ShopPicture\b|CardPicture\b|ShopPictureReading|shop_pictures\b|card_pictures\b|shop_picture_readings/)
-    expect(without_views(named)).to match_array([ *own, EVIDENCE, TURN, "app/services/older_products/model_questions.rb", "lib/tasks/suppliers.rake" ])
+    expect(without_views(named)).to match_array([ *own, EVIDENCE, TURN, "app/services/older_products/model_questions.rb", "app/models/held_back_picture.rb", "lib/tasks/suppliers.rake" ])
     expect(sources.fetch(EVIDENCE).scan(/ShopPicture\.\w+/).uniq).to eq(%w[ShopPicture.where])
     expect(sources.fetch(EVIDENCE)).not_to match(/CardPicture|ShopPictureReading|Http::|Mutations|Ai::|StockEntry|ShopPush|update|create|delete|destroy/)
     expect(naming(/ShopPicturesJob/)).to eq([ "app/controllers/admin/inventory_pictures_controller.rb", PICTURES.first ])
@@ -136,6 +136,9 @@ RSpec.describe "The readers of the shop's stored inventory" do
     expect(naming(/ModelComparisonJob/)).to eq(MODEL_RUN)
     expect(naming(/ModelComparisonRun\.request!|ModelComparisonRun\.create/)).to eq(MODEL_RUN.first(1))
     expect(naming(/ModelComparison\.create|model_comparisons\.create|AskModel\.new/)).to eq(%w[app/jobs/model_comparison_job.rb app/services/older_products/ask_model.rb])
+    # What the content review held back on the way is written there as well, and read by the page alone: no class, no plan and no write rests on it.
+    expect(naming(/HeldBackPicture\.note!/)).to eq(%w[app/services/older_products/ask_model.rb])
+    expect(without_views(naming(/HeldBackPicture|held_back_pictures/))).to match_array(%w[app/models/held_back_picture.rb app/services/older_products/ask_model.rb app/services/older_products/pictures.rb app/services/admin/inventory_list.rb])
     expect(naming(/CompareStatue\.new/)).to eq(%w[app/services/older_products/ask_model.rb])
     expect(Rails.root.join("config/recurring.yml").read).not_to match(/model/i)
   end
