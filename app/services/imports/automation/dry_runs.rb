@@ -81,7 +81,8 @@ module Imports
       # request of the run's ended in, which is how a refusal of the shop is
       # told from a problem of one product. An error of the list of the shop's
       # products alone (Shopify::Catalogue::FAILURES) is kept apart: the
-      # stock goes on without that list. unread: the run knows already that
+      # stock goes on without that list. One of the list of warehouse locations
+      # alone (Shopify::WarehousePlace) is told by its caller and ends nothing. unread: the run knows already that
       # it is not read completely, and it is not asked for again.
       class Watch < SimpleDelegator
         attr_reader :error, :products_error
@@ -100,9 +101,10 @@ module Imports
         rescue Shopify::NotReadError
           raise
         rescue Shopify::Error => e
-          if products && Shopify::Catalogue::FAILURES.any? { |failure| e.is_a?(failure) }
+          apart = Shopify::Catalogue::FAILURES.any? { |failure| e.is_a?(failure) }
+          if products && apart
             @products_error ||= e
-          else
+          elsif !(apart && document == Shopify::WarehousePlace::QUERY)
             @error ||= e
           end
           raise
@@ -186,7 +188,7 @@ module Imports
         stop_dry_runs(code, "No further request was sent to the shop: #{SHOP_STOPS[code]} (#{error.class.name}). The dry runs wait for the next run.", error)
       end
 
-      # A maintenance dry run of the stock alone (values: false), the dry
+      # A maintenance dry run of the stock and "Released in China" (values: false), the dry
       # run a stock write of this run rests on (Maintenances). reading: may
       # it read the supplier's listing behind a refill again (read_for_refill);
       # false for a product the rule lowers, which asks the supplier nothing.

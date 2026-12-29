@@ -30,8 +30,8 @@ module Imports
     # The stock is no stage (#30, part 1): where an owner switched
     # IMPORT_AUTOMATION_STOCK on, a run in any stage first keeps the
     # stock (Maintenances), before anything else: maintenance runs of the
-    # stock alone, each on a dry run of the run, within its own limits,
-    # through Writer as well. A refusal of the supplier during a refill's
+    # stock, and of "Released in China" for goods that arrived (#168), each
+    # on a dry run of the run, within its own limits, through Writer as well. A refusal of the supplier during a refill's
     # reading ends the run there, as one during the preparation does. With
     # the switch off the run is what it was, request for request.
     #

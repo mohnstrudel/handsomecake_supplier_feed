@@ -1,6 +1,13 @@
 # The product of the shop a prepared product is. With this row the import
 # completes that product and never creates a second one, also when the
 # product has since been deleted in the shop (docs/SHOPIFY.md).
+#
+# warehouse_location is the entry the shop's product had as its warehouse
+# location when a run last read or wrote it (#168; docs/SHOPIFY.md,
+# "Released in China"), so that the scheduled run knows from the database
+# what is due. The other three say what it does by itself: released_at, when
+# the shop was last seen with "Released in China"; tried_at and tries, the
+# scheduled run's writes of it since the goods arrived.
 class ShopProduct < ApplicationRecord
   # existing: the shop had the product when the import met it.
   # created:  the import created it.
@@ -8,6 +15,9 @@ class ShopProduct < ApplicationRecord
   # How an existing product was recognised.
   BASES = %w[sku title similar manual].freeze
   ID = %r{\Agid://shopify/Product/\d+\z}
+  # How often the scheduled run sets out to write the warehouse location of
+  # one product after its goods arrived, one attempt a business day.
+  PLACE_TRIES = 3
 
   belongs_to :prepared_product, inverse_of: :shop_product
   has_many :shop_variants, -> { order(:id) }, dependent: :restrict_with_exception, inverse_of: :shop_product
@@ -26,12 +36,54 @@ class ShopProduct < ApplicationRecord
                             .where.not(id: ShopVariant.managed.select(:shop_product_id))
   }
 
+  # Whose stock the import keeps in the shop, and is not giving back.
+  scope :stock_kept, -> { where(id: ShopVariant.managed.where(giving_back_since: nil).select(:shop_product_id)) }
+
   ORIGINS.each { |name| define_method(:"#{name}?") { origin == name } }
 
   # "10575761310025" or a gid, as a person or the shop writes it.
   def self.gid(id)
     id = id.to_s.strip
     id.match?(/\A\d+\z/) ? "gid://shopify/Product/#{id}" : id
+  end
+
+  def stock_kept? = shop_variants.managed.where(giving_back_since: nil).exists?
+
+  # What the shop has as the warehouse location, read or written just now.
+  # released: the ID of the entry "Released in China", nil where it is not known.
+  def record_place!(value, released:, now: Time.current)
+    self.warehouse_location_released_at = now if value.present? && value == released
+    update!(warehouse_location: value, warehouse_location_read_at: now)
+  end
+
+  # Whether the scheduled run may write the warehouse location by itself, for
+  # goods that arrived (Imports::GoodsArrived::Arrival): once the shop had
+  # "Released in China" since then, whoever set it back meant it. And a write
+  # that did not get there is made again the next business day at the
+  # earliest, PLACE_TRIES times in all.
+  def place_by_itself?(arrival, now: Time.current)
+    return false if place_set_back?(arrival)
+    return true unless arrival.after?(warehouse_location_tried_at)
+
+    warehouse_location_tries < PLACE_TRIES && FeedSettings.business_day(warehouse_location_tried_at) < FeedSettings.business_day(now)
+  end
+
+  # Whether the shop had "Released in China" since the goods arrived: another value was set after it.
+  def place_set_back?(arrival) = arrival.after?(warehouse_location_released_at)
+
+  # Whether the scheduled run gave the warehouse location up for these goods.
+  def place_given_up?(arrival)
+    !place_set_back?(arrival) && arrival.after?(warehouse_location_tried_at) && warehouse_location_tries >= PLACE_TRIES
+  end
+
+  # Right before the scheduled run sends the write, committed on its own.
+  # Returns what stood there before: where the shop refused the write because
+  # its value had changed since it was read, nothing was tried.
+  def place_tried!(arrival, now: Time.current)
+    tries = arrival.after?(warehouse_location_tried_at) ? warehouse_location_tries + 1 : 1
+    before = { warehouse_location_tried_at: warehouse_location_tried_at, warehouse_location_tries: warehouse_location_tries }
+    update!(warehouse_location_tried_at: now, warehouse_location_tries: tries)
+    before
   end
 
   def number = shopify_product_id[/\d+\z/]

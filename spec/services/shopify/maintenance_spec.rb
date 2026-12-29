@@ -122,7 +122,7 @@ RSpec.describe Shopify::Push, "maintaining a product" do
       shop.sell(sku, 2)
       listing(prepared).update_columns(availability: "in_stock", stock_quantity: 1)
 
-      expect(planned(maintain(prepared)).sole.last).to include("to" => 1, "rule" => "refill")
+      expect(planned(maintain(prepared)).first.last).to include("to" => 1, "rule" => "refill")
     end
 
     it "waits for a plan nothing blocks" do
@@ -437,8 +437,9 @@ RSpec.describe Shopify::Push, "maintaining a product" do
   end
 
   # The scheduled run keeps the stock alone (#30, part 1): told values:
-  # false, a maintenance run asks for no price, cost, warehouse location or
-  # discount and says so. A person's run is what it always was.
+  # false, a maintenance run asks for no price, cost or discount, and for no
+  # warehouse location the plan names ("Released in China" for goods that
+  # arrived: warehouse_place_spec.rb), and says so. A person's run is what it always was.
   describe "keeping the stock alone (values: false)" do
     def stock_only(prepared, write: false, confirms: nil)
       described_class.new(by: by, client: write ? writer : reader, seal: no_seal, write: write, maintain: true, values: false,
@@ -642,7 +643,7 @@ RSpec.describe Shopify::Push, "maintaining a product" do
 
         expect(push.steps).to eq([])
         expect(push.problems).to include(a_hash_including("code" => "plan_blocked", "detail" => a_string_including(
-          "no price, cost or warehouse location is written, and no discount is started or followed. Lowering, the owner's own units and the end of a discount are."
+          "no price or cost is written, and no discount is started or followed. Lowering, the owner's own units, the end of a discount and \"Released in China\" for goods that arrived are."
         )))
         expect(codes(push)).not_to include("compare_at_in_shop")
 
@@ -1062,7 +1063,7 @@ RSpec.describe Shopify::Push, "maintaining a product" do
         preview, push = maintained(prepared)
 
         expect(push.problems).to include(a_hash_including("code" => "plan_blocked", "detail" => a_string_including(
-          "there is no refill. Lowering, the owner's own units and the discounts a person entered are written."
+          "there is no refill. Lowering, the owner's own units, the discounts a person entered and \"Released in China\" for goods that arrived are written."
         )))
         expect(prices(preview)["variables"]["variants"]).to eq([ { "id" => node["id"], "price" => "545.00", "compareAtPrice" => "600.00" } ])
         expect(push.status).to eq("done")

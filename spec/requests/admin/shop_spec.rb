@@ -69,6 +69,25 @@ RSpec.describe "Admin shop section", type: :request do
                                                                    "It stopped in the middle. Look in the shop whether the product is there before you push it.")
   end
 
+  # #168: the line is Imports::Automation::PlaceCheck#outlook, and asks the shop nothing.
+  it "says why the shop's product is still \"In Production\" though the supplier has it in stock" do
+    prepared = prepared_in
+    prepared.supplier_product.update_columns(availability: "in_stock", last_scraped_at: Time.current)
+    link = prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7301", origin: "existing", linked_by: admin.email,
+                                         warehouse_location: WarehousePlaceHelpers::IN_PRODUCTION, warehouse_location_read_at: Time.current)
+    get tab(prepared)
+
+    line = html.at_css("#released-in-china")
+    expect(line["data-reason"]).to eq("not_taken_over")
+    expect(line.text.squish).to eq("Warehouse location In stock at the supplier, and \"In Production\" in the shop. By itself the app sets \"Released in China\" only where it keeps the stock, " \
+                                   "and it does not keep the stock of this product. Take the stock over below; then one of the next scheduled runs sets it.")
+    expect(shopify_requests).to eq([])
+
+    link.update!(warehouse_location: WarehousePlaceHelpers::RELEASED)
+    get tab(prepared)
+    expect(html.at_css("#released-in-china")).to be_nil
+  end
+
   it "reads the shop in a job, and the page shows what the job recorded" do
     prepared = prepared_in
 
@@ -1150,6 +1169,28 @@ RSpec.describe "Admin shop section", type: :request do
       shop.mutations.clear
       shopify_requests.clear
       prepared.reload
+    end
+
+    # #168.
+    it "names the warehouse location alone where only the goods arrived, before and on the page that confirms it" do
+      prepared = sold_in_shop
+      shop.stock!(sku, 2)
+      goods_arrive(prepared)
+      released do
+        check_stock(prepared)
+        dry_run = latest
+        expect(dry_run.steps.map { |step| step["name"] }).to eq([ "warehouse_location" ])
+        expect(page_text).to include("Released in China")
+
+        get confirmation_path(prepared, dry_run)
+        expect(page_text).to include("\"In Production\" becomes \"Released in China\" where the supplier has the goods in stock.", "Warehouse location")
+          .or include("\"In Production\" becomes \"Released in China\" where the supplier has the goods in stock.", "warehouse location")
+        confirm(prepared, dry_run)
+        perform_enqueued_jobs(only: ShopPushJob)
+        expect(latest).to have_attributes(dry_run: false, status: "done")
+        expect(shop.mutations.map(&:first)).to eq(%w[SetMetafields])
+        expect(place_of(prepared)).to eq(WarehousePlaceHelpers::RELEASED)
+      end
     end
 
     it "shows each variant's stock, is checked by a dry run, confirmed on its own page and written in a job" do

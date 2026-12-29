@@ -298,6 +298,29 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       expect(page.at_css("#stock-filter")).to be_nil
     end
 
+    # #168.
+    it "says how many would be set to \"Released in China\", what was given up, and what a run did of it" do
+      ready = -> { with_env("IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_STOCK" => "true") { get admin_import_runs_path } }
+      due, unread, given_up, paused = %w[b-1 b-2 b-3 b-4].map { |sku| kept(sku, availability: "in_stock") }
+      [ due, given_up, paused ].each { |prepared| prepared.shop_product.record_place!(WarehousePlaceHelpers::IN_PRODUCTION, released: nil) }
+      paused.update_columns(hold: "paused")
+      given_up.shop_product.update!(warehouse_location_tried_at: now, warehouse_location_tries: ShopProduct::PLACE_TRIES)
+      run("done", keeps_stock: true, counts: ImportRun::COUNTS.index_with(0).merge("places_written" => 4, "places_failed" => 1))
+
+      ready.call
+      expect(page.at_css("#scheduled-places").text.squish).to include("does not know the shop's warehouse locations")
+
+      store_place_entries
+      ready.call
+
+      section = page.at_css("#scheduled-places").text.squish
+      expect(section).to include("1 would be set to \"Released in China\" now", "what the shop says of 1 more product in stock", "tried 3 times", given_up.id.to_s)
+      expect(page.at_css("#places-waiting").text.squish).to eq("Waits: paused 1")
+      expect(section).not_to include("does not know the shop's warehouse locations")
+      expect(page.at_css("[data-places]").text.squish).to include("\"Released in China\"", "4 set", "1 failed")
+      expect(unread.shop_product.warehouse_location_read_at).to be_nil
+    end
+
     it "is not shown while the stage and the switch are off" do
       get admin_import_runs_path
 

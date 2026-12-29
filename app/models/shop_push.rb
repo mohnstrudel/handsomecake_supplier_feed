@@ -12,7 +12,8 @@ class ShopPush < ApplicationRecord
   # complete: what a product the shop has still lacks
   # activate: the status of a draft the import created, and nothing else
   # maintain: the stock the stock rule wants, and for a product the import
-  #           created its price, cost and warehouse location
+  #           created its price, cost and warehouse location; "Released
+  #           in China" also for one whose stock was taken over (#168)
   ACTIONS = %w[create complete activate maintain].freeze
   # The steps a run takes before its plan, to read what the plan rests on:
   # the supplier's listings (Shopify::ListingReading), the shop's references

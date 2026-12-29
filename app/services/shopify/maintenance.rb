@@ -12,6 +12,13 @@ module Shopify
   #   plan: the plan's price where it is higher than the shop's (never a
   #   lower one), the cost where it differs, and the warehouse location
   #   where the plan says another;
+  # * "Released in China" (owner, 2026-12-29, #168): the warehouse location
+  #   of a product the import created, or whose stock a person took over,
+  #   from the shop's entry in-production to its entry warehouse-china,
+  #   where the supplier's listing says that the goods are in stock
+  #   (Imports::GoodsArrived). No other value is written over, nothing goes
+  #   back, and a plan that is blocked does not hold it back
+  #   (WarehousePlace.moves?);
   # * a discount a person entered (Discount), for a product of either
   #   origin: the regular price less the amount as the price and the
   #   regular price as the compare-at price, followed while the discount is
@@ -47,10 +54,15 @@ module Shopify
   # is never simply sent again: a later reading settles it
   # (ShopVariant#stock_sent!).
   #
-  # Told `values: false`, it sends the stock and nothing else: no price,
-  # cost, warehouse location or discount is asked for, and the note
-  # values_left says so. The scheduled run keeps the stock that way where
-  # the owner released it (Imports::Automation::Maintenances, #30).
+  # Told `values: false`, it sends the stock, and "Released in China" where
+  # the goods arrived, and nothing else: no price, cost or discount is asked
+  # for, no other warehouse location is written, and the note values_left
+  # says so. The scheduled run keeps the stock that way where the owner
+  # released it (Imports::Automation::Maintenances, #30, #168). By itself it
+  # writes the warehouse location once for the goods that arrived, and tries
+  # a write that did not get there a few times, on other days
+  # (ShopProduct#place_by_itself?). Whatever becomes of that step says
+  # nothing of the stock (ScheduledMaintenance#doubt?).
   #
   # Like every push it is a dry run unless it was built to write, and a
   # write sends exactly what the dry run it confirms showed. What was sent
@@ -67,8 +79,12 @@ module Shopify
     }.freeze
     # The shop's answer when the number changed after it was read.
     STALE = "CHANGE_FROM_QUANTITY_STALE".freeze
+    # The shop's answer when the warehouse location changed after it was read
+    # (metafieldsSet with a compareDigest, API version 2026-10): nothing of the call is saved.
+    PLACE_STALE = "STALE_OBJECT".freeze
     # What a run that keeps the stock alone (values: false) says it left.
-    VALUES_LEFT = "This run keeps the stock alone: price, cost, warehouse location and discounts are left as they are; a person's maintenance run writes them.".freeze
+    VALUES_LEFT = "This run keeps the stock, and sets the warehouse location to \"Released in China\" where goods in production arrived: price, cost and discounts are left as they are; " \
+                  "a person's maintenance run writes them.".freeze
     # The namespace of the idempotency keys of stock writes: one key per run and inventory item.
     KEYS = "0c6b1f4e-8a52-4d1b-9f37-6e2a9d0b5c18".freeze
 
@@ -85,6 +101,12 @@ module Shopify
     DiscountWrite = Data.define(:discount, :decision, :input, :about)
     DISCOUNT_CHANGES = { "start" => "starts", "follow" => "follows", "end" => "ends" }.freeze
     DISCOUNTS_DONE = { "start" => "started", "follow" => "followed", "end" => "ended" }.freeze
+
+    # A step the shop refused because what it had read had changed: nothing was written, and nothing is in doubt.
+    def self.stale?(step)
+      code = step["name"] == WarehousePlace::STEP ? PLACE_STALE : STALE
+      step["status"] == "refused" && Array(step["errors"]).any? && step["errors"].all? { |error| error["code"] == code }
+    end
 
     # Reads the listings again, through the synchronisation: its lock, its
     # throttle, the robots policy. Returns the SyncRun of each supplier, a
@@ -108,6 +130,7 @@ module Shopify
 
       state = ProductState.read(link.shopify_product_id, client: @client)
       @shop_status = state&.status
+      place_read(state)
       return refuse_alone("shop_product_missing", "The shop no longer has #{link.shopify_product_id}: nothing is written, and nothing is created again.") if state.nil?
 
       ready, refills = !plan.blocked?, plan.refills?
@@ -117,19 +140,35 @@ module Shopify
       Stock::Mapping.from_reading!(@prepared, plan, state, pairs) if pairs.any? && !@prepared.stock_only?
 
       intents = stock_intents(link.reload, location, refills) + (@values ? value_intents(link, plan, state, pairs, ready) : [])
+      intents += place_intents(link, plan, state, ready)
       note("values_left", VALUES_LEFT) unless @values
-      instalment_note(state)
+      instalment_note(state, intents)
       unless @write
         intents.each { |intent| step(intent.name, "planned", operation: Document.name(intent.document), variables: intent.variables, about: intent.about) }
         return finish("planned", nil)
       end
 
-      if @confirms && intents.map(&:comparable) != confirmed_steps
+      if @confirms && !as_shown?(intents)
         blocker("preview_outdated", "The stock or the values the shop has are not what the preview showed (a sale, a purchase, a new reading): check again.")
         return finish("blocked", nil)
       end
       intents.each { |intent| send_intent(intent) }
       finish(maintained(state.id, location), nil)
+    end
+
+    # Whether the steps are those of the dry run the write rests on. In a run
+    # that keeps the stock alone the warehouse location never holds a stock
+    # write back: where only that step is not what the dry run showed (a
+    # person set it, a reading failed in between), it is left out here, and
+    # the stock goes. The next run looks at it again.
+    def as_shown?(intents)
+      shown = confirmed_steps
+      return true if intents.map(&:comparable) == shown
+      return false if @values || intents.none? { |intent| intent.name == "stock" }
+
+      intents.reject! { |intent| intent.name == WarehousePlace::STEP && shown.exclude?(intent.comparable) }
+      shown.reject! { |step| step.first == WarehousePlace::STEP && intents.none? { |intent| intent.comparable == step } }
+      intents.map(&:comparable) == shown
     end
 
     # after gets the shop's answer, or nil where it refused and wrote nothing;
@@ -151,10 +190,13 @@ module Shopify
     end
 
     def what_waits(codes, link)
+      goes_on = [ "Lowering", "the owner's own units", (link.created? ? "the end of a discount" : "the discounts a person entered") ]
+      goes_on << "\"Released in China\" for goods that arrived" if @values || WarehousePlace.held(@prepared).nil?
+      goes_on = goes_on.to_sentence(last_word_connector: " and ")
       if link.created?
-        "Something blocks the plan (#{codes}): there is no refill, no price, cost or warehouse location is written, and no discount is started or followed. Lowering, the owner's own units and the end of a discount are."
+        "Something blocks the plan (#{codes}): there is no refill, no price or cost is written, and no discount is started or followed. #{goes_on} are."
       else
-        "Something blocks the plan (#{codes}): there is no refill. Lowering, the owner's own units and the discounts a person entered are written."
+        "Something blocks the plan (#{codes}): there is no refill. #{goes_on} are written."
       end
     end
 
@@ -269,7 +311,7 @@ module Shopify
       )
     end
 
-    # --- price, cost, warehouse location ------------------------------------------
+    # --- price and cost -------------------------------------------------------------
 
     # A variant with a discount gets its price from Discounts::Policy alone;
     # every other variant of a product the import created is raised to the
@@ -296,17 +338,50 @@ module Shopify
         intents << Intent.new(name: "prices", document: Mutations::UPDATE_VARIANTS, variables: { "productId" => state.id, "variants" => variants }, payload: "productVariantsBulkUpdate", about: about,
                               after: (->(answer) { record_discounts(written) if answer } if written.any?))
       end
-      return intents unless link.created? && ready
+      intents
+    end
 
-      field = plan.metafields.detect { |entry| entry["key"] == "warehouse_location" }
-      return intents if field.nil? || field["pending"] || field["value"].blank?
+    # --- the warehouse location ---------------------------------------------------
 
-      value = Mutations.metafield_value(field)
-      had = state.metafields.dig("warehouse_location", "value")
-      return intents if had == value
+    # What the plan of a product the import created names, in a person's run
+    # and while nothing blocks it, as ever; else "Released in China" where
+    # the goods arrived (#168). A plan that names "In Production" for goods
+    # that arrived was made before they did: it is not written, unless a
+    # person set that place. By itself nothing is written of a product that is
+    # paused or excluded (WarehousePlace.held).
+    def place_intents(link, plan, state, ready)
+      had = state.metafields.dig(WarehousePlace::KEY, "value")
+      entries = place_entries
+      field = plan.metafields.detect { |entry| entry["key"] == WarehousePlace::KEY } if @values && link.created? && ready
+      planned = Mutations.metafield_value(field) if field && !field["pending"] && field["value"].present?
+      return [] unless (planned && planned != had) || (entries && had == entries.from.shop_id)
 
-      variables = { "metafields" => [ field.slice("namespace", "key", "type").merge("ownerId" => state.id, "value" => value) ] }
-      intents << Intent.new(name: "warehouse_location", document: Mutations::SET_METAFIELDS, variables: variables, payload: "metafieldsSet", about: { "from" => had, "to" => value, "shows" => field["shows"] }, after: nil)
+      arrival = Imports::GoodsArrived.of([ @prepared.id ])[@prepared.id]
+      outdated = arrival && entries && planned == entries.from.shop_id && !@prepared.locked?(WarehousePlace::KEY)
+      return [ place_intent(link, state, had, planned, field["shows"]) ] if planned && planned != had && !outdated
+      return [] unless WarehousePlace.moves?(link, had: had, entries: entries, arrival: arrival)
+      return [] unless @values || (WarehousePlace.held(@prepared).nil? && link.place_by_itself?(arrival, now: @now.call))
+
+      [ place_intent(link, state, had, entries.to.shop_id, entries.to.name, rule: WarehousePlace::GOODS_ARRIVED, tries: (arrival unless @values)) ]
+    end
+
+    # What the shop accepted is known at once, whatever the reading after it
+    # says. That the shop had "Released in China" only that reading says. The
+    # digest of the value just read goes with it: where the shop's value
+    # changed since, the shop writes nothing and says so. tries: the arrival
+    # an attempt of the scheduled run counts for; one that met a changed value is none.
+    def place_intent(link, state, had, value, shows, rule: nil, tries: nil)
+      digest = state.metafields.dig(WarehousePlace::KEY, "compareDigest")
+      variables = { "metafields" => [ { "namespace" => References::NAMESPACE, "key" => WarehousePlace::KEY, "type" => WarehousePlace::TYPE, "ownerId" => state.id, "value" => value, "compareDigest" => digest } ] }
+      about = { "from" => had, "had" => references.entry_by_id(had)&.name, "to" => value, "shows" => shows, "rule" => rule }.compact
+      tried = nil
+      Intent.new(name: WarehousePlace::STEP, document: Mutations::SET_METAFIELDS, variables: variables, payload: "metafieldsSet", about: about,
+                 before: (-> { tried = link.place_tried!(tries, now: @now.call) } if tries),
+                 after: lambda do |answer|
+                   if answer then link.record_place!(value, released: nil, now: @now.call)
+                   elsif tried && Maintenance.stale?(@steps.last) then link.update!(tried)
+                   end
+                 end)
     end
 
     # The plan's price where it is above the shop's: a price goes up only.
@@ -402,22 +477,56 @@ module Shopify
     end
 
     # A pre-order that is in stock now stays in Seal's group: a person takes it out there.
-    def instalment_note(state)
-      return unless @prepared.warehouse_location == Imports::WarehouseLocation::WAREHOUSE_CHINA && state.selling_plan_groups.any?
+    # A product taken in for its stock alone has no prepared place: the step says it.
+    def instalment_note(state, intents)
+      arrived = @prepared.warehouse_location == Imports::WarehouseLocation::WAREHOUSE_CHINA || intents.any? { |intent| intent.about["rule"] == WarehousePlace::GOODS_ARRIVED }
+      return unless arrived && state.selling_plan_groups.any?
 
       note("still_in_instalment_plan", "The goods are in stock now, and the shop's product is still in #{state.selling_plan_groups.map { |group| "\"#{group['name']}\"" }.join(', ')}: a person takes it out in Seal if it should not be.")
     end
 
     # --- reading back ---------------------------------------------------------------
 
+    # A warehouse location that was not written fails the run like any other
+    # step; what was written of the stock is read back all the same. Where the
+    # shop does not show that, the run is incomplete whatever became of the
+    # warehouse location: a write that may be wrong is never taken for one
+    # that did not arrive (decision D of #30).
     def maintained(product_id, location)
-      stale = @steps.select { |entry| entry["status"] == "refused" && Array(entry["errors"]).any? && entry["errors"].all? { |error| error["code"] == STALE } }
-      return "failed" if @steps.any? { |entry| Push::FAILED.include?(entry["status"]) && !stale.include?(entry) }
+      stale = @steps.select { |entry| Maintenance.stale?(entry) }
+      broken = @steps.select { |entry| Push::FAILED.include?(entry["status"]) } - stale
+      return "failed" if broken.any? { |entry| entry["name"] != WarehousePlace::STEP }
 
-      stale.each { |entry| note("stock_changed_meanwhile", "#{entry.dig('about', 'sku')}: the shop's number changed after it was read (a sale?), and nothing was written. Check again.") }
+      stale.each { |entry| stale_note(entry) }
       differences = stock_read_back(location) + values_read_back(product_id)
       differences.each { |difference| note("differs_after_write", difference) }
-      stale.empty? && differences.empty? ? "done" : "incomplete"
+      return "failed" if broken.any? && differences.empty?
+
+      place_shown?(product_id) && stale.empty? && differences.empty? ? "done" : "incomplete"
+    end
+
+    def stale_note(entry)
+      if entry["name"] == WarehousePlace::STEP
+        note("warehouse_location_changed_meanwhile", "The shop's warehouse location changed after it was read, and nothing was written over it (\"#{entry.dig('about', 'shows')}\" was due). Check again.")
+      else
+        note("stock_changed_meanwhile", "#{entry.dig('about', 'sku')}: the shop's number changed after it was read (a sale?), and nothing was written. Check again.")
+      end
+    end
+
+    # The warehouse location the run wrote, read back by itself: a reading
+    # that fails, or shows another, says nothing of what was read back before it.
+    def place_shown?(product_id)
+      sent = @steps.detect { |entry| entry["name"] == WarehousePlace::STEP && entry["status"] == "ok" } or return true
+      wrote = sent.dig("variables", "metafields", 0, "value")
+      found = WarehousePlace.read([ product_id ], client: @client)
+      @prepared.shop_product.record_place!(found[product_id], released: place_entries&.to&.shop_id, now: @now.call) if found.key?(product_id)
+      return true if found[product_id] == wrote
+
+      note("warehouse_location_not_shown", "The shop does not show the warehouse location the run wrote (\"#{sent.dig('about', 'shows')}\").")
+      false
+    rescue Shopify::Error => e
+      note("warehouse_location_not_shown", "Whether the shop shows the warehouse location the run wrote (\"#{sent.dig('about', 'shows')}\") could not be read: #{e.message}")
+      false
     end
 
     def stock_read_back(location)
@@ -437,24 +546,19 @@ module Shopify
     end
 
     def values_read_back(product_id)
-      sent = @steps.select { |entry| %w[prices warehouse_location].include?(entry["name"]) && entry["status"] == "ok" }
+      sent = @steps.select { |entry| entry["name"] == "prices" && entry["status"] == "ok" }
       return [] if sent.empty?
 
       state = ProductState.read(product_id, client: @client) or return [ "The shop's product is gone after the write." ]
       sent.flat_map do |entry|
-        if entry["name"] == "prices"
-          entry.dig("variables", "variants").filter_map do |variant|
-            shop = state.variants.detect { |found| found["id"] == variant["id"] }
-            # A compare-at price the run removed is compared too: none is a value.
-            wrong = (variant.key?("price") && decimal(shop&.dig("price")) != decimal(variant["price"])) ||
-                    (variant.key?("compareAtPrice") && (shop.nil? || decimal(shop["compareAtPrice"]) != decimal(variant["compareAtPrice"]))) ||
-                    (variant.key?("inventoryItem") && decimal(shop&.dig("cost")) != decimal(variant.dig("inventoryItem", "cost")))
-            what = variant.key?("compareAtPrice") ? "price, compare-at price or cost" : "price or cost"
-            "#{what} (#{shop&.dig('sku') || variant['id']}) is not what the run wrote." if wrong
-          end
-        else
-          value = entry.dig("variables", "metafields", 0, "value")
-          state.metafields.dig("warehouse_location", "value") == value ? [] : [ "warehouse_location is not what the run wrote." ]
+        entry.dig("variables", "variants").filter_map do |variant|
+          shop = state.variants.detect { |found| found["id"] == variant["id"] }
+          # A compare-at price the run removed is compared too: none is a value.
+          wrong = (variant.key?("price") && decimal(shop&.dig("price")) != decimal(variant["price"])) ||
+                  (variant.key?("compareAtPrice") && (shop.nil? || decimal(shop["compareAtPrice"]) != decimal(variant["compareAtPrice"]))) ||
+                  (variant.key?("inventoryItem") && decimal(shop&.dig("cost")) != decimal(variant.dig("inventoryItem", "cost")))
+          what = variant.key?("compareAtPrice") ? "price, compare-at price or cost" : "price or cost"
+          "#{what} (#{shop&.dig('sku') || variant['id']}) is not what the run wrote." if wrong
         end
       end
     end

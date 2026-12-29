@@ -6,7 +6,8 @@ module Imports
     #
     # * draft: the creation of a new product as a draft, in the stages drafts
     #   and activate (#28), for Drafts;
-    # * stock: a maintenance run of the stock alone, under
+    # * stock: a maintenance run of the stock, and of "Released in China" for
+    #   goods that arrived (owner, 2026-12-29, #168), under
     #   IMPORT_AUTOMATION_STOCK in a stage that runs (#30, part 1), for
     #   Maintenances, with a Seal client that reads: it sends Seal nothing;
     # * activation: the status ACTIVE of a draft the scheduled run created,
@@ -18,7 +19,7 @@ module Imports
     # IMPORT_AUTOMATION_SHOP, which must be the configured domain. All three
     # come from Shopify::WriteConfirmation, and the release is read again
     # for every write. Never a replacement of SKUs, a completion or a price:
-    # a stock run is told to keep the stock alone (values: false), and an
+    # a stock run is told to leave the values (values: false), and an
     # activation sends the status alone (Shopify::Push refuses it with a
     # maintenance run, and on a dry run of another kind).
     #
@@ -55,7 +56,8 @@ module Imports
       # Creates the product as a draft, on the run's own dry run.
       def draft(prepared, preview) = write(:draft, prepared, preview)
 
-      # Writes the stock of the product, on the run's own maintenance dry run.
+      # Writes the stock of the product, and the warehouse location of goods
+      # that arrived, on the run's own maintenance dry run.
       def stock(prepared, preview) = write(:stock, prepared, preview)
 
       # Activates the draft, on the run's own activation dry run.

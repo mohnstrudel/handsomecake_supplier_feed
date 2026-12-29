@@ -209,7 +209,7 @@ namespace :shopify do
        "REPLACE_OWN_SKUS=yes (a SKU the import wrote itself gives way to the planned one) " \
        "ACTIVATE=yes (the run activates drafts the import created and that lack nothing, and does nothing else) " \
        "MAINTAIN=yes (the run writes the stock the stock rule wants, for products the import created their price, cost and " \
-       "warehouse location, and the discounts a person entered, the one way a price is lowered, and does nothing else; default for a dry run: every linked product)"
+       "warehouse location, for those whose stock a person took over \"Released in China\" once their goods are in stock, and the discounts a person entered, the one way a price is lowered, and does nothing else; default for a dry run: every linked product)"
   task push: :environment do
     write = ENV["WRITE"].to_s.strip.downcase == "yes"
     by = ENV["BY"].to_s.strip.presence

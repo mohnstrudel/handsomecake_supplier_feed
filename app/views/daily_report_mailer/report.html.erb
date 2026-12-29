@@ -318,6 +318,19 @@
   <% if (now = stock["now"]) %>
     <p>Would be written now: <%= now["lowers"] %> lowered, <%= now["raises"] %> raised<%= "; waiting: #{report_counts(now['by_reason'])}" if now["by_reason"].present? %>.</p>
   <% end %>
+  <% if (places = stock["places"]) %>
+    <% [ [ "Set to \"Released in China\", in stock at the supplier", places["written"] ], [ "\"Released in China\" not written, tried again on another day", places["failed"] ], [ "\"Released in China\" given up, a person sets it", places["given_up"] ] ].each do |label, list| %>
+      <% next if list["total"].to_i.zero? %>
+      <p><%= label %> (<%= list["total"] %>):</p>
+      <ul>
+        <% list["items"].each do |item| %>
+          <li><%= render "product", item: item, extra: nil %></li>
+        <% end %>
+      </ul>
+      <% if (more = report_more(list)) %><p><%= more %>.</p><% end %>
+    <% end %>
+    <% if places.dig("now", "due").to_i.positive? || places.dig("now", "by_reason").present? %><p>Would be set to "Released in China" now: <%= places.dig("now", "due") %><%= "; waiting: #{report_place_reasons(places.dig('now', 'by_reason'))}" if places.dig("now", "by_reason").present? %>.</p><% end %>
+  <% end %>
 <% end %>
 <% if (activations = @content["scheduled_activations"]) && report_activations?(activations) %>
   <h2>Scheduled activations</h2>

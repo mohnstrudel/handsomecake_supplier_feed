@@ -301,9 +301,9 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
     end
     def parts(run, state = "ok") = feed(run, state).parts.map { |part| [ part.words, part.tone ] }
 
-    it "words every count there is, but for three that say how much work another one was" do
+    it "words every count there is, but for four that say how much work another one was" do
       expect(described_class::RUN_COUNTS.keys).to match_array(ImportRun::COUNTS)
-      expect(described_class::RUN_COUNTS.select { |_, (kind, *)| kind == :silent }.keys).to eq(%w[steps_run ai_requests listings_read])
+      expect(described_class::RUN_COUNTS.select { |_, (kind, *)| kind == :silent }.keys).to eq(%w[steps_run ai_requests listings_read places_read])
       expect(described_class::RUN_COUNTS.values.map(&:first).uniq - described_class::RUN_KINDS.keys).to contain_exactly(:done, :wrong, :silent)
     end
 
@@ -312,7 +312,7 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
       kind = case name
       when /_(failed|incomplete)\z/ then [ :bad, "dash-warn" ]
       when /_(blocked|waiting|left|spaced)\z/ then [ :warn, "dash-review" ]
-      when "steps_run", "ai_requests", "listings_read" then next
+      when "steps_run", "ai_requests", "listings_read", "places_read" then next
       else [ :good, "dash-ok" ]
       end
 

@@ -312,6 +312,21 @@ The stock writes ended: <%= report_counts(stock["stock_stops"]) %>.
 <% if (now = stock["now"]) %>
 Would be written now: <%= now["lowers"] %> lowered, <%= now["raises"] %> raised<%= "; waiting: #{report_counts(now['by_reason'])}" if now["by_reason"].present? %>.
 <% end %>
+<% if (places = stock["places"]) %>
+<% [ [ "Set to \"Released in China\", in stock at the supplier", places["written"] ], [ "\"Released in China\" not written, tried again on another day", places["failed"] ], [ "\"Released in China\" given up, a person sets it", places["given_up"] ] ].each do |label, list| %>
+<% next if list["total"].to_i.zero? %>
+<%= label %> (<%= list["total"] %>):
+<% list["items"].each do |item| %>
+* <%= report_line(item) %>
+<% end %>
+<% if (more = report_more(list)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% if places.dig("now", "due").to_i.positive? || places.dig("now", "by_reason").present? %>
+Would be set to "Released in China" now: <%= places.dig("now", "due") %><%= "; waiting: #{report_place_reasons(places.dig('now', 'by_reason'))}" if places.dig("now", "by_reason").present? %>.
+<% end %>
+<% end %>
 <% end %>
 <% if (activations = @content["scheduled_activations"]) && report_activations?(activations) %>
 

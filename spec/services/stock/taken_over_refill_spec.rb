@@ -66,6 +66,22 @@ RSpec.describe "The refill of a product taken in for its stock" do
     end
   end
 
+  # #168: the shop says "In Production", and the listing is in stock.
+  it "sets \"Released in China\" with it, or without it, and nothing else, though the hold blocks the plan" do
+    set_place(prepared, WarehousePlaceHelpers::IN_PRODUCTION)
+    run = automate
+    expect(run.number(:places_written)).to eq(1)
+    expect(shop.mutations.map(&:first)).to eq(%w[SetStock SetMetafields])
+    expect(place_of(prepared)).to eq(WarehousePlaceHelpers::RELEASED)
+
+    prepared.shop_product.update!(warehouse_location_released_at: nil)
+    set_place(prepared, WarehousePlaceHelpers::IN_PRODUCTION)
+    shop.mutations.clear
+    push = maintain(prepared, reader: read_ok)
+    expect(push.status).to eq("done")
+    expect(shop.mutations.map(&:first)).to eq([ "SetMetafields" ])
+  end
+
   it "lets no price, cost, warehouse location or activation through with it" do
     prepared.shop_product.update!(origin: "created")
     prepared.update!(warehouse_location: Imports::WarehouseLocation::WAREHOUSE_CHINA)

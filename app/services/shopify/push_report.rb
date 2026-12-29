@@ -97,7 +97,7 @@ module Shopify
             ("cost #{variant.dig('inventoryItem', 'cost')}" if variant["inventoryItem"]), discount_words(variant["discount"])
           ].compact.join(" ")
         end.join(" | ")
-      when "warehouse_location" then "#{entry.dig('about', 'shows')} (the shop had #{entry.dig('about', 'from') || 'none'})"
+      when "warehouse_location" then "#{entry.dig('about', 'shows')} (the shop had #{entry.dig('about', 'had') || entry.dig('about', 'from') || 'none'})#{', because the goods are in stock at the supplier' if entry.dig('about', 'rule') == 'goods_arrived'}"
       end
     end
 

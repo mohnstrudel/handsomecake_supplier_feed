@@ -6,7 +6,7 @@ module Shopify
   # the owner on the settings page or on the app for the scheduled run
   # (IMPORT_AUTOMATION_SHOP). The four places that build a client that may write ask this and nothing
   # else for it: the task shopify:push, ShopPushJob,
-  # Imports::Automation::Writer (a draft, the stock alone, or the
+  # Imports::Automation::Writer (a draft, the stock with "Released in China", or the
   # activation of its own draft; #28, #30, #29) and FranchisePushJob, for
   # which the second thing said is one franchise instead of products (#115).
   #

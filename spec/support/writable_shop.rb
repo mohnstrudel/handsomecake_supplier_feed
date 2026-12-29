@@ -156,7 +156,16 @@ class WritableShop
     super(listed, count: listed.size + uncounted)
   end
   def existing_product(variables) = { "product" => products[variables["id"]]&.slice("id", "title", "status") }
-  def product_state(variables) = { "product" => products[variables["id"]]&.then { |found| shop_state_node(found) } }
+  # Answers WarehousePlaces (Shopify::WarehousePlace.read).
+  def warehouse_places(variables)
+    { "nodes" => variables["ids"].map { |id| products[id] && { "id" => id, "metafield" => (place_of(id) && { "value" => place_of(id) }) } } }
+  end
+  # Every metafield is read with the digest of its value, which a write may name (set_metafields).
+  def product_state(variables)
+    found = products[variables["id"]] or return { "product" => nil }
+    node = shop_state_node(found)
+    { "product" => node.merge("metafields" => node["metafields"].merge("nodes" => node["metafields"]["nodes"].map { |field| field.merge("compareDigest" => digest(field["value"])) })) }
+  end
 
   def product_state_media(variables)
     found = products[variables["id"]] or return { "product" => nil }
@@ -245,7 +254,17 @@ class WritableShop
     { "productVariantsBulkUpdate" => accepted("UpdateVariants", variables) }
   end
 
+  # With a compareDigest the value must be the one it was read with, nil for
+  # none: else nothing of the call is saved (Shopify's STALE_OBJECT).
   def set_metafields(variables)
+    stale = variables["metafields"].each_with_index.filter_map do |field, index|
+      next unless field.key?("compareDigest")
+
+      held = products.fetch(field["ownerId"])["metafields"]["nodes"].detect { |node| node["key"] == field["key"] }
+      { "field" => [ "metafields", index.to_s ], "message" => "The metafield has been modified since it was loaded.", "code" => "STALE_OBJECT" } unless (held && digest(held["value"])) == field["compareDigest"]
+    end
+    return { "metafieldsSet" => { "metafields" => [], "userErrors" => stale } } if stale.any?
+
     variables["metafields"].each do |field|
       nodes = products.fetch(field["ownerId"])["metafields"]["nodes"]
       nodes.reject! { |node| node["key"] == field["key"] }
@@ -327,6 +346,16 @@ class WritableShop
     end
     { "inventorySetQuantities" => { "inventoryAdjustmentGroup" => { "id" => "gid://shopify/InventoryAdjustmentGroup/#{next_id}" }, "userErrors" => [] } }
   end
+
+  # The warehouse location of a product, as a person set it in the shop: an
+  # entry's ID, nil for none.
+  def place!(id, value)
+    nodes = products.fetch(id)["metafields"]["nodes"]
+    nodes.reject! { |node| node["key"] == "warehouse_location" }
+    nodes << { "key" => "warehouse_location", "type" => "metaobject_reference", "value" => value } if value
+  end
+
+  def place_of(id) = products.fetch(id)["metafields"]["nodes"].detect { |node| node["key"] == "warehouse_location" }&.dig("value")
 
   # Seal added the product to its group.
   def join_group(product_id, group) = products.fetch(product_id)["sellingPlanGroups"]["nodes"] << group

@@ -37,8 +37,9 @@ module Admin
                            released: FeedSettings.import_automation_keeps_stock?)
     end
 
-    # Every stock write of today, the cuts to 0 among them.
-    def stock_attempts = ScheduledMaintenance.today(@now)
+    # Every stock write of today, the cuts to 0 among them, and not those
+    # that wrote the warehouse location alone (#168).
+    def stock_attempts = ScheduledMaintenance.today(@now).of_stock
 
     # Too many stock writes of the day were left in doubt: the run writes no
     # further stock on it, a cut to 0 neither (Imports::Automation::Maintenances).
