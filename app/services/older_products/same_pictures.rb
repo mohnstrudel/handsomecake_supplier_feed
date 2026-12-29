@@ -16,9 +16,13 @@ module OlderProducts
   #
   # A picture that very many show says nothing about any figure (a banner, a
   # placeholder, a size chart): one that more than CARDS listings show, or
-  # more than PRODUCTS products of the shop (#telling?). It gives no product
-  # a card and takes none away; but a product is not called "no longer
-  # listed" past it either (#cards has it, #telling not).
+  # more than PRODUCTS products of the shop (#telling?). Of the shop's, every
+  # product counts whose pictures were read: also one taken in for its stock
+  # that is compared no more since its stock was taken over (#170). It shows
+  # the figure all the same, so what is said of the others stays as it was
+  # before the take-over. A picture that says nothing gives no product a card
+  # and takes none away; but a product is not called "no longer listed" past
+  # it either (#cards has it, #telling not).
   class SamePictures
     CARDS = 4
     PRODUCTS = 2

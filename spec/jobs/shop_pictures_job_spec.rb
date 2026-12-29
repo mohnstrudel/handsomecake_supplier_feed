@@ -42,6 +42,20 @@ RSpec.describe ShopPicturesJob do
     expect(picture(11).fingerprint).not_to eq(picture(12).fingerprint)
   end
 
+  # #170: a successor listing is recognised by them, long after the take-over.
+  it "reads those of a product taken in for its stock too, also once its stock was taken over and it is compared no more, after the others" do
+    old = taken_in_with_preorder(supplier: supplier, name: "Mira", number: 1, pictures: [])
+    old.shop_product.shop_variants.sole.update!(managed_since: 1.day.ago, managed_by: "owner@example.com", purchases_count_from: Date.current, location_id: "gid://shopify/Location/11")
+    expect(Admin::InventoryList.new({}).compared_in_order).to eq(%w[3 2].map { |id| "gid://shopify/Product/#{id}" })
+    slice
+
+    expect(asked).to eq(%w[31 21 11 12])
+    old.update_columns(hold: nil)
+    stub_shop("ShopPictures" => shop_pictures_answer(2 => [ media(21) ], 3 => [ media(31) ]))
+    described_class.perform_now(ShopPictureReading.request!(by: "owner@example.com").id, 0)
+    expect(ShopPicture.distinct.pluck(:shopify_product_id)).to contain_exactly("gid://shopify/Product/2", "gid://shopify/Product/3")
+  end
+
   it "asks with a client built to read" do
     expect(Shopify::Pictures).to receive(:new).and_wrap_original { |original, client:| expect(client).to(be_read_only) && original.call(client: client) }
     slice

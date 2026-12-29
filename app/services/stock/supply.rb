@@ -45,6 +45,11 @@ module Stock
   # detail says why (DROPPED). A row that comes back is a new one: the pair is
   # made again (OlderProducts::PairAgain), here nothing guesses it.
   #
+  # A variant that stayed with an earlier listing when its product followed a
+  # successor listing (Imports::Successors::Join) follows that earlier
+  # listing, never the new primary one (.listings_of; #170): nobody would
+  # ever pair it there, and its units would stay on offer for good.
+  #
   # Stated units that several prepared variants draw from are shared out:
   # each gets the stated number divided by how many active prepared variants
   # draw from it, rounded down, so that together they never offer more than
@@ -59,7 +64,8 @@ module Stock
   # proposal is decided. A proposal holds for a pre-order that closed; for a
   # listing that was no pre-order only where the step stored at least one
   # identical or similar photo (owner, 2026-12-13, on #68: "if a photo
-  # matches, it is the same figure"). One that does not hold leaves the rule
+  # matches, it is the same figure"); and where code can pair no variant of
+  # the two (#170), only with such a photo or the same title. One that does not hold leaves the rule
   # as it is and says so in the detail. Nothing here compares photos or
   # titles: it reads the rows. A joined product's paired variants read the
   # new listing (#20 replaced their base source), so they are not closed in
@@ -81,8 +87,15 @@ module Stock
       prepared_variant_sources.prepared_variant_id product_variants.id product_variants.availability product_variants.stock_quantity
       products.id products.availability products.stock_quantity products.last_scraped_at products.last_error products.delisted_at prepared_variant_sources.role
     ].freeze
-    # The same of a product's primary listing, for a variant the listing no longer has.
-    PRIMARY = "prepared_product_sources.prepared_product_id, NULL::bigint, NULL::varchar, NULL::integer, #{COLUMNS[4..-2].join(', ')}, 'base'".freeze
+
+    # { prepared variant's ID => the ID of the listing it follows without a pair }
+    # of variants given as [ ID, prepared product's ID, variant_key ].
+    def self.listings_of(rows)
+      return {} if rows.empty?
+
+      primary = PreparedProductSource.where(role: "primary", prepared_product_id: rows.map(&:second).uniq).pluck(:prepared_product_id, :product_id).to_h
+      rows.to_h { |id, product, key| [ id, Imports::Successors::Join.listing_of(key) || primary[product] ] }.compact
+    end
 
     def initialize(now: Time.current, max_age: FeedSettings.stock_supplier_max_age_hours.hours)
       @now = now
@@ -95,24 +108,24 @@ module Stock
       shares = sharing(sources)
       grouped = sources.group_by(&:prepared_variant_id)
       grouped.default = []
-      primary = primary_listings(variants.reject { |variant| grouped[variant.id].any? { |source| source.role == "base" } })
+      followed = followed_listings(variants.reject { |variant| grouped[variant.id].any? { |source| source.role == "base" } })
       proposals = SuccessorCandidate.open.where(prepared_product_id: variants.map(&:prepared_product_id).uniq).select(:id, :prepared_product_id, :basis, :evidence).to_a
       @proposed = proposals.select(&:holds_stock?).to_set(&:prepared_product_id)
-      @not_holding = proposals.reject(&:holds_stock?).to_set(&:prepared_product_id) - @proposed
-      variants.to_h { |variant| [ variant.id, combine(variant, grouped[variant.id] + primary.fetch(variant.id, []), shares) ] }
+      @not_holding = proposals.reject { |row| @proposed.include?(row.prepared_product_id) }.to_h { |row| [ row.prepared_product_id, row.pre_order? ? "neither the title nor a photo" : "no photo" ] }
+      variants.to_h { |variant| [ variant.id, combine(variant, grouped[variant.id] + followed.fetch(variant.id, []), shares) ] }
     end
 
     def of(variant) = self.for([ variant ]).fetch(variant.id)
 
     private
 
-    # { variant ID => [ its product's primary listing ] } of variants whose base the listing no longer has.
-    def primary_listings(variants)
-      return {} if variants.empty?
+    # { variant ID => [ the listing it follows, without a variant ] } of variants whose base the listing no longer has.
+    def followed_listings(variants)
+      listings = self.class.listings_of(variants.map { |variant| [ variant.id, variant.prepared_product_id, variant.variant_key ] })
+      return {} if listings.empty?
 
-      found = PreparedProductSource.where(prepared_product_id: variants.map(&:prepared_product_id).uniq, role: "primary").joins(:product)
-                                   .pluck(Arel.sql(PRIMARY)).map { |values| Source.new(*values) }.group_by(&:prepared_variant_id)
-      variants.to_h { |variant| [ variant.id, found.fetch(variant.prepared_product_id, []) ] }
+      read = Product.where(id: listings.values.uniq).pluck(*COLUMNS[4..-2]).index_by(&:first)
+      listings.transform_values { |listing| read[listing] }.compact.to_h { |variant, row| [ variant, [ Source.new(variant, nil, nil, nil, *row, "base") ] ] }
     end
 
     def combine(variant, sources, shares)
@@ -129,8 +142,8 @@ module Stock
         detail = "#{detail} A successor listing is proposed for the product: the stock stays until that is decided."
         return state(kind, quantity, read_at, detail, listings, [], successor_proposed: true)
       end
-      if PROPOSABLE.include?(kind) && @not_holding.include?(variant.prepared_product_id)
-        detail = "#{detail} A successor listing is proposed, but no photo of the two agrees: the stock follows the rule."
+      if PROPOSABLE.include?(kind) && (nothing = @not_holding[variant.prepared_product_id])
+        detail = "#{detail} A successor listing is proposed, but #{nothing} of the two agrees: the stock follows the rule."
       end
 
       # Only where nothing but the age of readings leaves it unknown does a reading decide it.

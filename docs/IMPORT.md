@@ -61,7 +61,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `prepared_variant_sources` | The supplier variants a prepared variant is made from: one `base`, and any number of `addon` variants whose full price is added. |
 | `prepared_images` | Per gallery image: what the content review found (`reviewed_status`), what counts (`status`: `approved`, `manual_review` or `excluded`), the reasons, a person's decision if there is one, and the visual fingerprint of its file (`visual_hash`, see "A successor listing"). |
 | `prepared_version_lines` | What a letter of the variants stands for, one row per prepared product and label ("A", "B", "Combo", "Exclusive"): the line's text, where it is from (`source`: `option`, `description`, `photos`, `letters`; empty for a line only a person wrote), what it rests on (`details`; for a person's line the variants its label was on, `held_by`), and the origin and the lock of the text; and per other language the line's translation (`translations`: its text and `of`, the English line it is of) with an origin and a lock of its own. Beside the description, never part of `copy` or `translations` of the product (see "What the letters stand for"). |
-| `successor_candidates` | A new listing that may be the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued: the two prepared products and the two listings, what the rule matched and how the old listing is known (`basis`), what the photos and, under `title`, the titles say (`evidence`), the model's comparison where it was asked (`answer`), why the code did not join (`reasons`), and the outcome: `open`, `joined` (with what it rests on, `carried_by`, who and when), `refused` or `lapsed` (with why and when, `lapse_reason` and `lapsed_at`; a row that lapsed before #71 has neither; see "A successor listing", "When a proposal lapses"). |
+| `successor_candidates` | A new listing that may be the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued: the two prepared products and the two listings, what the rule matched and how the old listing is known (`basis`), what the photos and, under `title`, the titles say (`evidence`; `old_from` is `shop` where the shop's own pictures stood in for the approved photos of a product taken in for its stock, #170), the model's comparison where it was asked (`answer`), why the code did not join (`reasons`), and the outcome: `open`, `joined` (with what it rests on, `carried_by`, who and when), `refused` or `lapsed` (with why and when, `lapse_reason` and `lapsed_at`; a row that lapsed before #71 has neither; see "A successor listing", "When a proposal lapses"). |
 | `import_decisions` | The log of what a person decided about a prepared product: who, when, what. Entries are never changed. |
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
 | `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. A franchise the shop has carries the shop's entry (`shopify_metaobject_id`). |
@@ -367,7 +367,7 @@ included.
 | `character_unconfirmed` | identity | The model was not sure; the supplier's wording is used. |
 | `many_characters` | identity | More than three characters were recognised. |
 | `studio_missing` | identity | The listing names no studio. |
-| `successor_undecided` | successor | The new listing may be the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued, and the code does not join by itself: the detail names the product, how its listing is known, what the titles say and why (a title leaves a word the other lacks, the photos do not carry, a listing that was no pre-order lacks the same title and an agreeing photo, the model doubts or was not asked, two candidates, the switch is off, …). A person joins the two or says they are different statues; it cannot be accepted. Until then the preparation ends at the step. |
+| `successor_undecided` | successor | The new listing may be the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued, and the code does not join by itself: the detail names the product, how its listing is known, what the titles say and why (a title leaves a word the other lacks, the photos do not carry, a listing that was no pre-order lacks the same title and an agreeing photo, the model doubts or was not asked, two candidates, the switch is off, …; of a product taken in for its stock also what a person said against it on "Shop inventory", see "A product taken in for its stock"). A person joins the two or says they are different statues; it cannot be accepted. Until then the preparation ends at the step. |
 | `possible_duplicate` | identity | Another prepared product already has the SKU, and no theme tells the two apart: the same statue listed twice, or another statue of the character. A numbered SKU is proposed; accepting the reason says it is another statue. Also when the number that follows from a product of the shop a person said is another statue is passed over because another prepared product has it. |
 | `sku_not_unique` | identity | Two variants of the product would share a SKU. |
 | `sku_incomplete` | identity | A SKU cannot be built without studio and character, or for a variant whose edition is not known while other variants have one. |
@@ -582,8 +582,8 @@ runs inside a decision and no model is asked.
 | `take_over_stock` | The import keeps the stock of the variants of a linked product the shop had, from the reading of the shop a person saw, with the owner's own units per variant (owner, 2026-12-10; "Taking the stock over"). Where StoreMate's export in use names a variant, the entry keeps beside the stated units what it proposed (`export`; "StoreMate's export"). "History" writes every variant's stated units in full, and the proposals behind them. Not for a product the import created: its stock is the import's from the start. The page "Take the stock over" takes it for up to 50 products, one decision each. |
 | `give_stock_back` | Undoes a take-over for every variant of the product the import keeps ([`SHOPIFY.md`](SHOPIFY.md), "Giving the stock back"). It voids the units stated at the take-over and marks the variants; the next maintenance run puts back what the shop had less what was sold since, or nothing is written where the import changed nothing. The log says per variant what the shop had, what the import changed and what goes back. Refused for a product the import created, and on the hold `stock_only` while a discount is open. |
 | `pair_again` | Says which variant of the supplier's listing a variant of the shop is, after the supplier's row it was paired with is gone. Only for a product taken in for its stock ([`SHOPIFY.md`](SHOPIFY.md), "What the supplier says"). By a person on the product's page, or by the scheduled run where the options it was confirmed with leave one possibility. The log names both variants. |
-| `release_pair` | Takes back which variant of the supplier's listing a variant of the shop is, because the pair is wrong. Only a person does it, on the page of a product taken in for its stock; the variant is not paired until a person pairs it (`pair_again`). The log names both variants. |
-| `join_successor` | On the product of the shop: the new listing is its successor (see "A successor listing"). Under the locks of both prepared products, with a log entry on each: the new listing becomes the product's primary listing, the old one an alias, each paired variant reads the new listing's variant, and the new listing's prepared product is held `joined`. A person's join needs the proposal to stand (the product and the new product still read the two listings it names) and a pair of variants, not the evidence; the code's join (who: `the import itself`) needs everything of the rule and one kind of evidence again, under the locks. Refused while the product of the shop is held, or the new listing's product is in the shop itself, joined already, or said to be another statue than it. |
+| `release_pair` | Takes back which variant of the supplier's listing a variant of the shop is, because the pair is wrong. Only a person does it, on the page of a product taken in for its stock; the variant is not paired until a person pairs it (`pair_again`), and one that had stayed with an earlier listing at a join follows that one again. The log names both variants. |
+| `join_successor` | On the product of the shop: the new listing is its successor (see "A successor listing"). Under the locks of both prepared products, with a log entry on each: the new listing becomes the product's primary listing, the old one an alias, each paired variant reads the new listing's variant, and the new listing's prepared product is held `joined`. A person's join needs the proposal to stand (the product and the new product still read the two listings it names) and a pair of variants, not the evidence; the code's join (who: `the import itself`) needs everything of the rule and one kind of evidence again, under the locks. For a product taken in for its stock a person's join says of each variant of the shop which one of the new listing it is, or that it is none of them (see "A product taken in for its stock"). Refused while the product of the shop is held (on another hold than `stock_only`), or the new listing's product is in the shop itself, joined already, or said to be another statue than it. |
 | `refuse_successor` | On the product of the shop: the new listing is another statue. The pair is not proposed again, and the new listing is prepared as a product of its own, with the guards against a second product of the shop as before (`possible_duplicate`, `similar_in_shop`): a refusal is no word that the shop's product is another statue. |
 | `undo_join` | A person's only: puts back what the join logged (the sources, the variants' keys and base sources, the new listing's prepared product with its hold and variants) and refuses the pair. A variant the product got since the join is withdrawn. Refused where the product reads another listing by now, or a variant it had is gone. What a maintenance run wrote in the meantime stays. A proposal opened for the product since the join names the listing it no longer reads, and lapses (`product_listing_changed`). |
 | `take_in_for_stock` | Takes a product the shop had in for its stock alone: the hold `stock_only`, a variant without a price for each variant of the listing, the link and the pairs a person confirmed, in one transaction ([`SHOPIFY.md`](SHOPIFY.md), "Taken in for the stock"). Refused for a listing the import works on, a product or a variant of the shop that is linked elsewhere, and a pair with a variant the listing does not have. Afterwards `set_discount` is refused until the variant's stock is taken over, and `link_shop_product` once its link was removed. `pause` and `exclude` are refused afterwards; `release` makes it an ordinary prepared product, which the next run prepares. |
@@ -699,7 +699,9 @@ from the admin interface").
   side by side (approved images only, at the supplier's URLs), the model's
   answer, why the code did not join, and the buttons "The same statue:
   join", "Another statue" or, once joined, "Undo" (see "A successor
-  listing"). A proposal that lapsed is one paragraph with the badge
+  listing"). Of a product taken in for its stock the panel shows the shop's
+  own pictures, small, and a choice for each variant of the shop (see "A
+  product taken in for its stock"). A proposal that lapsed is one paragraph with the badge
   "lapsed": when and why, that the stock no longer waits for it, and that
   the next preparation of the new listing proposes it again if the two
   listings still fit together; no photos and no buttons (see "When a proposal
@@ -2488,7 +2490,8 @@ no model finds one. A pair is a candidate when
   no product of the shop;
 * the old listing is another listing of the same supplier, the primary
   listing of a prepared product that has a product of the shop and no
-  hold, and closed, known as one of three (`Rule#closing`, in this order):
+  hold, or the hold `stock_only` (see "A product taken in for its stock"),
+  and closed, known as one of three (`Rule#closing`, in this order):
 
   | The old listing, as the feed stores it | A pre-order (its title says so, or the last open availability recorded is `preorder`) | Known as |
   | --- | --- | --- |
@@ -2666,6 +2669,119 @@ it, and a person can undo it (`undo_join`): the sources, keys, base sources
 and the new listing's prepared product are put back exactly, and the pair
 is refused. Nothing is deleted.
 
+### A product taken in for its stock
+
+A product the shop had before the app, taken in for its stock alone (hold
+`stock_only`; [`SHOPIFY.md`](SHOPIFY.md), "Taken in for the stock"), is an
+old side like every other (#170). The owner, on 2026-12-29, asked whether the
+app shall change to the new in-stock listing when the pre-order of such a
+product closes: "Yes". The rest of this section is as built.
+
+Nothing was prepared for such a product: it has no prepared studio and
+character, no edition or colour, and no approved photo. The rule, the
+evidence, the verdict and the switch stay what they are. This is what
+stands in for what is missing (`Imports::Successors::TakenIn`), from the
+database alone, without a model and without a request:
+
+| The rule compares | For a prepared product | For one taken in for its stock |
+| --- | --- | --- |
+| Studio and character | its prepared ones and its listing's | those of the listing a person confirmed when it was taken in, and those the shop's title names ("Franchise - Name \| … \| by Studio") |
+| The titles | the two listings' | the same |
+| Scale, edition and colour of a variant | the prepared ones | what code alone reads in the supplier's words of the variant it is paired with, by the rules a new listing is read by (`VariantReading`, `VariantProposal`): a listing without options is `Regular`, "Deluxe" is `Deluxe`, a scale is the variant's or the listing's |
+| Photos | the approved ones, as identical files and as similar photos | the pictures the shop itself shows (`shop_pictures`; "The pictures of the comparison"), by their fingerprints alone: always similar, never identical, so three of them carry a join |
+| The model | the fallback | never asked: the product has no approved photo it could be shown |
+
+The gallery of the old listing is not used. It was never reviewed, and a
+fingerprint is made of an approved photo only.
+
+A shop picture says nothing where the shop shows one alike of another
+product, or another prepared product has one. Until somebody pressed "Read
+the shop's pictures" on "Shop inventory" there are none; then only the title
+can carry. That button reads the pictures of the products taken in as well,
+also once their stock was taken over.
+
+**A variant that is not told.** A letter ("A", "Version B") means nothing
+across two listings; a word code does not read is a question to a model for a
+new listing, and here nobody is asked; and a variant may have lost its pair.
+None of them is paired by code, so the pair is not complete and a person
+decides. It is still proposed, unless the scales both sides state rule it
+out: a pre-order that comes back is not lost because its versions are called
+"A" and "B".
+
+**Joined by itself** only where everything above holds as for every product,
+and where no person's word speaks against it. That word is looked up on
+"Shop inventory" (`TakenIn#against`):
+
+| Reason on the row | What was said |
+| --- | --- |
+| `chose_another` | The page showed the new listing beside the product, and a person chose another one. |
+| `said_not_listed` | The page showed the new listing, and a person said that it is none of them. |
+| `left_out` | A person left the product out of the comparison. |
+| `chosen_elsewhere` | The new listing was chosen, or asked to be read, for another product of the shop. |
+
+The pair is a person's case then, and the word is asked again at the moment
+of the join. Once it is taken back, the step is due again.
+
+**A person's join** says for each variant of the shop which one of the new
+listing it is, or "None of these: it stays with the old listing". The panel
+"A successor listing" has the choices on both listings' pages. Chosen
+beforehand is what the rule paired, and what the supplier's option values
+leave no other possibility for (`OlderProducts::Pairing`), never by a letter
+and never against a scale. Every variant needs a word, no variant of the new
+listing is taken twice, and at least one is joined; otherwise nothing changes.
+
+**What a join does** is what it does to every product. The product stays taken
+in for its stock: no step runs, no model is asked, no price or description
+follows, and nothing is sent to the shop. The take-over, the owner's own
+units, the ledger and the purchases stay with the same variants of the shop.
+The next maintenance run follows the new listing: it refills what is sold
+out, and it sets "Released in China" (#168). A version of the old listing the shop does
+not have is withdrawn. Where the supplier's page loses a variant for a while,
+its pair is made again as the join made it (`OlderProducts::PairAgain`). A pair
+that is wrong is released and made again on the product's page, also after a
+join the import made by itself.
+
+A variant that stays with the old listing follows it for good: while that
+listing is closed or gone, it gives the owner's own units, otherwise 0. That
+holds as well for one that had lost its pair before, and for one whose row the
+supplier removes later (`Stock::Supply.listings_of`): its key names the listing
+it stayed with. With the new listing, which is open, it would count as "not
+paired any more", and its units would stay on offer for good. It does not hold
+"Released in China" back unless its listing takes orders again. A person may
+pair it with the new listing after all ("Pair with the listing again"); from
+then on it is that listing's. Where that pair was wrong and is released, the
+variant follows the listing it had stayed with again
+(`Imports::Successors::Join.released`), so that its units do not stay on offer
+for good.
+
+The undo puts all of it back, also after a sale, a purchase, a refill, or a
+pair made again; the ledger stays. It is refused once the product was unlinked
+and taken in again with the new listing.
+
+**"Shop inventory" and the join.** Before a join the comparison says what it
+says, and it moves nothing. After it the listing the product follows leads:
+the product is "still listed" with that listing (`followed`), whatever the
+other cards say, while the catalogue shows it. A listing a person chose there
+before the join is kept and no longer counts; one chosen after it counts for
+the class alone. "Leave it out" stands. Where the join is undone, the word
+from before it counts again.
+
+**No second product.** An open proposal stops the new listing's preparation
+(`successor_undecided`). Before the pre-order closed there is no proposal: the
+new listing is prepared, and the product of the shop stops its creation by its
+name (`similar_in_shop`, `title_in_shop`, `sku_in_shop`). Once the pre-order
+closes, the step `successor` of the listing that is already prepared is due,
+and proposes or joins it. Where the new listing became a product of the shop
+itself, linked or created, there is no candidate: two products of the shop
+are put together there, by a person.
+
+**Limits, as built.** A new listing that was old at first sight is not
+prepared by the scheduled run (above), and one whose every variant costs less
+than the import takes (`below_minimum_price`) is excluded before the step.
+Neither is proposed: the stock of the shop's product goes to the own units,
+otherwise 0, until a person acts. Pictures say which figure a listing shows
+and not which version: that is what the pairs are for.
+
 ### When a proposal lapses
 
 An open proposal that no longer stands lapses (#71). The owner's answers
@@ -2759,11 +2875,13 @@ own units are offered all the same:
 
 | The old listing | The open proposal | The stock |
 | --- | --- | --- |
-| A closed pre-order (also sold out or gone) | any, also a row from before #68 | stays (`successor_proposed`) |
+| A closed pre-order (also sold out or gone) | any with a pair of variants, also a row from before #68 | stays (`successor_proposed`) |
+| A closed pre-order of a product taken in for its stock, where code can pair no variant (#170, as built) | the title carries, or at least one identical or similar photo is stored on the row | stays (`successor_proposed`) |
+| The same | neither | the rule: the own units, else 0; any other product would have no proposal at all |
 | Gone or discontinued, no pre-order | at least one identical or similar photo stored on the row | stays (`successor_proposed`) |
 | Gone or discontinued, no pre-order | no photo agrees, also where the title carries | the rule: the own units, else 0 (`listing_closed`); the detail says that a proposal holds nothing |
 
-The owner's words for the second and third rows (2026-12-13, on #68): "if a
+The owner's words for the last two rows (2026-12-13, on #68): "if a
 photo matches, it is the same figure". A title alone holds no stock. The
 stock code reads what the step stored on the row and compares nothing
 itself. Refused or lapsed, the rule applies: the hold ends in the
@@ -4296,7 +4414,7 @@ in the code and has tests; a different decision is a small change.
 | A word left on one title only makes the pair a person's case, whatever the photos or the model say (owner, 2026-12-13). | `Imports::Successors::Verdict` (`title_differs`) |
 | The title alone joins a pre-order; a listing that was no pre-order joins by itself only on the title and at least one identical or similar photo (owner, 2026-12-13). | `Imports::Successors::Verdict` (`title_and_photo_needed`) |
 | Where neither title carries nor differs (a title does not name the character), two identical photos, or three identical and similar ones together, carry a join of a pre-order; similar is at most 4 of 64 bits and 16 of 255 per colour value apart. The fingerprint keeps colour. | `Imports::Successors::Evidence` (`SAME_FILES`, `ALIKE`), `Images::Fingerprint` |
-| An open proposal for a listing that was no pre-order holds the stock only with an identical or similar photo stored on the row; a pre-order's always (owner, 2026-12-13). | `SuccessorCandidate#holds_stock?` |
+| An open proposal for a listing that was no pre-order holds the stock only with an identical or similar photo stored on the row; a pre-order's always (owner, 2026-12-13), but without one pair of variants only with such a photo or the same title (#170, as built). | `SuccessorCandidate#holds_stock?` |
 | Studios are compared without Studio, Studios, Toy and Toys; DX is Deluxe and EX is Exclusive (owner, 2026-12-13). | `Imports::Names::STUDIO_WORDS`, `Imports::Successors::Titles::EQUAL` |
 | A joined product is prepared again from the new listing by the existing rules (names, texts and images included). | `Imports::Successors::Join` |
 | An old listing counts once it is gone (`NOT_FOUND_THRESHOLD`) or shown as discontinued, whatever it was before; a listing that is only sold out counts only where it was a pre-order; no time window (owner, 2026-12-13, #68). | `Imports::Successors::Rule#closing` |

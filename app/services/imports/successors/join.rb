@@ -20,6 +20,17 @@ module Imports
     #    held "joined"; its variants are withdrawn and give up a SKU a person
     #    did not set.
     #
+    # A product taken in for its stock keeps its hold ("stock_only"; #170):
+    # its stock follows the new listing and nothing is prepared, so the names
+    # of its variants stay what they were, and a variant without a pair that
+    # the shop does not have is withdrawn here, since no step does it. The
+    # log keeps what the new listing said of its variants, so that a pair the
+    # supplier's page loses for a while is made again
+    # (OlderProducts::PairAgain). A variant of the shop without a pair stays
+    # with the old listing for good, whether the supplier's row behind it is
+    # there or not: its key names that listing (.listing_of), and the stock
+    # rule follows it there (Stock::Supply), never to the new listing.
+    #
     # The details it returns are the product's log entry: everything the
     # undo needs.
     class Join
@@ -29,6 +40,20 @@ module Imports
       # more.
       def self.tombstone(listing_id, key) = "#{PREFIX}:#{listing_id}:#{key}"
       def self.tombstone?(key) = key.to_s.start_with?("#{PREFIX}:")
+      # The ID of the listing such a key names, nil for every other key.
+      def self.listing_of(key) = key.to_s[/\A#{PREFIX}:(\d+):/, 1]&.to_i
+      # Whether a variant with this key stayed with another listing than this one.
+      def self.left?(key, listing_id) = listing_of(key).then { |id| !id.nil? && id != listing_id }
+
+      # The key once the pair with a variant of this listing is released
+      # (Decisions#release_pair). One that had stayed with an earlier listing
+      # and was paired with this one afterwards names the earlier one again:
+      # as this one's, which is open, its units would stay on offer for good.
+      # Every other key stays as it is.
+      def self.released(key, listing_id)
+        earlier = key.to_s.delete_prefix("#{PREFIX}:#{listing_id}:")
+        tombstone?(earlier) ? earlier : key
+      end
 
       def initialize(product, successor)
         @product = product
@@ -47,10 +72,14 @@ module Imports
             "product_variant" => source&.product_variant_id, "new_product_variant" => supplier_variant(new_listing, pair.new) }
         end
         paired = moved.map { |entry| entry["id"] }
-        buried = @product.variants.reject { |variant| paired.include?(variant.id) || self.class.tombstone?(variant.variant_key) }
-                         .map { |variant| { "id" => variant.id, "key" => variant.variant_key, "new_key" => self.class.tombstone(old_listing.id, variant.variant_key) } }
+        # One an earlier join left behind keeps its key. For a product taken in for its stock it is logged all the
+        # same, with what every other one reads: a person may pair it with the new listing later (Decisions#pair_again).
+        buried = @product.variants.reject { |variant| paired.include?(variant.id) || (self.class.tombstone?(variant.variant_key) && !@product.stock_only?) }
+                         .map { |variant| { "id" => variant.id, "key" => variant.variant_key, "new_key" => buried_key(old_listing, variant.variant_key) } }
 
+        buried_sources(buried) if @product.stock_only?
         rekey(moved + buried)
+        withdraw_unlisted(buried) if @product.stock_only?
         moved.each { |entry| point(entry["id"], entry["source"], entry["new_product_variant"]) }
         sources = move_listing(old_listing, new_listing)
         withdrawn = withdraw_successor(new_listing)
@@ -72,7 +101,8 @@ module Imports
         [
           shared.merge(
             "successor" => @successor.id, "basis" => candidate.basis, "evidence" => candidate.evidence, "answer" => candidate.answer,
-            "variants" => moved, "tombstones" => buried, "existing" => existing, "sources" => sources, "successor_state" => withdrawn
+            "variants" => moved, "tombstones" => buried, "existing" => existing, "sources" => sources, "successor_state" => withdrawn,
+            "listed" => (OlderProducts::TakeIns.listed(new_listing) if @product.stock_only?)
           ).compact,
           shared.merge("product" => @product.id).compact
         ]
@@ -102,6 +132,13 @@ module Imports
 
           point(entry["id"], entry["source"], entry["product_variant"])
         end
+        details.fetch("tombstones").each do |entry|
+          next unless PreparedVariant.exists?(id: entry["id"])
+
+          # Where the supplier's row is gone since, the variant has no pair, as without the join.
+          point(entry["id"], entry["source"], ProductVariant.where(id: entry["product_variant"]).pick(:id)) if entry.key?("product_variant")
+          PreparedVariant.find(entry["id"]).update!(entry.slice("status", "status_reasons")) if entry["status"]
+        end
         restore_listing(details)
         restore_successor(details.fetch("successor_state"), new_listing_id)
 
@@ -128,10 +165,29 @@ module Imports
         @product.variants.reset
       end
 
+      def buried_key(old_listing, key) = self.class.tombstone?(key) ? key : self.class.tombstone(old_listing.id, key)
+
+      def buried_sources(buried)
+        sources = PreparedVariantSource.where(prepared_variant_id: buried.pluck("id"), role: "base").index_by(&:prepared_variant_id)
+        buried.each { |entry| sources[entry["id"]].then { |source| entry.merge!("source" => source&.id, "product_variant" => source&.product_variant_id) } }
+      end
+
+      # Of those without a pair the ones the shop does not have, with what they were for the undo.
+      def withdraw_unlisted(buried)
+        @product.variants.reload.each do |variant|
+          entry = buried.detect { |one| one["id"] == variant.id }
+          next if entry.nil? || variant.shop_variant || variant.withdrawn?
+
+          entry.merge!("status" => variant.status, "status_reasons" => variant.status_reasons)
+          variant.update!(status: "withdrawn", status_reasons: [ "not_listed" ])
+        end
+      end
+
       # The variant's base source points to product_variant_id: the row is
       # replaced in place, never a second one added.
       def point(variant_id, source_id, product_variant_id)
-        return if product_variant_id.nil?
+        # The undo of a join that gave a variant its first pair: it had none before.
+        return PreparedVariantSource.where(prepared_variant_id: variant_id, role: "base").destroy_all if product_variant_id.nil?
 
         source = PreparedVariantSource.find_by(id: source_id, prepared_variant_id: variant_id) ||
                  PreparedVariantSource.find_by(prepared_variant_id: variant_id, role: "base")
@@ -169,7 +225,7 @@ module Imports
           variant.prepare("derived", sku: nil)
           variant.update!(status: "withdrawn", status_reasons: [ "joined" ])
         end
-        note = "Joined into prepared product #{@product.id} (\"#{@product.title.presence || @product.import_key}\"): its listing is read there."
+        note = "Joined into prepared product #{@product.id} (\"#{Successors.title_of(@product) || @product.import_key}\"): its listing is read there."
         @successor.update!(hold: "joined", hold_note: note.truncate(500))
         @successor.association(:primary_source).reset
         @successor.association(:supplier_product).reset

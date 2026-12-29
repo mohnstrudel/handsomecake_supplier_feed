@@ -75,7 +75,7 @@ RSpec.describe "The readers of the shop's stored inventory" do
 
   it "has one caller of the list, of the job and of the reading of the shop" do
     expect(without_views(naming(/InventoryList/))).to eq([ CONTROLLER, *COMPARISON, LIST, JOB, STOCK_FILE.first, *TAKE_INS, *PICTURES, *MODEL_RUN ].sort)
-    expect(PICTURES.map { |path| sources.fetch(path).scan(/InventoryList\.new.*$/) }).to eq([ [ "InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB).compared_in_order" ], [ "InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB).cards_in_question.each_with_index.to_h" ] ])
+    expect(PICTURES.map { |path| sources.fetch(path).scan(/InventoryList\.new.*$/) }).to eq([ [ "InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB).compared_in_order | ShopProduct.taken_in.order(:id).pluck(:shopify_product_id)" ], [ "InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB).cards_in_question.each_with_index.to_h" ] ])
     expect(MODEL_RUN.map { |path| sources.fetch(path).scan(/InventoryList\.new.*$/) }).to eq([ [ "InventoryList.new({})).reading && @list.model_questions" ], [ "InventoryList.new({}, wait: Admin::InventoryTurn::WAIT_OF_JOB)" ] ])
     expect(sources.fetch(JOB).scan(/^.*InventoryList.*$/).map(&:strip)).to eq([ "InventoryFiles::Check.note!(Admin::InventoryList.new({}, reading: reading, wait: Admin::InventoryTurn::WAIT_OF_JOB)) if kept" ])
     expect(naming(/ShopInventoryJob/)).to eq([ CONTROLLER, JOB ].sort)
@@ -108,11 +108,16 @@ RSpec.describe "The readers of the shop's stored inventory" do
     end
   end
 
+  # And of a product taken in for its stock they are the evidence of a successor listing (#170): that one file reads them, by their fingerprints and addresses.
+  EVIDENCE = "app/services/imports/successors/taken_in.rb".freeze
+
   # A class may rest on a picture (#165): the comparison asks one object of its own, and nothing else does.
-  it "keeps the pictures out of everything but their two readers, the comparison, the model's questions and the page: nothing that plans or writes names them" do
+  it "keeps the pictures out of everything but their two readers, the comparison, the model's questions, the page and the evidence of a successor listing: nothing that plans or writes names them" do
     own = [ *PICTURES, "app/controllers/admin/inventory_pictures_controller.rb", "app/services/admin/inventory_pictures.rb", "app/services/older_products/pictures.rb", "app/services/older_products/same_pictures.rb", "app/models/card_picture.rb", "app/models/shop_picture.rb", "app/models/shop_picture_reading.rb" ]
     named = naming(/ShopPicture\b|CardPicture\b|ShopPictureReading|shop_pictures\b|card_pictures\b|shop_picture_readings/)
-    expect(without_views(named)).to match_array([ *own, TURN, "app/services/older_products/model_questions.rb", "lib/tasks/suppliers.rake" ])
+    expect(without_views(named)).to match_array([ *own, EVIDENCE, TURN, "app/services/older_products/model_questions.rb", "lib/tasks/suppliers.rake" ])
+    expect(sources.fetch(EVIDENCE).scan(/ShopPicture\.\w+/).uniq).to eq(%w[ShopPicture.where])
+    expect(sources.fetch(EVIDENCE)).not_to match(/CardPicture|ShopPictureReading|Http::|Mutations|Ai::|StockEntry|ShopPush|update|create|delete|destroy/)
     expect(naming(/ShopPicturesJob/)).to eq([ "app/controllers/admin/inventory_pictures_controller.rb", PICTURES.first ])
     expect(without_views(naming(/OlderProducts::Pictures/))).to eq([ LIST ])
     expect(naming(/SamePictures/)).to eq(%w[app/services/older_products/classes.rb app/services/older_products/model_questions.rb app/services/older_products/same_pictures.rb])

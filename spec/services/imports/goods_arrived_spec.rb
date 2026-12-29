@@ -45,6 +45,14 @@ RSpec.describe Imports::GoodsArrived do
     end
   end
 
+  it "says nothing while an add-on's own listing was a pre-order, also once that one closed: the version was never complete" do
+    addon = supplier_listing(supplier: supplier, original_title: "【PRE-ORDER】Dragon Studio Messmer Base", availability: "preorder", last_scraped_at: Time.current, variants: [ { name: "Base (Pre-Order)" } ])
+    prepared.variants.order(:position).first.sources.create!(product_variant: addon.variants.sole, role: "addon")
+    expect(arrival).to be_nil
+    addon.update!(availability: "discontinued")
+    expect(arrival).to be_nil
+  end
+
   it "says nothing where a version is offered as a pre-order, and does where that version is left out" do
     second = listing.variants.order(:position).last
     [ { availability: "preorder" }, { options: { "Edition" => "Deluxe (Pre-Order)" } }, { name: "Deluxe Preorder" } ].each do |attributes|

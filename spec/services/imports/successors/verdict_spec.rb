@@ -72,6 +72,24 @@ RSpec.describe Imports::Successors::Verdict do
     expect(verdict(evidence: carried, complete: false).reasons).to eq(%w[incomplete])
   end
 
+  # #170: a product taken in for its stock.
+  it "lets a person's word stand against every kind of evidence, and names what the shop's pictures lack" do
+    shop = ->(similar, prints: true, new_photos: 3) do
+      print = Images::Fingerprint.parse("1:#{'0f' * 8}:#{'80' * 48}")
+      old = Array.new(3) { |index| Imports::Successors::Evidence::Photo.new(id: "p#{index}", sha256: nil, print: (print if prints)) }
+      Imports::Successors::Evidence::Result.new(old_photos: old, new_photos: photos(new_photos), identical: [], similar: old.first(similar).zip(photos(similar)), shared: 0, shared_similar: 0, from_shop: true)
+    end
+    call = ->(evidence, **options) { described_class.call(candidates: 1, successors: 1, complete: true, evidence: evidence, answer: nil, **options) }
+
+    expect(call.call(shop.call(3))).to have_attributes(join?: true, carrier: "similar_photos")
+    expect(call.call(shop.call(3), against: %w[chose_another])).to have_attributes(join?: false, reasons: %w[chose_another])
+    expect(call.call(shop.call(2)).reasons).to eq(%w[photos_do_not_carry not_asked])
+    expect(call.call(shop.call(0, prints: false)).reasons).to eq(%w[photos_do_not_carry shop_pictures_unread not_asked])
+    expect(call.call(shop.call(0, new_photos: 0)).reasons).to eq(%w[photos_do_not_carry no_photos not_asked])
+    reasons = %w[shop_pictures_unread not_asked chose_another said_not_listed left_out chosen_elsewhere]
+    expect(reasons.map { |code| Imports::Successors.not_joined_text(code) }).to all(match(/ .* /))
+  end
+
   it "lets a no, an unsure or a difference on the row stand against similar photos, not against identical files" do
     similar = evidence(identical: 1, similar: 2)
 

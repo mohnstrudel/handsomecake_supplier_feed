@@ -107,7 +107,7 @@ it works.
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. `ConcernEvidence`: the free count of `bin/rails imports:concerns`, and the analysis' answers of version 2 and version 3 side by side (#98). |
 | `app/services/plain_words.rb`, `app/services/plain_words/`, `app/views/admin/shared/_stored.html.erb` | What a person reads for a code of the preparation or of a push (#118): `Reasons` (exclusions, reasons, notes), `Variants` (the stored sentences on the variants' gaps, read back one by one), `Pushes` (a push's blockers and notes), `Context` (which buttons the page has in the product's state), and the partial that folds the code, the step and the stored text. Made when a page is drawn, from the stored text; nothing here is stored, compared or part of an input. |
 | `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `variant_difference.rb`, `variant_completeness.rb`, `variant_pair.rb`, `listing_description.rb`, `variant_evidence.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the model's description of each version says, from the photos and the supplier's description: tiers, level or nothing), `VariantDifference` (what the photos may name for versions of the same scope: an entry of the shop's editions, or colours; code's checks; #101), `VariantCompleteness` (check 12, complete and distinct: of a proposal, and of a person's values where `Imports::State` lets the variants' gap go with their decision; #116), `VariantPair` (two options that both give an edition, read by code as a tier and a which-one; #116), `ListingDescription` (the lines of the supplier's description the question carries, cut by code; #96; the product analysis reads them too, #98, and so does the description prompt, #100), `VariantEvidence` (the free count of `bin/rails imports:variant_evidence`), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
-| `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
+| `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb`, `_successor_pairs.html.erb`, `app/services/admin/successor_pairs.rb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `TakenIn` (what stands in for the prepared fields and photos of a product taken in for its stock, #170) with `Admin::SuccessorPairs` (which variant is which, as a person chooses it), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/image_order.rb`, `steps/order_images.rb`, `app/services/ai/prompts/image_framing.rb`, `app/services/ai/tasks/describe_framing.rb` | The first two images of a new product in the shop: the model's description of each approved photo (`ImageFraming`), the rule that picks the first and the second (`ImageOrder`), the one reader of the shop's order (`ImageOrder.arrange`, `PreparedProduct#shop_images`), the step `image_order`, and the two places on `prepared_products`. |
 | `app/services/imports/version_lines.rb`, `version_line_evidence.rb`, `line_names.rb`, `steps/explain_versions.rb`, `app/services/ai/prompts/version_lines.rb`, `app/services/ai/tasks/describe_versions.rb`, `app/models/prepared_version_line.rb`, `app/views/admin/preparations/_version_lines.html.erb`, `_version_lines_release.html.erb`, `app/services/imports/version_line_release.rb`, `app/services/shopify/released_lines.rb`, `app/services/admin/unexplained_letters.rb` | What a letter of the variants stands for, as lines of the description (#117): `VersionLines` (the rule, pure code: the labels, each line's source and checks, the set's line, what the description shows in each language and which lines are to be translated), `LineNames` (which lines are names and stay, and whether a translated line kept its names), `DescribeVersions` (what the photos show of versions the supplier's words do not name, with the six checks of code), the step `translation` writes the translations, the step `version_lines`, table `prepared_version_lines` (one row per product and label, beside the description), `VersionLineEvidence` (the free count of `bin/rails imports:version_lines`), and the panel "What the letters stand for". For a product the shop has: `VersionLineRelease` (a person's release of exactly these lines, and whether it still holds), `Shopify::ReleasedLines` (what a push adds to the shop's description and its translations, or why it adds nothing) and `Admin::UnexplainedLetters` (the filter "Letters not explained in the shop" of Shop import). |
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/models/scheduled_draft.rb`, `app/models/scheduled_maintenance.rb`, `app/models/concerns/scheduled_attempt.rb`, `app/models/automation_stop.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/controllers/admin/automation_stops_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), `Drafts` (the stages `drafts` and `activate`: creates new products as drafts; one attempt per product, table `scheduled_drafts`; an administrator's stop, table `automation_stops`), `DraftCheck` (why it does not create a product by itself), `Activations` (the stage `activate`: activates the run's own drafts; one attempt per product, table `scheduled_activations`, `app/models/scheduled_activation.rb`), `ActivationCheck` (which drafts, and why one waits), `Writer` (the third place that writes: builds the scheduled run's writing clients), `Maintenances` (keeps the stock where the owner released it; its attempts, table `scheduled_maintenances`), `OneWrite` (what these three writers do alike: how late in a run a product is still begun, and one write with the outcome of its row), `ScheduledAttempt` (what a row of these three tables is: committed before anything is sent, its outcome written once, never changed or deleted afterwards), `MaintenanceCheck` (what calls for a maintenance run, and why a product waits), `PlaceCheck` (which products are due for "Released in China", and whose warehouse location is read first, #168), `Mode` (what the scheduled run may write now, for the pill of the dashboard and of Shop import's status bar: the stage and the releases, read through `Writer::RELEASES`; it decides nothing, and no run and no writer calls it), and its page and panel in the admin interface. |
@@ -1184,7 +1184,22 @@ Read `docs/IMPORT.md` first.
   its two products without the locks of their third products); by the
   preparation of the new listing under that product's lock; by the step
   `successor` in its own run; and by `bin/rails imports:lapse_proposals`
-  under the locks of both products. Do not add
+  under the locks of both products. A product taken in for its stock
+  (`stock_only`) is an old side like every other (owner, 2026-12-29, #170:
+  asked whether the app shall change to the new in-stock listing once the
+  pre-order of such a product closes, "Yes"; the rest as built;
+  `docs/IMPORT.md`, "A product taken in for its stock"). The rule, the
+  evidence, the verdict and the switch are the same; what nobody prepared is
+  read by `Imports::Successors::TakenIn`: the studio and the character from
+  the listing a person confirmed and from the shop's title, the variants by
+  code alone from the supplier's words of the listing they are paired with,
+  the photos from the shop's own pictures, as similar photos and never as
+  identical ones; no model is asked. A variant code cannot tell, and a
+  person's word on "Shop inventory" against the pair (`TakenIn#against`),
+  make it a person's case, and a person's join says for each variant of the
+  shop which one it is, or that it stays with the old listing, whose closed
+  state then holds for it. The product
+  keeps its hold, and the undo is as exact. Do not add
   * a model that finds candidates, or a question where the title or the
     fingerprints carry;
   * a model that compares titles;
@@ -1223,7 +1238,14 @@ Read `docs/IMPORT.md` first.
   * a row's status, reason or time in the step's input, or a row written
     without the lock of its new side;
   * `bin/rails imports:lapse_proposals` on a schedule or in a job, or a time
-    limit for an open proposal, unless the owner asks for one.
+    limit for an open proposal, unless the owner asks for one;
+  * for a product taken in for its stock: a join by itself on less than for
+    every other product, over a person's word, or with a variant that is not
+    told; a pair by a letter, a position, a price, a picture or a model; a
+    fingerprint of its old listing's gallery, which nobody reviewed; a
+    prepared field, a step or a model call for it, before or after a join; a
+    person's join that leaves a variant of the shop without a word; or any of
+    this in the step's input where no such product is a candidate.
 * A new admin route gets a line in `spec/requests/admin/sessions_spec.rb`,
   which proves that it needs a session and changes nothing without one.
 * **The scheduled run prepares, makes dry runs and, in the stages `drafts`
@@ -1557,7 +1579,7 @@ Read `docs/IMPORT.md` first.
   owner's words; `docs/SHOPIFY.md`, "Released in China"). A maintenance run
   sets the warehouse location of a product from the shop's entry
   `in-production` to its entry `warehouse-china` where the primary listing
-  was read as in stock and nothing the product offers is a pre-order
+  was read as in stock and nothing the supplier offers of it is a pre-order
   (`Imports::GoodsArrived`), for a product the import created and for one
   whose stock a person took over, those taken in for their stock alone
   included (`Shopify::WarehousePlace`). For this one value it replaces the
@@ -2089,11 +2111,16 @@ Read `docs/SHOPIFY.md` first.
     listings agrees, identical or similar, as the step stored it on the row
     (owner, 2026-12-13, on #68: "if a photo matches, it is the same
     figure"; `SuccessorCandidate#holds_stock?`). A title alone holds no
-    stock. The owner's own units come first all the same. The stock code
+    stock. A pre-order's proposal without one pair of variants, which only a
+    product taken in for its stock can have (#170, as built), holds only
+    with such a photo or the same title. The owner's own units come first all the same. The stock code
     never compares photos or titles itself;
   * lower a variant its listing no longer has while that listing is open or
     could not be read (`Stock::Supply::DROPPED`): it follows the product's
-    primary listing only where that is closed or gone;
+    primary listing only where that is closed or gone. One that stayed with
+    an earlier listing at a join follows that one, with or without its row
+    (`Stock::Supply.listings_of`; #170): do not add a reader of the stock
+    that takes the primary listing for such a variant's;
   * add a 0 after a reading that failed; a way for a person to keep the
     stock of a closed listing on offer other than a purchase; or a starting
     stock, and so a new product, for a closed listing
@@ -2204,7 +2231,11 @@ Read `docs/SHOPIFY.md` first.
   pre-order, and still counts another version on sale; and a product that
   was taken in with the pre-order stays "needs clarification", since the import reads
   that listing. The page names the pre-order beside the card. A person who
-  chose the pre-order while both were shown keeps it.
+  chose the pre-order while both were shown keeps it. A product that follows
+  a new listing since its pre-order closed (a join, #170) is that listing
+  (`followed`, by code) while the catalogue shows it: a card a person chose
+  before the join is kept and does not count, one chosen after it counts for
+  the class alone, and "left out" stands.
   Also as #162 plans it: the tag a card begins with is its state, whatever
   it says (`Fit.first_tag`); "with LED" and "Licensed" (`Fit::LISTING_WORDS`;
   owner, 2026-12-27) and a material both titles name leave nothing over (as
@@ -2459,12 +2490,17 @@ Read `docs/SHOPIFY.md` first.
   supplier's picture server no picture is asked for within a day. Do not add
   * a preselected choice, a decision, a link, a take-over or a stock from a
     picture, or a reader of the three tables beside the page's,
-    `SamePictures` and `ModelQuestions` (the addresses a model is asked with);
+    `SamePictures` and `ModelQuestions` (the addresses a model is asked with),
+    but for the one of #170: `Imports::Successors::TakenIn`
+    reads the shop's pictures of a product taken in for its stock as the
+    photos of the successor rule, and nothing else reads or follows from them;
   * "the same version", "the same size" or "another statue" said of a
     picture: it says which figure is shown, and another picture says nothing;
   * a model, a score, a share of pictures, other limits than
     `Fingerprint`'s, or one as a setting;
-  * the shop's pictures shown on another page, or large without a click;
+  * the shop's pictures shown on another page than this one and the panel "A
+    successor listing" of a product taken in for its stock (small, #170), or
+    large without a click;
   * a stored picture, an address made up or changed, a picture shown or
     fetched from another host than the supplier's and Shopify's picture
     server, or a credential sent to either;
@@ -2582,7 +2618,8 @@ Read `docs/SHOPIFY.md` first.
     hold, or a pause or an exclusion in its place;
   * such a product in a count or a list of the products being prepared, of
     new products or of what waits for a person, but where its hold is asked
-    for (`PreparedProduct.prepared_for_shop`);
+    for (`PreparedProduct.prepared_for_shop`), or the proposals of a
+    successor listing are (#170);
   * a take-over, a stock entry, a purchase or a write to the shop from the
     page, its job or `take_in_for_stock`.
 * **The stock of many products is taken over on one page, by a person, and
@@ -2604,7 +2641,8 @@ Read `docs/SHOPIFY.md` first.
   one variant of the listing has the options and the scale the pair was
   confirmed with, and by a person otherwise. A wrong pair is released by a
   person (`Imports::Decisions#release_pair`), and code does not pair that
-  variant again. The ledger counts from a variant's latest
+  variant again; one that had stayed with an earlier listing at a join
+  follows that listing again. The ledger counts from a variant's latest
   take-over on (`StockEntry.counting`). Do not add
   * a take-over without a person's tick, a tick set beforehand, a "Tick all"
     that ticks a product whose proposed own units are more than the shop

@@ -246,6 +246,27 @@ RSpec.describe OlderProducts::Classes, "by the picture" do
       expect(answer(product, others.first)).to eq(%w[not_clear picture_taken])
     end
 
+    # Its pictures are read on after its stock was taken over (#170; ShopPicturesJob).
+    it "counts a product taken in for its stock as before, also once it is compared no more: a person decides, and nothing is called no longer listed" do
+      shown = card("【PRE-ORDER】Nimbus Studio 1:6 Harbour Mira", seed: 7)
+      own(7)
+      [ {}, { linked: true }, { linked: true, kept: true } ].each do |state|
+        taken, third = product(2, "Tavi", **state), product(3, "Orrin", **state)
+        expect(answer(product, taken, third)).to eq(%w[still_listed same_picture 100]), state.inspect
+        own(7, product: 2)
+        found = verdict(product, taken, third)
+        expect([ found.klass, found.reason, found.others.map(&:id) ]).to eq([ "not_clear", "picture_taken", [ taken.id ] ]), state.inspect
+
+        # On three products of the shop the picture says nothing: the titles decide.
+        own(7, product: 3)
+        expect(answer(product, taken, third)).to eq(%w[not_clear near_cards]), state.inspect
+        shown.update!(title: "【PRE-ORDER】Nimbus Studio 1:6 Harbour Keeper")
+        expect(answer(product, taken, third)).to eq(%w[not_clear picture_found]), state.inspect
+        shown.update!(title: "【PRE-ORDER】Nimbus Studio 1:6 Harbour Mira")
+        ShopPicture.where.not(shopify_product_id: product.id).delete_all
+      end
+    end
+
     it "picture_other_studio: the picture is on a listing of a studio the product is not compared with" do
       card("【PRE-ORDER】Nimbus Studio 1:6 Tavi", seed: 8)
       card("【PRE-ORDER】Other Works Studio 1:6 Mira", seed: 7)

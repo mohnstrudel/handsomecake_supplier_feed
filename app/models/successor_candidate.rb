@@ -49,9 +49,17 @@ class SuccessorCandidate < ApplicationRecord
   # a row without "known_as" is one); for a listing that was no pre-order,
   # only where the step stored at least one identical or similar pair of
   # photos (owner, 2026-12-13, on #68: "if a photo matches, it is the same
-  # figure"). A title alone holds nothing. It reads what the row stores and
-  # compares nothing itself.
+  # figure"). A title alone holds nothing. A pair without one pair of
+  # variants is proposed for a product taken in for its stock alone (#170);
+  # any other product would have no proposal, and its stock would follow the
+  # rule. Such a one holds only where the title carries or a photo agrees. It
+  # reads what the row stores and compares nothing itself.
   def holds_stock?
-    Imports::Successors.known_as(basis) == "pre_order" || Imports::Successors.photo_agrees?(evidence)
+    return true if Imports::Successors.photo_agrees?(evidence)
+
+    pre_order? && (basis.to_h["pairs"] != [] || Imports::Successors.title_state(evidence) == "same")
   end
+
+  # How the old listing is known: a row without a word on it is a pre-order's.
+  def pre_order? = Imports::Successors.known_as(basis) == "pre_order"
 end

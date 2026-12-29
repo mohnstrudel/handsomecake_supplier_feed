@@ -79,6 +79,30 @@ module Admin
     def listed_words(listed) = [ listed.name.presence || listed.variant_key, listed.scale.presence ].compact.uniq.join(" · ")
     def free_listed_words(listed) = [ listed_words(listed), listed.availability&.tr("_", " ") ].compact.join(" · ")
 
+    # Which variants of the two listings of a proposal are left over, for a product taken in for its stock (#170).
+    def left_over_words(candidate)
+      left = SuccessorPairs.left_over(candidate) { |listed| listed_words(listed) }
+      old, new = left.old.to_sentence.presence, left.fresh.to_sentence.presence
+      sides = if old && new then "no pair for #{old} of the old listing, and none for #{new} of the new one"
+      elsif old then "no pair for #{old} of the old listing"
+      elsif new then "only the new listing has #{new}"
+      end
+      [ sides, ("#{pluralize(left.earlier, 'variant')} stayed with an earlier listing" if left.earlier.positive?) ].compact.join("; ")
+    end
+
+    # What a person reads beside a variant of the shop in the choice at a join (_successor_pairs), and the choice that leaves it where it is.
+    def old_side_words(row)
+      return "at an earlier listing#{": #{listed_words(row.listed)}" if row.listed}" if row.earlier
+
+      row.listed ? "at the old listing: #{listed_words(row.listed)}" : "not paired with the old listing any more"
+    end
+
+    def stays_words(row)
+      return "None of these: it stays with the earlier listing" if row.earlier
+
+      row.listed ? "None of these: it stays with the old listing" : "None of these"
+    end
+
     # --- StoreMate's export (docs/SHOPIFY.md, "StoreMate's export") ---
 
     STOREMATE_STATES = {
