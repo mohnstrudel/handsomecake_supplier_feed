@@ -29,13 +29,11 @@ RSpec.describe TableStatistics do
     expect(known_readings).to eq([ second.id ])
   end
 
-  # A table filled in bulk in a new place gets its line here.
-  it "is refreshed wherever a table's rows are replaced in bulk" do
-    callers = Rails.root.glob("app/**/*.rb").filter_map { |path| path.read[/TableStatistics\.refresh!\((\w+)\)/, 1]&.then { |of| [ path.relative_path_from(Rails.root).to_s, of ] } }
+  # insert_all! is what fills a table in bulk here: a new place refreshes its table too.
+  it "is refreshed in every file that fills a table in bulk" do
+    filling = Rails.root.glob("app/**/*.rb").select { |path| path.read.include?("insert_all!(") }
 
-    expect(callers).to contain_exactly(
-      [ "app/models/shop_inventory_reading.rb", "ShopInventoryItem" ], [ "app/models/shop_picture.rb", "self" ],
-      [ "app/services/stock/storemate/intake.rb", "StorematePurchase" ], [ "app/services/inventory_files/maker.rb", "InventoryFileRow" ]
-    )
+    expect(filling.size).to eq(4)
+    expect(filling.reject { |path| path.read.include?("TableStatistics.refresh!(") }).to be_empty
   end
 end
