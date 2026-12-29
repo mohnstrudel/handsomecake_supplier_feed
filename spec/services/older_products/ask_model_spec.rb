@@ -55,9 +55,9 @@ RSpec.describe OlderProducts::AskModel do
 
   it "records what each call costs under the run, the content review's too" do
     ask
-    expect(AiRequest.pluck(:run_key).uniq).to eq([ run.key ])
+    expect(AiRequest.pluck(:run_key).uniq).to eq([ ModelComparisonRun::KEY ])
     expect(AiRequest.group(:purpose).count).to eq("content_review" => 1, "statue_comparison" => 2)
-    expect(run.spent).to eq(AiRequest.sum(:estimated_cost)).and be_positive
+    expect(ModelComparisonRun.spent).to eq(AiRequest.sum(:estimated_cost)).and be_positive
   end
 
   describe "approved pictures only" do
@@ -161,9 +161,9 @@ RSpec.describe OlderProducts::AskModel do
     end
 
     it "asks no more than the ceiling allows, a call that failed without a word of its cost counted in full" do
-      other = AiRequest.create!(provider: "openai", model: "gpt-6.1-terra", purpose: "statue_comparison", prompt_version: "1", fingerprint: "a" * 64, run_key: run.key, started_at: Time.current,
+      other = AiRequest.create!(provider: "openai", model: "gpt-6.1-terra", purpose: "statue_comparison", prompt_version: "1", fingerprint: "a" * 64, run_key: ModelComparisonRun::KEY, started_at: Time.current,
                                 status: "failed", cost_basis: "none", reserved_cost: "2.9999", estimated_cost: 0)
-      expect(run.spent).to eq(BigDecimal("2.9999"))
+      expect(ModelComparisonRun.spent).to eq(BigDecimal("2.9999"))
       expect { ask }.to raise_error(Ai::BudgetExceededError) { |error| expect(error.limit).to eq(:run) }
       expect(openai_requests).to be_empty
       other.update!(run_key: "statue-comparison-0")

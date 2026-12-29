@@ -9,8 +9,8 @@
 # restart. Each slice works out anew what is left to ask
 # (OlderProducts::ModelQuestions): an answered question is not among it.
 #
-# A run ends, with what was answered kept, when a person stops it, its
-# ceiling or a budget is reached, model work is switched off, a picture
+# A run ends, with what was answered kept, when a person stops it, the
+# ceiling of all runs or a budget is reached, model work is switched off, a picture
 # server refuses, the model's API refuses the key or the credit, or neither
 # answers FAILED_IN_A_ROW products in a row.
 #
@@ -35,7 +35,7 @@ class ModelComparisonJob < ApplicationJob
   OFF = "Model work is switched off (IMPORT_AI_ENABLED), so nothing was asked any more. #{KEPT}".freeze
   NO_KEY = "No model API key is set (OPENAI_API_KEY), so nothing was asked. #{KEPT}".freeze
   NO_SUPPLIER = "There is no supplier whose catalogue could be compared.".freeze
-  CEILING = "The run reached its ceiling of USD #{ModelComparisonRun::CEILING.to_i}. #{KEPT}".freeze
+  CEILING = "The USD #{ModelComparisonRun::CEILING.to_i} for all runs together are used up. What was answered is kept.".freeze
   BUDGETS = { daily: "The day's budget for model work is used up (AI_DAILY_BUDGET_USD). #{KEPT}", monthly: "The month's budget for model work is used up (AI_MONTHLY_BUDGET_USD). #{KEPT}" }.freeze
   HELD_BACK = "The supplier refused a request, so none of its pictures is asked for until a synchronisation has gone through. #{KEPT}".freeze
   REFUSED = "A picture server refused a request (%s), so the run stopped. #{KEPT} Wait a day before you start it again.".freeze
@@ -80,6 +80,7 @@ class ModelComparisonJob < ApplicationJob
     ends = Time.current + SLICE
     return stop(run, OFF) unless FeedSettings.import_ai_enabled?
     return stop(run, NO_KEY) unless FeedSettings.ai_configured?
+    return stop(run, CEILING) if ModelComparisonRun.used_up?
     problem = Images::Processor.problem and return stop(run, format(NO_LIBRARY, problem))
 
     supplier, products = left(run)
@@ -138,13 +139,13 @@ class ModelComparisonJob < ApplicationJob
 
   def finish(run)
     run.complete!
-    EventLog.info("statue_comparison.complete", run: run.id, slices: run.slices, answers: run.model_comparisons.count, cost: run.spent.to_s("F"))
+    EventLog.info("statue_comparison.complete", run: run.id, slices: run.slices, answers: run.model_comparisons.count, spent: ModelComparisonRun.spent.to_s("F"))
     nil
   end
 
   def stop(run, why, error: nil)
     run.end!(why, error: error)
-    EventLog.warn("statue_comparison.ended", run: run.id, error: error&.class&.name, answers: run.model_comparisons.count, cost: run.spent.to_s("F"))
+    EventLog.warn("statue_comparison.ended", run: run.id, error: error&.class&.name, answers: run.model_comparisons.count, spent: ModelComparisonRun.spent.to_s("F"))
     nil
   end
 end

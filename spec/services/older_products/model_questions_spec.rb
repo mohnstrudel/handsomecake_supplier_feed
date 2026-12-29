@@ -24,8 +24,8 @@ RSpec.describe OlderProducts::ModelQuestions do
     catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 #{name}", id: id, walk: walk, **{ thumbnail_url: card_picture_url(id) }.merge(attributes)).tap { |card| card_picture(card, seed: id) if read && card.thumbnail_url }
   end
 
-  def questions(ids: products.map(&:id), on_offer: [])
-    described_class.new(OlderProducts::Classes.new(products, catalogue: OlderProducts::Catalogue.new(supplier)), ids: ids, on_offer: on_offer.to_set)
+  def questions(ids: products.map(&:id), on_offer: [], **options)
+    described_class.new(OlderProducts::Classes.new(products, catalogue: OlderProducts::Catalogue.new(supplier), **options), ids: ids, on_offer: on_offer.to_set)
   end
 
   def pairs(...) = questions(...).products.flat_map { |product| product.questions.map { |question| [ question.shopify_product_id[/\d+\z/].to_i, question.external_id.to_i ] } }
@@ -48,6 +48,12 @@ RSpec.describe OlderProducts::ModelQuestions do
     2.upto(4) { |place| shop_picture(1, place, seed: 10 + place) }
     expect(pairs.map(&:last)).to eq([ 107, 108, 100, 101, 102, 103 ])
     expect(questions.products.first.questions.map(&:product_pictures).uniq).to eq([ [ 1, 2, 3 ].map { |place| shop_picture_url("1-#{place}") } ])
+  end
+
+  it "asks nothing about a product that was taken in, or that follows another listing since (#170)" do
+    [ "Harbour Mira", "Harbour Tavi" ].each { |name| listing(name) }
+    expect(pairs(linked: { "999" => mira.id })).to eq([ [ 2, 101 ] ])
+    expect(pairs(linked: { "999" => mira.id }, followed: { mira.id => OlderProducts::Classes::Followed.new(external_id: "999", at: 1.hour.ago) })).to eq([ [ 2, 101 ] ])
   end
 
   it "asks nothing about a product that is clear, or that a person decided about" do

@@ -207,7 +207,7 @@ A call is sent only if its worst-case cost still fits into every limit.
 | per day | `AI_DAILY_BUDGET_USD` | 3 | calendar day in `BUSINESS_TIME_ZONE` |
 | per month | `AI_MONTHLY_BUDGET_USD` | 30 | calendar month in `BUSINESS_TIME_ZONE` |
 | per product | `AI_MAX_COST_PER_PRODUCT_USD` | 0.50 | rolling 30 days |
-| per run | given by the caller | 5 for a benchmark, 3 for the statue comparison | the run |
+| per run | given by the caller | 5 for a benchmark; 3 for the statue comparison, over all its runs | the run |
 
 How it works (`Ai::Budget`):
 
@@ -877,7 +877,8 @@ of a side would exclude a whole product, or none of a side is approved, the
 question is not asked (`held_back`).
 
 **Which questions** (`OlderProducts::ModelQuestions`): the products that need
-clarification and that no person decided about, those with units on offer first;
+clarification, that no person decided about and that were not taken in for their
+stock, those with units on offer first;
 of each the six listings nearest to it, those that fit the title first; and only
 where the pictures of both sides were read. No question is asked twice.
 
@@ -895,18 +896,29 @@ A "no" with a likelihood of at most 50 is a hint beside the listing, with the
 differences. The model never says "no longer listed", and nothing here is decided
 by its likelihood alone.
 
+**What people say to it.** The panel counts in how many products a person
+confirmed the hint "another statue" and in how many they decided otherwise
+(`OlderProductDecision.after_hint`). A decision keeps, beside the listings it was
+shown, that the page had the hint. The owner wants to be asked again after about 100
+confirmed ones (2026-12-29), whether the click is still needed.
+
 **A run** (`ModelComparisonRun`, `ModelComparisonJob`):
 
 * A person starts it on the page "Ask a model", which says how many questions
-  there are, what they are estimated to cost, and the ceiling. A button stops it.
-* It costs at most USD 3 (owner, 2026-12-29; `ModelComparisonRun::CEILING`, no
-  setting). Before each call the most that call can cost has to fit under the
-  ceiling, beside everything the run spent or has reserved. A call that failed
-  without a word of its cost counts with its whole reservation. Each call is sent
-  once.
+  there are, what they are estimated to cost, and what is left. A button stops it.
+* All runs together cost at most USD 3 (owner, 2026-12-29: at most USD 3 in
+  total; `ModelComparisonRun::CEILING`, no setting). What counts is every
+  comparison and every content review made for one, in whichever run. Before each
+  call the most that call can cost has to fit under the ceiling, beside what was
+  spent or is reserved. A call that failed without a word of its cost counts with
+  its whole reservation. Each call is sent once. A run that ended early can be
+  started again, and goes on within what is left. Where less is left than one call
+  can cost (`ROOM`), there is no button any more, and the page says why. More needs
+  the owner's word and a change of the constant.
 * The budgets of the day and the month hold as well, and the run counts against
-  them. With the default of USD 3 a day a run can use up the day's budget; the
-  scheduled run then asks no model until the next day.
+  them. The page shows what the day's budget has left. With the default of USD 3 a
+  day a run can use it up: the run then ends, a person can start the rest the next
+  day, and the scheduled run asks no model until then either.
 * One run at a time, in slices of three minutes, behind every other job. A
   restart or a deploy in the middle does no harm.
 * It ends early, with what was answered kept, where a person stops it, the

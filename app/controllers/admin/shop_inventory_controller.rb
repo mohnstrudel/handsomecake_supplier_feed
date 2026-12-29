@@ -22,6 +22,7 @@ module Admin
       @configured = FeedSettings.shopify_configured?
       @pictures = InventoryPictures.new(@list.comparison) if @list.reading
       @model_run = ModelComparisonRun.latest
+      @after_hint = OlderProductDecision.after_hint
     end
 
     def create

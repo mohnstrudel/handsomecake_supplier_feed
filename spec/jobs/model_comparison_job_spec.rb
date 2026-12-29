@@ -109,11 +109,15 @@ RSpec.describe ModelComparisonJob do
       expect { slice(1) }.not_to(change { [ ModelComparison.count, openai_requests.size, enqueued_jobs.size ] })
     end
 
-    it "at its ceiling" do
+    it "at the ceiling of all runs together, and none starts after that" do
       # The first question of this run costs almost all of it.
       comparing { openai_http(openai_answer(AiHelpers::SAMPLE_COMPARISON, usage: openai_usage(input: 2_995_000, output: 1))) }
-      with_env("AI_DAILY_BUDGET_USD" => "100") { ended("ceiling of USD 3", asked: 1) }
-      expect(run.spent).to be <= ModelComparisonRun::CEILING
+      with_env("AI_DAILY_BUDGET_USD" => "100") { ended("The USD 3 for all runs together are used up", asked: 1) }
+      expect(ModelComparisonRun.spent).to be <= ModelComparisonRun::CEILING
+      again = ModelComparisonRun.request!(by: "owner@example.com", questions: 2)
+      expect { with_env("AI_DAILY_BUDGET_USD" => "100") { described_class.perform_now(again.id) } }.not_to(change { openai_requests.size })
+      expect(a_request(:get, shop_picture_url("1-1"))).to have_been_made.once
+      expect(again.reload.ended).to eq(described_class::CEILING)
     end
 
     it "at the budget of the day or the month" do
@@ -210,13 +214,49 @@ RSpec.describe ModelComparisonJob do
       expect(run.reload).to have_attributes(state: "ended", ended: described_class::BROKEN_OFF)
     end
 
-    it "counts what a call may have cost that was sent and not answered" do
-      ask = ->(**more) { AiRequest.create!(provider: "openai", model: "a", purpose: "a", prompt_version: "1", fingerprint: "a" * 64, run_key: run.key, started_at: now, **more) }
-      ask.call(status: "succeeded", cost_basis: "usage", reserved_cost: "1", estimated_cost: "0.2")
-      ask.call(status: "reserved", cost_basis: "none", reserved_cost: "0.3")
-      ask.call(status: "failed", cost_basis: "none", reserved_cost: "0.5", estimated_cost: 0)
-      expect(run.spent).to eq(BigDecimal("1.0"))
-      expect(run.limit).to eq(BigDecimal("2.5"))
+    def ask(**more) = AiRequest.create!(provider: "openai", model: "a", purpose: "a", prompt_version: "1", fingerprint: "a" * 64, run_key: described_class::KEY, started_at: now, **more)
+
+    it "goes on within what the runs before it left" do
+      comparing { openai_http(openai_answer(AiHelpers::SAMPLE_COMPARISON, usage: openai_usage(input: 1_000_000, output: 1))) }
+      with_env("AI_DAILY_BUDGET_USD" => "100") do
+        run
+        allow(OlderProducts::ModelQuestions).to receive(:new).and_wrap_original { |new, *args, **more| new.call(*args, **more).tap { |questions| questions.products.replace(questions.products.first(1)) } }
+        ModelComparisonJob.perform_now(run.id)
+        spent = described_class.spent
+        expect(spent).to be > 1
+        again = described_class.request!(by: "owner@example.com", questions: 2)
+        ModelComparisonJob.perform_now(again.id)
+        expect(described_class.spent).to be > spent
+        expect(described_class.left).to eq(3 - described_class.spent)
+      end
+    end
+
+    it "can be started while there is room for the most one call can cost" do
+      ask(status: "succeeded", cost_basis: "usage", reserved_cost: 0, estimated_cost: described_class::CEILING - described_class::ROOM)
+      expect(described_class).not_to be_used_up
+      ask(status: "succeeded", cost_basis: "usage", reserved_cost: 0, estimated_cost: "0.0001")
+      expect(described_class).to be_used_up
+
+      part = ->(side) { Ai::ImagePart.new(identity: "a", path: "a", width: side, height: side) }
+      largest = [
+        Ai::Prompts::StatueComparison.request(shop: [ "a" * 255, [ part.call(768) ] * 3 ], listing: [ "a" * 255, [ part.call(768) ] ], model: Ai::Tasks::CompareStatue::MODEL, reasoning_effort: "low"),
+        Ai::Prompts::ContentReview.request("gpt-6.1-terra", "Single image. Its number is 1.", part.call(Ai::Tasks::ReviewGallery::SINGLE_IMAGE_SIDE))
+      ]
+      costs = largest.map { |one| Ai::Cost.worst_case(Ai::PriceList.price_for!("openai", one.model), input_tokens: Ai::Estimate.input_tokens(one), max_output_tokens: one.max_output_tokens) }
+      expect(costs.max).to be_between(described_class::ROOM / 2, described_class::ROOM)
+    end
+
+    it "counts what a call may have cost that was sent and not answered, of every run" do
+      ask(status: "succeeded", cost_basis: "usage", reserved_cost: "1", estimated_cost: "0.2")
+      ask(status: "reserved", cost_basis: "none", reserved_cost: "0.3")
+      ask(status: "failed", cost_basis: "none", reserved_cost: "0.5", estimated_cost: 0)
+      ask(status: "succeeded", cost_basis: "usage", reserved_cost: "1", estimated_cost: "1", run_key: "another")
+      expect(described_class.spent).to eq(BigDecimal("1.0"))
+      expect(described_class.limit).to eq(BigDecimal("2.5"))
+      # The budget lets go of what a process reserved that died, before it adds up: it stays counted.
+      travel(16.minutes)
+      expect(described_class.spent).to eq(BigDecimal("1.0"))
+      expect(described_class.limit).to eq(BigDecimal("2.2"))
     end
   end
 

@@ -123,10 +123,28 @@ RSpec.describe OlderProducts::Classes, "by the model" do
       expect(answer(mira, product(3, "Harbour Mira"))).to eq(open)
     end
 
-    it "is none where the product was taken in with another listing" do
+    it "is none where the product was taken in, with whichever listing: the import knows its listing, and nothing of the model is said of it" do
       model_said(mira, harbour)
-      expect(answer(linked: { "999" => mira.id })).to eq(open)
-      expect(answer(linked: { "100" => mira.id })).to eq(found)
+      expect(answer).to eq(found)
+      [ "999", "100" ].each do |listing|
+        expect(answer(linked: { listing => mira.id })).to eq(open)
+        expect(verdict(linked: { listing => mira.id })).to have_attributes(open_to_the_model?: false)
+        expect(verdict(linked: { listing => mira.id }).model_answer(harbour)).to be_nil
+      end
+      ModelComparison.delete_all
+      model_said(mira, harbour, "no")
+      expect(verdict).to have_attributes(others_by_model?: true, shown: [ { "id" => "100", "title" => harbour.title, "model" => "another" } ])
+      expect(verdict(linked: { "999" => mira.id })).to have_attributes(others_by_model?: false, shown: [ { "id" => "100", "title" => harbour.title } ])
+      # One that follows a listing its pre-order returned as (#170) is that listing; once the catalogue shows it no more, its titles decide, and no model.
+      followed = { linked: { "999" => mira.id }, followed: { mira.id => described_class::Followed.new(external_id: "999", at: 1.hour.ago) } }
+      expect(answer(**followed)).to eq(open)
+      expect(verdict(**followed)).to have_attributes(open_to_the_model?: false, others_by_model?: false)
+    end
+
+    it "is none where the listing shows the picture of a product that is compared no more, since its stock was taken over" do
+      model_said(mira, harbour)
+      shop_picture(9, 1, seed: 100)
+      expect(answer).to eq(open)
     end
 
     it "is none while a picture was not read" do

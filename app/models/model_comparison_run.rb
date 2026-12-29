@@ -3,7 +3,7 @@
 #
 # * asking:   asked for; ModelComparisonJob works on it, slice by slice. At most one.
 # * complete: every question there was has been asked.
-# * ended:    it ended before that, and says why: a person stopped it, its
+# * ended:    it ended before that, and says why: a person stopped it, the
 #             ceiling or a budget was reached, or something refused. What was
 #             answered is kept, and the next run goes on from there.
 #
@@ -12,8 +12,16 @@
 # that one that ends the process is not taken up for ever (TRIES).
 class ModelComparisonRun < ApplicationRecord
   STATES = %w[asking complete ended].freeze
-  # The most a run may cost, in USD (owner, 2026-12-29, on #165). No setting.
+  # The most all runs together may ever cost, in USD (owner, 2026-12-29, on
+  # #165: at most USD 3 in total). No setting: more needs the owner's word
+  # and a change of this line.
   CEILING = BigDecimal("3")
+  # What a run needs left to be started: the most one call can cost, a
+  # comparison or a look of the content review. With less nothing could be asked.
+  ROOM = BigDecimal("0.03")
+  # What every run's calls are recorded under (ai_requests.run_key): one
+  # name, so that the budget holds each call against what all of them cost.
+  KEY = "statue-comparison".freeze
   # After this long without a sign of life the page offers a new run.
   WAIT = 15.minutes
   TRIES = 2
@@ -42,18 +50,24 @@ class ModelComparisonRun < ApplicationRecord
     rescue ActiveRecord::RecordNotUnique
       nil
     end
+
+    # What all runs cost or have reserved, the content reviews made for them
+    # included. A call that failed without a word of what it used is
+    # recorded with no cost; it may have been billed, so its whole
+    # reservation counts here.
+    def spent = requests.committed_cost + unbooked
+    def left = [ CEILING - spent, BigDecimal("0") ].max
+    def used_up? = left < ROOM
+
+    # The limit the budget holds the next call against (Ai::Budget). It counts
+    # what is recorded, and lets go first of what a process reserved that died.
+    def limit = CEILING - unbooked - requests.reserved.where(started_at: ...Ai::Budget::STALE_AFTER.ago).sum(:reserved_cost)
+
+    private
+
+    def requests = AiRequest.for_run(KEY)
+    def unbooked = requests.where(status: "failed", cost_basis: "none").sum(:reserved_cost)
   end
-
-  # What its calls are recorded under (ai_requests.run_key).
-  def key = "statue-comparison-#{id}"
-  def requests = AiRequest.for_run(key)
-
-  # What it cost or has reserved. A call that failed without a word of what
-  # it used is recorded with no cost; it may have been billed, so its whole
-  # reservation counts here.
-  def spent = requests.committed_cost + unbooked
-  # The limit the budget holds its next call against (Ai::Budget), which counts what is recorded.
-  def limit = CEILING - unbooked
 
   # Takes the run up for the slice of this number, once.
   def claim!(slice, now: Time.current)
@@ -81,7 +95,6 @@ class ModelComparisonRun < ApplicationRecord
   private
 
   def open_row = self.class.where(id: id, state: "asking")
-  def unbooked = requests.where(status: "failed", cost_basis: "none").sum(:reserved_cost)
 
   def close(**values)
     closed = open_row.update_all(values) == 1

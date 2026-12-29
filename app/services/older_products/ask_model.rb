@@ -13,8 +13,8 @@ module OlderProducts
   #      written at once (ModelComparison).
   #
   # Every call to the model, the review's as well, goes through #call: before
-  # each one the run is still open, model work still on, and the run's
-  # ceiling and the budgets have room for the most it can cost.
+  # each one the run is still open, model work still on, and the ceiling of
+  # all runs and the budgets have room for the most it can cost.
   class AskModel
     # The run was closed meanwhile: nothing more is asked or written.
     class Closed < StandardError; end
@@ -40,12 +40,12 @@ module OlderProducts
       end
     end
 
-    # As Ai::Client#call, for the tasks: one call, sent once, within what the run has left now.
+    # As Ai::Client#call, for the tasks: one call, sent once, within what is left now.
     def call(request, product: nil)
       raise Closed unless @run.alive!
       raise SwitchedOff unless FeedSettings.import_ai_enabled?
 
-      Ai::Client.new(run_key: @run.key, run_limit: @run.limit, max_retries: 0).call(request, product: product)
+      Ai::Client.new(run_key: ModelComparisonRun::KEY, run_limit: ModelComparisonRun.limit, max_retries: 0).call(request, product: product)
     end
 
     private

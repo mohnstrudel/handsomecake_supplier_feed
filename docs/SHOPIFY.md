@@ -3237,7 +3237,11 @@ to hold:
   may be a difference, and a picture does not show it. (Beside a listing with the
   same picture this is allowed.);
 * the model takes the listing for no other product of the shop, however sure it
-  is of that.
+  is of that, and the listing shows no other product's picture, also not one of a
+  product whose stock was taken over;
+* the product was not taken in for its stock. The import knows the listing of such
+  a one, also where it follows another since (#170): no model is asked about it, and
+  nothing of an earlier answer is shown.
 
 The page says it with the badge "by the model", a sentence and the answer beside
 the listing; the filter "Listing found" has "by the model"; and "Take in for the
@@ -3252,7 +3256,8 @@ button confirms that with one click: "Yes, another statue: the supplier no longe
 lists it". The click is the person's word, saved like every other. Without it the
 product stays under "Needs clarification": an answer never makes a product "no longer
 listed". The filter "Listings beside it" ("Each is another statue to the model")
-lists these products.
+lists these products. The panel "Ask a model" counts how many of these products
+people confirmed, and for how many they decided otherwise.
 
 An answer holds for what was asked about. When a title, the listing's picture or
 one of the product's first three pictures changes, it lapses, the class follows at

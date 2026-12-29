@@ -40,8 +40,9 @@ RSpec.describe "Admin shop inventory: the model", type: :request do
 
       expect(words(html.at_css("#questions"))).to start_with("3, one for each product and listing beside it: 2 products, at most 6 listings each")
       expect(words(html.at_css("#estimate"))).to start_with("about 0.01 USD")
-      expect(words(html.at_css("#ceiling"))).to include("before it costs more than 3.00 USD")
-      expect(words(html.at_css("main"))).to include("first (2 questions)", "Today 0.00 USD of 3.00 USD used", "gpt-6.1-terra", "“Another statue” is only a hint")
+      expect(words(html.at_css("#ceiling"))).to eq("3.00 USD for all runs together: 0.00 USD spent so far, 3.00 USD left. The run ends by itself before it costs more")
+      expect(words(html.at_css("#today"))).to start_with("3.00 USD left of 3.00 USD, shared with the scheduled run. When it is used up, the run ends")
+      expect(words(html.at_css("main"))).to include("first (2 questions)", "0.00 USD of 30.00 USD used", "gpt-6.1-terra", "“Another statue” is only a hint")
       form = html.at_css("form[action='#{admin_shop_inventory_model_path}'][method='post']")
       expect(words(form)).to eq("Ask the model 3 questions")
       expect(enqueued_jobs).to be_empty
@@ -70,6 +71,43 @@ RSpec.describe "Admin shop inventory: the model", type: :request do
     end
   end
 
+  describe "the ceiling of all runs together" do
+    def spent(amount, at: 2.days.ago)
+      AiRequest.create!(provider: "openai", model: "a", purpose: "content_review", prompt_version: "1", fingerprint: "a" * 64, run_key: ModelComparisonRun::KEY, started_at: at, status: "succeeded", cost_basis: "usage", reserved_cost: 0, estimated_cost: amount)
+    end
+
+    it "leaves the next run what the runs before it left, and says so where that is less than the estimate" do
+      spent("2.9")
+      get admin_shop_inventory_model_path
+      expect(words(html.at_css("#ceiling"))).to include("2.90 USD spent so far, 0.10 USD left")
+      expect(words(html.at_css("#ceiling"))).not_to include("less than the estimate")
+      stub_const("OlderProducts::ModelQuestions::PAIR_COST", BigDecimal("0.2"))
+      get admin_shop_inventory_model_path
+      expect(words(html.at_css("#ceiling"))).to include("less than the estimate")
+      expect(words(html.at_css("#today"))).not_to include("less than the estimate")
+      expect { post admin_shop_inventory_model_path }.to change(ModelComparisonRun, :count).by(1)
+    end
+
+    it "says what today's budget has left, whoever used it" do
+      spent("2.9999", at: Time.current).update_columns(run_key: "scheduled")
+      get admin_shop_inventory_model_path
+      expect(words(html.at_css("#today"))).to start_with("0.00 USD left of 3.00 USD, shared with the scheduled run. That is less than the estimate")
+      expect(words(html.at_css("#ceiling"))).to include("0.00 USD spent so far, 3.00 USD left")
+    end
+
+    it "offers no run once it is used up, and says why" do
+      spent("2.98")
+      get admin_shop_inventory_path
+      expect(words(html.at_css("#model-used-up"))).to eq(Admin::InventoryModelController::USED_UP)
+      expect(html.at_css("#model a[href='#{admin_shop_inventory_model_path}']")).to be_nil
+      get admin_shop_inventory_model_path
+      expect(words(html.at_css("main"))).to include(Admin::InventoryModelController::USED_UP)
+      expect(html.css("main form")).to be_empty
+      expect { post admin_shop_inventory_model_path }.not_to change(ModelComparisonRun, :count)
+      expect(flash[:alert]).to eq(Admin::InventoryModelController::USED_UP)
+    end
+  end
+
   describe "a run" do
     it "is started once by the POST, for the person signed in, and stopped by the DELETE" do
       post admin_shop_inventory_model_path
@@ -83,7 +121,8 @@ RSpec.describe "Admin shop inventory: the model", type: :request do
       expect(enqueued_jobs.size).to eq(1)
 
       get admin_shop_inventory_path
-      expect(words(html.at_css("#model-run"))).to include("0 of 1 question done", "estimated cost so far 0.00 USD")
+      expect(words(html.at_css("#model-run"))).to include("0 of 1 question done")
+      expect(words(html.at_css("#model-spent"))).to eq("Cost: 0.00 USD of 3.00 USD spent by all runs together, as estimated.")
       expect(html.at_css("#model a[href='#{admin_shop_inventory_model_path}']")).to be_nil
       expect(html.at_css("#model form input[name='_method']")["value"]).to eq("delete")
 
@@ -154,6 +193,29 @@ RSpec.describe "Admin shop inventory: the model", type: :request do
       expect(OlderProductDecision.sole).to have_attributes(kind: "none", shopify_product_id: mira.id, decided_by: AdminUser.sole.email)
       get admin_shop_inventory_path(tab: "no_longer_listed")
       expect(listed).to include(1)
+    end
+
+    it "is counted: confirmed, and decided otherwise, by what a person said last where the page had the hint" do
+      hints = -> { get(admin_shop_inventory_path) && words(html.at_css("#model-hints")) }
+      expect(hints.call).to be_nil
+      decide = lambda do |choice|
+        get admin_shop_inventory_path(tab: choice == "take_back" ? "no_longer_listed" : "not_clear")
+        post admin_shop_inventory_decisions_path, params: { choice: { "1" => choice }, seen: { "1" => row(1).at_css("input[name='seen[1]']")["value"] } }
+      end
+      decide.call("none")
+      expect(hints.call).to eq("“Another statue”: confirmed by a person for 1 product, decided otherwise for 0.")
+      decide.call("take_back")
+      expect(hints.call).to be_nil
+      decide.call("card:101")
+      expect(hints.call).to eq("“Another statue”: confirmed by a person for 0 products, decided otherwise for 1 (one of the listings chosen: 1, left out: 0).")
+    end
+
+    it "is not counted where the page had no such hint" do
+      model_said(mira, listing(102, "Winter Mira"), "unsure")
+      get admin_shop_inventory_path(tab: "not_clear")
+      post admin_shop_inventory_decisions_path, params: { choice: { "1" => "none" }, seen: { "1" => row(1).at_css("input[name='seen[1]']")["value"] } }
+      expect(OlderProductDecision.sole.candidates).to all(match("id" => a_kind_of(String), "title" => a_kind_of(String)))
+      expect(OlderProductDecision.after_hint).to eq({})
     end
 
     it "is not saved where the page showed something else" do

@@ -2432,19 +2432,23 @@ Read `docs/SHOPIFY.md` first.
   of it checked by code; "another statue" is a hint with both pictures and the
   named differences, a person confirms it with one click, and it never leads to
   "no longer listed" by itself; one run over the products that are not clear, at
-  most USD 3 in total. The rest as built, the ceiling of USD 3 for each run
-  included.
+  most USD 3 in total; after about 100 confirmed hints they want to be asked again.
+  The rest as built. The USD 3 count over all runs ever, the content reviews made for
+  them included (`ModelComparisonRun::KEY`).
   `Classes#by_model` is asked after the titles and the pictures, for what both left
   open, and asks everything `#by_picture` asks besides the picture; the model has to
   have called every other card beside the product another statue; a size stands in
-  both titles or in neither; and the model takes the card for no other product.
+  both titles or in neither; the model takes the card for no other product; and the
+  product was not taken in for its stock.
   `OlderProducts::AskModel` asks and is the one writer of `model_comparisons`, a row
   per question with what it was asked about, which says nothing any more once any of
   that is another. `ModelComparisonJob` runs it, in slices, one run at a time, started
   by the POST of the page "Ask a model" and by nothing else. Do not add
   * a run or a question that no person started: no schedule, no step, no other
     caller, no run that starts the next one;
-  * a ceiling as a setting or above the owner's, a call past `AskModel#call` (which
+  * a ceiling as a setting, above the owner's or for each run, another key for a
+    run's calls, or a start with nothing left: raising `CEILING` takes the owner's
+    word; a call past `AskModel#call` (which
     checks the run, the switch of the model work, the ceiling and the budgets before
     each one), a retry of a call, or a failed call counted as free;
   * "no longer listed" by code from an answer, from several, or from their number;
@@ -2458,7 +2462,10 @@ Read `docs/SHOPIFY.md` first.
     fetched from another address than the stored one;
   * a price, a stock, an address, or the code's view of the pair in the question;
   * an answer changed, deleted, or used after what it was asked about changed;
-  * a person's word asked about, changed or preselected by an answer;
+  * a person's word asked about, changed or preselected by an answer, or a question
+    or a sentence of the model about a product taken in for its stock;
+  * the count of confirmed hints as a rule: at whatever number, a person clicks until
+    the owner says otherwise;
   * "found by the model" left unsaid: the badge, the sentence and the filter of
     "Still listed", and the note under "Take in for the stock";
   * a submit button in the form of the decisions before its plain one, which is what

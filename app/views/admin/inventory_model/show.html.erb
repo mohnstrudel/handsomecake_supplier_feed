@@ -1,6 +1,6 @@
 <% content_for :title, "Ask a model" %>
 <%# The confirmation of a run of the statue comparison (#165; docs/AI.md, "The statue comparison"): how many questions there are (OlderProducts::ModelQuestions), what
-    they are estimated to cost, where the run ends, and the one button that starts it. The page asks no model. -%>
+    they are estimated to cost, what is left for all runs and today, and the one button that starts it. The page asks no model. -%>
 <%= back_link "Back to the shop inventory", admin_shop_inventory_path(anchor: "model") %>
 <h1 class="<%= page_title_class("Ask a model") %>">Ask a model</h1>
 
@@ -19,9 +19,11 @@
       <dt>Estimated cost</dt>
       <dd id="estimate"><span class="font-semibold">about <%= usd(@questions.estimate, 2) %></span>, with the content review of the pictures</dd>
       <dt>Ceiling</dt>
-      <dd id="ceiling">The run ends by itself before it costs more than <span class="font-semibold"><%= usd(ModelComparisonRun::CEILING, 2) %></span></dd>
-      <dt>Budgets</dt>
-      <dd>Today <%= usd(@budget[:day][:spent], 2) %> of <%= usd(@budget[:day][:limit], 2) %> used, this month <%= usd(@budget[:month][:spent], 2) %> of <%= usd(@budget[:month][:limit], 2) %>. The run also ends when one of them is used up; the scheduled run then asks no model either until the budget is free again</dd>
+      <dd id="ceiling"><%= usd(ModelComparisonRun::CEILING, 2) %> for all runs together: <%= usd(ModelComparisonRun.spent, 2) %> spent so far, <span class="font-semibold"><%= usd(ModelComparisonRun.left, 2) %> left</span>. The run ends by itself before it costs more<% if @questions.estimate > ModelComparisonRun.left %>. What is left is less than the estimate, so some questions will probably stay open<% end %></dd>
+      <dt>Today's budget</dt>
+      <dd id="today"><span class="font-semibold"><%= usd(@left_today, 2) %> left</span> of <%= usd(@budget[:day][:limit], 2) %>, shared with the scheduled run<% if @questions.estimate > @left_today %>. That is less than the estimate, so the run will probably end before every question was asked<% end %>. When it is used up, the run ends: what was answered is kept, and you can start the rest tomorrow. The scheduled run then asks no model until tomorrow either</dd>
+      <dt>This month's budget</dt>
+      <dd><%= usd(@budget[:month][:spent], 2) %> of <%= usd(@budget[:month][:limit], 2) %> used</dd>
       <dt>Model</dt>
       <dd><%= Ai::Tasks::CompareStatue::MODEL %></dd>
       <dt>What the model is shown</dt>

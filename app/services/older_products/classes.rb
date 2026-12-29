@@ -167,8 +167,8 @@ module OlderProducts
       def model_answer(card) = classes.model_answer(product, card)
       # Whether the model takes every listing beside the product for another statue (Classes#others_by_model?).
       def others_by_model? = classes.others_by_model?(product)
-      # Whether a model may be asked about it: the code leaves it open, and no person decided about it.
-      def open_to_the_model? = klass == "not_clear" && basis && decision.nil?
+      # Whether a model may be asked about it: the code leaves it open, no person decided about it, and it is not taken in: then the import knows its listing.
+      def open_to_the_model? = klass == "not_clear" && basis && decision.nil? && !classes.taken_in?(product)
       # The cards of the page that show a picture of the product, or did, and whether that picture says nothing, since many show it.
       def pictured = classes.pictured(product)
       def common_picture? = classes.common_picture?(product)
@@ -212,7 +212,8 @@ module OlderProducts
       def franchise = Fit.subject(title: product.title, vendor: product.vendor).franchise
 
       # The candidates as a decision keeps them: what the person was shown.
-      def shown = candidates.map { |card| { "id" => card.external_id, "title" => card.title } }
+      # model: the page said that the model takes each of them for another statue (OlderProductDecision.after_hint).
+      def shown = candidates.map { |card| { "id" => card.external_id, "title" => card.title, **(others_by_model? ? { "model" => "another" } : {}) } }
     end
 
     # The product of the shop a card belongs to: by "person", whose word
@@ -285,7 +286,11 @@ module OlderProducts
     # The products of which that is known.
     def ids_of_others_cards = verdicts.keys.select { |id| others_cards(by_id[id]).any? }
 
-    def model_answer(product, card) = @answers.of(product.id, card.external_id)
+    # Nothing of a product taken in: a person or a join said which listing it is, whatever a model said before.
+    def model_answer(product, card) = (@answers.of(product.id, card.external_id) unless taken_in?(product))
+
+    # Whether the import linked the product to a listing: it was taken in for its stock, and may follow another listing since.
+    def taken_in?(product) = (@taken_in ||= linked.invert).key?(product.id)
 
     # A hint, and no class (owner, 2026-12-29, on #165): a product that needs
     # clarification, and the model takes every listing beside it for another
@@ -536,13 +541,14 @@ module OlderProducts
     end
 
     # Whether nothing speaks against a card that a model takes for the product, and its pre-order: what #by_card_shown asks, and two things more, since
-    # the model saw another picture and not the same one: a size stands in both titles or in none, and the model takes the card for no other product.
+    # the model saw another picture and not the same one: a size stands in both titles or in none, and the model takes the card for no other product. Nor does it show a
+    # picture of a product that is compared no more, since its stock was taken over (#170).
     def of_product?(statue, product)
       subject = subjects.fetch(product.id)
       (statue - of_figure(product)).empty? &&
         statue.all? { |one| Fit.same_name?(one.reading, subject, repeats: repeats?(subject)) && Fit.against(one.reading, subject, title: one.title).any? == false && one.reading.scales.any? == subject.scales.any? } &&
-        other_size(statue.first, product).nil? && others_of(statue, product).empty? && statue.none? { |one| owner(one, product) || @answers.products(one.external_id, but: product.id).any? } &&
-        !@catalogue.doubtful?(statue.first) && all_read?(statue, product) && !may_be_followed?(statue.first, statue, product) && !taken_in_with_another?(statue.first, product)
+        other_size(statue.first, product).nil? && others_of(statue, product).empty? && statue.none? { |one| owner(one, product) || @pictures.products(one.external_id, but: product.id).any? || @answers.products(one.external_id, but: product.id).any? } &&
+        !@catalogue.doubtful?(statue.first) && all_read?(statue, product) && !may_be_followed?(statue.first, statue, product)
     end
 
     # The other products of the shop one of these cards fits, or that have its picture.
@@ -662,8 +668,7 @@ module OlderProducts
 
     # Whether the product was taken in with another listing: a person confirmed that one, and the import reads it.
     def taken_in_with_another?(card, product)
-      @taken_in ||= linked.invert
-      @taken_in.key?(product.id) && @taken_in[product.id] != card.external_id
+      taken_in?(product) && @taken_in[product.id] != card.external_id
     end
 
     def by_titles(product)

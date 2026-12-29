@@ -1433,12 +1433,12 @@ set, and nothing asks a model until a person starts it.
   both sides (the panel "Pictures"). Read them first: a pair without pictures is
   not asked about.
 * On "Shop inventory", panel "Ask a model", press "See what a run would cost". The
-  page names the questions, the estimate and the ceiling of USD 3. The button there
-  starts the one run.
+  page names the questions, the estimate, what is left of the USD 3 for all runs
+  together, and what today's budget has left. The button there starts the one run.
 * It counts against the budgets of the day and the month. With a budget of USD 3 a
   day, start it on a day on which the scheduled run needs no model, or raise the
-  day's budget for that day. Otherwise it ends at the budget and goes on with the
-  next run.
+  day's budget for that day. Otherwise it ends at the budget; start it again the
+  next day, and it goes on.
 * It works in the web dyno, in slices. Watch the dyno's memory during the first
   minutes.
 * Afterwards look through "Still listed" with "Listing found: by the model", and

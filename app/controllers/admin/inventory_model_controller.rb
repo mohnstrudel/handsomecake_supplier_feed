@@ -1,12 +1,13 @@
 module Admin
   # The statue comparison of the page "Shop inventory" (owner, 2026-12-29, on
   # #165; docs/AI.md, "The statue comparison"): the page says how many
-  # questions there are, what they may cost and where the run ends, and is the
+  # questions there are, what they may cost and what is left for all runs, and is the
   # confirmation. Its POST writes a row of model_comparison_runs and queues
   # ModelComparisonJob; the DELETE closes that row. No request asks a model.
   class InventoryModelController < BaseController
     OFF = "Model work is switched off. Switch IMPORT_AI_ENABLED on under Settings first.".freeze
     NO_KEY = "No model API key is set (OPENAI_API_KEY), so no model can be asked.".freeze
+    USED_UP = "The USD #{ModelComparisonRun::CEILING.to_i} for all runs together are used up, so no further run can be started. What was answered is kept. More needs the owner's word and a change of the program.".freeze
     NOTHING = "There is nothing to ask the model about.".freeze
     UNDER_WAY = "A run is under way already.".freeze
     ASKED = "Asking the model. This runs in the background and may take an hour or more. You can go on working; nothing is written to the shop.".freeze
@@ -18,6 +19,7 @@ module Admin
       @problem = problem
       @questions = questions
       @budget = Ai::Budget.new.summary
+      @left_today = [ @budget[:day][:limit] - @budget[:day][:spent], BigDecimal("0") ].max
     end
 
     def create
@@ -45,7 +47,9 @@ module Admin
     def problem
       return OFF unless FeedSettings.import_ai_enabled?
 
-      NO_KEY unless FeedSettings.ai_configured?
+      return NO_KEY unless FeedSettings.ai_configured?
+
+      USED_UP if ModelComparisonRun.used_up?
     end
 
     # OlderProducts::ModelQuestions, or nil without a reading of the shop.
