@@ -96,12 +96,14 @@ RSpec.describe "The readers of the shop's stored inventory" do
     end
   end
 
-  it "keeps the pictures out of everything but their two readers and the page: nothing that plans, writes or gives a class names them" do
-    own = [ *PICTURES, "app/controllers/admin/inventory_pictures_controller.rb", "app/services/admin/inventory_pictures.rb", "app/services/older_products/pictures.rb", "app/models/card_picture.rb", "app/models/shop_picture.rb", "app/models/shop_picture_reading.rb" ]
+  # A class may rest on a picture (#165): the comparison asks one object of its own, and nothing else does.
+  it "keeps the pictures out of everything but their two readers, the comparison and the page: nothing that plans or writes names them" do
+    own = [ *PICTURES, "app/controllers/admin/inventory_pictures_controller.rb", "app/services/admin/inventory_pictures.rb", "app/services/older_products/pictures.rb", "app/services/older_products/same_pictures.rb", "app/models/card_picture.rb", "app/models/shop_picture.rb", "app/models/shop_picture_reading.rb" ]
     named = naming(/ShopPicture\b|CardPicture\b|ShopPictureReading|shop_pictures\b|card_pictures\b|shop_picture_readings/)
     expect(without_views(named)).to match_array([ *own, "lib/tasks/suppliers.rake" ])
     expect(naming(/ShopPicturesJob/)).to eq([ "app/controllers/admin/inventory_pictures_controller.rb", PICTURES.first ])
     expect(without_views(naming(/OlderProducts::Pictures/))).to eq([ LIST ])
+    expect(naming(/SamePictures/)).to eq(%w[app/services/older_products/classes.rb app/services/older_products/same_pictures.rb])
     expect(naming(/Shopify::Pictures\b/)).to eq([ PICTURES.first ])
     [ *own, "app/services/shopify/pictures.rb", "app/services/images/small_file.rb" ].each do |path|
       expect(sources.fetch(path)).not_to match(/allow_mutations|allow_writes|Mutations|mutation\b|Seal::|Ai::|Decisions|StockEntry|ShopPush/), path

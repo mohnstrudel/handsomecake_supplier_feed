@@ -55,6 +55,22 @@ RSpec.describe OlderProducts::Fit do
     [ "another material on the card", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira PVC", :near ],
     [ "a second material on the card", "Made-up Saga - Mira | 1:7 PVC Statue | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:7 Mira PVC Resin", :near ],
     [ "a material on the card only", "Made-up Saga - Mira | 1:7 | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:7 Mira PVC", :near ],
+    # A part both titles name leaves nothing over on either side, "PU" is a material, and "Lifesize" says no more than the 1:1 beside it (#165).
+    [ "the same part on both", "Made-up Saga - Mira | 1:1 Resin Bust | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:1 Mira Bust", :fits ],
+    [ "the same part on both, with LED", "Made-up Saga - Mira | 1:1 Resin Bust | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:1 Mira Bust with LED", :fits ],
+    [ "a part in the shop's title only", "Made-up Saga - Mira | 1:1 Resin Bust | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:1 Mira", :near ],
+    [ "the same part, and a number on the card", "Made-up Saga - Mira | 1:1 Resin Bust | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:1 Mira 2.0 Bust", :near ],
+    [ "the same part, and a theme in the shop's title", "Made-up Saga - Mira | Beach Bust | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:1 Mira Bust", :near ],
+    [ "the same part, and another scale", "Made-up Saga - Mira | 1:2 Resin Bust | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:1 Mira Bust", :near ],
+    [ "a size that is no scale, on both", "Made-up Saga - Mira | POP/1:6 Resin Statue | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6/POP Mira", :fits ],
+    [ "an edition written out on one, short on the other", "Made-up Saga - Mira | Deluxe | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira DX", :fits ],
+    [ "two editions", "Made-up Saga - Mira | Deluxe | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira EX", :near ],
+    [ "PU as the material", "Made-up Saga - Mira | 1:6 PU Statue | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira", :fits ],
+    [ "PU on the card only", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira PU", :near ],
+    [ "Lifesize beside 1:1 in the shop's title", "Made-up Saga - Mira | 1:1 Lifesize Resin Statue | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:1 Mira", :fits ],
+    [ "Life size as two words, beside 1:1 on the card", "Made-up Saga - Mira | 1:1 Resin Statue | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:1 Mira Life Size", :fits ],
+    [ "Lifesize without a scale", "Made-up Saga - Mira | Lifesize Statue | by Nimbus Studio", "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira", :near ],
+    [ "Lifesize on a card that states another scale", mira, "Nimbus Studio", "【PRE-ORDER】Nimbus Studio 1:6 Mira Lifesize", :near ],
     # The tag a card begins with is its state, whatever it says.
     [ "a misspelt state", mira, "Nimbus Studio", "【PRE-ODRER】Nimbus Studio 1:6 Mira", :fits ],
     [ "a state the code does not know", mira, "Nimbus Studio", "【Early Bird】Nimbus Studio 1:6 Mira", :fits ],
@@ -131,6 +147,71 @@ RSpec.describe OlderProducts::Fit do
     cards = %w[PRE-ORDER IN-STOCK].map { |state| "【#{state}】Nimbus Studio Orn Tavi" }
 
     expect(cards.map { |card| relation("Made-up Saga - Tavi Orn | by Nimbus Studio", "Nimbus Studio", card) }).to eq(%i[fits fits])
+  end
+
+  # What speaks against a card that shows the product's picture (#165): as the phrases the titles say, "scales", "material", "figures: card" or "figures: shop".
+  describe ".against" do
+    def against(title, card, vendor: "Nimbus Studio")
+      found = described_class.against(described_class.read(card), subject_of(title, vendor), title: card)
+      said = found.card.map { |phrase| described_class.as_written(phrase, found.title) } + found.shop.map { |phrase| "shop: #{described_class.as_written(phrase, title)}" }
+      said + [ ("scales" if found.scales), ("material" if found.material), ("figures: #{found.figures}" if found.figures) ].compact
+    end
+
+    saga = ->(name, parts = "Resin Statue") { "Made-up Saga - #{name} | #{parts} | by Nimbus Studio" }
+
+    # Every word of TELLING, each beside the name on the card alone and in the shop's title alone.
+    OlderProducts::Fit::TELLING.uniq.each do |word|
+      letter = word.size == 1
+      it "says that “#{word}” stands in one title only#{', beside “version”' if letter}" do
+        phrase = letter ? "#{word} version" : word
+        expect(against(saga["Mira"], "【PRE-ORDER】Nimbus Studio 1:6 Mira #{phrase}")).to eq([ phrase ])
+        expect(against(saga["Mira", phrase], "【PRE-ORDER】Nimbus Studio 1:6 Mira")).to eq([ "shop: #{phrase}" ])
+        expect(against(saga["Mira", phrase], "【PRE-ORDER】Nimbus Studio 1:6 Mira #{phrase}")).to eq([])
+      end
+    end
+
+    [
+      [ "a number", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira 2.0", [ "2.0" ] ],
+      [ "a number in the shop's title", saga["Mira 2.0"], "【PRE-ORDER】Nimbus Studio Mira", [ "shop: 2.0" ] ],
+      [ "the same number", saga["Mira 2.0"], "【PRE-ORDER】Nimbus Studio Mira 2.0", [] ],
+      [ "a season", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira Season 3", [ "3" ] ],
+      [ "an edition with its word", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira EX Version", [ "EX Version" ] ],
+      [ "the same edition written out", saga["Mira Deluxe"], "【PRE-ORDER】Nimbus Studio Mira DX version", [] ],
+      [ "another edition", saga["Mira Deluxe"], "【PRE-ORDER】Nimbus Studio Mira EX", [ "EX", "shop: Deluxe" ] ],
+      [ "standard and regular", saga["Mira Standard"], "【PRE-ORDER】Nimbus Studio Mira Regular version", [] ],
+      [ "a version by any other word", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira Beach Version", [ "Version" ] ],
+      [ "Edition by itself", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira Harbour Edition", [ "Edition" ] ],
+      [ "ver. by itself, on both", saga["Mira Beach Ver."], "【PRE-ORDER】Nimbus Studio Mira Beach version", [] ],
+      [ "a letter that is no version", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira D Vale", [] ],
+      [ "an edition in the card's tag", saga["Mira"], "【EX】Nimbus Studio Mira", [ "EX" ] ],
+      [ "a theme", saga["Mira"], "【PRE-ORDER】Nimbus Studio Harbour Mira", [] ],
+      [ "a theme in the shop's title", saga["Mira", "Harbour"], "【PRE-ORDER】Nimbus Studio Mira", [] ],
+      [ "with LED and Licensed", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira with LED Licensed", [] ],
+      [ "a word of the studio", "Made-up Saga - Mira | by Black Nimbus Studio", "【PRE-ORDER】Black Nimbus Studio Mira", [] ],
+      [ "a word of the franchise the shop's title names", "Red Harbour 3 - Mira | by Nimbus Studio", "【PRE-ORDER】Nimbus Studio Red Harbour 3 Mira", [] ],
+      [ "another scale", saga["Mira", "1:4 Resin Statue"], "【PRE-ORDER】Nimbus Studio 1:6 Mira", %w[scales] ],
+      [ "a scale among the card's two", saga["Mira", "1:4 Resin Statue"], "【PRE-ORDER】Nimbus Studio 1:6/1:4 Mira", [] ],
+      [ "one of the shop's two scales", saga["Mira", "1:4/1:6 Resin Statue"], "【PRE-ORDER】Nimbus Studio 1:6 Mira", %w[scales] ],
+      [ "a scale on the card only", saga["Mira"], "【PRE-ORDER】Nimbus Studio 1:6 Mira", [] ],
+      [ "a scale in the shop's title only", saga["Mira", "1:4 Resin Statue"], "【PRE-ORDER】Nimbus Studio Mira", [] ],
+      [ "another material", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira PVC", %w[material] ],
+      [ "the same material", saga["Mira", "PVC Statue"], "【PRE-ORDER】Nimbus Studio Mira PVC", [] ],
+      [ "a second figure", saga["Mira"], "【PRE-ORDER】Nimbus Studio Mira & Tavi", [ "figures: card" ] ],
+      [ "a second figure in the shop's title", saga["Mira & Tavi"], "【PRE-ORDER】Nimbus Studio Mira", [ "figures: shop" ] ],
+      [ "two figures in both", saga["Mira & Tavi"], "【PRE-ORDER】Nimbus Studio Mira and Tavi", [] ]
+    ].each do |what, title, card, expected|
+      it "#{what}: #{expected.presence&.join(', ') || 'nothing'}" do
+        expect(against(title, card)).to eq(expected)
+      end
+    end
+
+    it "reads a studio written another way than the shop's as the words before its “Studio”" do
+      expect(against("Made-up Saga - Mira | by Black Vale", "【PRE-ORDER】Red Vale Studio Mira", vendor: "Black Vale")).to eq([])
+    end
+
+    it "takes a collaboration's sign for no second figure" do
+      expect(against("Made-up Saga - Mira | by Nimbus × Vale Studio", "【PRE-ORDER】Nimbus × Vale Studio Mira", vendor: "Nimbus × Vale Studio")).to eq([])
+    end
   end
 
   describe ".subject" do

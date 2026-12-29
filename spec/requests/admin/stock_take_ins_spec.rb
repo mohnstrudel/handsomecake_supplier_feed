@@ -57,6 +57,25 @@ RSpec.describe "Admin shop inventory: taking older products in for their stock",
     expect(html.at_css("form#take-ins")).to be_nil
   end
 
+  it "says of a product whose listing was found by its picture that a person should look, and leaves the row alone once the picture is another" do
+    older_products("messmer", "ruri", supplier: supplier)
+    card = CatalogCard.find_by(external_id: fnc_id("messmer"))
+    card.update!(title: "【IN-STOCK】Nimbus Studio Harbour Mira")
+    shop_picture(1, 1, seed: 7)
+    card_picture(card, seed: 7)
+    card_picture(CatalogCard.find_by(external_id: fnc_id("ruri")), seed: 8)
+    open_page
+    expect(row("messmer").at_css("[data-cell='by-picture']").text.squish).to eq("by its picture The titles do not say quite the same. Look at the listing before you tick it: a picture does not tell the version or the size.")
+    expect(row("ruri").at_css("[data-cell='by-picture']")).to be_nil
+
+    action, fields = form_of("messmer")
+    ShopPicture.sole.update!(fingerprint: print_of(9).to_s)
+    post action, params: Rack::Utils.parse_nested_query(URI.encode_www_form(fields.except("authenticity_token")))
+    expect(StockTakeIn.count).to eq(0)
+    open_page
+    expect(row("messmer")).to be_nil
+  end
+
   it "asks for the ticked listings alone, says how long that takes, and asks the supplier nothing itself" do
     older_products("messmer", "ruri", supplier: supplier)
     open_page

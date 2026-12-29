@@ -2,7 +2,7 @@ require "rails_helper"
 
 # The pictures of the shop and of the supplier side by side on the page
 # "Shop inventory" (#165): the panel with its button, the marks in words,
-# the large view and the order of "Not clear". No product gets a class by them.
+# the large view, the order of "Needs clarification", and the words of the classes a picture gives.
 RSpec.describe "Admin shop inventory: the pictures", type: :request do
   let(:admin) { create(:admin_user, email: "anna@example.com", password: AdminHelpers::ADMIN_PASSWORD) }
   let(:now) { Time.utc(2026, 12, 28, 10) }
@@ -106,7 +106,7 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
     expect(opener.to_h).to include("data-compare-listing-param" => "0", "data-compare-own-param" => "1", "aria-label" => "The picture of “【IN-STOCK】Nimbus Studio Tavi 2.0”, large", "type" => "button")
   end
 
-  it "lists \"Not clear\" with units on offer first, then the products a listing shows a picture of, then by title; another order can be chosen, and no other tab has this one" do
+  it "lists \"Needs clarification\" with units on offer first, then the products a listing shows a picture of, then by title; another order can be chosen, and no other tab has this one" do
     read_tavi
     shop_picture(4, 1, seed: 4)
     card_picture(@cards[4], seed: 4)
@@ -132,12 +132,148 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
     expect(order).to eq([ 1 ])
   end
 
-  it "gives no product a class: the tabs, the reasons and what is preselected are the same with every picture read" do
-    figures = -> { open_page(tab: "not_clear") && [ html.css("#list nav.tabs a").map { |tab| words(tab) }, html.css("[data-verdict]").to_h { |cell| [ cell.ancestors("tbody").first["data-product"], [ cell["data-verdict"], cell["data-reason"] ] ] }, html.css("input[checked]").size ] }
-    before = figures.call
+  it "changes the tabs by the pictures and preselects nothing: a listing with the product's picture still leaves another version to a person" do
     (1..4).each { |id| shop_picture(id, 1, seed: id) && card_picture(@cards[id], seed: id) }
-    expect(figures.call).to eq(before)
-    expect(html.css("[data-picture='same']").size).to eq(4)
+    @cards[3].update!(title: "【IN-STOCK】Nimbus Studio Harbour Orrin")
+    open_page(tab: "not_clear")
+    expect(html.css("#list [data-verdict]").map { |cell| [ cell["data-verdict"], cell["data-reason"] ] }).to eq([ %w[not_clear picture_version] ] * 3)
+    expect(html.css("#list input[type='radio'][checked]").map { |input| input["value"] }.uniq).to eq([ "" ])
+    expect(html.css("[data-picture='same']").size).to eq(3)
+    expect(order).not_to include(3)
+  end
+
+  describe "what the page says of a picture" do
+    def why(number) = words(product(number).at_css("[data-cell='why']"))
+    def reason(number) = product(number).at_css("[data-verdict]")["data-reason"]
+    def tab(number, name = "not_clear") = open_page(tab: name, q: "made-up-#{number}")
+
+    it "still listed by its picture: the badge, the sentence, a link and a filter that list exactly those" do
+      @cards[1].update!(title: "【PRE-ORDER】Nimbus Studio Harbour Mira")
+      @cards[4].update!(title: "【PRE-ORDER】Nimbus Studio Vale")
+      shop_picture(1, 1, seed: 7)
+      card_picture(@cards[1], seed: 7)
+      open_page(tab: "still_listed")
+
+      expect(order).to eq([ 1, 4 ])
+      expect(product(1).css(".badge").map { |badge| words(badge) }).to include("Still listed", "by its picture")
+      expect(product(4).css(".badge").map { |badge| words(badge) }).not_to include("by its picture")
+      expect(why(1)).to eq("A listing of the supplier's catalogue shows the same picture as this product. By the titles alone the app could not tell, but nothing in them speaks against it. If it is another version or size, leave the product out. It can be taken in for its stock.")
+      expect(product(1).css("[data-picture]").map { |mark| words(mark) }).to eq([ "Same picture as your 1st" ])
+      expect(words(html.at_css("#found-by-picture"))).to eq("1 product found by its picture: the titles do not say quite the same there, so please look through them before you take them in.")
+
+      get html.at_css("#found-by-picture a")["href"]
+      expect(order).to eq([ 1 ])
+      expect(html.css("#list .chip").map { |chip| words(chip) }).to eq([ "Remove filter Listing found: by its picture" ])
+      expect(html.at_css("select[name='found'] option[selected]").text).to eq("by its picture (1)")
+      expect(html.at_css("form#decisions input[name='found']")["value"]).to eq("picture")
+      expect(html.at_css("#found-by-picture")).to be_nil
+      open_page(tab: "not_clear")
+      expect(html.at_css("select[name='found']")).to be_nil
+    end
+
+    it "names the pre-order whose picture found the in-stock listing, and shows both" do
+      @cards[1].update!(title: "【IN-STOCK】Nimbus Studio Harbour Mira")
+      pre_order = catalogue_card("【PRE-ORDER】Nimbus Studio Harbour Mira", id: 151, walk: walk, thumbnail_url: card_picture_url("pre"))
+      shop_picture(1, 1, seed: 7)
+      card_picture(@cards[1], seed: 8)
+      card_picture(pre_order, seed: 7)
+      tab(1, "still_listed")
+      expect(why(1)).to start_with("A pre-order of the supplier's catalogue shows the same picture as this product, and there is an in-stock listing with the same title. The in-stock listing counts, even while it is sold out.")
+      expect(product(1).css("[data-card]").map { |card| card["data-card"] }).to eq(%w[101 151])
+      expect(words(product(1).at_css("[data-cell='pre-order']"))).to start_with("Pre-order of the same figure: 【PRE-ORDER】Nimbus Studio Harbour Mira")
+    end
+
+    # [ the card's title, what the sentence says of the two titles ]
+    [
+      [ "Nimbus Studio Mira EX version", "The listing says “EX version”, and your title does not." ],
+      [ "Nimbus Studio Mira Bust 2.0", "The listing says “Bust 2.0”, and your title does not." ],
+      [ "Nimbus Studio Mira & Tavi", "The listing names a second figure." ],
+      [ "【EX】Nimbus Studio Mira", "The listing says “EX”, and your title does not." ]
+    ].each do |title, says|
+      it "picture_version, for “#{title}”" do
+        @cards[1].update!(title: title.start_with?("【") ? title : "【PRE-ORDER】#{title}")
+        shop_picture(1, 1, seed: 7)
+        card_picture(@cards[1], seed: 7)
+        tab(1)
+        expect(reason(1)).to eq("picture_version")
+        expect(why(1)).to eq("A listing shows the same picture as this product, but the titles may mean two versions or sizes. #{says} The supplier often uses one picture for several versions, so the picture does not tell. Open the listing, compare, and choose.")
+      end
+    end
+
+    it "picture_version: what the shop's title says, the sizes, the material, and a listing of another size" do
+      helper = ApplicationController.helpers
+      against = ->(**values) { OlderProducts::Fit::Against.new(title: "A card", card: [], shop: [], scales: false, material: false, figures: nil, **values) }
+      verdict = ->(speaks, size: nil) { instance_double(OlderProducts::Classes::Verdict, speaks: speaks, size: size, product: older_product(1, "Made-up Saga - Mira 2.0 Deluxe | by Nimbus Studio")) }
+      say = ->(speaks, **size) { helper.send(:against_words, verdict.(speaks, **size)) }
+      expect(say.(against.(shop: [ %w[2 0], %w[deluxe] ]))).to eq("Your title says “2.0” and “Deluxe”, and the listing does not.")
+      expect(say.(against.(scales: true, material: true, figures: "shop"))).to eq("The sizes in the two titles do not agree; the listing names another material; your title names a second figure.")
+      expect(say.(nil, size: @cards[1])).to eq("The listing “【IN-STOCK】Nimbus Studio Mira 2.0” says the same with another size.")
+    end
+
+    it "picture_several, picture_taken, picture_other_studio, picture_elsewhere and picture_found, each in a sentence with what to do" do
+      @cards[1].update!(title: "【PRE-ORDER】Nimbus Studio Harbour Mira")
+      other = catalogue_card("【PRE-ORDER】Nimbus Studio Winter Mira", id: 151, walk: walk, thumbnail_url: card_picture_url("other"))
+      shop_picture(1, 1, seed: 7)
+      card_picture(@cards[1], seed: 7)
+      second = card_picture(other, seed: 7)
+      tab(1)
+      expect([ reason(1), why(1) ]).to eq([ "picture_several", "More than one listing shows a picture of this product (they are marked below), so the picture does not tell which one it is. They may be two versions of it. Open them, compare, and choose." ])
+
+      second.update!(fingerprint: print_of(8).to_s)
+      shop_picture(4, 1, seed: 7)
+      tab(1)
+      expect([ reason(1), why(1) ]).to eq([ "picture_taken", "A listing shows the same picture as this product, but it may also be the listing of “Made-up Saga - Vale | by Nimbus Studio”. A listing belongs to one product only: choose it for the right one, and for the other say that the supplier no longer lists it, or leave it out." ])
+
+      ShopPicture.where(shopify_product_id: "gid://shopify/Product/4").delete_all
+      @cards[1].update!(title: "【PRE-ORDER】Nimbus Studio Mira")
+      CardPicture.where(external_id: "101").update_all(fingerprint: print_of(9).to_s)
+      second.update!(fingerprint: print_of(7).to_s)
+      tab(1)
+      expect([ reason(1), why(1) ]).to eq([ "picture_elsewhere", "One listing fits this title, but the picture of this product is on another listing, and not on that one. So one of the two is misleading. Open the listings, compare, and choose." ])
+
+      @cards[1].update!(last_seen_at: 60.days.ago)
+      other.update!(title: "【PRE-ORDER】Nimbus Studio Harbour Keeper")
+      tab(1)
+      expect([ reason(1), why(1) ]).to eq([ "picture_found", "The listing “【PRE-ORDER】Nimbus Studio Harbour Keeper” shows the same picture as this product, or showed it before, but its title does not name the figure. It may be this figure under another name. Open the listing, compare, and choose." ])
+      other.update!(title: "【PRE-ORDER】Other Works Studio Mira")
+      tab(1)
+      expect([ reason(1), why(1) ]).to eq([ "picture_other_studio", "The listing “【PRE-ORDER】Other Works Studio Mira” shows the same picture as this product, but it is of another studio than the app compared the product with. Two studios can also make the same figure. Open the listing, compare, and choose." ])
+      expect(product(1).css("input[type='radio']").map { |input| input["value"] }).to eq([ "card:151", "none", "left_out", "" ])
+
+      post admin_shop_inventory_decisions_path, params: { tab: "not_clear", choice: { "1" => "card:151" }, seen: { "1" => product(1).at_css("input[name='seen[1]']")["value"] } }
+      tab(1, "still_listed")
+      expect(reason(1)).to eq("decided")
+    end
+
+    it "says of a picture many listings show that it may say nothing, and of a listing that is gone what to do" do
+      5.times { |index| card_picture(catalogue_card("【PRE-ORDER】Nimbus Studio Figure#{index}", id: 160 + index, walk: walk, thumbnail_url: card_picture_url("banner#{index}")), seed: 7) }
+      @cards[1].update!(last_seen_at: 60.days.ago)
+      shop_picture(1, 1, seed: 7)
+      tab(1)
+      expect(reason(1)).to eq("picture_found")
+      expect(why(1)).to end_with("the catalogue shows the product's picture. Many listings show that picture, so it may say nothing. The app does not say by itself that the supplier no longer lists the product. Please decide yourself.")
+
+      CardPicture.delete_all
+      @cards[1].update!(title: "【PRE-ORDER】Nimbus Studio Harbour Mira", last_seen_at: 2.days.ago - 20.hours)
+      card_picture(@cards[1], seed: 7)
+      tab(1)
+      expect(reason(1)).to eq("card_missed")
+      expect(why(1)).to start_with("A listing shows the same picture as this product, but it may have been taken down")
+    end
+
+    it "tells a person who said “no longer listed” that a listing they were not shown has the picture, and changes nothing" do
+      tab(1)
+      post admin_shop_inventory_decisions_path, params: { tab: "not_clear", choice: { "1" => "none" }, seen: { "1" => product(1).at_css("input[name='seen[1]']")["value"] } }
+      shop_picture(1, 1, seed: 7)
+      card_picture(@cards[1], seed: 7)
+      tab(1, "no_longer_listed")
+      expect(why(1)).to end_with("If that was a mistake, take it back.")
+
+      card_picture(catalogue_card("【PRE-ORDER】Nimbus Studio Harbour Keeper", id: 151, walk: walk, thumbnail_url: card_picture_url("keeper")), seed: 7)
+      tab(1, "no_longer_listed")
+      expect(reason(1)).to eq("decided")
+      expect(why(1)).to end_with("But the listing “【PRE-ORDER】Nimbus Studio Harbour Keeper” shows the same picture as this product, or showed it before. The app does not change what you said. If the listing is this figure, take it back.")
+    end
   end
 
   it "shows no picture on the tabs where nothing is decided" do

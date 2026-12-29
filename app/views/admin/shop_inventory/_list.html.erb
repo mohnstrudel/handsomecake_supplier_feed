@@ -9,7 +9,8 @@
   # The column's name above a number, from the cell's own attribute: the stylesheet shows it, the cell's text stays the number.
   named = "max-md:before:block max-md:before:text-xs max-md:before:font-normal max-md:before:text-muted max-md:before:content-[attr(data-label)]"
   chips = { "q" => [ "Search", nil ], "vendor" => [ "Vendor", nil ], "status" => [ "Status in the shop", @list.statuses.index_with(&:downcase) ],
-            "offer" => [ "Units available", Admin::InventoryList::OFFER_WORDS ], "why" => [ "Why not clear", Admin::InventoryList::WHY_WORDS ] }
+            "offer" => [ "Units available", Admin::InventoryList::OFFER_WORDS ], "why" => [ "Why it needs clarification", Admin::InventoryList::WHY_WORDS ],
+            "found" => [ "Listing found", Admin::InventoryList::FOUND_WORDS ] }
   # Under a tab of the comparison a person decides; "Not this supplier's" is decided on the vendors' page.
   deciding = Admin::InventoryList::CLASS_WORDS.key?(@list.tab) && @list.tab != "not_suppliers" && @groups.any?
   # There, too, the pictures of the shop and of the supplier stand side by side.
@@ -27,7 +28,8 @@
     <% when "without_stock" %>Products with a variant that continues selling when out of stock, or whose stock is not tracked. A number of 0 does not stop such a variant.
     <% when *Admin::InventoryList::CLASS_WORDS.keys %><%= Admin::OlderProductsHelper::CLASS_MEANS.fetch(@list.tab) %>
       <% if @list.tab == "no_longer_listed" && @list.comparison.unreadable.any? %><%= link_to "#{pluralize(@list.comparison.unreadable.size, 'listing')} the app cannot read", "#comparison-unreadable", class: "underline" %> may be among them too.<% end %>
-      <% if @list.tab == "still_listed" %><%= link_to "Take in for the stock", admin_shop_inventory_take_ins_path, class: "underline" %>.<% end %>
+      <% if @list.tab == "still_listed" %><%= link_to "Take in for the stock", admin_shop_inventory_take_ins_path, class: "underline" %>.
+        <% if @list.found_by_picture.positive? && !@list.found %><span id="found-by-picture"><%= link_to "#{pluralize(number_with_delimiter(@list.found_by_picture), 'product')} found by #{@list.found_by_picture == 1 ? 'its picture' : 'their picture'}", admin_shop_inventory_path(tab: "still_listed", found: "picture", anchor: "list"), class: "underline" %>: the titles do not say quite the same there, so please look through them before you take them in.</span><% end %><% end %>
       <% if @list.tab == "not_suppliers" %><%= link_to "Open the vendors' page", admin_shop_inventory_vendors_path, class: "underline" %>.<% end %>
     <% else %>Every product of the shop, whatever its status.
     <% end %>

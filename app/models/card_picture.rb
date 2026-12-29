@@ -48,6 +48,14 @@ class CardPicture < ApplicationRecord
       SQL
     end
 
+    # Whether an address was asked for and is not due again (.due), but for
+    # what may go well a day later: read, or not to be had.
+    def settled?(fingerprint, failure, attempts)
+      return !(AGAIN.include?(failure) && attempts < ATTEMPTS) if failure
+
+      fingerprint.to_s.start_with?("#{Images::Fingerprint::VERSION}:")
+    end
+
     # How many cards show a picture, of how many it was read, why the others
     # could not be ({ class => number }), and when one was read last.
     def figures(supplier)

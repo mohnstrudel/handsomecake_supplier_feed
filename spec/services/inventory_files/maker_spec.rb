@@ -221,6 +221,34 @@ RSpec.describe InventoryFiles::Maker do
       expect(refusal { stock_maker.text(file) }).to eq([ :reading_old, :upload_old ])
     end
 
+    it "gives none once a listing is known to show the product's picture (#165), and never sets such a product to 0" do
+      file
+      keeper = catalogue_card("【PRE-ORDER】Nimbus Studio Harbour Keeper", id: 102, walk: CatalogWalk.last, thumbnail_url: card_picture_url("keeper"))
+      card_picture(keeper, seed: 7)
+      expect(refusal { stock_maker.text(file) }).to be_nil
+      shop_picture(1, 1, seed: 7)
+
+      expect(refusal { stock_maker.text(file) }).to eq([ :file_out_of_date ])
+      expect(refusal { stock_maker.one_product(orrin) }).to eq([ :product_not_there ])
+      expect(stock_plan.no_longer_listed).to contain_exactly(tavi)
+    end
+
+    it "gives a whole file without looking again while pictures only take products away, and asks again for one that comes back unseen" do
+      keeper = catalogue_card("【PRE-ORDER】Nimbus Studio Harbour Keeper", id: 102, walk: CatalogWalk.last, thumbnail_url: card_picture_url("keeper"))
+      card_picture(keeper, seed: 7)
+      shop_picture(1, 1, seed: 7)
+      looked_at("products")
+      expect(stock_plan.looked_at?("products")).to be(true)
+      # The product's picture was replaced in the shop, and nothing says any more that it is listed.
+      ShopPicture.sole.update!(fingerprint: print_of(8).to_s)
+      expect(stock_plan.no_longer_listed).to contain_exactly(orrin, tavi)
+      expect(stock_plan.looked_at?("products")).to be(false)
+
+      looked_at("products")
+      ShopPicture.sole.update!(fingerprint: print_of(7).to_s)
+      expect(stock_plan.looked_at?("products")).to be(true)
+    end
+
     it "checks the whole file's own conditions too" do
       tried
       use_export(usual_purchases)

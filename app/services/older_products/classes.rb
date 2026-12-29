@@ -21,7 +21,9 @@ module OlderProducts
   #                     longer be bought, and a near one that can names the
   #                     whole figure (#passed_over?): near_cards. Or exactly
   #                     two cards fit, a pre-order and an in-stock listing of
-  #                     the same statue (#pair): the in-stock one is the card
+  #                     the same statue (#pair): the in-stock one is the card.
+  #                     Or one card shows the product's picture, and nothing in
+  #                     the two titles speaks against it (#by_picture)
   #   no_longer_listed  the catalogue has shown the studio, no card it shows
   #                     of that studio is near the name, and none leaves a
   #                     doubt (Fit.doubt); or a person said that none of the
@@ -49,6 +51,21 @@ module OlderProducts
   #   * of a product a reading of the shop found before the older walk
   #     began: one first read later may be of a listing newer than the
   #     walks, which no card shows yet.
+  #
+  # The pictures are asked after the titles (#165; SamePictures, #by_picture),
+  # where both sides were read. A picture tells the figure, never its version
+  # or size, and one that was not found says nothing. So a picture settles
+  # towards still_listed only, and where it speaks against what the titles
+  # settled, the product is not_clear:
+  #   picture_elsewhere     the title fits one card, the picture is on another
+  #   picture_found         the titles would say no_longer_listed, or no more
+  #                         than a doubt, and a card shows the picture
+  #   picture_several       several cards show the product's pictures
+  #   picture_version       a version, a number, a size or a kind stands in one
+  #                         title only
+  #   picture_taken         the card may be another product's
+  #   picture_other_studio  the card is of a studio the product is not compared with
+  # A word of a person, about the product or its vendor, is never changed by one.
   #
   # A person's word stays as it was written, and counts while what it rested
   # on is still so. It no longer counts, and the product is not_clear with
@@ -84,6 +101,8 @@ module OlderProducts
     CLASSES = %w[still_listed no_longer_listed not_clear left_out not_suppliers].freeze
     # Why a card leaves a doubt (Fit.doubt), the one that says most first.
     DOUBTS = %i[name_alike studio_alike title_order franchise_card unnamed_card].freeze
+    # The reasons that say of the one card that fits why it does not count: a picture on that card adds nothing to them.
+    FITTING_HELD_BACK = %w[card_for_several card_taken card_missed].freeze
 
     # A product of the shop as the reading found it. kept: the import keeps
     # the stock of one of its variants. linked: the import knows which
@@ -102,18 +121,24 @@ module OlderProducts
     # the IDs of the candidates the person was not shown as they are now.
     # basis: whether the catalogue has one, so that a card can be chosen.
     # pre_order: the other card where the code chose the in-stock one of a pair.
+    # speaks: what in the two titles speaks against the card with the product's
+    # picture (Fit::Against), and size: a card with that one's words and
+    # another size, for picture_version.
     # classes: the comparison the verdict is of. candidates and fitting are
     # worked out when they are asked for: a page shows those of 50 products.
-    Verdict = Data.define(:product, :klass, :reason, :by, :basis, :card, :decision, :vendor_decision, :others, :unseen, :classes) do
+    Verdict = Data.define(:product, :klass, :reason, :by, :basis, :card, :decision, :vendor_decision, :others, :unseen, :pre_order, :speaks, :size, :classes) do
       # The last of them are of a studio the vendor was once said to be (Classes#former).
       def candidates = %w[not_suppliers left_out].include?(klass) ? [] : classes.candidates(product)
       def fitting = classes.fits(product).map(&:external_id)
-      # The cards the page sets beside the product: the one it is, else the candidates.
-      def shown_cards = klass == "still_listed" ? [ card ].compact : candidates
+      # The cards the page sets beside the product: the one it is, with the pre-order whose picture found it, else the candidates.
+      def shown_cards = klass == "still_listed" ? [ card, (pre_order if by_picture?) ].compact : candidates
       # The other cards of the studio that are near, beside the card the code found.
       def beside = by_code? ? classes.near(product) - [ card, pre_order ] : []
-      # The pre-order of the same statue, where the in-stock listing counts before it (Classes#pair); or nil.
-      def pre_order = (classes.pair(product)&.last if by_code?)
+      # The code found the card by the product's picture.
+      def by_picture? = reason == "same_picture"
+      # The cards of the page that show a picture of the product, or did, and whether that picture says nothing, since many show it.
+      def pictured = classes.pictured(product)
+      def common_picture? = classes.common_picture?(product)
       # The studio the product is compared as, where the vendor and the studio its title names differ; or nil.
       def compared_as = classes.compared_as(product)
       # The studio a person said the vendor is at the supplier, where the product is compared as that one; or nil.
@@ -136,7 +161,7 @@ module OlderProducts
       # What the page showed of the product: a save that finds another
       # signature leaves the row alone.
       def signature
-        Digest::SHA256.hexdigest([ product.id, product.title, product.vendor, klass, reason, *candidates.map { |card| [ card.external_id, card.title ].join(" ") }.sort, decision&.id, *vendor_decision&.id ].join("\n"))[0, 24]
+        Digest::SHA256.hexdigest([ product.id, product.title, product.vendor, klass, reason, card&.external_id, *pictured.map(&:external_id).sort, *candidates.map { |card| [ card.external_id, card.title ].join(" ") }.sort, decision&.id, *vendor_decision&.id ].join("\n"))[0, 24]
       end
 
       # What the shop's title has before the name.
@@ -158,13 +183,16 @@ module OlderProducts
     # franchises: { a name the directory knows, as Imports::Names.title_key
     # writes it => the names of its characters }.
     # history: every row that said which studio a vendor is, or that the supplier lists nothing of it (VendorDecision.history).
-    def initialize(products, catalogue:, vendors: VendorDecision.current, history: VendorDecision.history, decisions: OlderProductDecision.latest, linked: nil, franchises: nil)
+    # pictures: which card shows a picture of which product (SamePictures).
+    def initialize(products, catalogue:, vendors: VendorDecision.current, history: VendorDecision.history, decisions: OlderProductDecision.latest, linked: nil, franchises: nil,
+                   pictures: SamePictures.new(catalogue.supplier, shown: ->(id) { catalogue.card(id) }))
       @products = products
       @catalogue = catalogue
       @vendors = vendors
       @history = history.group_by { |word| vendor_key(word.vendor) }
       @decisions = decisions
       @linked = linked
+      @pictures = pictures
       @franchises = franchises
     end
 
@@ -197,10 +225,29 @@ module OlderProducts
     # may be any product's listing, so the page names them for a person.
     def unreadable = @unreadable ||= @catalogue.unreadable(subjects.values.flat_map(&:keys).uniq)
 
-    # The cards a person is shown beside a product: the near ones, then those
-    # that leave a doubt, by their titles, then those of a studio the vendor
-    # was once said to be.
-    def candidates(product) = near(product) + by_title(doubts(product).map(&:first)) + former(product)
+    # The cards a person is shown beside a product: those that show a picture
+    # of it, whatever their studio; then the near ones, of which those that fit
+    # come first and those that name the whole figure next; then those that
+    # leave a doubt, by their titles; then those of a studio the vendor was
+    # once said to be.
+    def candidates(product)
+      subject = subjects.fetch(product.id)
+      named, others = (near(product) - fits(product)).partition { |card| Fit.named?(card.reading, subject) }
+      (pictured(product) + fits(product) + named + others + by_title(doubts(product).map(&:first)) + former(product)).uniq(&:external_id)
+    end
+
+    # The cards that show a picture of the product, or did. Where that picture
+    # says nothing (SamePictures#telling?), only beside a product nothing else
+    # stands beside: it is not called "no longer listed" past them.
+    def pictured(product)
+      (@pictured ||= {})[product.id] ||= begin
+        ids = @pictures.telling(product.id)
+        ids = @pictures.cards(product.id).keys if ids.empty? && (near(product) + doubts(product)).empty?
+        by_title(ids.map { |id| @catalogue.card(id) })
+      end
+    end
+
+    def common_picture?(product) = pictured(product).any? && @pictures.telling(product.id).empty?
 
     # The cards that are near the product, or leave a doubt, only under a
     # studio a person once said its vendor is, though that word was changed or
@@ -231,9 +278,7 @@ module OlderProducts
     # person confirmed that listing, and the import reads it.
     def pair(product)
       cards = fits(product).sort_by { |card| card.reading.state.to_s }
-      return unless cards.map { |card| card.reading.state } == %i[in_stock pre_order]
-
-      cards if Fit.same?(*cards.map(&:reading), subjects.fetch(product.id)) && linked[cards.last.external_id] != product.id
+      cards if pair?(cards, subjects.fetch(product.id)) && linked[cards.last.external_id] != product.id
     end
 
     # The studio a product is compared as, or nil.
@@ -283,6 +328,9 @@ module OlderProducts
     end
 
     private
+
+    # Whether these are a pre-order and an in-stock listing that say the same.
+    def pair?(cards, subject) = cards.map { |card| card.reading.state.to_s }.sort == %w[in_stock pre_order] && Fit.same?(*cards.map(&:reading), subject)
 
     def like?(studio, subject) = subject.keys.include?(studio.key) || Fit.alike?(Fit.read(studio.name), subject)
 
@@ -349,6 +397,120 @@ module OlderProducts
     end
 
     def by_code(product)
+      titles = by_titles(product)
+      by_picture(product, titles) || titles
+    end
+
+    # What the pictures make of a product after its titles (#165), or nil where
+    # they add nothing. Every way out that is not one of the two "still
+    # listed" conditions below ends in "not clear".
+    def by_picture(product, titles)
+      return if titles.decided? || pictured(product).empty? || titles.reason == "title_form"
+      # Nothing sets a stock to 0 past a picture, also past one that many listings show.
+      return unnamed(product, pictured(product)) if titles.klass == "no_longer_listed"
+
+      cards = @pictures.telling(product.id).map { |id| @catalogue.card(id) }
+      return if cards.empty?
+
+      fitting = titles.klass == "still_listed" ? [ titles.card, titles.pre_order ].compact : fits(product)
+      if fitting.any?
+        return (build(product, "not_clear", :picture_elsewhere) if @pictures.product_read?(product.id) && fitting.all? { |card| @pictures.card_read?(card) }) unless cards.intersect?(fitting)
+        return if titles.klass == "still_listed" || FITTING_HELD_BACK.include?(titles.reason)
+      end
+      by_card_shown(product, titles, (cards + cards.flat_map { |card| @pictures.like(card.external_id) }.map { |id| @catalogue.card(id) }).uniq(&:external_id))
+    end
+
+    # cards: every card with a picture of the product, and every one with a picture of such a card.
+    def by_card_shown(product, titles, cards)
+      subject = subjects.fetch(product.id)
+      return build(product, "not_clear", :picture_several) unless cards.one? || pair?(cards, subject)
+
+      card, pre_order = counting(cards, product)
+      return unless card
+
+      statue = [ card, *pre_order ]
+      return unnamed(product, statue) if (statue - of_figure(product)).any?
+
+      speaks = statue.map { |one| Fit.against(one.reading, subject, title: one.title) }.find(&:any?)
+      size = other_size(card, product)
+      return build(product, "not_clear", :picture_version, speaks: speaks, size: size) if speaks || size
+      others = statue.flat_map { |one| also_fits(one, product) + @pictures.products(one.external_id, but: product.id).filter_map { |id| by_id[id] } }.uniq(&:id)
+      return build(product, "not_clear", :picture_taken, others: others) if others.any? || statue.any? { |one| owner(one, product) }
+      return build(product, "not_clear", :card_missed) if @catalogue.doubtful?(card)
+      # A picture of either side that was not read yet may be the same as well: until then the titles decide.
+      return unless @pictures.product_read?(product.id) && (statue + near(product) + doubts(product).map(&:first)).all? { |one| @pictures.card_read?(one) }
+      return if may_be_followed?(card, statue, product) || taken_in_with_another?(card, product)
+
+      build(product, "still_listed", :same_picture, card: card, pre_order: pre_order)
+    end
+
+    # A listing whose title does not say that it may be the product shows its
+    # picture. One that very many show is no word about the listing's studio.
+    def unnamed(product, cards)
+      keys = subjects.fetch(product.id).keys
+      return build(product, "not_clear", :picture_found) if common_picture?(product) || cards.any? { |card| keys.any? { |key| Fit.of?(card.reading, key) } }
+
+      build(product, "not_clear", :picture_other_studio)
+    end
+
+    # The card that counts of those with the product's picture, and the
+    # pre-order beside it: in stock always comes before pre-order for the same
+    # statue (owner, 2026-12-27, on #162), and in-stock listings often have new
+    # photographs. So where a pre-order shows the picture, the one in-stock
+    # listing that says the same (Fit.same?) is the card. nil where there are
+    # several, or where the tag of the card with the picture does not say
+    # whether it is a pre-order and an in-stock listing says the same.
+    def counting(cards, product)
+      return cards.sort_by { |card| card.reading.state.to_s } if cards.many?
+
+      card = cards.first
+      twins = (near(product) + alike_studio(product) - cards).select { |other| Fit.same?(card.reading, other.reading, subjects.fetch(product.id)) }
+      in_stock, pre_orders = %i[in_stock pre_order].map { |state| twins.select { |twin| twin.reading.state == state } }
+      return [ card, (pre_orders.first if pre_orders.one?) ] if card.reading.state == :in_stock
+      return [ card, nil ] if in_stock.empty?
+
+      [ in_stock.first, card ] if in_stock.one? && card.reading.state == :pre_order
+    end
+
+    # The cards that may be the product by their titles as well: of its studio,
+    # or of one written alike, and with a word of the figure's name.
+    def of_figure(product)
+      subject = subjects.fetch(product.id)
+      (near(product) + alike_studio(product)).select { |card| Fit.names_figure?(card.reading, subject) }
+    end
+
+    def alike_studio(product) = doubts(product).filter_map { |card, doubt| card if doubt == :studio_alike }
+
+    # A card with the same words and another size that may be the product's as
+    # well: a picture does not tell which of the two it is.
+    def other_size(card, product)
+      subject = subjects.fetch(product.id)
+      (near(product) - [ card ]).find do |other|
+        Fit.same_words?(card.reading, other.reading, subject) && Fit.same_size?(other.reading, subject) &&
+          card.reading.scales.any? && other.reading.scales.any? && card.reading.scales.sort != other.reading.scales.sort
+      end
+    end
+
+    # Whether another listing may have followed the card, or stand before it,
+    # that is no plain pre-order. Its picture says nothing then: about half of
+    # the in-stock listings have new photographs, while a pre-order nearly
+    # always shows the picture the shop took. One that names the whole figure
+    # and can be bought, where the card cannot (#passed_over?); or one that
+    # fits the title, where the card is a pre-order.
+    def may_be_followed?(card, statue, product)
+      others = (near(product) - statue).reject { |other| other.reading.state == :pre_order }
+      return true if card.reading.state != :in_stock && others.intersect?(fits(product))
+
+      not_on_sale?(card) && others.any? { |other| !other.sold_out? && Fit.named?(other.reading, subjects.fetch(product.id)) }
+    end
+
+    # Whether the product was taken in with another listing: a person confirmed that one, and the import reads it.
+    def taken_in_with_another?(card, product)
+      @taken_in ||= linked.invert
+      @taken_in.key?(product.id) && @taken_in[product.id] != card.external_id
+    end
+
+    def by_titles(product)
       subject = subjects.fetch(product.id)
       return build(product, "not_clear", subject.problem) if subject.problem
 
@@ -366,7 +528,7 @@ module OlderProducts
         return build(product, "not_clear", :card_missed) if @catalogue.doubtful?(card)
         return build(product, "not_clear", :near_cards) if passed_over?(fitting, product)
 
-        return build(product, "still_listed", fitting.one? ? :one_card : :in_stock_first, card: card)
+        return build(product, "still_listed", fitting.one? ? :one_card : :in_stock_first, card: card, pre_order: fitting[1])
       end
       return build(product, "not_clear", :near_cards) if near(product).any?
       return build(product, "not_clear", doubts(product).map(&:last).min_by { |doubt| DOUBTS.index(doubt) }) if doubts(product).any?
@@ -390,11 +552,13 @@ module OlderProducts
     # and the pre-order of its pair, which is no other version: in stock
     # comes before it also while sold out.
     def passed_over?(fitting, product)
-      return false unless fitting.first.sold_out? || fitting.first.button.nil?
+      return false unless not_on_sale?(fitting.first)
 
       subject = subjects.fetch(product.id)
       (near(product) - fitting).any? { |other| !other.sold_out? && Fit.named?(other.reading, subject) }
     end
+
+    def not_on_sale?(card) = card.sold_out? || card.button.nil?
 
     # Why a word no longer counts, or nil.
     def lapse_of(decision, product)
@@ -446,10 +610,11 @@ module OlderProducts
       [ one.tag, one.words, one.scales.sort ] == [ other.tag, other.words, other.scales.sort ]
     end
 
-    def build(product, klass, reason, by: "code", decision: nil, card: nil, others: [], unseen: [])
+    def build(product, klass, reason, by: "code", decision: nil, card: nil, others: [], unseen: [], pre_order: nil, speaks: nil, size: nil)
       Verdict.new(
         product: product, klass: klass, reason: reason.to_s, by: by, basis: @catalogue.basis?, card: card,
-        decision: decision, vendor_decision: standing_word(product), others: others, unseen: unseen, classes: self
+        decision: decision, vendor_decision: standing_word(product), others: others, unseen: unseen,
+        pre_order: pre_order, speaks: speaks, size: size, classes: self
       )
     end
 

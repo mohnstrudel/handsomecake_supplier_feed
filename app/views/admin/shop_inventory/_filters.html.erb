@@ -18,9 +18,14 @@
   </label>
   <% if @list.tab == "not_clear" || @list.why %>
     <% reasons = @list.comparison.reasons %>
-    <label class="field-label">Why not clear
+    <label class="field-label">Why it needs clarification
       <%= form.select :why, options_for_select(Admin::InventoryList::WHY_WORDS.select { |reason, _| reasons.key?(reason) || reason == @list.why }.map { |reason, words| [ "#{words} (#{reasons.fetch(reason, 0)})", reason ] }, @list.why),
             { include_blank: "All" }, class: "field mt-1 block max-w-64" %>
+    </label>
+  <% end %>
+  <% if @list.tab == "still_listed" || @list.found %>
+    <label class="field-label">Listing found
+      <%= form.select :found, options_for_select(Admin::InventoryList::FOUND_WORDS.map { |value, words| [ "#{words} (#{number_with_delimiter(@list.found_by_picture)})", value ] }, @list.found), { include_blank: "All" }, class: "field mt-1 block" %>
     </label>
   <% end %>
   <label class="field-label">Sort by

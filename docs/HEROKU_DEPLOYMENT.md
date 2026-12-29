@@ -1349,9 +1349,9 @@ the supplier's catalogue").
   walks began. So press "Read the shop's inventory" before the first walk
   is started, or deploy this while a reading made before it exists (the
   migration takes its time over). A product first read later stands under
-  "Not clear" ("Newer than the catalogue's readings") until two further
+  "Needs clarification" ("Newer than the catalogue's readings") until two further
   complete walks, or a person's decision.
-* **Until two walks are complete** every older product is "Not clear" and
+* **Until two walks are complete** every older product is "Needs clarification" and
   the panel says what is missing. Vendors can be marked as not this supplier's and products left
   out already.
 * **The basis lasts 30 days** from the older walk's end; the panel names
@@ -1385,6 +1385,20 @@ of the comparison").
 * The tab "Not clear" is in a new order: units on offer first, then the
   products a listing beside them shows a picture of.
 * A roll-back of the deploy leaves the tables; nothing else reads them.
+
+**After the deploy of #165, the class by the picture.** No migration, and
+nothing is to be set. The tab "Not clear" is called "Needs clarification". With
+the pictures that were read until then, products move from it to "Still listed",
+and a few move from "Still listed" and "No longer listed" to it. What was read
+later changes further ones.
+
+* Best deployed once both sides were read (the panel "Pictures"). A product
+  whose pictures are not read yet stays as its title says.
+* Look through "Still listed" with the filter "Listing found: by its picture"
+  before those products are taken in for the stock.
+* A stock file that was made before and not imported is made anew: a download
+  is refused where a row would be another by now.
+* What a person decided stays as it is.
 
 **After the deploy of #51, the stock file.** The release phase runs one
 migration: four empty tables (`inventory_files`, `inventory_file_rows`,

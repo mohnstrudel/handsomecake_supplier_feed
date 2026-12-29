@@ -26,7 +26,7 @@ module Admin
   class InventoryList
     # The classes of the comparison, each with its words, in the order of their tabs.
     CLASS_WORDS = {
-      "still_listed" => "Still listed", "no_longer_listed" => "No longer listed", "not_clear" => "Not clear",
+      "still_listed" => "Still listed", "no_longer_listed" => "No longer listed", "not_clear" => "Needs clarification",
       "left_out" => "Left out", "not_suppliers" => "Not this supplier's"
     }.freeze
     # The tabs, each with its words, in their order.
@@ -39,9 +39,13 @@ module Admin
       "title_order" => "Title may be the wrong way round", "franchise_card" => "A listing names the series only", "unnamed_card" => "A listing does not name its figure",
       "studio_unknown" => "Studio not on the catalogue", "new_in_shop" => "Newer than the catalogue's readings",
       "title_form" => "Title without its studio", "studio_differs" => "Vendor and studio differ", "not_at_studio" => "No listing found at the studio you named",
+      "picture_version" => "Same picture, perhaps another version or size", "picture_several" => "Several listings show its picture", "picture_taken" => "Same picture, another product's listing",
+      "picture_other_studio" => "Same picture at another studio", "picture_elsewhere" => "Its picture is on another listing", "picture_found" => "Only a picture says it is listed",
       "title_changed" => "Decided, then the title changed",
       "card_gone" => "Decided, then the listing went", "card_renamed" => "Decided, then the listing was renamed", "new_card" => "Decided, then a listing appeared", "no_basis" => "Catalogue not read twice"
     }.freeze
+    # How the code found the listing of a product that is still listed: only what is worth a look has a choice.
+    FOUND_WORDS = { "picture" => "by its picture" }.freeze
     OFFER_WORDS = { "yes" => "Yes", "no" => "No" }.freeze
     # The sort orders, each by its parameter; the product's ID settles a tie.
     SORTS = {
@@ -50,14 +54,14 @@ module Admin
       "available" => "sum(coalesce(available, 0)) DESC, min(lower(product_title)) ASC"
     }.freeze
     SORT_WORDS = { "title" => "Title", "vendor" => "Vendor", "available" => "Available, most first" }.freeze
-    # The order of the tab "Not clear" unless another is chosen, and of no
+    # The order of the tab "Needs clarification" unless another is chosen, and of no
     # other tab (#165): products with units on offer before the others, and
     # within each, those whose picture a listing beside them shows first,
     # since a look decides them; then by title.
     PICTURE_ORDER = "pictures".freeze
     PICTURE_ORDER_WORDS = "On offer, same picture first".freeze
     # The filters a chip shows and removes, in their order. The tab has none.
-    FILTERS = %w[q vendor status offer why].freeze
+    FILTERS = %w[q vendor status offer why found].freeze
     PER_PAGE = 50
 
     # One product of the shop with its variants (ShopInventoryItem), in the
@@ -90,7 +94,7 @@ module Admin
     end
     VARIANT_COLUMNS = %i[shopify_product_id shopify_variant_id handle product_title position sku options inventory_policy tracked stocked available on_hand committed].freeze
 
-    attr_reader :reading, :tab, :q, :vendor, :status, :offer, :why, :sort
+    attr_reader :reading, :tab, :q, :vendor, :status, :offer, :why, :found, :sort
 
     def initialize(params, reading: ShopInventoryReading.current)
       params = params.to_h.transform_keys(&:to_s)
@@ -100,6 +104,7 @@ module Admin
       @status = known(params["status"], statuses)
       @offer = known(params["offer"], OFFER_WORDS.keys)
       @why = known(params["why"], WHY_WORDS.keys)
+      @found = known(params["found"], FOUND_WORDS.keys)
       @sort = known(params["sort"], sort_words.keys) || default_sort
     end
 
@@ -167,6 +172,9 @@ module Admin
       unclear = comparison.ids("not_clear").to_set
       compared_in_order.select { |id| unclear.include?(id) }.flat_map { |id| comparison[id].candidates.map(&:external_id) }.uniq
     end
+
+    # How many products are "still listed" by their picture (Classes#by_picture), whatever the filters.
+    def found_by_picture = comparison.ids_for("same_picture").size
 
     # The products classed "still listed", whatever the filters, each with
     # its variants and its verdict: what the page "Take in for the stock"
@@ -259,6 +267,7 @@ module Admin
         scope = scope.where(shopify_product_id: products_with(found))
       end
       scope = scope.where(shopify_product_id: comparison.ids_for(@why)) if @why
+      scope = scope.where(shopify_product_id: comparison.ids_for("same_picture")) if @found
       on_offer = products_with(items.where("available > 0"))
       case @offer
       when "yes" then scope.where(shopify_product_id: on_offer)
