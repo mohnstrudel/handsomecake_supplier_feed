@@ -100,6 +100,7 @@ class ShopInventoryReading < ApplicationRecord
       found.variants.each_slice(SLICE) do |slice|
         ShopInventoryItem.insert_all!(slice.map { |variant| ShopInventoryItem.row(variant).merge(shop_inventory_reading_id: id) })
       end
+      TableStatistics.refresh!(ShopInventoryItem)
       # Since when the application knows each product (the comparison with the supplier's catalogue asks it).
       ShopProductSighting.note!(found.variants.map(&:product_id), at: now)
       update!(state: "complete", finished_at: now, location_id: found.location_id, location_name: found.location_name,

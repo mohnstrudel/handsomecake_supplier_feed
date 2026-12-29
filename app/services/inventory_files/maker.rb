@@ -142,6 +142,7 @@ module InventoryFiles
         location_id: reading.location_id, location_name: reading.location_name, rows_count: rows.size, beside: beside, postponed: postponed, others: others
       )
       rows.each_slice(500) { |slice| InventoryFileRow.insert_all!(slice.map { |row| row.to_h.merge(inventory_file_id: file.id) }) }
+      TableStatistics.refresh!(InventoryFileRow)
       EventLog.info("inventory.file_made", file: file.id, kind: kind, rows: rows.size, products: rows.map(&:shopify_product_id).uniq.size)
       file
     end

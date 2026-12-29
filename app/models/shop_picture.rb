@@ -53,6 +53,7 @@ class ShopPicture < ApplicationRecord
           end
         end
         rows.partition { |row| !failed.include?(row.values_at(:shopify_product_id, :url)) }.flatten.each_slice(SLICE) { |slice| insert_all!(slice) }
+        TableStatistics.refresh!(self)
         rows.size
       end
     end

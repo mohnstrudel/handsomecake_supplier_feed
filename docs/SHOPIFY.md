@@ -2436,6 +2436,12 @@ counts agreed with what the list gave. Per variant it keeps
 | whether it sells without stock | `inventoryPolicy` (`DENY`, or `CONTINUE`: "Continue selling when out of stock") and `tracked` (whether the shop counts its stock at all) |
 | at the stock location | `available`, `on_hand` and `committed`, or that the location does not stock the variant |
 
+Keeping a reading replaces the variants of the one before in one
+transaction, which also refreshes the table's statistics
+(`TableStatistics`). PostgreSQL would do that by itself, but minutes later,
+and until then it plans the page's queries for a reading without rows: on
+2026-12-29 the page took two minutes instead of a second.
+
 The numbers are counts. No order is read and nothing of a customer is asked
 for: `committed` says how many units are ordered and not shipped yet, not
 by whom.

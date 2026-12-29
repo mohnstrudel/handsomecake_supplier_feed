@@ -57,6 +57,7 @@ module Stock
               sales_given: !unlinked.nil?, unlinked_sales: unlinked&.units || {}, sales_exported_at: unlinked&.exported_at
             )
             export.rows.each_slice(SLICE) { |rows| StorematePurchase.insert_all!(rows.map { |row| row.merge(storemate_upload_id: upload.id) }) }
+            TableStatistics.refresh!(StorematePurchase)
             upload
           end
         end
