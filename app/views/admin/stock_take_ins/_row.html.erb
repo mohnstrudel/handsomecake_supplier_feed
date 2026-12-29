@@ -1,7 +1,7 @@
-<%# locals: (row:, stage:) -%>
+<%# locals: (row:, stage:, pictures:) -%>
 <%# One product of the shop and the listing it is (OlderProducts::TakeIns::Row). Where it can be ticked, its fields are those of the page's one form: the tick, the
     signature of what is shown here, and a choice for each variant, the pairs code found chosen and the others open. The picture and the address are the
-    supplier's, as the card stored them (rule 5). -%>
+    supplier's, as the card stored them (rule 5); of a picture the content review held back the page has a tile (admin/shop_inventory/_picture). -%>
 <%
   number = row.number
   title = row.group.title
@@ -14,12 +14,13 @@
       <%= hidden_field_tag "seen[#{number}]", row.signature, id: nil %>
       <%= check_box_tag "take[#{number}]", "1", false, id: "take_#{number}", class: "mt-1 shrink-0", data: { ticks_target: "one" }, aria: { label: "Tick #{title}" } %>
     <% end %>
-    <%= render "admin/shared/thumbnail", url: row.card.thumbnail_url %>
+    <%= render "admin/shop_inventory/picture", url: row.card.thumbnail_url, pictures: pictures %>
     <div class="min-w-0 flex-1 space-y-1">
       <p><span class="font-semibold"><%= in_shop ? external_link(title, in_shop, class: "rounded underline-offset-2 hover:underline") : title %></span>
         <span class="list-state"><%= inventory_status(row.group.status) %></span>
         <span class="text-xs text-muted"><%= pluralize(number_with_delimiter(row.units), "unit") %> on offer</span></p>
       <p class="text-muted">Listing: <%= external_link(row.card.title.presence || "Listing #{row.card.external_id}", row.card.url, class: "underline") %><% if card_state(row.card).present? %> <span class="text-xs">(<%= card_state(row.card) %>)</span><% end %></p>
+      <% if row.group.verdict.by_model? %><p data-cell="by-model"><%= badge "by the model", :neutral %> The titles do not say quite the same, and a model compared the pictures. Look at the listing before you tick it: the model can be wrong, most of all about the version or the size.</p><% end %>
       <% if row.group.verdict.by_picture? %><p data-cell="by-picture"><%= badge "by its picture", :neutral %> The titles do not say quite the same. Look at the listing before you tick it: a picture does not tell the version or the size.</p><% end %>
       <% if row.problem %><p class="note note-review" data-cell="problem"><%= Admin::StockTakeInsHelper::PROBLEM_WORDS.fetch(row.problem) %></p><% end %>
       <% if row.why %>

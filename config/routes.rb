@@ -143,6 +143,11 @@ Rails.application.routes.draw do
       # of the comparison"): the POST asks for a reading, which a job makes,
       # by queries and from the shop's picture server. Nothing is written to the shop.
       resource :pictures, only: :create, controller: "inventory_pictures"
+      # A model asked about the products that need clarification (#165;
+      # docs/AI.md, "The statue comparison"): the page says how many
+      # questions there are and what they may cost, its POST starts the one
+      # run, which a job makes, and the DELETE stops it.
+      resource :model, only: %i[show create destroy], controller: "inventory_model"
       # The products the supplier still lists, taken in for their stock (#51;
       # docs/SHOPIFY.md, "Taken in for the stock"): which listings the hourly
       # synchronisation shall read, and which product is linked with which

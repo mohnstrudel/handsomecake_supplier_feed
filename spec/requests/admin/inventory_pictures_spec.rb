@@ -157,7 +157,7 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
       expect(order).to eq([ 1, 4 ])
       expect(product(1).css(".badge").map { |badge| words(badge) }).to include("Still listed", "by its picture")
       expect(product(4).css(".badge").map { |badge| words(badge) }).not_to include("by its picture")
-      expect(why(1)).to eq("A listing of the supplier's catalogue shows the same picture as this product. By the titles alone the app could not tell, but nothing in them speaks against it. If it is another version or size, leave the product out. It can be taken in for its stock.")
+      expect(why(1)).to eq("A listing of the supplier's catalogue shows the same picture as this product. By the titles alone the app could not tell, but nothing in them speaks against it. If it is another version or size, leave the product out or say that the supplier no longer lists it. It can be taken in for its stock.")
       expect(product(1).css("[data-picture]").map { |mark| words(mark) }).to eq([ "Same picture as your 1st" ])
       expect(words(html.at_css("#found-by-picture"))).to eq("1 product found by its picture: the titles do not say quite the same there, so please look through them before you take them in.")
 
@@ -169,6 +169,31 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
       expect(html.at_css("#found-by-picture")).to be_nil
       open_page(tab: "not_clear")
       expect(html.at_css("select[name='found']")).to be_nil
+    end
+
+    it "every listing is another product's: whose, beside each, a filter that lists exactly those, and nothing chosen" do
+      store_inventory(rows + [ inventory_row(5, title: "Made-up Saga - Mira Orrin | by Nimbus Studio", vendor: "Nimbus Studio", handle: "made-up-5", level: [ 2, 2, 0 ]) ], at: 5.days.ago)
+      ShopProductSighting.update_all(first_read_at: 7.days.ago)
+      @cards[1].update!(title: "【IN-STOCK】Nimbus Studio Mira")
+      @cards[3].update!(title: "【IN-STOCK】Nimbus Studio Orrin")
+      { 1 => 7, 3 => 8 }.each { |number, seed| shop_picture(number, 1, seed: seed) && card_picture(@cards[number], seed: seed) }
+      open_page(tab: "not_clear")
+      expect(html.at_css("select[name='hint']")).to be_nil
+
+      shop_picture(5, 1, seed: 9)
+      open_page(tab: "not_clear")
+      expect(html.css("select[name='hint'] option").map { |option| words(option) }).to eq([ "All", "Each fits another product (1)" ])
+      open_page(tab: "not_clear", hint: "others")
+      expect(order).to eq([ 5 ])
+      expect(html.css("#list .chip").map { |chip| words(chip) }).to eq([ "Remove filter Listings beside it: Each fits another product" ])
+      expect(product(5).css("[data-card]").to_h { |listing| [ listing["data-card"], words(listing.at_css("[data-cell='other']")) ] })
+        .to eq("101" => "It fits your product “Made-up Saga - Mira | by Nimbus Studio” by its title, and shows its picture.", "103" => "It fits your product “Made-up Saga - Orrin | by Nimbus Studio” by its title, and shows its picture.")
+      expect(words(product(5).at_css("[data-cell='others']"))).to start_with("Every listing here fits another product of your shop by its title and shows that product's picture, and the app found no picture of this product on any listing. The app does not say by itself")
+      expect(html.css("#list input[type='radio'][checked]").map { |input| input["value"] }).to eq([ "" ])
+
+      get product(5).at_css("[data-cell='other'] a")["href"]
+      expect(order).to eq([ 1 ])
+      expect(html.css("[data-cell='other'], [data-cell='others']")).to be_empty
     end
 
     it "names the pre-order whose picture found the in-stock listing, and shows both" do
@@ -239,7 +264,7 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
 
       other.update!(button: "out_of_stock")
       tab(1, "still_listed")
-      expect(why(1)).to end_with("If it is another version or size, leave the product out. It can be taken in for its stock.")
+      expect(why(1)).to end_with("If it is another version or size, leave the product out or say that the supplier no longer lists it. It can be taken in for its stock.")
     end
 
     it "says beside “no longer listed” that a picture of the shop could not be read" do
@@ -325,6 +350,7 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
 
   it "asks the database the same number of questions for one product and for fifty" do
     read_tavi
+    shop_picture(1, 1, seed: 5)
     open_page(tab: "not_clear")
     # Past the seconds a comparison is shared for.
     travel(Admin::InventoryTurn::SHARED_FOR + 1.second)

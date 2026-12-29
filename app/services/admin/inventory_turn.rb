@@ -25,7 +25,7 @@ module Admin
     # Every table a comparison is read from.
     TABLES = %w[
       suppliers shop_inventory_readings shop_inventory_items shop_product_sightings shop_products shop_variants prepared_products prepared_product_sources successor_candidates
-      products catalog_walks catalog_cards vendor_decisions older_product_decisions franchise_aliases franchise_characters shop_pictures card_pictures
+      products catalog_walks catalog_cards vendor_decisions older_product_decisions franchise_aliases franchise_characters shop_pictures card_pictures model_comparisons
     ].freeze
     # A row that is written gets another version (xmin), and mostly another place (ctid).
     STAMP = "SELECT #{TABLES.map { |table| "(SELECT concat(count(*), ':', sum(hashtextextended(xmin::text || ctid::text, 0))) FROM #{table})" }.join(', ')}".freeze

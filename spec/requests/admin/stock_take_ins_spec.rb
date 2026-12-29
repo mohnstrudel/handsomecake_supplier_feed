@@ -76,6 +76,17 @@ RSpec.describe "Admin shop inventory: taking older products in for their stock",
     expect(row("messmer")).to be_nil
   end
 
+  it "shows a tile with its status in place of a listing's picture the content review held back" do
+    older_products("messmer", supplier: supplier)
+    card = CatalogCard.find_by!(external_id: fnc_id("messmer"))
+    open_page
+    expect(row("messmer").at_css("img")["src"]).to eq(card.thumbnail_url)
+    HeldBackPicture.create!(url: card.thumbnail_url, status: "excluded")
+    open_page
+    expect(row("messmer").at_css("img")).to be_nil
+    expect(row("messmer").at_css("[data-held-back='excluded']").text.squish).to eq("Held back by the content review")
+  end
+
   it "asks for the ticked listings alone, says how long that takes, and asks the supplier nothing itself" do
     older_products("messmer", "ruri", supplier: supplier)
     open_page

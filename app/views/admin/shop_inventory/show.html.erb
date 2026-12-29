@@ -19,6 +19,7 @@
     <%= render "admin/shop_inventory/figures", figures: @list.figures %>
     <%= render "admin/shop_inventory/comparison", list: @list %>
     <%= render "admin/shop_inventory/pictures", figures: @pictures, configured: @configured %>
+    <%= render "admin/shop_inventory/model", run: @model_run, hints: @after_hint, held: @list.held_back.size %>
     <%= render "admin/shop_inventory/filters" %>
     <%= render "admin/shop_inventory/list" %>
   <% end %>

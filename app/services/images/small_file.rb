@@ -69,6 +69,24 @@ module Images
 
     # Raises one of REFUSALS, another Http::Error, or an Images::Error.
     def read(url)
+      open(url) { |path, sha256, bytes| Result.new(fingerprint: fingerprint(path).to_s, sha256: sha256, byte_size: bytes) }
+    end
+
+    # The file itself, for as long as the block runs: its path, its SHA-256 and
+    # its size. It may be opened: it is a small picture and was decoded whole,
+    # so one that breaks off after a good header raises here (ProcessingError),
+    # and not where several pictures are put together.
+    def file(url)
+      open(url) do |path, sha256, bytes|
+        info = small!(path)
+        @processor.load(path, box: [ info.width, info.height ].max)
+        yield path, sha256, bytes
+      end
+    end
+
+    private
+
+    def open(url)
       response = fetch(url)
       body = response.body
       type = response.content_type
@@ -78,11 +96,9 @@ module Images
       Tempfile.create("small-picture-", binmode: true) do |file|
         file.write(body)
         file.flush
-        Result.new(fingerprint: fingerprint(file.path).to_s, sha256: Digest::SHA256.hexdigest(body), byte_size: body.bytesize)
+        yield file.path, Digest::SHA256.hexdigest(body), body.bytesize
       end
     end
-
-    private
 
     def fetch(url)
       @http.get_binary(url, headers: { "Accept" => "image/*" }, max_bytes: MAX_BYTES)
@@ -101,10 +117,15 @@ module Images
       false
     end
 
-    def fingerprint(path)
+    def small!(path)
       info = @processor.info(path)
       raise TooLargeError, "#{info.width} x #{info.height} pixels, more than the #{MAX_PIXELS} of a small picture" if info.width * info.height > MAX_PIXELS
 
+      info
+    end
+
+    def fingerprint(path)
+      small!(path)
       @processor.fingerprint(path)
     ensure
       @opened += 1

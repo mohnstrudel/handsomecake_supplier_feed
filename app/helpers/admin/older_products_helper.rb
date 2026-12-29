@@ -15,7 +15,7 @@ module Admin
     # What each class means, for the panel and under its tab.
     CLASS_MEANS = {
       "still_listed" => "The supplier still lists this figure: exactly one listing in the supplier's catalogue has the same studio and the same name, or a pre-order and an in-stock listing have, and then the in-stock listing counts; " \
-                          "or one listing shows the same picture, and nothing in the two titles speaks against it; or you chose the listing yourself. " \
+                          "or one listing shows the same picture, or a model takes one for the same statue, and nothing in the two titles speaks against it; or you chose the listing yourself. " \
                           "To have the app keep its stock, take it in on the page “Take in for the stock”.",
       "no_longer_listed" => "The supplier no longer lists this figure: no listing of its studio in the supplier's catalogue has a word of the figure's name, and none in the whole catalogue is known to show a picture of it; or you said so yourself. " \
                             "The app cannot see when the supplier uses another name for the same figure. " \
@@ -44,6 +44,48 @@ module Admin
                       "But if something it was based on changes, it no longer counts, and the product is back under “Needs clarification” with the reason. That happens when the product's title or vendor is changed in Shopify, " \
                       "when the listing you chose disappears from the catalogue or gets another title, and when a similar listing appears that was not there when you decided. " \
                       "Products you left out, and vendors that are not this supplier's, always stay as you set them.".freeze
+
+    # Below the listings of a product that are all known to be another product's (Classes#others_cards): what is known, and what it does not prove.
+    OTHERS_CARDS = "Every listing here fits another product of your shop by its title and shows that product's picture, and the app found no picture of this product on any listing. " \
+                   "The app does not say by itself that the supplier no longer lists the product: two titles can mean the same figure, and an in-stock listing often has new photos. Compare the names and the pictures, then choose.".freeze
+
+    # Why a product got no answer in a run (ModelComparisonRun::FAILURES).
+    MODEL_WITHOUT = {
+      "cut_off" => "because the run ended there", "no_answer" => "because a server did not answer",
+      "picture" => "because a server sent something else than a picture", "question" => "because the model's API did not answer the question"
+    }.freeze
+
+    # Why the model said nothing of a listing (ModelComparison::RESULTS).
+    MODEL_NOTHING = {
+      "refused" => "it declined.", "unusable" => "its answer could not be read.",
+      "held_back" => "the content review did not approve the pictures.", "unavailable" => "a picture is gone or damaged."
+    }.freeze
+
+    # A picture the content review did not approve, in the place it would stand in (HeldBackPicture::STATUSES).
+    HELD_BACK = { "excluded" => "Held back by the content review", "manual_review" => "Not approved by the content review" }.freeze
+
+    # What follows where a person says that the supplier no longer lists a product the app found by its look.
+    NONE_MEANS = "The product then goes to “No longer listed”: the stock file sets what customers can buy of it to your own free units, else 0. You can take that back there.".freeze
+
+    # The large view of such a picture.
+    def held_back_tile(status) = tag.span(HELD_BACK.fetch(status), class: "flex h-[52vh] items-center justify-center bg-subtle p-4 text-center text-sm text-muted max-sm:h-[36vh]", data: { held_back: status })
+
+    # Of a product with such pictures in the shop. positions: their places there.
+    def held_back_words(positions)
+      "The content review of the app did not approve your #{positions.map(&:ordinalize).to_sentence} #{'picture'.pluralize(positions.size)}, so #{positions.one? ? 'it is' : 'they are'} not shown here, and no model compared #{positions.one? ? 'it' : 'them'}. " \
+        "The review can be wrong, and nothing follows from it by itself. Please look at the pictures of this product in your shop."
+    end
+
+    # Why a model's yes does not count by itself: words that stand in one of the two titles only (Verdict#one_sided).
+    def one_sided_words(words) = "But #{words.first(4).map { |word| "“#{word}”" }.to_sentence} #{words.one? ? 'stands' : 'stand'} in one of the two titles only, and a picture may not show what that means. So the app leaves it to you."
+
+    # Of a listing found by its look: what the name in the shop has beyond it.
+    def name_beyond_words(words) = "Your title also says #{words.first(4).map { |word| "“#{word}”" }.to_sentence}, and the listing does not. Look whether it is the same figure and version."
+
+    # Why products got no answer in a run (ModelComparisonRun#failures): "2 since a picture could not be used".
+    def without_answer(failures)
+      failures.values.tally.sort_by { |why, count| [ -count, why ] }.map { |why, count| "#{number_with_delimiter(count)} #{MODEL_WITHOUT.fetch(why)}" }.to_sentence
+    end
 
     # The key that ticks the choice it stands behind; not on a phone, and not read out: the label is the choice's name.
     def key_hint(key) = tag.span(safe_join([ "key ", tag.kbd(key, class: "font-mono text-ink") ]), class: "ml-2 text-xs text-muted max-sm:hidden", aria: { hidden: true })
@@ -105,6 +147,7 @@ module Admin
       in [ "still_listed", "decided" ] then safe_join([ decided, step ])
       in [ "still_listed", "in_stock_first" ]
         safe_join([ compared_words(verdict), "The supplier's catalogue shows two listings of this studio with exactly this name: an in-stock listing and a pre-order. The in-stock listing counts, even while it is sold out. #{step}" ])
+      in [ "still_listed", "same_statue" ] then safe_join([ compared_words(verdict), "#{same_statue_words(verdict)} #{step}" ])
       in [ "still_listed", "followed" ]
         "This product was taken in for its stock with an earlier listing. The supplier listed the same statue again, and the product follows that listing now. Take the stock over on its page."
       in [ "still_listed", "same_picture" ] then safe_join([ compared_words(verdict), "#{same_picture_words(verdict)} #{step}" ])
@@ -149,6 +192,26 @@ module Admin
     def pictures_not_read(failed)
       words = failed.each_with_object(Hash.new(0)) { |(name, count), sums| sums[InventoryPictures::FAILURES.fetch(name, "broken off")] += count }
       "#{pluralize(number_with_delimiter(failed.values.sum), 'picture')} could not be read: #{words.sort_by { |why, count| [ -count, why ] }.map { |why, count| "#{number_with_delimiter(count)} #{why}" }.to_sentence}."
+    end
+
+    # What a model said of a listing beside a product (ModelComparison).
+    def model_words(answer)
+      return "The model could not compare this listing: #{MODEL_NOTHING.fetch(answer.result)}" unless answer.answered?
+
+      sure = "(#{answer.likelihood} of 100 for the same statue)"
+      case answer.same_statue
+      when "yes" then "The model takes it for the same statue #{sure}#{answer.differences.any? ? ', but names a difference:' : '.'}"
+      when "no" then "The model takes it for another statue #{sure}#{answer.differences.any? ? ':' : '.'}"
+      else "The model could not tell whether it is the same statue #{sure}#{answer.differences.any? ? ':' : '.'}"
+      end
+    end
+
+    # "Pose: the left arm is raised."
+    def model_difference(difference) = "#{difference['aspect'].presence&.upcase_first || 'Other'}: #{difference['detail']}"
+
+    # Beside a listing that fits another product of the shop and shows its picture (Classes#others_cards).
+    def other_words(other)
+      safe_join([ "It fits your product ", link_to("“#{other.title}”", admin_shop_inventory_path(q: other.title, anchor: "list"), class: "underline"), " by its title, and shows its picture." ])
     end
 
     # Under a listing that belongs to another product, in the place of its choice: whose it is, and what to do first.
@@ -207,15 +270,25 @@ module Admin
         elsif pictured.include?(verdict.card.external_id) then "An in-stock listing of the supplier's catalogue shows the same picture as this product, and there is a pre-order with the same title. The in-stock listing counts, even while it is sold out"
         else "A pre-order of the supplier's catalogue shows the same picture as this product, and there is an in-stock listing with the same title. The in-stock listing counts, even while it is sold out"
         end
-      "#{shown}. By the titles alone the app could not tell, but nothing in them speaks against it. If it is another version or size, leave the product out.#{on_sale_words(verdict.on_sale_beside)}"
+      "#{shown}. By the titles alone the app could not tell, but nothing in them speaks against it. If it is another version or size, #{not_it_words(verdict)}.#{on_sale_words(verdict.on_sale_beside)}"
+    end
+
+    def not_it_words(verdict) = verdict.none_offered? ? "leave the product out or say that the supplier no longer lists it" : "leave the product out"
+
+    # Of a product the code found by a model's answer.
+    def same_statue_words(verdict)
+      pair = " There is a pre-order and an in-stock listing of it, and the in-stock listing counts, even while it is sold out." if verdict.pre_order
+      "A model compared the pictures and takes #{pair ? 'both listings' : 'this listing'} for the same statue.#{pair} By the titles alone the app could not tell, but nothing in them speaks against it. " \
+        "The model can be wrong: if it is another figure, version or size, #{not_it_words(verdict)}.#{on_sale_words(verdict.on_sale_beside, not_it: 'the model sees another statue in')}"
     end
 
     # The listing found by the picture can no longer be bought, and others of the figure can.
-    def on_sale_words(cards)
+    # not_it: why the app does not take the product for them, up to "it" or "them".
+    def on_sale_words(cards, not_it: "the app did not find your picture on")
       return "" if cards.empty?
 
       names = cards.map { |card| "“#{card_name(card)}”" }.to_sentence
-      " The listing that counts is not on sale any more, or the catalogue does not say that it is. #{names} #{cards.one? ? 'names' : 'name'} the same figure too and may still be on sale, but the app did not find your picture on #{cards.one? ? 'it' : 'them'}. " \
+      " The listing that counts is not on sale any more, or the catalogue does not say that it is. #{names} #{cards.one? ? 'names' : 'name'} the same figure too and may still be on sale, but #{not_it} #{cards.one? ? 'it' : 'them'}. " \
         "If your product is #{cards.one? ? 'that one' : 'one of those'}, leave the product out."
     end
 

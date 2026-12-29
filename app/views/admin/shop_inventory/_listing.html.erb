@@ -1,14 +1,10 @@
 <%# locals: (card:, index:, verdict:, own:, pictures:, name:, choosing:) -%>
 <%# One listing of the supplier's catalogue beside a product (_verdict): its picture and title, both the supplier's, what the card says, and, where a person decides,
     the choice "It is this listing" as a field of the page's one form. index: its place among the product's listings, which the large view shows and the keys 1 to 9 name
-    (decide_controller.js). A listing that belongs to another product cannot be chosen: its place says whose it is. -%>
+    (decide_controller.js). Where every listing beside the product is known to be another product's (Verdict#others_cards), each says whose title and picture it is: a hint, and nothing is chosen for it. A listing that belongs to another product cannot be chosen: its place says whose it is. -%>
 <% mark = pictures.mark(verdict.product.id, card) %>
 <li class="flex items-start gap-3" data-card="<%= card.external_id %>">
-  <% if card.thumbnail_url.present? %>
-    <%= render layout: "admin/shop_inventory/opener", locals: { listing: index, own: own.index(mark.picture), label: "The picture of “#{card.title.presence || "listing #{card.external_id}"}”, large" } do %><%= render "admin/shared/thumbnail", url: card.thumbnail_url %><% end %>
-  <% else %>
-    <%= render "admin/shared/thumbnail", url: nil %>
-  <% end %>
+  <%= render "admin/shop_inventory/picture", url: card.thumbnail_url, pictures: pictures, listing: index, own: own.index(mark.picture), label: "The picture of “#{card.title.presence || "listing #{card.external_id}"}”, large" %>
   <span class="min-w-0">
     <span class="block font-medium"><%= external_link(card.title.presence || "Listing #{card.external_id}", card.url, class: "underline") %></span>
     <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
@@ -19,6 +15,31 @@
       <span>last seen on the catalogue <%= timestamp(card.last_seen_at) %></span>
       <% if verdict.basis && verdict.classes.catalogue.page_only?(card) %><span>its page could still be opened <%= timestamp(card.page_read_at) %></span><% end %>
     </span>
+    <% if choosing && (other = verdict.others_cards[card.external_id]) %>
+      <span class="mt-1 block" data-cell="other"><%= other_words(other) %></span>
+    <% end %>
+    <% if card == verdict.card && (more = verdict.name_beyond(card)).any? %><span class="mt-1 block" data-cell="name-beyond"><%= name_beyond_words(more) %></span><% end %>
+    <% if (answer = verdict.model_answer(card)) && (choosing || verdict.by_model?) %>
+      <span class="mt-1 block space-y-1" data-cell="model" data-says="<%= answer.answered? ? answer.same_statue : answer.result %>">
+        <span class="block"><%= model_words(answer) %></span>
+        <% if choosing && answer.same? && (apart = verdict.one_sided(card).flatten).any? %><span class="block" data-cell="one-sided"><%= one_sided_words(apart) %></span><% end %>
+        <% if answer.differences.any? %>
+          <%# The pictures the model was shown, and no other. %>
+          <% sent = own.each_with_index.select { |picture, _| answer.shown_pictures.include?(picture.url) } %>
+          <span class="flex items-start gap-3 max-sm:flex-col">
+            <% if sent.any? %>
+              <span class="flex shrink-0 items-start gap-1" data-cell="side-by-side">
+                <% sent.each do |picture, place| %><%= render "admin/shop_inventory/picture", url: picture.url, pictures: pictures, listing: index, own: place, label: "Your #{picture.position.ordinalize} picture and the listing's, large" %><% end %>
+                <%= render "admin/shop_inventory/picture", url: card.thumbnail_url, pictures: pictures, listing: index, own: sent.first.last, label: "The listing's picture and your #{sent.first.first.position.ordinalize}, large" %>
+              </span>
+            <% end %>
+            <ul class="min-w-0 list-disc space-y-0.5 pl-4" aria-label="Differences the model names">
+              <% answer.differences.each do |difference| %><li><%= model_difference(difference) %></li><% end %>
+            </ul>
+          </span>
+        <% end %>
+      </span>
+    <% end %>
     <% if choosing && (owner = verdict.owner(card)) %>
       <span class="mt-1 block" data-cell="owner"><%= owner_words(owner) %></span>
     <% elsif choosing && verdict.basis %>

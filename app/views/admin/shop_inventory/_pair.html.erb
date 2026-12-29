@@ -2,7 +2,7 @@
 <%# The large view of one product (#165): its pictures in the shop at the left, the pictures of the listings beside it at the right, one of each at a time, on
     a phone as well. Every figure is written here and loads when it is shown; compare_controller.js shows and hides them. Each side has its own "Previous" and
     "Next", above the pictures, which have one fixed height, so that nothing moves. The addresses are the stored ones (rule 5): the shop's small rendition and
-    the card's picture. -%>
+    the card's picture. One the content review held back is a quiet area with its status. -%>
 <%
   title = verdict.product.title
   sides = [
@@ -32,7 +32,7 @@
             <% if own.empty? %><p class="text-sm text-muted"><%= pictures.without?(verdict.product.id) ? "This product has no picture in your shop." : "The pictures of this product in your shop were not read yet." %></p><% end %>
             <% own.each_with_index do |picture, index| %>
               <figure data-compare-target="own"<%= " hidden" if index.positive? %>>
-                <%= picture.url ? image_tag(picture.url, alt: "Your #{picture.position.ordinalize} picture of “#{title}”", loading: "lazy", referrerpolicy: "no-referrer", class: "h-[52vh] w-full bg-subtle max-sm:h-[36vh]") : tag.span("", class: "block h-[52vh] bg-subtle max-sm:h-[36vh]") %>
+                <%= pictures.held_back(picture.url) ? held_back_tile(pictures.held_back(picture.url)) : picture.url ? image_tag(picture.url, alt: "Your #{picture.position.ordinalize} picture of “#{title}”", loading: "lazy", referrerpolicy: "no-referrer", class: "h-[52vh] w-full bg-subtle max-sm:h-[36vh]") : tag.span("", class: "block h-[52vh] bg-subtle max-sm:h-[36vh]") %>
                 <figcaption class="mt-2 text-sm text-muted">Picture <%= picture.position %> of <%= own.size %></figcaption>
               </figure>
             <% end %>
@@ -42,7 +42,7 @@
               <% mark = pictures.mark(verdict.product.id, card) %>
               <% name = card.title.presence || "Listing #{card.external_id}" %>
               <figure data-compare-target="listing" data-own="<%= own.index(mark.picture) %>"<%= " hidden" if index.positive? %>>
-                <%= card.thumbnail_url.present? ? image_tag(card.thumbnail_url, alt: "Picture of the listing “#{name}”", loading: "lazy", referrerpolicy: "no-referrer", class: "h-[52vh] w-full bg-subtle max-sm:h-[36vh]") : tag.span("", class: "block h-[52vh] bg-subtle max-sm:h-[36vh]") %>
+                <%= pictures.held_back(card.thumbnail_url) ? held_back_tile(pictures.held_back(card.thumbnail_url)) : card.thumbnail_url.present? ? image_tag(card.thumbnail_url, alt: "Picture of the listing “#{name}”", loading: "lazy", referrerpolicy: "no-referrer", class: "h-[52vh] w-full bg-subtle max-sm:h-[36vh]") : tag.span("", class: "block h-[52vh] bg-subtle max-sm:h-[36vh]") %>
                 <figcaption class="mt-2 text-sm text-muted"><span class="block text-ink"><%= external_link(name, card.url, class: "underline") %></span>
                   <span class="mt-1 block<%= " font-semibold text-ink" if mark.found? %>"><%= picture_words(mark) %></span><% if cards.size > 1 %><span class="mt-1 block">Listing <%= index + 1 %> of <%= cards.size %></span><% end %></figcaption>
               </figure>

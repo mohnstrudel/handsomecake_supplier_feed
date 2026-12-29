@@ -115,7 +115,7 @@ module OlderProducts
 
         shown.merge(kind: "card", supplier_id: classes.catalogue.supplier.id, card_external_id: card.external_id, card_title: card.title)
       elsif choice == "none"
-        shown.merge(kind: "none") if verdict.klass == "not_clear" && classes.catalogue.basis?
+        shown.merge(kind: "none") if verdict.none_offered?
       elsif choice == "left_out"
         shown.merge(kind: "left_out") if %w[still_listed no_longer_listed not_clear].include?(verdict.klass)
       elsif choice == "take_back"

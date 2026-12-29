@@ -10,7 +10,8 @@
   named = "max-md:before:block max-md:before:text-xs max-md:before:font-normal max-md:before:text-muted max-md:before:content-[attr(data-label)]"
   chips = { "q" => [ "Search", nil ], "vendor" => [ "Vendor", nil ], "status" => [ "Status in the shop", @list.statuses.index_with(&:downcase) ],
             "offer" => [ "Units available", Admin::InventoryList::OFFER_WORDS ], "why" => [ "Why it needs clarification", Admin::InventoryList::WHY_WORDS ],
-            "found" => [ "Listing found", Admin::InventoryList::FOUND_WORDS ] }
+            "hint" => [ "Listings beside it", Admin::InventoryList::HINT_WORDS ], "found" => [ "Listing found", Admin::InventoryList::FOUND_WORDS ],
+            "review" => [ "Content review", Admin::InventoryList::REVIEW_WORDS ] }
   # Under a tab of the comparison a person decides; "Not this supplier's" is decided on the vendors' page.
   deciding = Admin::InventoryList::CLASS_WORDS.key?(@list.tab) && @list.tab != "not_suppliers" && @groups.any?
   # There, too, the pictures of the shop and of the supplier stand side by side.
@@ -31,7 +32,9 @@
     <% when *Admin::InventoryList::CLASS_WORDS.keys %><%= Admin::OlderProductsHelper::CLASS_MEANS.fetch(@list.tab) %>
       <% if @list.tab == "no_longer_listed" && @list.comparison.unreadable.any? %><%= link_to "#{pluralize(@list.comparison.unreadable.size, 'listing')} the app cannot read", "#comparison-unreadable", class: "underline" %> may be among them too.<% end %>
       <% if @list.tab == "still_listed" %><%= link_to "Take in for the stock", admin_shop_inventory_take_ins_path, class: "underline" %>.
-        <% if @list.found_by_picture.positive? && !@list.found %><span id="found-by-picture"><%= link_to "#{pluralize(number_with_delimiter(@list.found_by_picture), 'product')} found by #{@list.found_by_picture == 1 ? 'its picture' : 'their picture'}", admin_shop_inventory_path(tab: "still_listed", found: "picture", anchor: "list"), class: "underline" %>: the titles do not say quite the same there, so please look through them before you take them in.</span><% end %><% end %>
+        <% @list.found_counts.select { |_, count| count.positive? && !@list.found }.each do |way, count| %>
+          <span id="found-by-<%= way %>"><%= link_to "#{pluralize(number_with_delimiter(count), 'product')} found by #{{ "model" => "the model", "picture" => count == 1 ? "its picture" : "their picture" }.fetch(way)}", admin_shop_inventory_path(tab: "still_listed", found: way, anchor: "list"), class: "underline" %>: the titles do not say quite the same there, so please look through them before you take them in.</span>
+        <% end %><% end %>
       <% if @list.tab == "not_suppliers" %><%= link_to "Open the vendors' page", admin_shop_inventory_vendors_path, class: "underline" %>.<% end %>
     <% else %>Every product of the shop, whatever its status.
     <% end %>
@@ -41,6 +44,8 @@
     <%= form_with url: admin_shop_inventory_decisions_path, method: :post, id: "decisions", class: "hidden" do %>
       <% @list.query.each do |name, value| %><%= hidden_field_tag name, value, id: nil %><% end %>
       <%= hidden_field_tag :page, @pagination[:page], id: nil %>
+      <%# What the Enter key sends: a form's first button. Without this one it would be the first button that confirms another statue (_verdict). %>
+      <button type="submit" tabindex="-1" aria-hidden="true">Save</button>
     <% end %>
   <% end %>
 
@@ -80,7 +85,7 @@
               </tr>
               <% if group.verdict %>
                 <tr class="max-md:block" role="row">
-                  <td role="cell" colspan="6" class="px-4 pb-2.5 max-md:block" data-cell="comparison"><%= render "admin/shop_inventory/verdict", group: group, deciding: deciding, pictures: pictures, twice: Array(flash[:twice]).include?(group.product_id[/\d+\z/]) %></td>
+                  <td role="cell" colspan="6" class="px-4 pb-2.5 max-md:block" data-cell="comparison"><%= render "admin/shop_inventory/verdict", group: group, deciding: deciding, pictures: pictures, held: @list.held_back.fetch(group.product_id, []), twice: Array(flash[:twice]).include?(group.product_id[/\d+\z/]) %></td>
                 </tr>
               <% end %>
               <% group.items.each do |item| %>

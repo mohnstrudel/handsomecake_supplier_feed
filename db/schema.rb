@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_110000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -380,6 +380,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_110000) do
     t.check_constraint "status::text = ANY (ARRAY['confirmed'::character varying::text, 'proposed'::character varying::text])", name: "franchises_status_known"
   end
 
+  create_table "held_back_pictures", force: :cascade do |t|
+    t.string "url", null: false
+    t.string "status", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["url"], name: "index_held_back_pictures_on_url", unique: true
+    t.check_constraint "status::text = ANY (ARRAY['manual_review'::character varying, 'excluded'::character varying]::text[])", name: "held_back_pictures_status_known"
+  end
+
   create_table "http_throttles", force: :cascade do |t|
     t.string "host", null: false
     t.datetime "next_request_at", null: false
@@ -538,6 +547,57 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_110000) do
     t.string "saved_by", null: false
     t.datetime "created_at", null: false
     t.check_constraint "jsonb_typeof(names) = 'array'::text AND jsonb_array_length(names) > 0", name: "inventory_headers_names_columns"
+  end
+
+  create_table "model_comparison_runs", force: :cascade do |t|
+    t.string "requested_by", null: false
+    t.string "state", default: "asking", null: false
+    t.integer "slices", default: 0, null: false
+    t.integer "questions_count", null: false
+    t.string "tried", default: [], null: false, array: true
+    t.jsonb "failures", default: {}, null: false
+    t.jsonb "in_a_row", default: {}, null: false
+    t.datetime "worked_at"
+    t.datetime "finished_at"
+    t.string "ended", limit: 500
+    t.string "stopped_by"
+    t.string "error_class"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["state"], name: "index_model_comparison_runs_one_open", unique: true, where: "((state)::text = 'asking'::text)"
+    t.check_constraint "(state::text = 'asking'::text) = (finished_at IS NULL)", name: "model_comparison_runs_finished_has_its_time"
+    t.check_constraint "(state::text = 'ended'::text) = (ended IS NOT NULL)", name: "model_comparison_runs_ended_says_why"
+    t.check_constraint "state::text = ANY (ARRAY['asking'::character varying, 'complete'::character varying, 'ended'::character varying]::text[])", name: "model_comparison_runs_state_known"
+  end
+
+  create_table "model_comparisons", force: :cascade do |t|
+    t.bigint "model_comparison_run_id", null: false
+    t.bigint "supplier_id", null: false
+    t.string "shopify_product_id", null: false
+    t.string "external_id", null: false
+    t.string "product_title", null: false
+    t.string "card_title", null: false
+    t.string "product_pictures", null: false, array: true
+    t.string "card_picture", null: false
+    t.string "model", null: false
+    t.string "prompt_version", null: false
+    t.string "rules_version", null: false
+    t.string "asked_digest", null: false
+    t.string "result", null: false
+    t.string "same_statue"
+    t.integer "likelihood"
+    t.jsonb "differences", default: [], null: false
+    t.string "shown_pictures", default: [], null: false, array: true
+    t.datetime "created_at", null: false
+    t.index ["asked_digest"], name: "index_model_comparisons_once_per_question", unique: true
+    t.index ["model_comparison_run_id"], name: "index_model_comparisons_on_model_comparison_run_id"
+    t.index ["supplier_id", "external_id"], name: "index_model_comparisons_on_listing"
+    t.check_constraint "(result::text = 'answered'::text) = (same_statue IS NOT NULL AND likelihood IS NOT NULL)", name: "model_comparisons_answered_has_its_answer"
+    t.check_constraint "asked_digest::text ~ '^[0-9a-f]{64}$'::text", name: "model_comparisons_digest_is_one"
+    t.check_constraint "likelihood >= 0 AND likelihood <= 100", name: "model_comparisons_likelihood_is_one"
+    t.check_constraint "result::text = ANY (ARRAY['answered'::character varying, 'refused'::character varying, 'unusable'::character varying, 'held_back'::character varying, 'unavailable'::character varying]::text[])", name: "model_comparisons_result_known"
+    t.check_constraint "same_statue::text = ANY (ARRAY['yes'::character varying, 'no'::character varying, 'unsure'::character varying]::text[])", name: "model_comparisons_same_statue_known"
+    t.check_constraint "shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "model_comparisons_product_is_a_product"
   end
 
   create_table "oauth_access_grants", force: :cascade do |t|
@@ -1675,6 +1735,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_110000) do
   add_foreign_key "inventory_files", "shop_inventory_readings"
   add_foreign_key "inventory_files", "shop_inventory_readings", column: "checked_reading_id"
   add_foreign_key "inventory_files", "storemate_uploads"
+  add_foreign_key "model_comparisons", "model_comparison_runs"
+  add_foreign_key "model_comparisons", "suppliers"
   add_foreign_key "oauth_access_grants", "admin_users", column: "resource_owner_id", on_delete: :cascade
   add_foreign_key "oauth_access_grants", "oauth_applications", column: "application_id", on_delete: :cascade
   add_foreign_key "oauth_access_tokens", "admin_users", column: "resource_owner_id", on_delete: :cascade

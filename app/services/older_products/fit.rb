@@ -97,6 +97,7 @@ module OlderProducts
     # does ("Beach", "Kimono") is a theme and none of these.
     TELLING = (APART + %w[
       ii iii iv a b c s q regular reg standard normal plus pro max ultra super ultimate prestige limited special premium classic original custom signature concept
+      basic lite luxury elite sp collector collectors nsfw sfw
       variant alternative alternate alt bonus dlc upgrade upgraded reissue rerun remake replacement anniversary
       anime realistic naughty nude r18 cast castoff solid clear transparent metal metallic unpainted painted damaged muscle tattoo hair
       adult young old child childhood male female form mode pose standing sitting mask masked unmasked
@@ -106,6 +107,11 @@ module OlderProducts
       first second third
       color colour colors colored black white red blue green pink purple gold golden silver bronze copper yellow orange brown grey gray
     ]).freeze
+    # Numbers in Roman letters that are a word or a letter elsewhere: they count
+    # where nothing follows them ("Mira VI") or beside VERSIONS and "type" (#numeral?).
+    NUMERALS = %w[v vi vii viii ix x].freeze
+    # "×" as a title is read. As a number it is one of NUMERALS.
+    SIGN = %w[x].freeze
     # A number written together with what it counts: "V2", "Ver2", "DLC1", "SS3".
     NUMBERED = /\A(?:v|ver|version|r|mk|gen|type|dlc|ss|ssj)\d+\z/
     # A letter beside "type" is one of several ("Type B"), as it is beside VERSIONS.
@@ -129,6 +135,10 @@ module OlderProducts
     BESIDE = /#{JOINS}|\b(?:#{JOINERS.join('|')})\b|\s[-–—]\s/i
     # A tag in brackets ("【PRE-ORDER】", "[Sold out]").
     TAG = /【[^】]*】|\[[^\]]*\]/
+    # What a name sets apart: in brackets of any kind, in quotes, or after a
+    # colon ("Mira (Harbour)", "Mira 【Harbour】", "Mira “Harbour”", "Mira:
+    # Harbour"). An apostrophe inside a word opens and closes nothing.
+    SET_APART = /[(（\[［【「『《〈<{]([^)）\]］】」』》〉>}]*)|["“”„«»]([^"“”„«»]*)|(?<![\p{L}\p{N}])['‘’]([^'‘’]*)['‘’](?![\p{L}\p{N}])|[:：](.*)/m
     # The tag a card begins with, where a word follows it.
     FIRST_TAG = /\A\s*(?:#{TAG})(?=.*\p{L})/m
     # A title up to the first word that ends a studio's name.
@@ -506,7 +516,7 @@ module OlderProducts
       tells = ->(word) { word && (TELLING.include?(word) || word.match?(NUMBER) || word.match?(NUMBERED)) }
       marked = words.each_with_index.map do |word, index|
         beside = [ (words[index - 1] if index.positive?), words[index + 1] ]
-        next word if tells.(word) || (single.(word) && beside.intersect?([ *VERSIONS, TYPE ])) || (word == TYPE && beside.any?(&single))
+        next word if tells.(word) || ((single.(word) || NUMERALS.include?(word)) && beside.intersect?([ *VERSIONS, TYPE ])) || numeral?(words, index) || (word == TYPE && beside.any?(&single))
 
         "version" if VERSIONS.include?(word)
       end
@@ -515,6 +525,39 @@ module OlderProducts
         told -= [ "version" ] if told.any? { |word| word != "version" }
         told.each { |word| found[SAME.fetch(word, word)] ||= words.values_at(*run) }
       end
+    end
+
+    # Whether a word of NUMERALS is a number: nothing follows but words that name no
+    # figure ("Mira V with LED"): not the sign in "Nimbus Studio X Vale".
+    def numeral?(words, index)
+      NUMERALS.include?(words[index]) && words[(index + 1)..].take_while(&:itself).all? { |word| NO_FIGURE.include?(word) }
+    end
+
+    # The words that stand in one of the two titles only (#165): asked of a card a
+    # model takes for the product, since a picture does not show what only a
+    # title says ("Harbour", "Elite"), and no list has every such word. None
+    # of them is a word of the franchise, the listing's state, a scale, one of
+    # NO_FIGURE, the shop's sign between two names ("Nimbus x Vale"), or the
+    # studio where the card writes it: its word elsewhere may be a theme. Nor
+    # one of the figure's name: the card may say less of that than the shop's
+    # title ("Mira" of "Mira Vale", #name_beyond), but for what the name sets
+    # apart ("Mira (Harbour)", SET_APART). [ the card's, the shop's ]
+    def one_sided(reading, subject)
+      same = ->(word) { fold(SAME.fetch(word, word)) }
+      words = card_words(reading, subject)
+      name = Imports::Successors::Titles.runs(words.map(&:to_s), subject.letters)
+      theirs = words.reject.with_index { |word, index| word.nil? || name.include?(index) } - NO_FIGURE
+      ours = subject.parts + (said(subject.name.to_s.scan(SET_APART).join(" ")) - NO_FIGURE) - SIGN
+      shop, card = [ ours + subject.spelled + subject.before, reading.words + reading.tag ].map { |all| all.to_set(&same) }
+      [ theirs.reject { |word| shop.include?(same.(word)) }.uniq, ours.reject { |word| card.include?(same.(word)) }.uniq ]
+    end
+
+    # The words of the figure's name in the shop's title that the card does not have ("Vale", beside a card "Mira").
+    def name_beyond(reading, subject)
+      return [] if reading.letters.include?(subject.letters)
+
+      said = (reading.words + reading.tag).to_set { |word| fold(SAME.fetch(word, word)) }
+      (subject.spelled - NO_FIGURE - SIGN).reject { |word| said.include?(fold(SAME.fetch(word, word))) }.uniq
     end
 
     # Such a phrase as a title writes it: "EX version", "2.0".

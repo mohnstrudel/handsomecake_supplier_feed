@@ -109,6 +109,27 @@ RSpec.describe OlderProducts::Decisions do
       expect([ result.saved.map(&:shopify_product_id), result.changed, result.twice ]).to eq([ [ mira.id ], [ night.id ], {} ])
     end
 
+    it "takes “none” for a product the code found by its picture or the model did, never for one its titles give a listing" do
+      shop_picture(2, 1, seed: 1)
+      expect(save(tavi.id => "none").refused).to eq([ tavi.id ])
+      # A theme on the listing: the titles alone do not settle it.
+      tavi_card.update!(title: "【PRE-ORDER】Nimbus Studio 1:6 Harbour Tavi", thumbnail_url: card_picture_url(103))
+      card_picture(tavi_card, seed: 1)
+      expect(klass(tavi)).to eq(%w[still_listed same_picture])
+      # A listing of a studio written alike, which is not near and may be the product's: the page shows it too, since the word covers it.
+      catalogue_card("【PRE-ORDER】Nimbuss Studio Tavi", id: 105, walk: walks.last)
+      expect(klass(tavi)).to eq(%w[still_listed same_picture])
+      expect(classes[tavi.id].beside.map(&:external_id)).to eq(%w[105])
+      # Taken in for its stock with it: a person confirmed the listing.
+      linked = OlderProducts::Classes.new(products, catalogue: OlderProducts::Catalogue.new(supplier), linked: { "103" => tavi.id })
+      expect([ linked[tavi.id].reason, linked[tavi.id].none_offered? ]).to eq([ "same_picture", false ])
+      expect(save(tavi.id => "none").refused).to be_empty
+      expect(OlderProductDecision.sole.candidates.map { |card| card["id"] }).to match_array(%w[103 105])
+      expect(klass(tavi)).to eq(%w[no_longer_listed decided])
+      save(tavi.id => "take_back")
+      expect(klass(tavi)).to eq(%w[still_listed same_picture])
+    end
+
     it "takes “none” only for a product that is not clear, and only on a basis" do
       expect(save(tavi.id => "none", orrin.id => "none").refused).to eq([ tavi.id, orrin.id ])
 

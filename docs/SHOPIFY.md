@@ -2548,8 +2548,9 @@ product wrongly in it stops selling, a product wrongly missing from it can
 be oversold. So wherever the code is not sure, the class is "needs
 clarification" (`not_clear` in the code), and a person decides.
 
-Nothing here writes to the shop, asks a model, the shop or the supplier, or
-knows a score. The classes are worked out from the database as it is when
+Nothing here writes to the shop, asks the shop or the supplier, or
+knows a score. No model is asked either: what one said before, in a run a person
+started, is read from the database ([The class by the model](#the-class-by-the-model)). The classes are worked out from the database as it is when
 they are asked for, and stored nowhere (`OlderProducts::Classes`, handed the
 reading's products by `Admin::InventoryList#comparison`). Stored are only a
 person's words.
@@ -2768,7 +2769,9 @@ latest of a product or a vendor holds):
   near or leaves a doubt (with the card's title, picture and address, all
   the supplier's), that it is none of them and the supplier no longer lists
   it, or "leave it out"; for a
-  product that is still listed or no longer listed, "leave it out"; and
+  product that is still listed or no longer listed, "leave it out", and where its
+  picture or the model found the listing (#165) and it was not taken in for its
+  stock, that the supplier no longer lists it as well; and
   "take it back" wherever a word stands. The choice that is preselected
   ("Not decided yet", "Keep it as it is") saves nothing. As built: the plan
   preselects "leave out"; a save of a page would then write a word for
@@ -3202,6 +3205,137 @@ that was held back by `picture_found` alone. What reads the classes later:
 A new version of the fingerprint (`Images::Fingerprint::VERSION`) makes every
 stored one count as not read: "no longer listed" then loses this guard until
 both sides were read again. Read them before a stock file is made.
+
+### The class by the model
+
+The fourth pull request of
+[#165](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/165). For
+what titles and pictures leave open, a person can have a model compare the
+pictures ([`AI.md`](AI.md), "The statue comparison": the question, the pictures,
+the costs, the run). The answers are asked after the pictures
+(`OlderProducts::Classes#by_model`), and they can do two things.
+
+**Still listed by the model** (`same_statue`). The owner's words (2026-12-29): a
+"same statue" counts where the likelihood is at least 90, no difference is
+named, exactly one listing gets a "yes", and the titles do not differ in a
+version word, a number or a scale, which code checks. As built, all of this has
+to hold:
+
+* the titles and the pictures left the product open. The answers never change
+  what these say, and never what a person said;
+* one listing got that "yes", or a pre-order and an in-stock listing with the
+  same words and sizes both did. Then the in-stock one counts. That two count as one
+  here is as built; it follows the owner's rule that in stock comes before pre-order
+  for the same statue (2026-12-27, on #162);
+* the model was asked about **every** listing beside the product, and says of
+  each other one that it is another statue. A listing it was not asked about, one
+  without a picture, an "unsure" or a "yes" with a difference leaves the product
+  to a person. So does an in-stock listing it calls another statue than the
+  pre-order with the same title;
+* nothing speaks against the listing that would speak against one with the
+  product's picture (the section above): the studio, the name, a version, a
+  number, another size, a material, a second figure, a listing with the same words
+  in another size, another product of the shop, a listing that may be gone or
+  followed by another, pictures not read yet;
+* a size stands in both titles, or in neither. One that only one of them states
+  may be a difference, and a picture does not show it. (Beside a listing with the
+  same picture this is allowed.);
+* no word stands in one of the two titles only, with one exception
+  (`OlderProducts::Fit.one_sided`). An
+  edition that only a title names is exactly what a model misses, and no list has
+  every such word. The studio, the franchise, the listing's state, a scale and
+  filler ("with LED", "Licensed", a material, "statue") are no such words. Of the
+  figure's name the listing may not say more than the shop's title. Where a word keeps
+  a "yes" from counting, the page names it. The exception: it may say less of the name
+  ("Mira" for "Mira Vale" or "Harbour Mira"). Such a word may be a theme, so the page
+  says beside the listing it found: "Your title also says “harbour”". A word the name
+  sets apart does not pass: in brackets of any kind, in quotes or after a colon
+  ("Mira (Harbour)", "Mira 【Harbour】", "Mira: Harbour");
+* the model takes the listing for no other product of the shop, however sure it
+  is of that, and the listing shows no other product's picture, also not one of a
+  product whose stock was taken over;
+* the model was asked about the listing for every other product that needs
+  clarification and whose figure the listing names, and took it for another statue
+  than each. Until then a second product of the same title holds the first one back;
+* the product was not taken in for its stock. The import knows the listing of such
+  a one, also where it follows another since (#170): no model is asked about it, and
+  nothing of an earlier answer is shown.
+
+The page says it with the badge "by the model", a sentence and the answer beside
+the listing; the filter "Listing found" has "by the model"; and "Take in for the
+stock" marks such a row, and nothing there is ticked beforehand. For the stock file it is "still
+listed" like any other: the product is not in it. **The model can be wrong**,
+most of all about the version or the size, so look through these products before
+they are taken in. Beside a product found by the model or by its picture a person can say
+"It is not this listing: the supplier no longer lists it". The page says what
+follows: the product goes to "No longer listed", and the stock file sets what
+customers can buy of it to the owner's own free units, else 0. The word stands
+against any later answer, and is taken back there like every other. It is not
+offered for a product taken in for its stock: a person confirmed that listing.
+
+**Another statue** is a hint. Beside the listing stand the differences the model
+names, the listing's picture, and those pictures of the product the model was
+shown. Where it says so of every listing beside a product, a
+button confirms that with one click: "Yes, another statue: the supplier no longer
+lists it". The click is the person's word, saved like every other. Without it the
+product stays under "Needs clarification": an answer never makes a product "no longer
+listed". The filter "Listings beside it" ("Each is another statue to the model")
+lists these products. The panel "Ask a model" counts how many of these products
+people confirmed, and for how many they decided otherwise.
+
+An answer holds for what was asked about. When a title, the listing's picture or
+one of the product's first three pictures changes, it lapses, the class follows at
+once, and the next run asks again.
+
+### Every listing is another product's
+
+A hint of the page, and no class (#165, question D; as built;
+`OlderProducts::Classes#others_cards`). A product often needs clarification only
+because listings of its studio share a word of its title, while each of them is
+the listing of another product of the shop. Where the app knows that of every
+listing beside the product, it says so beside each of them, with that other
+product's name: "It fits your product “…” by its title, and shows its picture."
+The filter "Listings beside it" ("Each fits another product") lists exactly
+these products. Nothing is chosen for the person: "The supplier no longer lists
+it" (key 0) is their click, as everywhere.
+
+The hint is given only where all of this holds:
+
+* without the listings beside it the product would be "no longer listed" by
+  the rules above: a basis, a studio the catalogue knows, a product first read
+  before the older walk, a vendor that is the studio its title names. No
+  person has decided about the product before;
+* the listings stand there for a word of the title or a studio written alike.
+  Not where one is there for a name written alike, a title the wrong way round, the
+  franchise alone or a title that does not name its figure;
+* each listing fits another product of the shop by its title, the code
+  calls that product "still listed" with this very listing (or with its pair),
+  and that product's picture is on the listing now. No third product shows a
+  picture of the listing, and the picture is not one very many show;
+* each listing names one size at most, and nothing says that it may have been
+  taken down;
+* every picture of the product was read and can be compared, and none of the listings'
+  pictures the app has read is one of them. It reads the one picture a listing has on
+  the catalogue's cards, not the others on its page, and not every card's was
+  read. A picture that is gone does not
+  count as read here: the hint would rest on less than it says.
+
+**Why the code does not decide this.** "No longer listed" leads to a stock of
+0. The idea was to let the code say it where these conditions hold. A
+measurement on the shop's own data spoke against it (ours, before this was
+built):
+
+* In a good part of the products the listing may be this product's as well, or
+  the titles do not tell. Two products of the shop can be one figure under two
+  spellings, under a short and a full name, or as one figure alone and in a
+  group. The other product's picture on the listing does not exclude that.
+* That the product's own picture is on no listing proves little. For a
+  pre-order it nearly always is on the right listing; for a listing in stock
+  it often is not there, since those have new photographs.
+* The rules that would leave such cases out leave out most of the others too.
+  What remained was too little to be worth an error.
+
+So the page says what is known, and a person looks and chooses.
 
 ### The stock file
 

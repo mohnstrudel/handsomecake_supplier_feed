@@ -81,6 +81,9 @@ A request contains the instructions, the JSON schema, and the material:
   ([The description prompt](#the-description-prompt));
 * for the listing comparison: the two titles and up to three approved photos
   of each listing, scaled as for the analysis. Nothing else of the listings;
+* for the statue comparison: the title of a product of the shop and up to
+  three of its approved pictures, and the title of a listing with its one
+  picture, approved as well ([The statue comparison](#the-statue-comparison));
 * for the variant options: the listing's title, its options with their
   values, the names of the shop's editions and colours, and the lines of
   the supplier's description code kept: no table row, no money amount, no
@@ -204,7 +207,7 @@ A call is sent only if its worst-case cost still fits into every limit.
 | per day | `AI_DAILY_BUDGET_USD` | 3 | calendar day in `BUSINESS_TIME_ZONE` |
 | per month | `AI_MONTHLY_BUDGET_USD` | 30 | calendar month in `BUSINESS_TIME_ZONE` |
 | per product | `AI_MAX_COST_PER_PRODUCT_USD` | 0.50 | rolling 30 days |
-| per run | given by the caller | 5 for a benchmark | the run |
+| per run | given by the caller | 5 for a benchmark; 3 for the statue comparison, over all its runs | the run |
 
 How it works (`Ai::Budget`):
 
@@ -841,6 +844,128 @@ input rate and the answer's token limit (1,500), is USD 0.00136. With
 `gpt-6.1-terra` both are ten times as much. It is about what a product
 analysis costs, and it is asked rarely: only where a candidate's title and
 photos do not carry.
+
+### The statue comparison
+
+Whether an older product of the shop and a listing beside it on the page "Shop
+inventory" are the same statue
+([`SHOPIFY.md`](SHOPIFY.md), "The class by the model"; owner, 2026-12-29, on
+#165). One question for one pair, asked in a run a person starts, and nowhere
+else. No step of the import and no scheduled run asks it.
+
+**The question** (`Ai::Prompts::StatueComparison`). The wording and the schema
+are those of the listing comparison, changed where the case differs: whose the
+two are, and that one photo can show several units of a statue. The model is
+shown the two titles, each in a data block, the first three pictures of the
+product in the shop's order and the one picture the listing shows. No price, no
+stock, no address, and not what the code thinks of the pair. It answers "yes",
+"no" or "unsure", a likelihood from 0 to 100 and the differences it sees.
+
+**The model** is `gpt-6.1-terra` (owner, 2026-12-29), a constant of
+`Ai::Tasks::CompareStatue` with its reasoning effort. The wording was tried with
+this model on a sample before it was built, and the bound of 90 was read from
+its answers, so neither is a setting. Another model, another wording or another
+bound needs another sample.
+
+**The pictures.** Each is fetched from its stored address when the pair is
+asked about (`Images::ComparedPictures`: the shop's from Shopify's picture
+server, the listing's from the supplier's, each through its own client), lies in
+a temporary directory, and is gone afterwards. The content review looks at every
+one no review knows, on contact sheets, like at a gallery; its costs are the
+run's too. Only an approved picture is shown on (`Ai::Photos`), and the answer keeps
+which ones of the product were (`shown_pictures`). Where a picture
+of a side would exclude a whole product, or none of a side is approved, the
+question is not asked (`held_back`). A picture is decoded whole when it is fetched.
+One that is gone or damaged is left out, and the product goes on with its others;
+where a side has none left, the question is not asked (`unavailable`).
+
+**A picture the review did not approve** is noted by its address
+(`held_back_pictures`) once the review recorded it, also where an error, a person's
+stop or the ceiling ends the work on the product before it is through. The pages "Shop
+inventory" and "Take in for the stock" do not show it: a tile with its status stands in its place. A product with such a
+picture in the shop has a line that says so, under every tab, and the filter
+"Content review" lists these products, so that a person looks at them in the shop.
+The code decides nothing by it.
+
+**Which questions** (`OlderProducts::ModelQuestions`): the products that need
+clarification, that no person decided about and that were not taken in for their
+stock, those with units on offer first, and those that got no answer in an earlier
+run after all others;
+of each the six listings nearest to it, those that fit the title first; and only
+where the pictures of both sides were read. No question is asked twice.
+
+**The answer** is a row of `model_comparisons`, with the two titles, the
+addresses of the pictures, the model and the versions of the wording and of the
+content rules. It holds while all of these are the same
+(`ModelComparison.digest_of`): another title, another picture or another version,
+and it says nothing any more. A refusal, an answer that was cut off or cannot be
+read, pictures that were not approved and a side without a usable picture are rows too, and
+no answer: a person decides, and the question is not paid for again.
+
+**What follows is the code's** (`OlderProducts::Classes#by_model`). A "yes"
+with a likelihood of at least 90 and no difference is one condition among many.
+A "no" with a likelihood of at most 50 is a hint beside the listing, with the
+differences. The model never says "no longer listed", and nothing here is decided
+by its likelihood alone.
+
+**What people say to it.** The panel counts in how many products a person
+confirmed the hint "another statue" and in how many they decided otherwise
+(`OlderProductDecision.after_hint`). A decision keeps, beside the listings it was
+shown, that the page had the hint. The owner wants to be asked again after about 100
+confirmed ones (2026-12-29), whether the click is still needed.
+
+**A run** (`ModelComparisonRun`, `ModelComparisonJob`):
+
+* A person starts it on the page "Ask a model", which says how many questions
+  there are, what they are estimated to cost, and what is left. A button stops it.
+* All runs together cost at most USD 3 (owner, 2026-12-29: at most USD 3 in
+  total; `ModelComparisonRun::CEILING`, no setting). What counts is every
+  comparison and every content review made for one, in whichever run. Before each
+  call the most that call can cost has to fit under the ceiling, beside what was
+  spent or is reserved. A call that failed without a word of its cost (a timeout, an
+  HTTP 5xx) counts with its whole reservation. One the API says it did not run (HTTP
+  400, 401 or 429, for example; `NOT_RUN`) costs nothing. Each call is sent once. A run that ended early can be
+  started again, and goes on within what is left. Where less is left than one call
+  can cost (`ROOM`), there is no button any more, and the page says why. More needs
+  the owner's word and a change of the constant.
+* The budgets of the day and the month hold as well, and the run counts against
+  them. The page shows what the day's budget has left. With the default of USD 3 a
+  day a run can use it up: the run then ends, a person can start the rest the next
+  day, and the scheduled run asks no model until then either.
+* One run at a time, in slices of three minutes, behind every other job. A
+  restart or a deploy in the middle does no harm.
+* It ends early, with what was answered kept, where a person stops it, the
+  ceiling or a budget is reached, model work is switched off, a picture server
+  refuses, the model's API refuses the key or the credit or does not know the model,
+  or five products in a row get no answer because a server does not answer (no
+  connection, an HTTP 5xx or a 429). The count goes on over the slices
+  (`ModelComparisonRun#in_a_row`), so an API that hangs costs at most five products'
+  reservations in a row. The next run goes on from there.
+* A product whose question the API does not take is noted, and the run goes on: that
+  is no sign that a service is down. One a server did not answer for is tried once
+  more within the run.
+* A picture server may send a web page in place of a picture. Where it sends pictures
+  as well, before or after in the same slice, the page is about that one address:
+  the question gets its row (`unavailable`), and the product's other listings are
+  asked about. Until then the question waits, and its product is noted. After five
+  products in a row with pages and no picture from one server, the run ends, and what
+  waited is asked again by the next run: a page of the server's own says nothing about
+  a picture.
+* A run that is complete has therefore tried every question, and need not have an
+  answer to each: the panel says how many products have questions without one, and why
+  (`ModelComparisonRun#failures`). The next run asks about these again, after all
+  others.
+* A refusal by the supplier's picture server is recorded as the hourly reading
+  of the pictures records one, and holds the same things back
+  ([`SHOPIFY.md`](SHOPIFY.md), "The pictures of the comparison").
+
+**What one question costs.** In the sample, a pair with four pictures (three of 512 px,
+one a little larger) took about 1,500 input and 110 output tokens: about
+USD 0.002. The
+content review of the pictures adds about USD 0.0008 a product: 0.0006 for the
+contact sheet, and 0.0002 for the closer looks at single pictures, the stronger
+model's among them. The estimate on the page includes both. How many pictures need a
+closer look differs, so it can be off.
 
 ### Images and the shop
 
@@ -1627,6 +1752,7 @@ and a `VERSION`.
 | `Translation` | `translation` | 1; `1+lines.2` with lines of the versions ([The lines of the versions](#the-lines-of-the-versions)) |
 | `FranchiseResolution` | `franchise_resolution` | 1 |
 | `ListingComparison` | `listing_comparison` | 1 |
+| `StatueComparison` | `statue_comparison` | 1 |
 | `VariantOptions` | `variant_options` | 4 |
 | `ImageFraming` | `image_framing` | 1 |
 | `VersionLines` | `version_lines` | 1 |
@@ -1646,6 +1772,9 @@ its digest in the version does what a new version would do.
 | `ai_results` | The answer per fingerprint (the result cache). |
 | `image_reviews` | The content review per image file (SHA-256), model, prompt version and rule version. |
 | `description_instructions` | The wordings of the description prompt a person saved, each with the model chosen for the descriptions and their translations, with who and when; rows are only added, the latest is in use ([The description prompt](#the-description-prompt)). |
+| `model_comparison_runs` | The runs of the statue comparison: who started it, how far it is, why it ended. |
+| `model_comparisons` | What the model said of a product of the shop and a listing, with what it was asked about; rows are only added ([The statue comparison](#the-statue-comparison)). |
+| `held_back_pictures` | The addresses of the pictures the content review did not approve for that comparison, so that the page does not show them. |
 
 None of them belongs to the supplier data, and none is delivered by the API,
 the feeds or the MCP endpoint.

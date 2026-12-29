@@ -94,6 +94,11 @@ module Ai
         def final? = verdict != "uncertain"
       end
 
+      # The reviews that count for files looked at now: those of the present model, prompt and rules.
+      def self.reviews(model = FeedSettings.ai_vision_model)
+        ImageReview.by(provider: Ai::PROVIDER, model: model, prompt_version: Prompts::ContentReview::VERSION, rules_version: ContentRules::VERSION)
+      end
+
       def initialize(client:, workspace:, model: FeedSettings.ai_vision_model, fallback_model: FeedSettings.ai_fallback_model)
         @client = client
         @workspace = workspace
@@ -160,9 +165,7 @@ module Ai
 
       private
 
-      def reviews
-        ImageReview.by(provider: Ai::PROVIDER, model: @model, prompt_version: Prompts::ContentReview::VERSION, rules_version: ContentRules::VERSION)
-      end
+      def reviews = self.class.reviews(@model)
 
       def known_verdict(image, sha256)
         review = sha256 && reviews.find_by(sha256: sha256) or return nil

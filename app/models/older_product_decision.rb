@@ -28,6 +28,15 @@ class OlderProductDecision < ApplicationRecord
 
   def readonly? = persisted?
 
+  # What a person said where the page showed that the model takes every listing
+  # beside a product for another statue (OlderProducts::Classes::Verdict#shown):
+  # { "none" => confirmed, "card" => it is one of them, "left_out" => } in
+  # products, by the latest word of each; one taken back is not among them.
+  def self.after_hint
+    hinted = where("candidates @> ?", [ { "model" => "another" } ].to_json).select(:shopify_product_id)
+    where(id: where(shopify_product_id: hinted).group(:shopify_product_id).select("MAX(id)")).where.not(kind: "taken_back").group(:kind).count
+  end
+
   # { the shop's ID of a product => its latest row }
   def self.latest = where(id: group(:shopify_product_id).select("MAX(id)")).index_by(&:shopify_product_id)
 end

@@ -58,7 +58,7 @@ RSpec.describe AdvisoryLock do
     it "are all of them: whatever takes a lock of the database names a number of the list, its own or the one it shares" do
       takers = ruby.select { |file| code.call(file).match?(/pg_(?:try_)?advisory(?:_xact)?_lock|AdvisoryLock\.hold/) }.map { |file| file.relative_path_from(Rails.root).to_s }
       expect(takers).to match_array(%w[
-        app/jobs/shop_pictures_job.rb app/lib/advisory_lock.rb app/lib/feed_settings/save.rb app/lib/feed_settings/takeover.rb app/services/ai/budget.rb
+        app/jobs/model_comparison_job.rb app/jobs/shop_pictures_job.rb app/lib/advisory_lock.rb app/lib/feed_settings/save.rb app/lib/feed_settings/takeover.rb app/services/ai/budget.rb
         app/services/daily/lock.rb app/services/franchises/lock.rb app/services/imports/automation/lock.rb app/services/imports/lock.rb app/services/inventory_files/maker.rb
         app/services/older_products/decisions.rb app/services/reports/daily/lock.rb app/services/stock/storemate/lock.rb app/services/synchronization/lock.rb
       ])
