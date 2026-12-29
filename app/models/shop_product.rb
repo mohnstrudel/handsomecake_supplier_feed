@@ -28,12 +28,14 @@ class ShopProduct < ApplicationRecord
   validates :basis, inclusion: { in: BASES }, allow_nil: true
   validates :linked_by, presence: true
 
+  # Taken in for its stock alone (#51), whoever keeps the stock.
+  scope :taken_in, -> { joins(:prepared_product).where(prepared_products: { hold: "stock_only" }) }
+
   # Taken in for its stock alone, and the stock is the shop's until a person
   # takes it over (#51; docs/SHOPIFY.md, "Taken in for the stock"): the
   # comparison and the stock file go on with it.
   scope :awaiting_take_over, lambda {
-    joins(:prepared_product).where(prepared_products: { hold: "stock_only" })
-                            .where.not(id: ShopVariant.managed.select(:shop_product_id))
+    taken_in.where.not(id: ShopVariant.managed.select(:shop_product_id))
   }
 
   # Whose latest push that looked did not find the product in the shop (#171;

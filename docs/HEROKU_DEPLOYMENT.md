@@ -1206,6 +1206,21 @@ and whose proposal has no agreeing photo is due for the own units,
 otherwise 0, at the next maintenance run, also while the proposal is
 open.
 
+**After the deploy of #170.** A product taken in for its stock alone is an
+old side too (`docs/IMPORT.md`, "A product taken in for its stock"). No
+migration of its own, nothing to set, no Scheduler entry. The first scheduled runs take
+up each new in-stock listing that fits such a product whose listing closed;
+each gets a proposal, or is joined where `IMPORT_JOIN_SUCCESSORS` is on and
+the title carries (with a picture, for a listing that was no pre-order) or
+three pictures do. To see proposals first, have the switch off at the deploy
+and read the first ones on the products' pages. Press "Read the shop's
+pictures" on "Shop inventory" once: from then on it also reads the pictures of
+the products whose stock was taken over, and without them only the title can
+carry. Deployed together with #165 (the class by the picture, below), press it
+once after the deploy for both. The pictures of these products then count on
+"Shop inventory" as well: another product with the same picture can move from
+"Still listed" to "Needs clarification".
+
 **After the deploy of #71.** A pause or an exclusion of either listing now
 ends a successor proposal, and so does a new listing that is gone, excluded
 or linked to a product of the shop (`docs/IMPORT.md`, "When a proposal

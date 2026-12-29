@@ -31,7 +31,10 @@ RSpec.describe Admin::InventoryTurn do
   end
 
   it "works it out anew after any change of what it was read from, within the same second" do
+    old, fresh = taken_in_with_preorder(supplier: supplier, name: "Orrin", number: 9), returned_in_stock(supplier: supplier, name: "Orrin")
+    row = SuccessorCandidate.create!(prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product)
     changes = {
+      "a join (#170)" => -> { row.update_columns(status: "joined", carried_by: "person", decided_by: "owner@example.com", decided_at: now) },
       "a card's title" => -> { @card.update_columns(title: "【PRE-ORDER】Nimbus Studio Mira") },
       "a picture of a listing" => -> { card_picture(@card, seed: 7) },
       "a picture of the shop" => -> { shop_picture(1, 1, seed: 7) },

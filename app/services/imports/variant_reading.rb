@@ -63,6 +63,24 @@ module Imports
       values ? values.scale_read(text) { read_scale(text, values) } : read_scale(text, nil)
     end
 
+    # The scale of a listing's variant: its own, else the one scale its option
+    # values state, else the listing's if it states exactly one. Several say
+    # nothing about which of them a variant has. A scale nobody states is not
+    # worked out from the height (owner, 2026-12-09), and a scale that is not
+    # 1:N is taken only where a value is exactly the name of the shop's entry
+    # (owner, 2026-12-14).
+    def self.scale_of(supplier_variant, listing, values = nil)
+      own = supplier_variant.scale.presence
+      return own if own
+
+      stated = VariantProposal.options_of(supplier_variant).filter_map { |_name, text| scale(text, values).first }.uniq
+      return stated.first if stated.one?
+      return nil if stated.any?
+
+      listed = Normalization::Scale.parse_all(listing.scale)
+      listed.first if listed.one?
+    end
+
     def self.read_scale(text, values)
       text = text.to_s.squish
       scales = Normalization::Scale.parse_all(text)

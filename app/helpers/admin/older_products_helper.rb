@@ -105,6 +105,8 @@ module Admin
       in [ "still_listed", "decided" ] then safe_join([ decided, step ])
       in [ "still_listed", "in_stock_first" ]
         safe_join([ compared_words(verdict), "The supplier's catalogue shows two listings of this studio with exactly this name: an in-stock listing and a pre-order. The in-stock listing counts, even while it is sold out. #{step}" ])
+      in [ "still_listed", "followed" ]
+        "This product was taken in for its stock with an earlier listing. The supplier listed the same statue again, and the product follows that listing now. Take the stock over on its page."
       in [ "still_listed", "same_picture" ] then safe_join([ compared_words(verdict), "#{same_picture_words(verdict)} #{step}" ])
       in [ "still_listed", _ ]
         safe_join([ compared_words(verdict), "The supplier's catalogue shows exactly one listing of this studio with exactly this name. #{step}" ])
@@ -320,14 +322,14 @@ module Admin
       when "picture_taken"
         others = verdict.others.map { |other| "“#{other.title}”" }
         owner = verdict.pictured.lazy.filter_map { |card| verdict.owner(card) }.first
-        whose = others.any? ? "may also be the listing of #{others.first(3).to_sentence}" : "already belongs to #{owner ? product_words(owner) : 'another product of the shop'}"
+        whose = owner.nil? && others.any? ? "may also be the listing of #{others.first(3).to_sentence}" : "already belongs to #{owner ? product_words(owner) : 'another product of the shop'}"
         "A listing shows the same picture as this product, but it #{whose}. A listing belongs to one product only: choose it for the right one, and for the other say that the supplier no longer lists it, or leave it out."
       when "picture_other_studio"
         "The listing “#{card_name(verdict.pictured.first)}” shows the same picture as this product, but it is of another studio than the app compared the product with. Two studios can also make the same figure. Open the listing, compare, and choose."
       when "picture_elsewhere"
         "#{verdict.fitting.many? ? 'More than one listing fits' : 'One listing fits'} this title, but the picture of this product is on another listing, and not on #{verdict.fitting.many? ? 'those' : 'that one'}. So one of the two is misleading. Open the listings, compare, and choose."
       when "picture_found"
-        return "No listing of this studio has a word of the figure's name, but the catalogue shows the product's picture. Many listings show that picture, so it may say nothing. The app does not say by itself that the supplier no longer lists the product. Please decide yourself." if verdict.common_picture?
+        return "No listing of this studio has a word of the figure's name, but the catalogue shows the product's picture. Many listings show that picture, or several products of your shop have it, so it may say nothing. The app does not say by itself that the supplier no longer lists the product. Please decide yourself." if verdict.common_picture?
 
         "The listing “#{card_name(verdict.pictured.first)}” shows the same picture as this product, or showed it before, but its title does not name the figure. It may be this figure under another name. Open the listing, compare, and choose."
       when "card_missed"

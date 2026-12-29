@@ -292,7 +292,7 @@ RSpec.describe "Admin shop inventory: the pictures", type: :request do
       shop_picture(1, 1, seed: 7)
       tab(1)
       expect(reason(1)).to eq("picture_found")
-      expect(why(1)).to end_with("the catalogue shows the product's picture. Many listings show that picture, so it may say nothing. The app does not say by itself that the supplier no longer lists the product. Please decide yourself.")
+      expect(why(1)).to end_with("the catalogue shows the product's picture. Many listings show that picture, or several products of your shop have it, so it may say nothing. The app does not say by itself that the supplier no longer lists the product. Please decide yourself.")
 
       CardPicture.delete_all
       @cards[1].update!(title: "【PRE-ORDER】Nimbus Studio Harbour Mira", last_seen_at: 2.days.ago - 20.hours)

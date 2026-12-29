@@ -10,6 +10,9 @@ module Imports
   #   studio and the character. Code, no model; the first evidence.
   # * Evidence: what the photos say, identical files first, then similar
   #   photos by their visual fingerprint. Code, no model.
+  # * TakenIn: what stands in for studio, character, variants and photos of
+  #   a product that was taken in for its stock alone (#170): nobody prepared
+  #   them.
   # * Verdict: whether the code joins by itself. The model's comparison
   #   (Ai::Tasks::CompareListings) is the fallback where the title and the
   #   photos do not carry, and its likelihood is never enough on its own.
@@ -44,6 +47,12 @@ module Imports
       "comparison_doubts" => "the model's comparison does not carry a join (\"yes\", a likelihood of at least 90 and no difference are needed)",
       "title_differs" => "one title says a word the other lacks: a person decides, whatever the photos or the model say",
       "title_and_photo_needed" => "the former listing was no pre-order: a join by itself needs the same title and at least one identical or similar photo",
+      "shop_pictures_unread" => "no picture of the shop's product was read (on Shop inventory, press \"Read the shop's pictures\")",
+      "not_asked" => "a model is not asked about a product taken in for its stock",
+      "chose_another" => "on Shop inventory a person chose another listing for the product while this one was shown",
+      "said_not_listed" => "on Shop inventory a person said that this listing is not the product",
+      "left_out" => "on Shop inventory a person left the product out",
+      "chosen_elsewhere" => "on Shop inventory a person chose the new listing for another product of the shop",
       "switch_off" => "the import does not join by itself (IMPORT_JOIN_SUCCESSORS is off)"
     }.freeze
 
@@ -64,6 +73,9 @@ module Imports
     }.freeze
 
     module_function
+
+    # What a product of the shop is called: one taken in for its stock has no title but the shop's.
+    def title_of(product) = product.title.presence || (product.shop_product&.title if product.stock_only?)
 
     def lapsed_text(code) = LAPSED.fetch(code.to_s, code.to_s.tr("_", " "))
     def carried_by_text(code) = CARRIED_BY.fetch(code.to_s, code.to_s.tr("_", " "))

@@ -661,7 +661,10 @@ rather than repaired.
   import tables only) and holds the new listing's prepared product
   `joined`. The import joins by itself only where everything agrees and the
   owner switched it on (`IMPORT_JOIN_SUCCESSORS`); otherwise, and for an
-  undo, a person decides through `Imports::Decisions`. A proposal that no
+  undo, a person decides through `Imports::Decisions`. For a product taken in
+  for its stock alone, which nobody prepared, the listing a person confirmed,
+  the shop's title and the shop's own pictures stand in
+  (`Imports::Successors::TakenIn`, #170). A proposal that no
   longer stands (a person paused or excluded either listing, the new
   listing is gone or excluded, …) lapses, written by
   `Imports::Successors::Lapse` alone and logged on both products; only the

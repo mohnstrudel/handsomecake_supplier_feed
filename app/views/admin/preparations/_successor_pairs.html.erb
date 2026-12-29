@@ -1,0 +1,22 @@
+<%# locals: (candidate:, product:, pairs:) -%>
+<%# The join of a new listing to a product that was taken in for its stock (#170): nobody prepared its variants, so a person says for each variant of the shop which
+    one of the new listing it is (Admin::SuccessorPairs). What code found is chosen beforehand. The join writes nothing to the shop; the next run of keeping the stock follows the new listing. -%>
+<%= form_with url: join_successor_admin_product_preparation_path(product, candidate_id: candidate.id), method: :post, id: "successor-pairs-#{candidate.id}", class: "space-y-3 border-t border-line pt-3",
+      data: { turbo_confirm: pairs.stock_kept? ? "Join? The stock of the shop's product follows the new listing from now on. Your own units and the ledger stay." : "Join? The product of the shop follows the new listing from now on. Its stock stays the shop's until you take it over." } do |form| %>
+  <div>
+    <h3 class="part-title">Which variant is which?</h3>
+    <p class="mt-1 text-xs text-muted">Compare each variant of your shop with the new listing's. A variant that is none of them stays with the old listing: once the app keeps its stock, it offers your own units, otherwise 0.</p>
+  </div>
+  <% pairs.rows.each do |row| %>
+    <div class="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2 sm:items-center" data-pair="<%= row.id %>">
+      <label for="pair_<%= candidate.id %>_<%= row.id %>" class="min-w-0">
+        <span class="block font-mono text-xs font-medium wrap-anywhere text-ink"><%= row.sku %></span>
+        <span class="block text-xs wrap-anywhere text-muted"><%= old_side_words(row) %></span>
+      </label>
+      <%= select_tag "pairs[#{row.id}]", options_for_select([ [ "Choose…", "" ], *pairs.listed.map { |listed, key| [ free_listed_words(listed), key ] },
+                                                              [ stays_words(row), Imports::Successors::TakenIn::STAYS ] ], row.chosen),
+                     required: true, id: "pair_#{candidate.id}_#{row.id}", class: "field field-sm w-full" %>
+    </div>
+  <% end %>
+  <%= form.submit "The same statue: join", class: "btn btn-primary" %>
+<% end %>

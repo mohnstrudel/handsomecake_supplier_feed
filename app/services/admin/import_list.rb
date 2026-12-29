@@ -115,8 +115,10 @@ module Admin
     # A product taken in for its stock alone (#51; docs/SHOPIFY.md, "Taken in
     # for the stock") is not prepared, and would stand among the products
     # that wait for it. The list has it where it is asked for: by its hold,
-    # or by what the scheduled run keeps of the stock.
-    def everything? = @hold == "stock_only" || @stock.present?
+    # by what the scheduled run keeps of the stock, or by the proposals of a
+    # successor listing, which it may be a side of (#170) and which wait for a
+    # person (Admin::ShopNumbers#successors_proposed counts them too).
+    def everything? = @hold == "stock_only" || @stock.present? || @successor.present?
     def listed = everything? ? PreparedProduct.all : PreparedProduct.prepared_for_shop
 
     def ordered

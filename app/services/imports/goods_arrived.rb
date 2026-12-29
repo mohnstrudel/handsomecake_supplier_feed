@@ -13,7 +13,10 @@ module Imports
   # pre-order: a title that says pre-order, or a version or an add-on behind
   # one of the product's variants that is one, by its listing or by the words
   # of its option. An active variant counts, and so does one that is excluded
-  # or withdrawn while the shop has it (a shop_variants row). How old the reading is plays no part.
+  # or withdrawn while the shop has it (a shop_variants row). One that stayed
+  # with an earlier listing when the product followed a new one (#170) counts
+  # only while that listing is offered: once it is closed, gone or sold out,
+  # the supplier offers nothing of it, also not as a pre-order. How old the reading is plays no part.
   class GoodsArrived
     # since: when the feed last recorded that the listing became in stock,
     # nil where it knows it in stock only.
@@ -52,12 +55,14 @@ module Imports
     end
 
     IN_SHOP = "prepared_variants.status = 'active' OR EXISTS (SELECT 1 FROM shop_variants WHERE shop_variants.prepared_variant_id = prepared_variants.id)".freeze
-    private_constant :IN_SHOP
+    # A base's listing that offers nothing is none of the primary one's, which is in stock.
+    OFFERED = "prepared_variant_sources.role <> 'base' OR (products.delisted_at IS NULL AND products.availability NOT IN (?))".freeze
+    private_constant :IN_SHOP, :OFFERED
 
     def partly_preorder(ids)
       return [] if ids.empty?
 
-      PreparedVariantSource.joins(:prepared_variant, product_variant: :product).where(prepared_variants: { prepared_product_id: ids }).where(IN_SHOP)
+      PreparedVariantSource.joins(:prepared_variant, product_variant: :product).where(prepared_variants: { prepared_product_id: ids }).where(IN_SHOP).where(OFFERED, Successors::Rule::CLOSED)
                            .pluck("prepared_variants.prepared_product_id", "products.availability", "product_variants.availability", "product_variants.name", "product_variants.options")
                            .select { |_, listing, variant, name, options| [ listing, variant ].include?(PREORDER) || worded?([ name, *options.to_h.values ]) }
                            .map(&:first).uniq

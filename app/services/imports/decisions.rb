@@ -432,7 +432,10 @@ module Imports
         raise Error, "This variant is paired with the listing already. Load the page again." unless again.lost.include?(shop_variant)
         listed = again.free.detect { |variant| variant.variant_key == key.to_s } or raise Error, "Choose a variant of the listing that is still free. Load the page again."
 
-        shop_variant.prepared_variant.sources.create!(product_variant: listed, role: "base")
+        variant = shop_variant.prepared_variant
+        # One that stayed with an earlier listing at a join is this listing's from now on, until the pair is released (Successors::Join).
+        variant.update!(variant_key: Successors::Join.tombstone(listed.product_id, variant.variant_key)) if again.left?(shop_variant)
+        variant.sources.create!(product_variant: listed, role: "base")
         { "shop_variant" => shop_variant.shopify_variant_id, "listed" => listed.variant_key, "options" => listed.options }
       end
     end
@@ -441,15 +444,20 @@ module Imports
     # wrong pair, or a label the supplier uses for another variant now. Only a
     # person does it, and only for a product taken in for its stock. The
     # variant is unpaired then until a person pairs it (#pair_again): code
-    # never does again (OlderProducts::PairAgain#certain).
+    # never does again (OlderProducts::PairAgain#certain). One that had stayed
+    # with an earlier listing at a join, before it was paired with this one,
+    # follows that listing again (Successors::Join.released).
     def release_pair(shop_variant)
       change("release_pair") do
         raise Error, "This product was not taken in for its stock alone: its preparation pairs its variants." unless @prepared.stock_only?
         raise Error, "That variant does not belong to this product. Load the page again." unless shop_variant.shop_product_id == @prepared.shop_product&.id
 
-        source = shop_variant.prepared_variant.sources.find_by(role: "base") or raise Error, "This variant is not paired with the listing. Load the page again."
+        variant = shop_variant.prepared_variant
+        source = variant.sources.find_by(role: "base") or raise Error, "This variant is not paired with the listing. Load the page again."
+        listed = source.product_variant
         source.destroy!
-        { "shop_variant" => shop_variant.shopify_variant_id, "listed" => source.product_variant.variant_key, "options" => source.product_variant.options }
+        variant.update!(variant_key: Successors::Join.released(variant.variant_key, listed.product_id))
+        { "shop_variant" => shop_variant.shopify_variant_id, "listed" => listed.variant_key, "options" => listed.options }
       end
     end
 
@@ -683,7 +691,12 @@ module Imports
     # import makes by itself (by: Successors::AUTOMATIC) on one of the four
     # kinds of evidence, checked again here: the rule, the titles, the
     # photos and the model's answer as they are now must still carry it.
-    def join_successor(candidate, carried_by: "person", run_key: nil)
+    # choices: for a product taken in for its stock (#170), whose variants
+    # nobody prepared, a person says for each variant of the shop which one of
+    # the new listing it is: { prepared variant's ID => the variant's key,
+    # or Successors::TakenIn::STAYS }. The product stays on its hold: its
+    # stock follows the new listing, and nothing is prepared.
+    def join_successor(candidate, carried_by: "person", run_key: nil, choices: nil)
       automatic = @by == Successors::AUTOMATIC
       if automatic ? !AUTOMATIC_CARRIERS.include?(carried_by) : carried_by != "person"
         raise Error, automatic ? "A join by itself rests on the photos, the same title or the model's comparison." : "A person's join rests on their decision."
@@ -694,7 +707,7 @@ module Imports
         candidate.reload
         raise Error, "This was decided already (#{candidate.status}). Load the page again." unless candidate.open?
 
-        pairs = joinable!(candidate, successor, automatic: automatic, carried_by: carried_by)
+        pairs = joinable!(candidate, successor, automatic: automatic, carried_by: carried_by, choices: choices)
         Successors::Join.new(@prepared, successor).join(candidate, pairs: pairs, carried_by: carried_by, by: @by, automatic: automatic, run_key: run_key)
       end
     end
@@ -730,6 +743,10 @@ module Imports
           raise Error, "The app no longer knows what this product was before, so it cannot be undone."
         unless @prepared.primary_source&.product_id == log.details["listing"]
           raise Error, "This product follows another listing by now, so it cannot be undone."
+        end
+        # The pairs a person confirmed then are of the new listing, and the undo would lay the old ones over them.
+        if @prepared.decisions.where(action: "take_in_for_stock").where("id > ?", log.id).exists?
+          raise Error, "This product was taken in again with the new listing since, so the join cannot be undone."
         end
 
         Successors::Join.new(@prepared, successor).undo(candidate, log, by: @by)
@@ -789,8 +806,8 @@ module Imports
 
     # What must hold, under both locks, for a join; returns the pairs of
     # variants, worked out again from the rows.
-    def joinable!(candidate, successor, automatic:, carried_by:)
-      raise Error, "The product of the shop is on hold. Release it first." if @prepared.held?
+    def joinable!(candidate, successor, automatic:, carried_by:, choices:)
+      raise Error, "The product of the shop is on hold. Release it first." unless Successors::Rule.old_side?(@prepared)
       raise Error, "This product is not in the shop, so no new listing can be joined to it." if @prepared.shop_product.nil?
       raise Error, "The new listing is in the shop as a product already. Put the two together in Shopify." if successor.shop_product
       raise Error, "The new listing was joined already." if successor.joined?
@@ -802,7 +819,7 @@ module Imports
 
       rule = Successors::Rule.new
       pairing = rule.pairing(@prepared, successor) or raise Error, "The variants of the two listings do not match: none has the same scale, edition and colour."
-      return pairing.pairs unless automatic
+      return @prepared.stock_only? ? chosen_pairs(pairing, successor, choices) : pairing.pairs unless automatic
 
       raise Error, "The new listing is on hold. Release it first." if successor.held?
 
@@ -811,11 +828,30 @@ module Imports
       verdict = Successors::Verdict.call(
         candidates: candidates.size, successors: rule.successors(@prepared).size, complete: candidate_now&.complete? || false,
         evidence: Successors::Evidence.call(@prepared, successor), answer: candidate.answer,
-        title: Successors::Titles.call(@prepared.supplier_product, successor.supplier_product), pre_order: candidate_now&.pre_order? || false
+        title: Successors::Titles.call(@prepared.supplier_product, successor.supplier_product), pre_order: candidate_now&.pre_order? || false,
+        against: @prepared.stock_only? ? Successors::TakenIn.new(@prepared).against(successor.supplier_product) : []
       )
       raise Error, "The rule and the evidence no longer carry a join by itself (#{verdict.reasons.join(', ')})." unless candidate_now && verdict.join? && verdict.carrier == carried_by
 
       candidate_now.pairs
+    end
+
+    # The pairs a person chose for the shop's variants of a product taken in
+    # for its stock, and the rule's for those the shop does not have.
+    def chosen_pairs(pairing, successor, choices)
+      choices = choices.to_h.to_h { |id, key| [ id.to_s, key.to_s ] }
+      listed = successor.variants.reject(&:withdrawn?).index_by(&:variant_key)
+      chosen = Successors::TakenIn.new(@prepared).in_shop.to_h { |read| [ read, choices[read.variant.id.to_s].to_s ] }
+      raise Error, "Say for each variant of the shop which variant of the new listing it is, or that it is none of them." if chosen.empty? || chosen.value?("")
+
+      chosen = chosen.reject { |_, key| key == Successors::TakenIn::STAYS }
+      raise Error, "None of the shop's variants is one of the new listing, so there is nothing to join. If it is another statue, press \"Another statue\"." if chosen.empty?
+      raise Error, "The new listing's variants changed in the meantime. Load the page again." unless (chosen.values - listed.keys).empty?
+      raise Error, "You chose the same variant of the new listing twice. Each can be one variant of the shop only." unless chosen.values.uniq.size == chosen.size
+
+      taken = chosen.values
+      chosen.map { |read, key| Successors::Rule::Pair.new(old: read.variant, new: listed.fetch(key), read: read) } +
+        pairing.pairs.reject { |pair| pair.old.shop_variant || taken.include?(pair.new.variant_key) }
     end
 
     # Like #change, for a decision about two prepared products: under the

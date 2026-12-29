@@ -249,13 +249,16 @@ module Admin
     end
 
     # The new listing is the same statue: it becomes the listing the product
-    # of the shop reads (Imports::Decisions#join_successor).
+    # of the shop reads (Imports::Decisions#join_successor). Of a product
+    # taken in for its stock (#170) the form names the pair of each variant,
+    # and nothing is prepared afterwards.
     def join_successor
       candidate = successor_candidate
-      Imports::Decisions.new(candidate.prepared_product, by: current_admin.email).join_successor(candidate)
-      queue(candidate.prepared_product.reload)
+      product = candidate.prepared_product
+      Imports::Decisions.new(product, by: current_admin.email).join_successor(candidate, choices: numbered_param(:pairs))
+      queue(product.reload)
       redirect_to admin_product_preparation_path(@product),
-                  notice: "Joined. The product of the shop now follows the new listing and is prepared again."
+                  notice: "Joined. #{joined_words(product)}"
     end
 
     # Another statue: the new listing is prepared as a product of its own, and
@@ -291,6 +294,14 @@ module Admin
                           "Your words are still in the field. Compare them with the new English line, then save again."
       flash.now[:notice] = "Saved and locked: #{'line'.pluralize(saved.size)} #{saved.to_sentence}. The product is prepared again with the next save." if saved.any?
       render :show, status: :unprocessable_content
+    end
+
+    # What follows the new listing now: of a product taken in for its stock, the stock only once it was taken over.
+    def joined_words(product)
+      return "The product of the shop now follows the new listing and is prepared again." unless product.stock_only?
+      return "The stock of the shop's product now follows the new listing." if product.shop_product.stock_kept?
+
+      "The product of the shop now follows the new listing. Its stock is still the shop's: take it over on the product's page."
     end
 
     # Only a proposal the page's prepared product is a side of.

@@ -68,6 +68,45 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     end
   end
 
+  # The join by which a product taken in for its stock reads its new listing (#170; OlderProducts::Classes).
+  it "says of a product that follows a new in-stock listing that it does" do
+    old = taken_in_with_preorder(supplier: supplier)
+    variant = old.shop_product.shop_variants.sole
+    store_inventory([ *rows, inventory_row(variant.shopify_variant_id[/\d+\z/].to_i, product: old.shop_product.shopify_product_id[/\d+\z/].to_i, title: old.shop_product.title, vendor: "Nimbus Studio"),
+                      inventory_row(5, title: "Made-up Saga - Mira Vale | by Nimbus Studio", vendor: "Nimbus Studio") ], at: 1.day.ago)
+    fresh = returned_in_stock(supplier: supplier)
+    fresh.supplier_product.update!(external_id: catalogue_card("【IN-STOCK】Nimbus Studio 1:6 Mira", id: 104, walk: walks.last, kind: "in_stock").external_id)
+    row = SuccessorCandidate.create!(prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product)
+    Imports::Decisions.new(old, by: "anna@example.com").join_successor(row, choices: { old.variants.sole.id.to_s => "default" })
+    open_page(tab: "still_listed")
+
+    number = old.shop_product.shopify_product_id[/\d+\z/]
+    expect(answer(number)).to eq(%w[still_listed followed])
+    expect(why(number)).to eq("This product was taken in for its stock with an earlier listing. The supplier listed the same statue again, and the product follows that listing now. Take the stock over on its page.")
+
+    # Its listing shows its picture as well (#165): the join is why it is this listing, not the picture.
+    card = CatalogCard.find_by!(external_id: "104")
+    card.update!(title: "【IN-STOCK】Nimbus Studio Harbour Mira", thumbnail_url: card_picture_url(104))
+    card_picture(card, seed: 7)
+    card_picture(CatalogCard.find_by!(external_id: "101"), seed: 8)
+    shop_picture(number, 9, seed: 7)
+    before = why(number)
+    open_page(tab: "still_listed")
+    expect([ answer(number), why(number) ]).to eq([ %w[still_listed followed], before ])
+    expect(product(number).css(".badge").map { |badge| badge.text.squish }).not_to include("by its picture")
+    expect(product(number).css("li[data-card]").map { |shown| shown["data-card"] }).to eq(%w[104])
+    expect(html.at_css("#found-by-picture")).to be_nil
+    open_page(tab: "still_listed", found: "picture")
+    expect(product(number)).to be_nil
+
+    # Another product with that picture is a person's case, and its page says whose the listing is.
+    card.update!(title: "【IN-STOCK】Nimbus Studio 1:6 Mira")
+    shop_picture(5, 1, seed: 7)
+    open_page(tab: "not_clear")
+    expect(answer(5)).to eq(%w[not_clear picture_taken])
+    expect(why(5)).to start_with("A listing shows the same picture as this product, but it already belongs to “Made-up Saga - Mira | ")
+  end
+
   describe "the panel" do
     it "says what the comparison rests on and how old that is, and numbers each class with a link to its tab" do
       open_page

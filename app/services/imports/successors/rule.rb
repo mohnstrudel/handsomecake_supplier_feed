@@ -9,7 +9,9 @@ module Imports
     #   not delisted, in stock, and states a studio and a character; at least
     #   one active variant;
     # * old side: another prepared product with a product of the shop and no
-    #   hold, whose primary listing is another listing of the same supplier
+    #   hold, or taken in for its stock alone (hold "stock_only"; owner,
+    #   2026-12-29, #170; TakenIn says what stands in for what nobody
+    #   prepared), whose primary listing is another listing of the same supplier
     #   and closed (#closing): a pre-order that closed (CLOSED, or delisted),
     #   or a listing that is gone (delisted) or shown as discontinued,
     #   whatever it was before (owner, 2026-12-13, decision 5 of #51; #68).
@@ -24,7 +26,10 @@ module Imports
     #   or its letters without spaces; owner, 2026-12-13, on #68);
     # * at least one pair of variants: a variant of the product (active, or
     #   one the shop has) and an active variant of the new listing with the
-    #   same scale, edition and colour, one to one;
+    #   same scale, edition and colour, one to one. Of a product taken in
+    #   for its stock code reads them in the supplier's words alone; where it
+    #   cannot tell them the pair is a candidate for a person, without a pair
+    #   of variants (TakenIn#open_to?);
     # * no word against it: no refusal of the pair, and no word of a person
     #   that the product of the shop is another statue (other_statues).
     #
@@ -36,6 +41,8 @@ module Imports
       CLOSED = %w[discontinued out_of_stock].freeze
       # What a listing showed that says nothing about what it was before it closed.
       SILENT = (CLOSED + %w[unknown]).freeze
+      # The holds a product of the shop may be on as an old side.
+      OLD_HOLDS = [ nil, "stock_only" ].freeze
       PRELOAD = [ :shop_product, :other_statues, :images, { variants: :shop_variant }, :supplier_product ].freeze
 
       # How the old listing is known: "pre_order" (pre_order: "title" or
@@ -44,15 +51,14 @@ module Imports
       Closing = Data.define(:known_as, :pre_order)
 
       # old: the variant of the product of the shop; new: the new listing's.
-      Pair = Data.define(:old, :new) do
+      # read: what the old one says, where nobody prepared it (TakenIn::Read).
+      Pair = Data.define(:old, :new, :read) do
+        def initialize(old:, new:, read: nil) = super
+
         # A letter code gave in the supplier's order (Imports::VariantProposal)
         # means nothing across two listings: such a pair is a person's. So
         # is a tier with such a letter ("Regular A", "Exclusive B"; #116).
-        def stated? = [ old.scale, old.edition, new.scale, new.edition ].all?(&:present?) && [ old, new ].none? { |variant| lettered?(variant) }
-
-        def lettered?(variant)
-          variant.origin_of("edition") == "derived" && (variant.edition.to_s.match?(VariantProposal::LETTER) || VariantPair.letter_of(variant.edition).present?)
-        end
+        def stated? = [ (read || old).scale, (read || old).edition, new.scale, new.edition ].all?(&:present?) && [ *(old unless read), new ].none? { |variant| Rule.lettered?(variant) }
 
         def to_h
           { "old" => old.id, "new" => new.id, "old_key" => old.variant_key, "new_key" => new.variant_key, "scale" => new.scale, "edition" => new.edition, "color" => new.color }
@@ -71,7 +77,7 @@ module Imports
         def basis
           {
             "studio" => new_listing.studio, "character" => new_listing.character,
-            "product" => { "id" => product.id, "title" => product.title, "studio" => product.studio, "character" => product.character },
+            "product" => { "id" => product.id, "title" => Successors.title_of(product), "studio" => product.studio, "character" => product.character },
             "former_listing" => listing_basis(listing).merge("pre_order" => pre_order, "known_as" => known_as),
             "listing" => listing_basis(new_listing),
             "pairs" => pairs.map(&:to_h), "unpaired" => unpaired, "complete" => complete
@@ -84,6 +90,13 @@ module Imports
           { "id" => listing.id, "title" => listing.original_title, "availability" => listing.availability, "delisted" => listing.delisted? }
         end
       end
+
+      # A letter code gave: in the supplier's order, or after a tier.
+      def self.letter_given?(edition, origin) = origin == "derived" && (edition.to_s.match?(VariantProposal::LETTER) || VariantPair.letter_of(edition).present?)
+      def self.lettered?(variant) = letter_given?(variant.edition, variant.origin_of("edition"))
+
+      # Whether a prepared product's hold lets it be an old side.
+      def self.old_side?(prepared) = OLD_HOLDS.include?(prepared.hold)
 
       def self.predecessors(prepared) = new.predecessors(prepared)
       def self.successors(prepared) = new.successors(prepared)
@@ -119,13 +132,12 @@ module Imports
       # The new listings that are candidates for a product of the shop.
       def successors(prepared)
         listing = prepared.supplier_product
-        return [] if prepared.held? || listing.nil? || prepared.shop_product.nil?
+        return [] if !self.class.old_side?(prepared) || listing.nil? || prepared.shop_product.nil?
 
         closing = closing(listing) or return []
         refused = SuccessorCandidate.where(prepared_product_id: prepared.id, status: "refused").pluck(:successor_id)
-        ids = new_side_rows(listing).filter_map do |id, studio, character|
-          id if names_agree?(studio, character, [ prepared.studio, listing.studio ], [ prepared.character, listing.character ])
-        end
+        studios, characters = names(prepared.hold, prepared.shop_product.title, [ prepared.studio, listing.studio ], [ prepared.character, listing.character ])
+        ids = new_side_rows(listing).filter_map { |id, studio, character| id if names_agree?(studio, character, studios, characters) }
         ids -= refused + [ prepared.id ]
         return [] if ids.empty?
 
@@ -156,22 +168,25 @@ module Imports
 
       # The variants of a product of the shop and of a new listing paired by
       # the rule, as a candidate, whatever else the rule says (a person's
-      # join checks the rest itself); nil where no variant pairs.
+      # join checks the rest itself); nil where no variant pairs, but for a
+      # product taken in for its stock whose variants code cannot tell.
       def pairing(old, successor, closing = closing(old.supplier_product))
-        old_variants = old.variants.select { |variant| variant.active? || variant.shop_variant }
+        taken_in = TakenIn.new(old) if old.stock_only?
+        reads = taken_in.variants.index_by(&:variant) if taken_in
+        old_variants = reads ? reads.keys : old.variants.select { |variant| variant.active? || variant.shop_variant }
         new_variants = successor.variants.select(&:active?)
-        old_by = old_variants.group_by { |variant| key(variant) }
+        old_by = (reads ? reads.values.select(&:told?).map(&:variant) : old_variants).group_by { |variant| key(reads ? reads[variant] : variant) }
         new_by = new_variants.group_by { |variant| key(variant) }
         # One to one: a key two variants of one side share pairs nothing.
         pairs = (old_by.keys & new_by.keys).filter_map do |key|
-          Pair.new(old: old_by[key].first, new: new_by[key].first) if old_by[key].one? && new_by[key].one?
+          Pair.new(old: old_by[key].first, new: new_by[key].first, read: reads&.fetch(old_by[key].first)) if old_by[key].one? && new_by[key].one?
         end
-        return nil if pairs.empty?
+        return nil if pairs.empty? && !taken_in&.open_to?(new_variants)
 
         unpaired = {
           "product" => (old_variants - pairs.map(&:old)).map(&:variant_key), "listing" => (new_variants - pairs.map(&:new)).map(&:variant_key)
         }
-        complete = unpaired.values.all?(&:empty?) && pairs.all?(&:stated?)
+        complete = pairs.any? && unpaired.values.all?(&:empty?) && pairs.all?(&:stated?)
         Candidate.new(
           product: old, listing: old.supplier_product, successor: successor, new_listing: successor.supplier_product, pairs: pairs,
           unpaired: unpaired, complete: complete, pre_order: closing&.pre_order, known_as: closing&.known_as
@@ -181,14 +196,23 @@ module Imports
       private
 
       # [prepared product ID, [its studio, its listing's], [its character, its listing's]]
-      # of every product of the shop without a hold whose primary listing is
-      # another closed listing of the supplier.
+      # of every product of the shop on none of the other holds (OLD_HOLDS)
+      # whose primary listing is another closed listing of the supplier.
       def old_side_rows(listing)
-        PreparedProduct.where(hold: nil).joins(:shop_product).joins(primary_source: :product)
+        PreparedProduct.where(hold: OLD_HOLDS).joins(:shop_product).joins(primary_source: :product)
                        .where(products: { supplier_id: listing.supplier_id }).where.not(products: { id: listing.id })
                        .where("products.delisted_at IS NOT NULL OR products.availability IN (?)", CLOSED)
-                       .pluck(:id, :studio, "products.studio", :character, "products.character")
-                       .map { |id, studio, listing_studio, character, listing_character| [ id, [ studio, listing_studio ], [ character, listing_character ] ] }
+                       .pluck(:id, :hold, "shop_products.title", :studio, "products.studio", :character, "products.character")
+                       .map { |id, hold, title, studio, listing_studio, character, listing_character| [ id, *names(hold, title, [ studio, listing_studio ], [ character, listing_character ]) ] }
+      end
+
+      # The studios and the characters a product of the shop is known by: its
+      # own and its listing's, and of one taken in for its stock, whose own
+      # nobody prepared, those the shop's title names (TakenIn.names).
+      def names(hold, title, studios, characters)
+        return [ studios, characters ] unless hold == "stock_only"
+
+        TakenIn.names(title).then { |studio, name| [ [ *studios, studio ], [ *characters, name ] ] }
       end
 
       # [prepared product ID, studio, character] of the new listings of the
@@ -203,10 +227,13 @@ module Imports
       # studio and character: the new listing's; studios and characters: the
       # product's and its listing's.
       def names_agree?(studio, character, studios, characters)
-        studio = Names.studio_key(studio)
+        studio = studio_key(studio)
         studio.present? && Names.person_key(character).present? &&
-          studios.any? { |name| Names.studio_key(name) == studio } && characters.any? { |name| Names.same_person?(character, name) }
+          studios.any? { |name| studio_key(name) == studio } && characters.any? { |name| Names.same_person?(character, name) }
       end
+
+      # Kept for the question: many closed listings are of few studios.
+      def studio_key(name) = (@studio_keys ||= {})[name] ||= Names.studio_key(name)
 
       # "title" or "recorded" where the listing was a pre-order, nil
       # otherwise: its title first, else one query.

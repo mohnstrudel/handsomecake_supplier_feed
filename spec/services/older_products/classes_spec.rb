@@ -281,6 +281,64 @@ RSpec.describe OlderProducts::Classes do
     end
   end
 
+  # The import reads the listing a product follows since its pre-order closed (#170).
+  describe "a product that follows a new in-stock listing" do
+    let(:mira) { older_product(1, MIRA) }
+    let(:follows) { ->(card, at: 1.hour.ago) { { mira.id => described_class::Followed.new(external_id: card.external_id, at: at) } } }
+
+    it "is that listing, whatever its title and the other cards say, and by nobody's word but the join's" do
+      pre_order, in_stock = cards("【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira EX")
+      expect(verdict(mira).card.external_id).to eq(pre_order.external_id)
+
+      expect(verdict(mira, followed: follows.call(in_stock))).to have_attributes(klass: "still_listed", reason: "followed", by: "code", card: have_attributes(external_id: in_stock.external_id))
+    end
+
+    it "leads over a word about a card given before the join, not over a later one, and never over one that left the product out" do
+      pre_order, in_stock = cards("【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira")
+      joined = follows.call(in_stock)
+      choose(mira, pre_order, candidates: CatalogCard.all)
+      OlderProductDecision.update_all(created_at: 2.hours.ago)
+      expect(verdict(mira, followed: joined)).to have_attributes(reason: "followed", card: have_attributes(external_id: in_stock.external_id))
+      # The join undone: the word before it counts again.
+      expect(verdict(mira, followed: {})).to have_attributes(by: "person", card: have_attributes(external_id: pre_order.external_id))
+
+      choose(mira, pre_order, candidates: CatalogCard.all)
+      expect(verdict(mira, followed: joined)).to have_attributes(by: "person", card: have_attributes(external_id: pre_order.external_id))
+
+      decide(mira, "left_out")
+      OlderProductDecision.update_all(created_at: 2.hours.ago)
+      expect(answer(mira, followed: joined)).to eq(%w[left_out left_out])
+    end
+
+    it "is asked of the catalogue again once that listing is gone from it" do
+      pre_order, in_stock = cards("【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira EX")
+      joined = follows.call(in_stock)
+      in_stock.update_columns(last_seen_at: before.completed_at)
+      expect(verdict(mira, followed: joined)).to have_attributes(reason: "one_card", card: have_attributes(external_id: pre_order.external_id))
+    end
+
+    it "is read from the join of the listing the product reads now, for a product taken in alone" do
+      cards("【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira")
+      in_stock = CatalogCard.find_by!("title LIKE '%IN-STOCK%'")
+      old = taken_in_with_preorder(supplier: supplier)
+      fresh = returned_in_stock(supplier: supplier)
+      fresh.supplier_product.update!(external_id: in_stock.external_id)
+      row = SuccessorCandidate.create!(prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product)
+      expect(verdict(mira).reason).not_to eq("followed")
+
+      Imports::Decisions.new(old, by: "owner@example.com").join_successor(row, choices: { old.variants.sole.id.to_s => "default" })
+      expect(verdict(mira)).to have_attributes(reason: "followed", card: have_attributes(external_id: in_stock.external_id))
+      # A join by which it followed another listing before says nothing of today.
+      earlier = returned_in_stock(supplier: supplier)
+      earlier.supplier_product.update!(external_id: CatalogCard.find_by!("title LIKE '%PRE-ORDER%'").external_id)
+      SuccessorCandidate.create!(prepared_product: old, successor: earlier, product: earlier.supplier_product, status: "joined", carried_by: "person", decided_by: "owner@example.com", decided_at: Time.current)
+      expect(verdict(mira).card.external_id).to eq(in_stock.external_id)
+
+      Imports::Decisions.new(old.reload, by: "owner@example.com").undo_join(row.reload)
+      expect(verdict(mira).reason).not_to eq("followed")
+    end
+  end
+
   describe "a title whose last part says more than the studio" do
     # Compared as the studio the catalogue knows; what else the title or the vendor says is a word of the product.
     [

@@ -46,6 +46,43 @@ module SuccessorHelpers
     prepared
   end
 
+  # A product the shop had, taken in for its stock with a listing whose
+  # pre-order then closes (#170), by the decision that takes one in: nothing
+  # of it is prepared. variants: { the shop's SKU => the options of the
+  # listing's variant it is paired with }; pictures: the photos the shop
+  # shows, saved again (.saved_again), nil for one whose fingerprint is not
+  # read. closed: nil leaves the pre-order open.
+  def taken_in_with_preorder(supplier:, name: "Mira", number: 1, title: "【PRE-ORDER】Nimbus Studio 1:6 #{name}", variants: { name.downcase => {} }, pictures: %w[front back side], closed: :discontinued, **listing)
+    listing = create(:product, :published, supplier: supplier, original_title: title, studio: "Nimbus Studio", character: name, scale: "1:6", availability: "preorder", last_scraped_at: 1.hour.ago, **listing)
+    variants.values.each_with_index { |options, index| create(:product_variant, product: listing, variant_key: "old-#{index}", name: options.values.join(" / ").presence || "Default", options: options, position: index) }
+    prepared = Imports::Intake.call(listing)
+    id = "gid://shopify/Product/#{number}"
+    pairs = variants.keys.each_with_index.map { |sku, index| { id: "gid://shopify/ProductVariant/#{(number * 100) + index}", item: "gid://shopify/InventoryItem/#{(number * 100) + index}", sku: sku, key: "old-#{index}" } }
+    Imports::Decisions.new(prepared, by: "owner@example.com").take_in_for_stock(id, title: "Made-up Saga - #{name} | by Nimbus Studio", pairs: pairs)
+    shop_pictures_of(id, pictures)
+    close_listing(prepared, closed) if closed
+    prepared.reload
+  end
+
+  def shop_pictures_of(id, files)
+    files.each_with_index do |file, index|
+      ShopPicture.create!(shopify_product_id: id, media_id: "gid://shopify/MediaImage/#{id[/\d+\z/]}#{index}", position: index + 1, url: shop_picture_url("#{id[/\d+\z/]}-#{index}"), fingerprint: file && saved_again(file).to_s, read_at: (Time.current if file))
+    end
+  end
+
+  # What a reading of the listing leaves: "discontinued" or "out_of_stock", or gone after the "not found" answers.
+  def close_listing(prepared, closed = :discontinued)
+    listing = prepared.supplier_product
+    was = listing.availability
+    listing.update!(availability: closed == :delisted ? "discontinued" : closed.to_s, delisted_at: (Time.current if closed == :delisted))
+    create(:product_change, product: listing, change_type: "availability_change", field_name: "availability", previous_value: was, new_value: listing.availability)
+  end
+
+  # The in-stock listing the pre-order of .taken_in_with_preorder returns as, prepared as far as the rule reads it.
+  def returned_in_stock(supplier:, name: "Mira", title: "【IN STOCK】Nimbus Studio #{name} 1/6", **options)
+    new_listing(supplier: supplier, studio: "Nimbus Studio", character: name, title: title, **options)
+  end
+
   # A new listing in stock and its prepared product, with active variants
   # and approved photos. Its default title does not name the character and
   # leaves the same words as closed_preorder's: the title says nothing, and
@@ -60,7 +97,7 @@ module SuccessorHelpers
   end
 
   def listing_variant(prepared, listing, spec, index)
-    supplier_variant = create(:product_variant, product: listing, variant_key: spec[:key], position: index, scale: spec[:scale], name: spec[:edition].to_s)
+    supplier_variant = create(:product_variant, product: listing, variant_key: spec[:key], position: index, scale: spec[:scale], name: spec[:edition].to_s, options: spec.fetch(:options, {}))
     variant = create(
       :prepared_variant, prepared_product: prepared, variant_key: spec[:key], scale: spec[:scale], edition: spec[:edition], color: spec[:color],
       position: index, status: spec.fetch(:status, "active"), sku: spec[:sku]

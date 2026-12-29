@@ -99,6 +99,10 @@ module Imports
 
       def photos(side) = side.images.select { |image| image.approved? && image.sha256.present? }.map { |image| [ image.sha256, image.visual_hash ] }
 
+      # Of a product taken in for its stock (#170) also what code reads of its
+      # variants, which nobody prepared, and what a person said against the
+      # pair; what the shop's pictures say is in the evidence. The input of
+      # every other product has none of it.
       def candidate_input(candidate)
         old = candidate.product
         {
@@ -107,8 +111,16 @@ module Imports
           "photos" => photos(old),
           "evidence" => evidence(candidate).to_h,
           "listing" => [ candidate.listing.id, candidate.listing.availability, candidate.listing.delisted?, candidate.listing.original_title ],
-          "successors" => successors(candidate).map { |other| other.successor.id }
+          "successors" => successors(candidate).map { |other| other.successor.id },
+          **(old.stock_only? ? { "taken_in" => { "reads" => reads(old), "against" => against(candidate) } } : {})
         }
+      end
+
+      def reads(old) = Successors::TakenIn.new(old).variants.map { |read| [ read.variant.id, read.scale, read.edition, read.color ] }
+
+      def against(candidate)
+        @against ||= {}
+        @against[candidate.product.id] ||= candidate.product.stock_only? ? Successors::TakenIn.new(candidate.product).against(candidate.new_listing) : []
       end
 
       # The candidates' rows: created or opened again, with what the rule
@@ -164,11 +176,12 @@ module Imports
 
       # The model compares the pairs the title and the photos do not decide:
       # complete, with approved photos on both sides, at most MAX_QUESTIONS;
-      # a listing that was no pre-order in the wording for one. Returns how
-      # many it was asked about.
+      # a listing that was no pre-order in the wording for one. Never one of
+      # a product taken in for its stock: it has no approved photo. Returns
+      # how many it was asked about.
       def ask(rows)
         due = candidates.select do |candidate|
-          candidate.complete? && !title(candidate).carries? && evidence(candidate).carries.nil? && evidence(candidate).photos?
+          !candidate.product.stock_only? && candidate.complete? && !title(candidate).carries? && evidence(candidate).carries.nil? && evidence(candidate).photos?
         end.first(MAX_QUESTIONS)
         return 0 if due.empty?
 
@@ -181,7 +194,7 @@ module Imports
       def verdict(candidate, row)
         Successors::Verdict.call(
           candidates: candidates.size, successors: successors(candidate).size, complete: candidate.complete?,
-          evidence: evidence(candidate), answer: row.answer, title: title(candidate), pre_order: candidate.pre_order?
+          evidence: evidence(candidate), answer: row.answer, title: title(candidate), pre_order: candidate.pre_order?, against: against(candidate)
         )
       end
 
@@ -210,7 +223,7 @@ module Imports
       def sentence(candidate, row, verdict)
         old = candidate.product
         [
-          "May be the successor of prepared product #{old.id} (\"#{(old.title.presence || candidate.listing.original_title).to_s.truncate(120)}\"), " \
+          "May be the successor of prepared product #{old.id} (\"#{(Successors.title_of(old) || candidate.listing.original_title).to_s.truncate(120)}\"), " \
           "#{format(CLOSED_AS.fetch(candidate.known_as), id: candidate.listing.id)}",
           title_sentence(title(candidate)),
           photo_sentence(evidence(candidate)),
@@ -235,11 +248,11 @@ module Imports
 
       def photo_sentence(evidence)
         counts = evidence.to_h
-        text = "Photos: #{evidence.identical_count} identical, #{evidence.similar_count} similar " \
-               "(of #{counts.dig('photos', 'old')} approved of the product and #{counts.dig('photos', 'new')} of the new listing)"
+        old = evidence.from_shop ? "#{counts.dig('fingerprinted', 'old')} pictures of the product in the shop" : "#{counts.dig('photos', 'old')} approved of the product"
+        text = "Photos: #{evidence.identical_count} identical, #{evidence.similar_count} similar (of #{old} and #{counts.dig('photos', 'new')} of the new listing)"
         text += "; #{counts['shared']} left out because other listings have them" if counts["shared"].positive?
         text += "; #{counts['shared_similar']} similar left out because other listings have one alike" if counts["shared_similar"].positive?
-        text += "; the product's photos have no visual fingerprint yet" if counts.dig("photos", "old").positive? && counts.dig("fingerprinted", "old").zero?
+        text += "; the product's photos have no visual fingerprint yet" if !evidence.from_shop && counts.dig("photos", "old").positive? && counts.dig("fingerprinted", "old").zero?
         "#{text}."
       end
 
