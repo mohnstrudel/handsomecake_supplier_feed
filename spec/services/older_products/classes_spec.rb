@@ -71,7 +71,7 @@ RSpec.describe OlderProducts::Classes do
       [ "a name of three words as one word, under a studio spelled alike", "Made-up Saga - Tavi Orn Vale | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbvs Studio TaviOrnVale" ], "not_clear", "studio_alike" ],
       [ "a theme of the shop's title under a studio written almost the same", "Made-up Saga - Mira | Tidal Form | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbvs Studio Tidal" ], "not_clear", "studio_alike" ],
       [ "one studio of the collaboration", "Made-up Saga - Mira | by Nimbus × Vale Studio", "Nimbus × Vale Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira" ], "not_clear", "near_cards" ],
-      [ "the pre-order and the in-stock listing of one figure", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira" ], "not_clear", "several_cards" ],
+      [ "the pre-order and the in-stock listing of one figure", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira" ], "still_listed", "in_stock_first" ],
       [ "no card of the studio shares a word of the name", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi", "【PRE-ORDER】Nimbus Studio Orrin" ], "no_longer_listed", "no_card" ],
       [ "the fitting card is gone: neither walk saw it", MIRA, "Nimbus Studio", [ { "【PRE-ORDER】Nimbus Studio 1:6 Mira" => :before }, "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "no_longer_listed", "no_card" ],
       [ "every card of the studio is gone", MIRA, "Nimbus Studio", [ { "【PRE-ORDER】Nimbus Studio 1:6 Tavi" => :before } ], "no_longer_listed", "no_card" ],
@@ -152,6 +152,132 @@ RSpec.describe OlderProducts::Classes do
       cards("【IN-STOCK】Nimbus Studio 1:6 Mira A version")
 
       expect(answer(older_product(1, "Made-up Saga - Mira Vale | by Nimbus Studio"))).to eq(%w[still_listed one_card])
+    end
+  end
+
+  describe "a pre-order and an in-stock listing of one statue" do
+    let(:mira) { older_product(1, MIRA) }
+
+    def pair(pre_order: "【PRE-ORDER】Nimbus Studio 1:6 Mira", in_stock: "【IN-STOCK】Nimbus Studio 1:6 Mira", open: "add_to_cart", stocked: "add_to_cart")
+      [ cards(in_stock, button: stocked).first, cards(pre_order, button: open).first ]
+    end
+
+    # In stock always comes before pre-order for the same statue (owner, 2026-12-27, on #162).
+    [ "add_to_cart", "choose_options", "out_of_stock", nil ].product([ "add_to_cart", "choose_options", "out_of_stock", nil ]).each do |open, stocked|
+      it "is the in-stock listing: the pre-order's button #{open.inspect}, the in-stock one's #{stocked.inspect}" do
+        in_stock, pre_order = pair(open: open, stocked: stocked)
+
+        expect(verdict(mira)).to have_attributes(klass: "still_listed", reason: "in_stock_first", by: "code", card: have_attributes(external_id: in_stock.external_id),
+                                                 pre_order: have_attributes(external_id: pre_order.external_id), beside: [], fitting: contain_exactly(in_stock.external_id, pre_order.external_id))
+      end
+    end
+
+    [ "older", "newer" ].each do |age|
+      it "is the in-stock listing where that is the #{age} one" do
+        titles = [ "【IN-STOCK】Nimbus Studio 1:6 Mira", "【PRE-ORDER】Nimbus Studio 1:6 Mira" ]
+        first, last = cards(*(age == "older" ? titles : titles.reverse))
+        first.update_columns(created_at: 1.year.ago)
+
+        expect(verdict(mira)).to have_attributes(reason: "in_stock_first", card: have_attributes(external_id: (age == "older" ? first : last).external_id))
+      end
+    end
+
+    # [ what, the shop's title, the two cards or more, the reason ]
+    [
+      [ "another version in another script", MIRA, [ "【PRE-ORDER】Nimbus Studio 1:6 Mira 普通版", "【IN-STOCK】Nimbus Studio 1:6 Mira 豪华版" ], "several_cards" ],
+      [ "another script on one of them only", MIRA, [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira β" ], "several_cards" ],
+      [ "the listing's words on one of them only", MIRA, [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira with LED Licensed" ], "in_stock_first" ],
+      [ "glue words and another spelling on one of them", "Made-up Saga - Tavi Orn | by Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi Orn", "[In Stock] NIMBUS Studio 1/6 TaviOrn statue" ], "in_stock_first" ],
+      [ "the same two scales in another order", "Made-up Saga - Mira | by Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6/1:4 Mira", "【IN-STOCK】Nimbus Studio 1:4/1:6 Mira" ], "in_stock_first" ],
+      [ "the franchise on both", MIRA, [ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga Mira", "【IN-STOCK】Nimbus Studio 1:6 Made-up Saga Mira" ], "in_stock_first" ],
+      [ "the franchise on one of them only", MIRA, [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Made-up Saga Mira" ], "several_cards" ],
+      [ "a material on one of them only", "Made-up Saga - Mira | 1:6 PVC Statue | by Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira PVC", "【IN-STOCK】Nimbus Studio 1:6 Mira" ], "several_cards" ],
+      [ "two scales", "Made-up Saga - Mira | by Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:4 Mira" ], "several_cards" ],
+      [ "a scale on one of them only", MIRA, [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio Mira" ], "several_cards" ],
+      [ "two pre-orders", MIRA, [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "[Pre-Order] Nimbus Studio 1:6 Mira" ], "several_cards" ],
+      [ "two in-stock listings", MIRA, [ "【IN-STOCK】Nimbus Studio 1:6 Mira", "[In stock] Nimbus Studio 1:6 Mira" ], "several_cards" ],
+      [ "a second pre-order", MIRA, [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【PRE-ORDER】Nimbus Studio 1:6 Mira with LED", "【IN-STOCK】Nimbus Studio 1:6 Mira" ], "several_cards" ],
+      [ "a third card that does not say which it is", MIRA, [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira" ], "several_cards" ],
+      [ "a card without a tag", MIRA, [ "Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira" ], "several_cards" ],
+      [ "a tag that is misspelt", MIRA, [ "【PRE-ODRER】Nimbus Studio 1:6 Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira" ], "several_cards" ],
+      [ "a tag that says sold out and not which it was", MIRA, [ "【PRE-ORDER】Nimbus Studio 1:6 Mira", "【Sold out】Nimbus Studio 1:6 Mira" ], "several_cards" ]
+    ].each do |what, title, catalogue, reason|
+      it "#{what}: #{reason.tr('_', ' ')}" do
+        cards(*catalogue)
+
+        expect(answer(older_product(1, title))).to eq([ reason == "in_stock_first" ? "still_listed" : "not_clear", reason ])
+      end
+    end
+
+    it "waits where the later walk did not see the in-stock listing, and is the pre-order once the catalogue no longer shows it" do
+      _, pre_order = pair(in_stock: { "【IN-STOCK】Nimbus Studio 1:6 Mira" => :older })
+      expect(verdict(mira)).to have_attributes(klass: "not_clear", reason: "card_missed", pre_order: nil)
+
+      CatalogCard.where("title LIKE '%IN-STOCK%'").update_all(last_seen_at: before.completed_at)
+      expect(verdict(mira)).to have_attributes(reason: "one_card", card: have_attributes(external_id: pre_order.external_id), pre_order: nil)
+    end
+
+    it "asks nothing of the pre-order: the later walk may have missed it" do
+      in_stock, = pair(pre_order: { "【PRE-ORDER】Nimbus Studio 1:6 Mira" => :older })
+
+      expect(verdict(mira)).to have_attributes(reason: "in_stock_first", card: have_attributes(external_id: in_stock.external_id))
+    end
+
+    it "is held back by another version on sale while the in-stock listing is sold out, never by its own pre-order" do
+      pair(stocked: "out_of_stock")
+      version, = cards("【PRE-ORDER】Nimbus Studio 1:6 Mira EX version", button: "out_of_stock")
+      expect(verdict(mira).then { |found| [ found.reason, found.beside.map(&:external_id) ] }).to eq([ "in_stock_first", [ version.external_id ] ])
+
+      version.update!(button: "add_to_cart")
+      expect(verdict(mira)).to have_attributes(klass: "not_clear", reason: "near_cards", beside: [])
+      CatalogCard.where("title LIKE '%IN-STOCK%'").update_all(button: "choose_options")
+      expect(answer(mira)).to eq(%w[still_listed in_stock_first])
+    end
+
+    it "is not said where either listing fits another product of the shop or belongs to one" do
+      in_stock, pre_order = pair(in_stock: "【IN-STOCK】Nimbus Studio 1:6 TaviOrn", pre_order: "【PRE-ORDER】Nimbus Studio 1:6 Tavi Orn")
+      tavi = older_product(1, "Made-up Saga - Tavi Orn | by Nimbus Studio")
+      other = older_product(2, "Made-up Saga - Orn | by Nimbus Studio")
+      expect(answer(tavi, other)).to eq(%w[still_listed in_stock_first])
+
+      # The words the other way round are the pre-order's title alone.
+      turned = older_product(3, "Made-up Saga - Orn Tavi | by Nimbus Studio")
+      expect(classes(turned).fits(turned).map(&:external_id)).to eq([ pre_order.external_id ])
+      expect(verdict(tavi, turned)).to have_attributes(reason: "card_for_several", others: [ turned ])
+      twin = older_product(4, "Made-up Saga - Tavi Orn | 1:6 Resin Statue | by Nimbus Studio", kept: true)
+      expect(verdict(tavi, twin)).to have_attributes(reason: "card_for_several", others: [ twin ])
+
+      [ in_stock, pre_order ].each do |card|
+        expect(answer(tavi, other, linked: { card.external_id => other.id })).to eq(%w[not_clear card_taken])
+        choose(other, card, candidates: CatalogCard.all)
+        expect(answer(tavi, other)).to eq(%w[not_clear card_taken])
+        decide(other, "taken_back")
+      end
+    end
+
+    it "leaves the pre-order to no other product by code, also where a person chose the in-stock listing" do
+      in_stock, = pair(in_stock: "【IN-STOCK】Nimbus Studio 1:6 TaviOrn", pre_order: "【PRE-ORDER】Nimbus Studio 1:6 Tavi Orn")
+      tavi, turned = older_product(1, "Made-up Saga - Tavi Orn | by Nimbus Studio"), older_product(3, "Made-up Saga - Orn Tavi | by Nimbus Studio")
+
+      expect(verdict(turned, tavi)).to have_attributes(reason: "card_for_several", others: [ tavi ])
+      choose(tavi, in_stock, candidates: CatalogCard.all)
+      expect(verdict(turned, tavi)).to have_attributes(reason: "card_for_several", others: [ tavi ])
+    end
+
+    it "changes no word of a person: who chose the pre-order keeps it, until they take it back" do
+      in_stock, pre_order = pair
+      choose(mira, pre_order, candidates: CatalogCard.all)
+      expect(verdict(mira)).to have_attributes(klass: "still_listed", by: "person", card: have_attributes(external_id: pre_order.external_id), pre_order: nil, beside: [])
+
+      decide(mira, "taken_back")
+      expect(verdict(mira).card.external_id).to eq(in_stock.external_id)
+    end
+
+    it "leaves a product that was taken in with the pre-order to a person: the import reads that listing" do
+      in_stock, pre_order = pair
+
+      expect(answer(mira, linked: { pre_order.external_id => mira.id })).to eq(%w[not_clear several_cards])
+      expect(answer(mira, linked: { in_stock.external_id => mira.id })).to eq(%w[still_listed in_stock_first])
     end
   end
 

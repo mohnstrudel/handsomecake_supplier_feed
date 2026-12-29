@@ -505,6 +505,48 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     expect(html.css("[data-cell='beside']")).to be_empty
   end
 
+  it "says that the in-stock listing counts before the pre-order of the same figure, and names the pre-order beside it" do
+    catalogue_card("【IN-STOCK】Nimbus Studio 1:6 Mira", id: 110, walk: walks.last, kind: "in_stock", button: "out_of_stock")
+    catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Mira 2.0", id: 108, walk: walks.last, kind: "pre_order", button: "out_of_stock")
+    open_page(tab: "still_listed")
+
+    expect(answer(1)).to eq(%w[still_listed in_stock_first])
+    expect(why(1)).to eq("The supplier's catalogue shows two listings of this studio with exactly this name: an in-stock listing and a pre-order. The in-stock listing counts, even while it is sold out. It can be taken in for its stock.")
+    expect(verdict(1).css("[data-card]").map { |card| card["data-card"] }).to eq(%w[110])
+    named = verdict(1).at_css("[data-cell='pre-order']")
+    expect([ named.text.squish, named.at_css("a")["href"] ]).to eq([ "Pre-order of the same figure: 【PRE-ORDER】Nimbus Studio 1:6 Mira pre-order, can be bought", "#{supplier.base_url}/card-101/" ])
+    expect(verdict(1).css("[data-beside]").map { |card| card["data-beside"] }).to eq(%w[108])
+    expect(choices(1).keys).to eq([ "left_out", "" ])
+    CatalogCard.where(external_id: "110").delete_all
+    open_page(tab: "still_listed")
+    expect([ answer(1), verdict(1).at_css("[data-cell='pre-order']") ]).to eq([ %w[still_listed one_card], nil ])
+  end
+
+  it "says why a product stays not clear although an in-stock listing and a pre-order fit it, and offers both" do
+    in_stock = catalogue_card("【IN-STOCK】Nimbus Studio 1:6 Mira", id: 110, walk: walks.first, kind: "in_stock", button: "out_of_stock")
+    explained = lambda do |reason|
+      open_page(tab: "not_clear")
+      expect(answer(1)).to eq([ "not_clear", reason ])
+      expect(verdict(1).css("[data-card]").map { |card| card["data-card"] }).to include("101", "110")
+      why(1)
+    end
+    expect(explained["card_missed"]).to start_with("An in-stock listing and a pre-order fit this title. The in-stock listing would count, but it may have been taken down").and include("if it is gone, choose the pre-order; or wait")
+
+    in_stock.update!(last_seen_at: walks.last.completed_at)
+    version = catalogue_card("【IN-STOCK】Nimbus Studio 1:6 Mira A version", id: 111, walk: walks.last, kind: "in_stock", button: "add_to_cart")
+    expect(explained["near_cards"]).to start_with("An in-stock listing and a pre-order fit this title. The in-stock listing would count, but the catalogue does not say that it can still be bought").and include("Open the listings, compare, and choose.")
+
+    version.delete
+    linked.sources.first.product.update!(external_id: "101")
+    expect(explained["card_taken"]).to eq("One of the two listings that fit this title already belongs to “Made-up Saga - Linked | by Nimbus Studio”: the import linked it. If this is a second product of the same figure, leave it out.")
+    expect(choices(1).keys).to eq([ "card:110", "none", "left_out", "" ])
+
+    linked.sources.first.product.update!(external_id: "9999")
+    ShopInventoryReading.current.update_columns(state: "replaced")
+    store_inventory(rows + [ inventory_row(5, title: "Made-up Saga - Mira | by Nimbus Studio", vendor: "Nimbus Studio", handle: "made-up-mira-again") ], at: now)
+    expect(explained["card_for_several"]).to start_with("An in-stock listing and a pre-order fit this title, and at least one of them also fits another product of the shop (“Made-up Saga - Mira | by Nimbus Studio”). A listing belongs")
+  end
+
   it "says why a product stays not clear whose fitting listing is sold out while another version can be bought" do
     CatalogCard.find_by!(external_id: "101").update!(button: "out_of_stock")
     catalogue_card("【IN-STOCK】Nimbus Studio 1:6 Mira A version", id: 108, walk: walks.last, kind: "in_stock", button: "add_to_cart")

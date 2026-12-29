@@ -19,7 +19,9 @@ module OlderProducts
   #                     (#162): such a card and the shop's title do not say
   #                     the same. The one exception: the fitting card can no
   #                     longer be bought, and a near one that can names the
-  #                     whole figure (#passed_over?): near_cards
+  #                     whole figure (#passed_over?): near_cards. Or exactly
+  #                     two cards fit, a pre-order and an in-stock listing of
+  #                     the same statue (#pair): the in-stock one is the card
   #   no_longer_listed  the catalogue has shown the studio, no card it shows
   #                     of that studio is near the name, and none leaves a
   #                     doubt (Fit.doubt); or a person said that none of the
@@ -87,13 +89,16 @@ module OlderProducts
     # holds. others: the other products of the shop the card fits. unseen:
     # the IDs of the candidates the person was not shown as they are now.
     # basis: whether the catalogue has one, so that a card can be chosen.
+    # pre_order: the other card where the code chose the in-stock one of a pair.
     # classes: the comparison the verdict is of. candidates and fitting are
     # worked out when they are asked for: a page shows those of 50 products.
     Verdict = Data.define(:product, :klass, :reason, :by, :basis, :card, :decision, :vendor_decision, :others, :unseen, :classes) do
       def candidates = %w[not_suppliers left_out].include?(klass) ? [] : classes.candidates(product)
       def fitting = classes.fits(product).map(&:external_id)
       # The other cards of the studio that are near, beside the card the code found.
-      def beside = klass == "still_listed" && !decided? ? classes.near(product) - [ card ] : []
+      def beside = by_code? ? classes.near(product) - [ card, pre_order ] : []
+      # The pre-order of the same statue, where the in-stock listing counts before it (Classes#pair); or nil.
+      def pre_order = (classes.pair(product)&.last if by_code?)
       # The studio the product is compared as, where the vendor and the studio its title names differ; or nil.
       def compared_as = classes.compared_as(product)
 
@@ -102,6 +107,8 @@ module OlderProducts
 
       def lapsed? = klass == "not_clear" && decision.present?
       def decided? = by == "person"
+      # The code found the card.
+      def by_code? = klass == "still_listed" && !decided?
 
       # What the page showed of the product: a save that finds another
       # signature leaves the row alone.
@@ -172,6 +179,21 @@ module OlderProducts
     def near(product) = compared(product).first
     def fits(product) = compared(product).last
 
+    # [ the in-stock listing, the pre-order ] where exactly these two cards fit
+    # a product and are of the same statue, or nil. In stock always comes
+    # before pre-order for the same statue (owner, 2026-12-27, on #162),
+    # whether the pre-order is open or closed, whichever is newer, and also
+    # while the in-stock one is sold out. As built, the state is what the tag a
+    # card begins with says (Fit.state), and the two have to say the same words
+    # and the same scales beyond "with LED" and "Licensed" (Fit.same?). Not of a product that was taken in with the pre-order: a
+    # person confirmed that listing, and the import reads it.
+    def pair(product)
+      cards = fits(product).sort_by { |card| card.reading.state.to_s }
+      return unless cards.map { |card| card.reading.state } == %i[in_stock pre_order]
+
+      cards if Fit.same?(*cards.map(&:reading), subjects.fetch(product.id)) && linked[cards.last.external_id] != product.id
+    end
+
     # The studio the catalogue knows, where a product's vendor and the studio its title names differ and it knows exactly one of them.
     def compared_as(product) = subjects.fetch(product.id).then { |subject| subject.studio if subject.studio && differ?(subject) }
 
@@ -203,17 +225,20 @@ module OlderProducts
       return build(product, "not_clear", subject.problem) if subject.problem
 
       fitting = fits(product)
-      return build(product, "not_clear", :several_cards) if fitting.size > 1
-
-      if fitting.one?
+      if fitting.many?
+        fitting = pair(product)
+        return build(product, "not_clear", :several_cards) unless fitting
+      end
+      if fitting.any?
+        # Of a pair the in-stock listing. The two are one statue: another product that fits or has either may be it.
         card = fitting.first
-        others = also_fits(card, product)
+        others = fitting.flat_map { |one| also_fits(one, product) }.uniq(&:id)
         return build(product, "not_clear", :card_for_several, others: others) if others.any?
-        return build(product, "not_clear", :card_taken) if owner(card, product)
+        return build(product, "not_clear", :card_taken) if fitting.any? { |one| owner(one, product) }
         return build(product, "not_clear", :card_missed) if @catalogue.doubtful?(card)
-        return build(product, "not_clear", :near_cards) if passed_over?(card, product)
+        return build(product, "not_clear", :near_cards) if passed_over?(fitting, product)
 
-        return build(product, "still_listed", :one_card, card: card)
+        return build(product, "still_listed", fitting.one? ? :one_card : :in_stock_first, card: card)
       end
       return build(product, "not_clear", :near_cards) if near(product).any?
       return build(product, "not_clear", doubts(product).map(&:last).min_by { |doubt| DOUBTS.index(doubt) }) if doubts(product).any?
@@ -225,16 +250,18 @@ module OlderProducts
       build(product, "no_longer_listed", :no_card)
     end
 
-    # Whether the fitting card can no longer be bought while a near one that
+    # Whether the card that counts can no longer be bought while a near one that
     # can names every word of the figure's name: the listing of today may say
     # more than the shop's title ("Mira" sold out, "Mira A version" in stock).
     # A button the app does not know counts against "still listed" on either
-    # card; "Choose Options" is no word of being sold out.
-    def passed_over?(card, product)
-      return false unless card.sold_out? || card.button.nil?
+    # card; "Choose Options" is no word of being sold out. fitting: that card,
+    # and the pre-order of its pair, which is no other version: in stock
+    # comes before it also while sold out.
+    def passed_over?(fitting, product)
+      return false unless fitting.first.sold_out? || fitting.first.button.nil?
 
       subject = subjects.fetch(product.id)
-      near(product).any? { |other| other != card && !other.sold_out? && Fit.named?(other.reading, subject) }
+      (near(product) - fitting).any? { |other| !other.sold_out? && Fit.named?(other.reading, subject) }
     end
 
     # Why a word no longer counts, or nil.

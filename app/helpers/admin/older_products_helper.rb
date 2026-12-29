@@ -11,7 +11,7 @@ module Admin
 
     # What each class means, for the panel and under its tab.
     CLASS_MEANS = {
-      "still_listed" => "The supplier still lists this figure: exactly one listing in the supplier's catalogue has the same studio and the same name, or you chose the listing yourself. " \
+      "still_listed" => "The supplier still lists this figure: exactly one listing in the supplier's catalogue has the same studio and the same name, or a pre-order and an in-stock listing have, and then the in-stock listing counts; or you chose the listing yourself. " \
                           "To have the app keep its stock, take it in on the page “Take in for the stock”.",
       "no_longer_listed" => "The supplier no longer lists this figure: no listing of its studio in the supplier's catalogue has a word of the figure's name, or you said so yourself. " \
                             "The app cannot see when the supplier uses another name for the same figure. " \
@@ -56,6 +56,8 @@ module Admin
       in [ "left_out", _ ]
         safe_join([ "Left out (", said_by(decision), "). No later step touches this product, whatever the catalogue shows, until you take that back." ])
       in [ "still_listed", "decided" ] then safe_join([ decided, step ])
+      in [ "still_listed", "in_stock_first" ]
+        "#{compared_words(verdict)}The supplier's catalogue shows two listings of this studio with exactly this name: an in-stock listing and a pre-order. The in-stock listing counts, even while it is sold out. #{step}"
       in [ "still_listed", _ ]
         "#{compared_words(verdict)}The supplier's catalogue shows exactly one listing of this studio with exactly this name. #{step}"
       in [ "no_longer_listed", "decided" ] then safe_join([ decided, "If that was a mistake, take it back." ])
@@ -131,7 +133,10 @@ module Admin
         "#{differ}, so the app cannot tell whose listings to compare it with. Please decide yourself, or correct the vendor or the title in Shopify and read the shop's inventory again."
       when "several_cards" then "More than one listing of the catalogue fits this title exactly. Choose the one this product is."
       when "near_cards"
-        if verdict.fitting.any?
+        if verdict.fitting.many?
+          return "An in-stock listing and a pre-order fit this title. The in-stock listing would count, but the catalogue does not say that it can still be bought: it is sold out, or its button is not known. " \
+                 "Another listing of this studio names the same figure and may be on sale, with a title that does not say the same. The product may be that one. Open the listings, compare, and choose."
+        elsif verdict.fitting.any?
           return "One listing fits this title, but the catalogue does not say that it can still be bought: it is sold out or closed, or its button is not known. " \
                  "Another listing of this studio names the same figure and may be on sale, with a title that does not say the same. The product may be either. Open both listings, compare, and choose."
         end
@@ -139,11 +144,18 @@ module Admin
         "The catalogue has a listing of this studio that shares part of this product's title, but the two titles do not say the same: it may be this figure, or another version, edition or scale of it. " \
           "Open the listing, compare, and choose."
       when "card_for_several"
-        "The listing that fits this title also fits another product of the shop (#{verdict.others.map { |other| "“#{other.title}”" }.to_sentence}). A listing belongs to one product only: choose it for the right one, and for the other say that the supplier no longer lists it, or leave it out."
+        fits = verdict.fitting.many? ? "An in-stock listing and a pre-order fit this title, and at least one of them also fits" : "The listing that fits this title also fits"
+        "#{fits} another product of the shop (#{verdict.others.map { |other| "“#{other.title}”" }.to_sentence}). A listing belongs to one product only: choose it for the right one, and for the other say that the supplier no longer lists it, or leave it out."
       when "card_taken"
-        owner = verdict.owner(verdict.candidates.first)
-        "The listing that fits this title already belongs to #{product_words(owner)}: #{owner.by == 'import' ? 'the import linked it' : 'it was chosen for that product'}. If this is a second product of the same figure, leave it out."
+        # The cards that fit come first, and one of them has an owner.
+        owner = verdict.candidates.lazy.filter_map { |card| verdict.owner(card) }.first
+        "#{verdict.fitting.many? ? 'One of the two listings that fit' : 'The listing that fits'} this title already belongs to #{product_words(owner)}: #{owner.by == 'import' ? 'the import linked it' : 'it was chosen for that product'}. If this is a second product of the same figure, leave it out."
       when "card_missed"
+        if verdict.fitting.many?
+          return "An in-stock listing and a pre-order fit this title. The in-stock listing would count, but it may have been taken down: the latest complete reading of the catalogue did not find it, or its page is gone. " \
+                 "Open it. If it is there, choose it; if it is gone, choose the pre-order; or wait for the next complete reading of the catalogue."
+        end
+
         "One listing fits this title, but it may have been taken down: the latest complete reading of the catalogue did not find it, or its page is gone. " \
           "Open the listing. If it is there, choose it; if it is gone, say that the supplier no longer lists it; or wait for the next complete reading of the catalogue."
       when "name_alike"

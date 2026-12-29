@@ -349,10 +349,19 @@ RSpec.describe OlderProducts::Fit do
       state, tag = [ "【PRE-ORDER】", "【Early Bird】" ].map { |first| described_class.read("#{first}Ling Vale Studio 1:6 Tavi 【Blue】") }
 
       expect(state).to have_attributes(tag: [], words: %w[ling vale studio tavi blue], scales: %w[1:6], studio: %w[ling vale])
-      expect(tag).to eq(state.with(tag: %w[early bird], title: tag.title))
+      expect(tag).to eq(state.with(tag: %w[early bird], state: nil, title: tag.title))
       expect(described_class.read("【Early Bird 1:4】Ling Vale Studio Tavi")).to have_attributes(tag: %w[early bird], scales: %w[1:4], words: %w[ling vale studio tavi])
       expect(described_class.read("【Ling Vale Studio】Tavi")).to have_attributes(tag: [], words: %w[ling vale studio tavi])
       expect(described_class.read("【Early Bird】")).to have_attributes(tag: [], words: %w[early bird])
+    end
+
+    it "reads whether the first tag says pre-order or in stock, and nothing where it says anything else or more" do
+      state = ->(title) { described_class.read(title).state }
+
+      expect([ "【PRE-ORDER】", "[pre order]", " 【Preorders】 " ].map { |tag| state["#{tag}Nimbus Studio Mira"] }).to all(eq(:pre_order))
+      expect([ "【IN-STOCK】", "[In Stock]", "【ＩＮ－ＳＴＯＣＫ】" ].map { |tag| state["#{tag}Nimbus Studio Mira"] }).to all(eq(:in_stock))
+      expect([ "", "【Sold out】", "【OUT OF STOCK】", "【PRE-ODRER】", "【IN-STOC】", "【IN-STOCK 1:4】", "【PRE-ORDER / IN-STOCK】", "【EX IN-STOCK】", "【Nimbus Studio】【IN-STOCK】" ].map { |tag| state["#{tag}Nimbus Studio Mira"] }).to all(be_nil)
+      expect(state["Nimbus Studio Mira 【IN-STOCK】"]).to be_nil
     end
 
     it "says whether a studio can be read: not where the title begins with another script, or has no Latin letter or digit" do
