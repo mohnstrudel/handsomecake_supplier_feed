@@ -217,6 +217,17 @@ RSpec.describe Stock::Supply do
         candidate.destroy!
       end
 
+      it "marks a pre-order's without a pair of variants only with a photo or the same title, and says so" do
+        title = ->(carries) { { "title" => { "carries" => carries, "left" => { "old" => [], "new" => [] } } } }
+        { title.call(false) => false, title.call(true) => true, { "similar" => [ [ 1, 2, 3 ] ] } => true }.each do |evidence, holds|
+          candidate = propose(basis: { "former_listing" => { "known_as" => "pre_order" }, "pairs" => [] }, evidence: evidence)
+          closed = state(drawing(offer(listing(availability: "discontinued")), prepared: prepared))
+          expect(closed).to have_attributes(kind: :closed, successor_proposed: holds), evidence.inspect
+          expect(closed.detail.include?("neither the title nor a photo of the two agrees")).to be(!holds)
+          candidate.destroy!
+        end
+      end
+
       it "marks a row without how the listing is known, and without photos, as a pre-order's" do
         propose(basis: {}, evidence: {})
         expect(state(drawing(offer(listing(availability: "discontinued")), prepared: prepared))).to have_attributes(kind: :closed, successor_proposed: true)

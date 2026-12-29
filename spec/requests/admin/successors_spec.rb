@@ -231,7 +231,7 @@ RSpec.describe "Admin successor listings", type: :request do
         text = panel.text.squish
         expect(text).to include("0 identical, 3 similar (of 3 pictures the shop shows of the product and 3 of the new listing)", "they carry a join on similar photos", "The title the same apart from")
         expect(text).to include("not asked: this product was taken in for its stock, so it has no approved photo to show", "#1 in the shop and #1: similar, 2 of 64 bits apart")
-        expect(text).to include("no variant pair; code cannot tell which variant is which for all of them", "a person chose another listing", "Another statue")
+        expect(text).to include("no variant pair; no pair for A and B of the old listing, and none for Regular · 1:6 and Deluxe · 1:6 of the new one", "a person chose another listing", "Another statue")
         expect(panel.css("img").map { |image| image["src"] }).to eq(ShopPicture.order(:position).zip(fresh.images.order(:position)).flat_map { |picture, image| [ picture.url, image.product_image.original_url ] })
         expect(panel.css("form").map { |one| one["action"].split("/").last }).to eq(%w[join refusal])
       end
@@ -247,6 +247,25 @@ RSpec.describe "Admin successor listings", type: :request do
       candidate.update!(evidence: evidence)
       get tab(old.supplier_product)
       expect(panel.text.squish).to include("No picture of it was read yet.", "of 0 pictures the shop shows")
+    end
+
+    # The variants of the product itself are told: a person looks at what is left over, on the side that has it.
+    it "names the variants that are left over, on the side that has them" do
+      store_shop_values(editions: %w[Regular Deluxe Exclusive])
+      says = lambda do |words|
+        words.each_with_index { |word, index| old.supplier_product.variants.find_by!(variant_key: "old-#{index}").update!(options: { "Version" => word }, name: word) }
+        candidate.update!(basis: Imports::Successors::Rule.predecessors(fresh.reload).sole.basis)
+        get tab(old.supplier_product)
+        panel.at_css("dd").text.squish
+      end
+      expect(says.call([ "Regular", "Version B" ])).to include("Regular / 1:6; no pair for Version B of the old listing, and none for Deluxe · 1:6 of the new one; a pre-order")
+
+      create(:prepared_variant, prepared_product: fresh, variant_key: "x3", scale: "1:6", edition: "Exclusive")
+        .sources.create!(role: "base", product_variant: create(:product_variant, product: fresh.supplier_product, variant_key: "x3", name: "Exclusive", scale: "1:6"))
+      expect(says.call(%w[Regular Deluxe])).to include("Regular / 1:6, Deluxe / 1:6; only the new listing has Exclusive · 1:6; a pre-order")
+
+      fresh.variants.where(variant_key: %w[x2 x3]).update_all(status: "withdrawn")
+      expect(says.call(%w[Regular Deluxe])).to include("Regular / 1:6; no pair for Deluxe of the old listing; a pre-order")
     end
 
     it "asks for each variant of the shop which one it is, with what code found chosen beforehand" do
@@ -272,12 +291,84 @@ RSpec.describe "Admin successor listings", type: :request do
       expect(%w[mira-a mira-b].map { |sku| row_of(sku).supplier_variant.variant_key }).to eq(%w[x2 x1])
       expect(queued).to eq([])
       get tab(candidate.product)
-      expect(notice_text).to include("Joined. The stock of the shop's product now follows the new listing.")
+      expect(notice_text).to include("Joined. The product of the shop now follows the new listing. Its stock is still the shop's: take it over on the product's page.")
       expect(panel.css("form").map { |one| one.at_css("[name='_method']")&.[]("value") }).to eq([ "delete" ])
 
       delete undo_join_admin_product_preparation_path(candidate.product, candidate_id: candidate.id)
       expect(old.reload.supplier_product).to eq(candidate.former_product)
       expect(queued).to eq([ fresh.id ])
+    end
+
+    it "says that the stock follows only where it was taken over, before and after" do
+      get tab(old.supplier_product)
+      expect(form["data-turbo-confirm"]).to include("Its stock stays the shop's until you take it over.")
+
+      old.shop_product.shop_variants.update_all(managed_since: 1.day.ago, managed_by: "owner@example.com", purchases_count_from: Date.current, location_id: "gid://shopify/Location/1")
+      get tab(old.supplier_product)
+      expect(form["data-turbo-confirm"]).to include("The stock of the shop's product follows the new listing from now on.")
+      join(row_of("mira-a").id => "x2", row_of("mira-b").id => "x1")
+      get tab(candidate.product)
+      expect(notice_text).to include("Joined. The stock of the shop's product now follows the new listing.")
+    end
+
+    it "calls the product by the shop's title in the list, on the row of the new listing" do
+      join(row_of("mira-a").id => "x2", row_of("mira-b").id => "x1")
+      get admin_imports_path(hold: "joined")
+      expect(page.css("tbody tr").sole.text.squish).to include("Joined into Made-up Saga - Mira | by Nimbus Studio")
+    end
+
+    describe "a wrong pair after the join" do
+      def variant_named(sku) = old.shop_product.shop_variants.find_by!(sku: sku)
+      def release(sku) = post(release_pair_admin_product_shop_path(candidate.product), params: { shop_variant: variant_named(sku).id })
+      def pair(sku, key) = post(pair_again_admin_product_shop_path(candidate.product), params: { shop_variant: variant_named(sku).id, listed: key })
+      def offered = page.css("#pair-again form").to_h { |one| [ one.at_css("label").text, one.css("option").filter_map { |option| option["value"].presence } ] }
+      def paired = %w[mira-a mira-b].map { |sku| row_of(sku).reload.supplier_variant&.variant_key }
+
+      def corrected
+        %w[mira-a mira-b].each { |sku| release(sku) }
+        get tab(candidate.product)
+        expect(offered).to eq("mira-a" => %w[x1 x2], "mira-b" => %w[x1 x2])
+        expect(page.at_css("#left-behind")).to be_nil
+        pair("mira-a", "x2")
+        pair("mira-b", "x1")
+        get tab(candidate.product)
+        expect([ paired, offered ]).to eq([ %w[x2 x1], {} ])
+      end
+
+      it "is released and made again by a person, and the join is undone after it" do
+        before = old.variants.order(:id).map { |variant| [ variant.variant_key, variant.base_source.product_variant_id ] }
+        join(row_of("mira-a").id => "x1", row_of("mira-b").id => "x2")
+        corrected
+
+        delete undo_join_admin_product_preparation_path(candidate.product, candidate_id: candidate.id)
+        expect(old.reload.variants.order(:id).map { |variant| [ variant.variant_key, variant.base_source.product_variant_id ] }).to eq(before)
+        expect(fresh.reload.variants.map { |variant| [ variant.status, variant.base_source.product_variant.product_id ] }).to all(eq([ "active", candidate.product_id ]))
+      end
+
+      it "is so after a join the import made by itself, too" do
+        store_shop_values(editions: %w[Regular Deluxe])
+        %w[Regular Deluxe].each_with_index { |word, index| old.supplier_product.variants.find_by!(variant_key: "old-#{index}").update!(options: { "Version" => word }) }
+        candidate.update!(basis: Imports::Successors::Rule.predecessors(fresh.reload).sole.basis, reasons: [])
+        Imports::Decisions.new(old.reload, by: Imports::Successors::AUTOMATIC).join_successor(candidate, carried_by: "same_title")
+        expect(paired).to eq(%w[x1 x2])
+        corrected
+
+        delete undo_join_admin_product_preparation_path(candidate.product, candidate_id: candidate.id)
+        expect([ candidate.reload.status, old.reload.supplier_product, paired ]).to eq([ "refused", candidate.former_product, %w[old-0 old-1] ])
+      end
+
+      it "offers one that stayed with the earlier listing too, and says what holds until then" do
+        row_of("mira-b").sources.destroy_all
+        join(row_of("mira-a").id => "x1", row_of("mira-b").id => "stays")
+        get tab(candidate.product)
+
+        expect(page.at_css("#left-behind").text.squish).to start_with("Stayed with the earlier listing when this product followed the new one: mira-b. While that listing is closed, the app offers your own units")
+        expect(page.at_css("#pair-again").text).not_to include("its stock stays as it is")
+        expect(page.at_css("#stock").text).not_to include("The supplier's listing is closed or gone.")
+        expect(offered).to eq("mira-b" => %w[x2])
+        pair("mira-b", "x2")
+        expect(paired).to eq(%w[x1 x2])
+      end
     end
 
     it "changes nothing where a variant has no word, and says so" do

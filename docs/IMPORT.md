@@ -2735,12 +2735,25 @@ in for its stock: no step runs, no model is asked, no price or description
 follows, and nothing is sent to the shop. The take-over, the owner's own
 units, the ledger and the purchases stay with the same variants of the shop.
 The next maintenance run follows the new listing: it refills what is sold
-out, and it sets "Released in China" (#168). A variant that stays with the old
-listing gives the owner's own units, otherwise 0. One that had lost its pair
-before and stays keeps its stock until somebody pairs it. A version of the
-old listing the shop does not have is withdrawn. Where the supplier's page
-loses a variant for a while, its pair is made again as the join made it
-(`OlderProducts::PairAgain`). The undo puts all of it back.
+out, and it sets "Released in China" (#168). A version of the old listing the shop does
+not have is withdrawn. Where the supplier's page loses a variant for a while,
+its pair is made again as the join made it (`OlderProducts::PairAgain`). A pair
+that is wrong is released and made again on the product's page, also after a
+join the import made by itself.
+
+A variant that stays with the old listing follows it for good: while that
+listing is closed or gone, it gives the owner's own units, otherwise 0. That
+holds as well for one that had lost its pair before, and for one whose row the
+supplier removes later (`Stock::Supply.listings_of`): its key names the listing
+it stayed with. With the new listing, which is open, it would count as "not
+paired any more", and its units would stay on offer for good. It does not hold
+"Released in China" back unless its listing takes orders again. A person may
+pair it with the new listing after all ("Pair with the listing again"); from
+then on it is that listing's.
+
+The undo puts all of it back, also after a sale, a purchase, a refill, or a
+pair made again; the ledger stays. It is refused once the product was unlinked
+and taken in again with the new listing.
 
 **"Shop inventory" and the join.** Before a join the comparison says what it
 says, and it moves nothing. After it the listing the product follows leads:
@@ -2859,11 +2872,13 @@ own units are offered all the same:
 
 | The old listing | The open proposal | The stock |
 | --- | --- | --- |
-| A closed pre-order (also sold out or gone) | any, also a row from before #68 | stays (`successor_proposed`) |
+| A closed pre-order (also sold out or gone) | any with a pair of variants, also a row from before #68 | stays (`successor_proposed`) |
+| A closed pre-order of a product taken in for its stock, where code can pair no variant (#170, as built) | the title carries, or at least one identical or similar photo is stored on the row | stays (`successor_proposed`) |
+| The same | neither | the rule: the own units, else 0; any other product would have no proposal at all |
 | Gone or discontinued, no pre-order | at least one identical or similar photo stored on the row | stays (`successor_proposed`) |
 | Gone or discontinued, no pre-order | no photo agrees, also where the title carries | the rule: the own units, else 0 (`listing_closed`); the detail says that a proposal holds nothing |
 
-The owner's words for the second and third rows (2026-12-13, on #68): "if a
+The owner's words for the last two rows (2026-12-13, on #68): "if a
 photo matches, it is the same figure". A title alone holds no stock. The
 stock code reads what the step stored on the row and compares nothing
 itself. Refused or lapsed, the rule applies: the hold ends in the
@@ -4396,7 +4411,7 @@ in the code and has tests; a different decision is a small change.
 | A word left on one title only makes the pair a person's case, whatever the photos or the model say (owner, 2026-12-13). | `Imports::Successors::Verdict` (`title_differs`) |
 | The title alone joins a pre-order; a listing that was no pre-order joins by itself only on the title and at least one identical or similar photo (owner, 2026-12-13). | `Imports::Successors::Verdict` (`title_and_photo_needed`) |
 | Where neither title carries nor differs (a title does not name the character), two identical photos, or three identical and similar ones together, carry a join of a pre-order; similar is at most 4 of 64 bits and 16 of 255 per colour value apart. The fingerprint keeps colour. | `Imports::Successors::Evidence` (`SAME_FILES`, `ALIKE`), `Images::Fingerprint` |
-| An open proposal for a listing that was no pre-order holds the stock only with an identical or similar photo stored on the row; a pre-order's always (owner, 2026-12-13). | `SuccessorCandidate#holds_stock?` |
+| An open proposal for a listing that was no pre-order holds the stock only with an identical or similar photo stored on the row; a pre-order's always (owner, 2026-12-13), but without one pair of variants only with such a photo or the same title (#170, as built). | `SuccessorCandidate#holds_stock?` |
 | Studios are compared without Studio, Studios, Toy and Toys; DX is Deluxe and EX is Exclusive (owner, 2026-12-13). | `Imports::Names::STUDIO_WORDS`, `Imports::Successors::Titles::EQUAL` |
 | A joined product is prepared again from the new listing by the existing rules (names, texts and images included). | `Imports::Successors::Join` |
 | An old listing counts once it is gone (`NOT_FOUND_THRESHOLD`) or shown as discontinued, whatever it was before; a listing that is only sold out counts only where it was a pre-order; no time window (owner, 2026-12-13, #68). | `Imports::Successors::Rule#closing` |

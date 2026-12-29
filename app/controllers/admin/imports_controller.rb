@@ -9,7 +9,7 @@ module Admin
       ids = @prepared.map(&:id)
       # A joined product has no listing of its own: its row leads to the product it went into.
       @joined_into = SuccessorCandidate.where(status: "joined", successor_id: @prepared.select(&:joined?).map(&:id))
-                                       .includes(prepared_product: :sources).index_by(&:successor_id)
+                                       .includes(prepared_product: [ :sources, :shop_product ]).index_by(&:successor_id)
       # The small image of each listed product: an image that is not
       # approved is never shown here, small or large, so a product without
       # one gets the placeholder.

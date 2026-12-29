@@ -806,7 +806,8 @@ the panel shows the small pictures the shop itself shows of it, at the shop's
 addresses, and above the buttons a form with one row per variant of the shop
 (`_successor_pairs`): its SKU and its name at the old listing, and a
 `<select>` with the new listing's variants. "The same statue: join" is that
-form's button.
+form's button. The line "The rule" names the variants that are left over and
+the listing that has them.
 
 **The page that confirms a write** (`admin/shop/confirm`) is one page for a
 push, an activation and a maintenance run: what would be written and where,

@@ -152,7 +152,7 @@ RSpec.describe "The forms of a product's page", type: :request do
     # 47, new with #170: "The same statue: join" for a product taken in for its stock, with which variant is which. Row 31 is as it was.
     [
       "post", "/admin/products/:id/preparation/successors/:candidate_id/join", %w[commit pairs[:variant_id]],
-      "Join? The stock of the shop's product follows the new listing from now on. Your own units and the ledger stay."
+      "Join? The product of the shop follows the new listing from now on. Its stock stays the shop's until you take it over."
     ]
   ].freeze
 

@@ -432,7 +432,10 @@ module Imports
         raise Error, "This variant is paired with the listing already. Load the page again." unless again.lost.include?(shop_variant)
         listed = again.free.detect { |variant| variant.variant_key == key.to_s } or raise Error, "Choose a variant of the listing that is still free. Load the page again."
 
-        shop_variant.prepared_variant.sources.create!(product_variant: listed, role: "base")
+        variant = shop_variant.prepared_variant
+        # One that stayed with an earlier listing at a join is this listing's from now on (Successors::Join).
+        variant.update!(variant_key: Successors::Join.tombstone(listed.product_id, variant.variant_key)) if again.left?(shop_variant)
+        variant.sources.create!(product_variant: listed, role: "base")
         { "shop_variant" => shop_variant.shopify_variant_id, "listed" => listed.variant_key, "options" => listed.options }
       end
     end
@@ -735,6 +738,10 @@ module Imports
           raise Error, "The app no longer knows what this product was before, so it cannot be undone."
         unless @prepared.primary_source&.product_id == log.details["listing"]
           raise Error, "This product follows another listing by now, so it cannot be undone."
+        end
+        # The pairs a person confirmed then are of the new listing, and the undo would lay the old ones over them.
+        if @prepared.decisions.where(action: "take_in_for_stock").where("id > ?", log.id).exists?
+          raise Error, "This product was taken in again with the new listing since, so the join cannot be undone."
         end
 
         Successors::Join.new(@prepared, successor).undo(candidate, log, by: @by)

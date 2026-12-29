@@ -198,18 +198,25 @@ module Shopify
     # The supplier's listing is closed or gone: the stock rule gives the
     # owner's own units, otherwise 0, and the next run of keeping the stock
     # writes it (owner, 2026-12-11, confirmed 2026-12-13).
-    def listing_closed? = link.present? && supply_states.any?(&:closed?)
+    # Not a variant that stayed with an earlier listing (#170): the product's own is another by now.
+    def listing_closed? = link.present? && supply_states.any? { |variant, state| state.closed? && !Imports::Successors::Join.left?(variant.variant_key, prepared.supplier_product&.id) }
 
     # The open proposals of a successor listing that hold the stock of a
     # listing that closed or sold out (Stock::SupplierState#successor_proposed,
     # SuccessorCandidate#holds_stock?), for a link to their panels.
     def successor_holds
-      return [] unless link.present? && supply_states.any?(&:successor_proposed)
+      return [] unless link.present? && supply_states.values.any?(&:successor_proposed)
 
       @successor_holds ||= SuccessorCandidate.open.where(prepared_product_id: prepared.id).order(:id).select(&:holds_stock?)
     end
 
-    def supply_states = @supply_states ||= Stock::Supply.new(now: now).for(prepared.active_variants).values
+    # { active prepared variant => Stock::SupplierState }
+    def supply_states
+      @supply_states ||= prepared.active_variants.to_a.then do |variants|
+        states = Stock::Supply.new(now: now).for(variants)
+        variants.index_with { |variant| states.fetch(variant.id) }
+      end
+    end
 
     # The discounts (docs/SHOPIFY.md, "Discounts"), from the database: one
     # row per paired variant of the shop's product, whoever keeps its stock,

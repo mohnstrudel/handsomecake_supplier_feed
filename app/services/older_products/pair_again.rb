@@ -23,7 +23,10 @@ module OlderProducts
       end
     end
 
-    def self.paired = PreparedVariantSource.where(role: "base")
+    # The pairs that count. Not those of a new listing's own preparation that
+    # was joined into another product (#170): that product reads the listing
+    # now, and the joined one offers nothing.
+    def self.paired = PreparedVariantSource.where(role: "base").joins(prepared_variant: :prepared_product).where("prepared_products.hold IS DISTINCT FROM 'joined'")
 
     def initialize(prepared)
       @prepared = prepared
@@ -37,6 +40,11 @@ module OlderProducts
 
     # The shop's variants without a variant of the listing behind them.
     def lost = @listing ? of_shop.where.not(prepared_variant_id: self.class.paired.select(:prepared_variant_id)).order(:id).to_a : []
+
+    # Whether a variant of the shop stayed with an earlier listing when the
+    # product followed this one (Imports::Successors::Join): code never pairs
+    # it with this one, a person may.
+    def left?(shop_variant) = Imports::Successors::Join.left?(shop_variant.prepared_variant.variant_key, @listing&.id)
 
     # The variants of the listing no variant here is paired with; none where the listing is gone or its last reading failed.
     def free

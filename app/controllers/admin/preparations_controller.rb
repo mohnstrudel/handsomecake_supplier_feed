@@ -258,7 +258,7 @@ module Admin
       Imports::Decisions.new(product, by: current_admin.email).join_successor(candidate, choices: numbered_param(:pairs))
       queue(product.reload)
       redirect_to admin_product_preparation_path(@product),
-                  notice: product.stock_only? ? "Joined. The stock of the shop's product now follows the new listing." : "Joined. The product of the shop now follows the new listing and is prepared again."
+                  notice: "Joined. #{joined_words(product)}"
     end
 
     # Another statue: the new listing is prepared as a product of its own, and
@@ -294,6 +294,14 @@ module Admin
                           "Your words are still in the field. Compare them with the new English line, then save again."
       flash.now[:notice] = "Saved and locked: #{'line'.pluralize(saved.size)} #{saved.to_sentence}. The product is prepared again with the next save." if saved.any?
       render :show, status: :unprocessable_content
+    end
+
+    # What follows the new listing now: of a product taken in for its stock, the stock only once it was taken over.
+    def joined_words(product)
+      return "The product of the shop now follows the new listing and is prepared again." unless product.stock_only?
+      return "The stock of the shop's product now follows the new listing." if product.shop_product.stock_kept?
+
+      "The product of the shop now follows the new listing. Its stock is still the shop's: take it over on the product's page."
     end
 
     # Only a proposal the page's prepared product is a side of.

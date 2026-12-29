@@ -29,7 +29,7 @@
   </td>
   <td role="cell" data-cell="product">
     <%= path ? link_to(name, path, data: { turbo_frame: "_top", context_target: "link" }, title: name, class: "list-name") : tag.span(name, class: "list-name") %>
-    <% if into %><div class="list-meta">Joined into <%= into.title.presence || into.import_key %></div><% end %>
+    <% if into %><div class="list-meta">Joined into <%= Imports::Successors.title_of(into) || into.import_key %></div><% end %>
     <% if facts.any? %>
       <div class="list-meta"><%= facts.join(" · ") %><% if prepared.franchise&.proposed? %> <%= badge "proposed" %><% end %></div>
     <% end %>

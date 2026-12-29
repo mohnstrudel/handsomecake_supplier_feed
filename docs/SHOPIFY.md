@@ -1408,7 +1408,9 @@ that listing is open, or its last reading failed, what the supplier has of the
 variant is unknown and its stock stays. The product's page says so ("not
 paired with the supplier's listing any more"), and "Shop import",
 `stock:status` and the daily report count these variants (`dropped`;
-`Stock::Supply::DROPPED`).
+`Stock::Supply::DROPPED`). A variant that stayed with an earlier listing when
+its product followed a successor listing follows that earlier listing instead,
+never the new primary one (`Stock::Supply.listings_of`; #170).
 
 A row that comes back is a new one. A product that is prepared gets its pair
 again from its preparation. One [taken in for its stock](#taken-in-for-the-stock)
@@ -1462,9 +1464,11 @@ the stock (`SuccessorCandidate#holds_stock?`; one query for all the
 variants asked about), with a sentence in its detail. A row holds where its
 old listing is known as a pre-order (a row written before #68 is one), or
 where its stored evidence has at least one identical or similar pair of
-photos. A row that does not hold marks nothing: its detail says "A
+photos. A pre-order's row without one pair of variants, which only a product
+taken in for its stock can have (#170), holds only with such a pair of photos
+or the same title. A row that does not hold marks nothing: its detail says "A
 successor listing is proposed, but no photo of the two agrees: the stock
-follows the rule." The stock code reads the rows and never compares photos
+follows the rule." (or "neither the title nor a photo"). The stock code reads the rows and never compares photos
 or titles itself. A state that delivers or is unknown is never marked.
 
 A deleted listing behind stock the import keeps is gone eight to ten hours
@@ -1485,8 +1489,8 @@ added). The shop's variants, the ledger, prices and surcharges stay with
 the same rows, so the stock follows the new listing: it delivers, with the
 number it states, shared with nobody, and the next maintenance run (which
 a person confirms) plans the refill from the same sums of the ledger. A
-variant of the product without a pair keeps its closed source and follows
-the rule for a closed listing. The join writes import tables only: nothing
+variant of the product without a pair stays with the closed listing and follows
+the rule for one, whether the supplier's row behind it is there or not. The join writes import tables only: nothing
 is sent to the shop, no `shop_products` or `shop_variants` row changes, and
 the new listing's prepared product, held `joined`, is never planned
 (`on_hold`), so it cannot become a second product of the shop.
@@ -1509,7 +1513,7 @@ With the rule for a closed listing (part 1 of #51) the cases are:
 | A lapsed proposal opens again (the step names the pair after a release) | stays again (`successor_proposed`); what a run lowered meanwhile stays lowered; after a join the refill follows from 0 |
 | Joined, by a person or by the import (`IMPORT_JOIN_SUCCESSORS`) | each paired variant reads the new listing, which delivers: on offer, or a refill at 0 |
 | Joined after the 0 was written | the 0 does not linger: the next maintenance run for which nothing blocks the plan refills to 2, or to the supplier's smaller number, after it read the listing again where the reading is older than `STOCK_REFILL_READING_MINUTES`. The ledger goes on from the same sums (2 offered and 1 sold; minus 1 to 0; plus 2) |
-| A variant without a pair after a join | keeps its closed source: the own units, otherwise 0 |
+| A variant without a pair after a join | stays with its closed listing: the own units, otherwise 0 |
 | The join is undone | the variants read the closed listing again and the pair is `refused`: due for the own units, otherwise 0. What a run wrote meanwhile stays in the ledger |
 
 After a join of a product whose listing was gone, the product is `excluded`
@@ -2155,7 +2159,9 @@ not the owner's words:
   product, so nothing is said where a part of it is a pre-order: the title
   says so, or a version or an add-on behind a variant does, by its listing
   or by the words of its option. An active variant counts, and so does one
-  that is excluded or withdrawn while the shop has it (`shop_variants`). How old the reading is plays no
+  that is excluded or withdrawn while the shop has it (`shop_variants`). One that
+  stayed with an earlier listing (#170) counts only while that listing is
+  offered: closed, gone or sold out, it is no pre-order. How old the reading is plays no
   part: a listing that could not be read, closed or is gone says nothing.
 * **Only from `in-production`**, compared with what the run has just read
   of the shop's product. No value, "Warehouse Germany", "Container Shipped"

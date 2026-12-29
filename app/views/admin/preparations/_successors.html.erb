@@ -88,7 +88,7 @@
         <dd>
           studio <%= basis["studio"] %>, character <%= basis["character"] %>;
           <% unpaired = basis["unpaired"].to_h.values.flatten %>
-          <%= Array(basis["pairs"]).map { |pair| [ pair["edition"], pair["color"], pair["scale"] ].compact.join(" / ").presence || "a variant" }.join(", ").presence || "no variant pair" %><% if unpaired.any? %>; <%= old.stock_only? ? "code cannot tell which variant is which for all of them" : "without a pair: #{unpaired.join(', ')}" %><% end %><% if basis["former_listing"] %>; <% if pre_order %>a pre-order by its <%= basis.dig("former_listing", "pre_order") == "recorded" ? "recorded availability" : "title" %><% else %><%= known_as == "gone" ? "a listing that is gone" : "a listing shown as discontinued" %><% end %><% end %>
+          <%= Array(basis["pairs"]).map { |pair| [ pair["edition"], pair["color"], pair["scale"] ].compact.join(" / ").presence || "a variant" }.join(", ").presence || "no variant pair" %><% if unpaired.any? %>; <%= old.stock_only? ? left_over_words(candidate) : "without a pair: #{unpaired.join(', ')}" %><% end %><% if basis["former_listing"] %>; <% if pre_order %>a pre-order by its <%= basis.dig("former_listing", "pre_order") == "recorded" ? "recorded availability" : "title" %><% else %><%= known_as == "gone" ? "a listing that is gone" : "a listing shown as discontinued" %><% end %><% end %>
         </dd>
         <dt>The title</dt>
         <dd>

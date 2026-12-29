@@ -1190,7 +1190,8 @@ Read `docs/IMPORT.md` first.
   identical ones; no model is asked. A variant code cannot tell, and a
   person's word on "Shop inventory" against the pair (`TakenIn#against`),
   make it a person's case, and a person's join says for each variant of the
-  shop which one it is, or that it stays with the old listing. The product
+  shop which one it is, or that it stays with the old listing, whose closed
+  state then holds for it. The product
   keeps its hold, and the undo is as exact. Do not add
   * a model that finds candidates, or a question where the title or the
     fingerprints carry;
@@ -1571,7 +1572,7 @@ Read `docs/IMPORT.md` first.
   owner's words; `docs/SHOPIFY.md`, "Released in China"). A maintenance run
   sets the warehouse location of a product from the shop's entry
   `in-production` to its entry `warehouse-china` where the primary listing
-  was read as in stock and nothing the product offers is a pre-order
+  was read as in stock and nothing the supplier offers of it is a pre-order
   (`Imports::GoodsArrived`), for a product the import created and for one
   whose stock a person took over, those taken in for their stock alone
   included (`Shopify::WarehousePlace`). For this one value it replaces the
@@ -2103,11 +2104,16 @@ Read `docs/SHOPIFY.md` first.
     listings agrees, identical or similar, as the step stored it on the row
     (owner, 2026-12-13, on #68: "if a photo matches, it is the same
     figure"; `SuccessorCandidate#holds_stock?`). A title alone holds no
-    stock. The owner's own units come first all the same. The stock code
+    stock. A pre-order's proposal without one pair of variants, which only a
+    product taken in for its stock can have (#170, as built), holds only
+    with such a photo or the same title. The owner's own units come first all the same. The stock code
     never compares photos or titles itself;
   * lower a variant its listing no longer has while that listing is open or
     could not be read (`Stock::Supply::DROPPED`): it follows the product's
-    primary listing only where that is closed or gone;
+    primary listing only where that is closed or gone. One that stayed with
+    an earlier listing at a join follows that one, with or without its row
+    (`Stock::Supply.listings_of`; #170): do not add a reader of the stock
+    that takes the primary listing for such a variant's;
   * add a 0 after a reading that failed; a way for a person to keep the
     stock of a closed listing on offer other than a purchase; or a starting
     stock, and so a new product, for a closed listing

@@ -79,6 +79,15 @@ module Admin
     def listed_words(listed) = [ listed.name.presence || listed.variant_key, listed.scale.presence ].compact.uniq.join(" · ")
     def free_listed_words(listed) = [ listed_words(listed), listed.availability&.tr("_", " ") ].compact.join(" · ")
 
+    # Which variants of the two listings of a proposal are left over, for a product taken in for its stock (#170).
+    def left_over_words(candidate)
+      old, new = SuccessorPairs.left_over(candidate) { |listed| listed_words(listed) }
+      return "only the new listing has #{new.to_sentence}" if old.empty?
+      return "no pair for #{old.to_sentence} of the old listing" if new.empty?
+
+      "no pair for #{old.to_sentence} of the old listing, and none for #{new.to_sentence} of the new one"
+    end
+
     # --- StoreMate's export (docs/SHOPIFY.md, "StoreMate's export") ---
 
     STOREMATE_STATES = {

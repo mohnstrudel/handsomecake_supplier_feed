@@ -87,6 +87,31 @@ RSpec.describe "The successor listing of a product taken in for its stock" do
       expect(place_of(old)).to eq(WarehousePlaceHelpers::RELEASED)
     end
 
+    it "goes through a whole cycle with the new listing: sold, refilled, bought, sold out, back again, and no count jumps" do
+      old = kept({ "mira" => 2 })
+      close_listing(old)
+      run(returned)
+      counts = -> { ShopVariant.sole.then { |variant| [ shop.stock_of("mira"), variant.offered, variant.purchased, Stock::Status.rows.sole.decision.sold ] } }
+      step = lambda do |sold: 0|
+        travel(1.hour)
+        shop.sell("mira", sold) if sold.positive?
+        maintain(old, reader: reading)
+        counts.call
+      end
+
+      expect(step.call).to eq([ 2, 2, 0, 0 ])
+      expect(step.call(sold: 1)).to eq([ 1, 2, 0, 1 ])
+      expect(step.call(sold: 1)).to eq([ 2, 4, 0, 2 ])
+      candidate.product.update!(availability: "out_of_stock")
+      expect(step.call).to eq([ 0, 2, 0, 2 ])
+      travel(1.day) # a purchase counts from the day after the take-over
+      decisions(old).record_purchase(ShopVariant.sole, quantity: 5, purchased_on: Date.current)
+      expect(step.call).to eq([ 3, 5, 5, 2 ])
+      expect(step.call(sold: 3)).to eq([ 0, 5, 5, 5 ])
+      candidate.product.update!(availability: "in_stock")
+      expect(step.call).to eq([ 2, 7, 5, 5 ])
+    end
+
     it "keeps the owner's own units first" do
       old = kept({ "mira" => 3 }, own: { "mira" => 3 })
       close_listing(old)
@@ -192,6 +217,35 @@ RSpec.describe "The successor listing of a product taken in for its stock" do
       expect(candidate.reload).to have_attributes(status: "open", reasons: %w[incomplete])
     end
 
+    # The pictures agree each time, as those of one series or one group do: they never say which version it is.
+    {
+      "another edition" => { variants: [ { options: { "Version" => "Deluxe" } } ] },
+      "another edition in the title" => { title: "【IN STOCK】Nimbus Studio Mira EX 1/6" },
+      "another scale" => { title: "【IN STOCK】Nimbus Studio Mira 1/4", scale: "1:4" },
+      "one scale more" => { variants: [ { scale: "1:6", options: { "Scale" => "1/6" } }, { scale: "1:4", options: { "Scale" => "1/4" } } ] },
+      "a second statue of the character" => { title: "【IN STOCK】Nimbus Studio Mira 2.0 1/6" },
+      "a bust" => { title: "【IN STOCK】Nimbus Studio Mira Bust 1/6" },
+      "another character with one name word" => { name: "Mira Vale" },
+      "that character beside her" => { title: "【IN STOCK】Nimbus Studio Mira & Tavi 1/6" },
+      "another studio" => { title: "【IN STOCK】Vale Studio Mira 1/6", studio: "Vale Studio" }
+    }.each do |what, listed|
+      it "never joins #{what}, whatever the pictures say" do
+        old = kept({ "mira" => 2 })
+        close_listing(old)
+        fresh = run(returned(**listed))
+        expect(Imports::Successors::Evidence.call(old.reload, fresh.reload).carries).to eq("similar_photos")
+        expect(SuccessorCandidate.pluck(:status)).to be_in([ [], [ "open" ] ])
+        expect(old.reload.supplier_product.original_title).to include("PRE-ORDER")
+      end
+    end
+
+    it "never joins one of two characters who share a name word, with the group photo of both" do
+      old = kept({ "mira" => 2 }, name: "Mira Vale", variants: { "mira" => {} })
+      close_listing(old)
+      run(returned(name: "Tavi Vale"))
+      expect(SuccessorCandidate.count).to eq(0)
+    end
+
     # A product the import prepared beside one taken in: the same rule for both.
     it "asks a person where a product of the import fits as well" do
       old = kept({ "mira" => 2 })
@@ -228,6 +282,75 @@ RSpec.describe "The successor listing of a product taken in for its stock" do
       expect(SuccessorCandidate.count).to eq(0)
       expect(supply(old)).to have_attributes(kind: :closed, successor_proposed: false)
     end
+
+    # As a draft the import created, or linked by a person to a product the shop had, active or not.
+    %w[created existing].each do |origin|
+      it "ends the proposal once it is a product of the shop itself (#{origin}): it holds nothing back, and cannot be joined" do
+        old = kept({ "mira" => 2 })
+        close_listing(old)
+        fresh = run(returned, join: false)
+        expect(supply(old).successor_proposed).to be(true)
+        if origin == "existing"
+          decisions(fresh).link_shop_product("gid://shopify/Product/9")
+        else
+          fresh.create_shop_product!(shopify_product_id: "gid://shopify/Product/9", origin: "created", linked_by: by)
+          Imports::Successors::Lapse.sweep(by: by)
+        end
+
+        expect(candidate).to have_attributes(status: "lapsed", lapse_reason: "listing_in_shop")
+        expect { decisions(old).join_successor(candidate, choices: { ShopVariant.sole.prepared_variant_id.to_s => "x" }) }.to raise_error(Imports::Error)
+        maintain(old, reader: reading)
+        expect([ shop.stock_of("mira"), old.reload.supplier_product.id ]).to eq([ 0, candidate.former_product_id ])
+        run(fresh)
+        expect(candidate.reload.status).to eq("lapsed")
+      end
+    end
+  end
+
+  describe "a hold or a lost link" do
+    { "pause" => "listing_paused", "exclude" => "listing_excluded" }.each do |word, reason|
+      it "ends the proposal where a person #{word}s the new listing: the stock follows the rule again" do
+        old = kept({ "mira" => 2 })
+        close_listing(old)
+        fresh = run(returned, join: false)
+        decisions(fresh).public_send(word)
+
+        expect(candidate).to have_attributes(status: "lapsed", lapse_reason: reason)
+        run(fresh)
+        expect(candidate.reload.status).to eq("lapsed")
+        maintain(old, reader: reading)
+        expect(shop.stock_of("mira")).to eq(0)
+        # The product taken in has nothing a pause or an exclusion could stop.
+        expect { decisions(old).public_send(word) }.to raise_error(Imports::Error, /nothing to #{word}/)
+      end
+    end
+
+    it "ends it where the link to the shop is taken back, and proposes nothing without one" do
+      old = kept({ "mira" => 2 }, take: false)
+      close_listing(old)
+      fresh = run(returned, join: false)
+      decisions(old).unlink_shop_product
+      expect(candidate).to have_attributes(status: "lapsed", lapse_reason: "product_unlinked")
+      run(fresh)
+      expect(candidate.reload.status).to eq("lapsed")
+    end
+
+    it "is undone after the link was taken back, and not once the product was taken in again with the new listing" do
+      old = kept({ "mira" => 2 }, take: false)
+      close_listing(old)
+      before = snapshot(old)
+      run(returned)
+      decisions(old).unlink_shop_product
+      ActiveRecord::Base.transaction do
+        decisions(old).undo_join(candidate)
+        expect(snapshot(old)).to eq(before)
+        raise ActiveRecord::Rollback
+      end
+
+      decisions(old).take_in_for_stock("gid://shopify/Product/1", title: "Made-up Saga - Mira | by Nimbus Studio", pairs: [ { id: "gid://shopify/ProductVariant/100", item: "gid://shopify/InventoryItem/100", sku: "mira", key: candidate.product.variants.sole.variant_key } ])
+      expect { decisions(old).undo_join(candidate.reload) }.to raise_error(Imports::Error, /taken in again/)
+      expect(supply(old).kind).to eq(:can_deliver)
+    end
   end
 
   describe "the stock while a successor is proposed" do
@@ -249,6 +372,26 @@ RSpec.describe "The successor listing of a product taken in for its stock" do
       maintain(old, reader: reading)
       expect(shop.stock_of("mira")).to eq(0)
       expect(Imports::Successors::Rule.predecessors(fresh.reload)).to be_empty
+    end
+
+    # A product the import prepared would have no proposal without a pair of variants, and its stock would follow the rule.
+    it "stays without one pair of variants only where the title is the same or a picture agrees" do
+      old = kept({ "mira" => 2 }, variants: { "mira" => { "Version" => "A" } })
+      close_listing(old)
+      run(returned(title: "【IN STOCK】Nimbus Studio Mira Bust 1/6", photos: %w[one two three]), join: false)
+      expect(candidate.basis["pairs"]).to eq([])
+      expect(supply(old)).to have_attributes(kind: :closed, successor_proposed: false, detail: include("neither the title nor a photo of the two agrees"))
+      maintain(old, reader: reading)
+      expect(shop.stock_of("mira")).to eq(0)
+
+      evidence = candidate.evidence
+      candidate.update!(evidence: evidence.merge("similar" => [ [ 1, 2, 3 ] ]))
+      expect(supply(old).successor_proposed).to be(true)
+      candidate.update!(evidence: evidence.merge("title" => { "carries" => true }))
+      expect(supply(old).successor_proposed).to be(true)
+      # With a pair of variants a pre-order's proposal holds, as for every product.
+      candidate.update!(evidence: evidence, basis: candidate.basis.merge("pairs" => [ {} ]))
+      expect(supply(old).successor_proposed).to be(true)
     end
 
     it "stays for a listing that was no pre-order only where a picture of the shop agrees" do
@@ -273,6 +416,7 @@ RSpec.describe "The successor listing of a product taken in for its stock" do
       row
     end
 
+    def prepared_key(sku) = ShopVariant.find_by!(sku: sku).prepared_variant.variant_key
     def prepared_id(sku) = ShopVariant.find_by!(sku: sku).prepared_variant_id
     def join(**pairs) = decisions(old).join_successor(row, choices: pairs.to_h { |sku, key| [ prepared_id(sku.to_s).to_s, key ] })
     def follows(sku) = ShopVariant.find_by!(sku: sku).prepared_variant.supplier_variant&.then { |listed| [ listed.product_id, listed.variant_key ] }
@@ -304,11 +448,128 @@ RSpec.describe "The successor listing of a product taken in for its stock" do
       expect([ shop.stock_of("one"), shop.stock_of("two") ]).to eq([ 2, 0 ])
     end
 
-    it "keeps the stock of one that had lost its pair and stays: nobody knows what it is" do
+    # With the new listing, which is open, it would be "not paired", its stock would stay, and nobody would ever pair it.
+    it "leaves one that had lost its pair with the old listing too, and one that loses it afterwards" do
+      [ -> { }, -> { ShopVariant.find_by!(sku: "two").prepared_variant.sources.destroy_all } ].each_with_index do |later, index|
+        ActiveRecord::Base.transaction do
+          ShopVariant.find_by!(sku: "two").prepared_variant.sources.destroy_all if index.zero?
+          join(one: "x1", two: "stays")
+          later.call
+          expect(follows("two")).to be_nil
+          expect(Stock::SupplierCheck.managed_listings).to contain_exactly(row.product_id, row.former_product_id)
+          expect(Stock::Status.rows.to_h { |found| [ found.sku, [ found.supplier.kind, found.supplier.listings, found.dropped? ] ] })
+            .to eq("one" => [ :can_deliver, [ row.product_id ], false ], "two" => [ :closed, [ row.former_product_id ], false ])
+          expect(Stock::Status.may_lower(ShopVariant.managed).map(&:sku)).to include("two")
+          raise ActiveRecord::Rollback
+        end
+      end
+
       ShopVariant.find_by!(sku: "two").prepared_variant.sources.destroy_all
       join(one: "x1", two: "stays")
+      travel(1.day)
+      decisions(old).record_purchase(ShopVariant.find_by!(sku: "two"), quantity: 1, purchased_on: Date.current)
+      expect(OlderProducts::PairAgain.call(by: Imports::Automation::BY)).to eq(0)
       maintain(old, reader: reading)
-      expect([ follows("two"), shop.stock_of("two") ]).to eq([ nil, 2 ])
+      expect([ shop.stock_of("one"), shop.stock_of("two") ]).to eq([ 2, 1 ])
+    end
+
+    # The shop has one warehouse location for the whole product.
+    it "does not let one that stays keep \"Released in China\" back, unless its listing takes pre-orders again" do
+      former = row.former_product
+      former.variants.find_by!(variant_key: "old-1").update!(availability: "preorder", options: { "Version" => "B (Pre-Order)" })
+      join(one: "x2", two: "stays")
+      expect(Imports::GoodsArrived.of([ old.id ])).to have_key(old.id)
+
+      former.update!(availability: "out_of_stock")
+      expect(Imports::GoodsArrived.of([ old.id ])).to have_key(old.id)
+      former.update!(availability: "preorder")
+      expect(Imports::GoodsArrived.of([ old.id ])).to be_empty
+    end
+
+    it "lets a person pair one that stayed with the new listing after all; it is that listing's from then on, and the undo takes it back" do
+      before = snapshot(old)
+      join(one: "x1", two: "stays")
+      two = ShopVariant.find_by!(sku: "two")
+      decisions(old).release_pair(two)
+      expect(OlderProducts::PairAgain.new(old.reload).left?(two.reload)).to be(true)
+      decisions(old).pair_again(two, key: "x2")
+      expect([ follows("two"), OlderProducts::PairAgain.new(old.reload).left?(two.reload) ]).to eq([ [ row.product_id, "x2" ], false ])
+
+      # Without its pair it waits for a person like every other: the listing is open, so its stock stays.
+      ActiveRecord::Base.transaction do
+        decisions(old).release_pair(two)
+        expect(Stock::Status.rows.detect { |found| found.sku == "two" }).to have_attributes(dropped?: true)
+        raise ActiveRecord::Rollback
+      end
+
+      decisions(old).undo_join(row.reload)
+      expect(snapshot(old)).to eq(before)
+    end
+
+    it "is undone after a sale, a purchase and a refill: the pairs go back, the ledger stays, and the stock follows the old listing" do
+      before = [ snapshot(old), snapshot(fresh) ]
+      join(one: "x2", two: "x1")
+      shop.sell("one", 2)
+      maintain(old, reader: reading)
+      travel(1.day)
+      decisions(old).record_purchase(ShopVariant.find_by!(sku: "two"), quantity: 3, purchased_on: Date.current)
+      maintain(old, reader: reading)
+      expect([ shop.stock_of("one"), shop.stock_of("two") ]).to eq([ 2, 3 ])
+      since = kept_rows
+
+      decisions(old).undo_join(row.reload)
+      expect([ snapshot(old), snapshot(fresh) ]).to eq(before)
+      expect(kept_rows).to eq(since)
+
+      travel(1.hour)
+      maintain(old, reader: reading)
+      expect([ shop.stock_of("one"), shop.stock_of("two") ]).to eq([ 0, 3 ])
+      expect(ShopVariant.order(:sku).map { |variant| [ variant.sku, variant.offered, variant.purchased ] }).to eq([ [ "one", 2, 0 ], [ "two", 3, 3 ] ])
+    end
+
+    it "is undone after a wrong pair was released and made again the other way round" do
+      before = [ snapshot(old), snapshot(fresh), kept_rows ]
+      join(one: "x1", two: "x2")
+      %w[one two].each { |sku| decisions(old).release_pair(ShopVariant.find_by!(sku: sku)) }
+      expect(OlderProducts::PairAgain.new(old.reload).free.map(&:variant_key)).to eq(%w[x1 x2])
+      expect(OlderProducts::PairAgain.call(by: Imports::Automation::BY)).to eq(0)
+      decisions(old).pair_again(ShopVariant.find_by!(sku: "one"), key: "x2")
+      expect(OlderProducts::PairAgain.new(old.reload).free.map(&:variant_key)).to eq(%w[x1])
+      decisions(old).pair_again(ShopVariant.find_by!(sku: "two"), key: "x1")
+      expect([ follows("one"), follows("two") ]).to eq([ [ row.product_id, "x2" ], [ row.product_id, "x1" ] ])
+
+      decisions(old).undo_join(row.reload)
+      expect([ snapshot(old), snapshot(fresh), kept_rows ]).to eq(before)
+    end
+
+    it "is left behind by a second join as it was, follows the listing it stayed with, and that join is undone exactly, too" do
+      join(one: "x1", two: "stays")
+      second = row.product
+      close_listing(old.reload)
+      third = run(returned(variants: [ { name: "Odd", options: { "Version" => "Odd" } }, { name: "Odder", options: { "Version" => "Odder" } } ]), join: false)
+      again = SuccessorCandidate.open.sole
+      z1, z2 = third.supplier_product.variants.order(:position).map(&:variant_key)
+      expect([ again.former_product, again.product ]).to eq([ second, third.supplier_product ])
+      before = snapshot(old)
+
+      decisions(old).join_successor(again, choices: { prepared_id("one").to_s => z1, prepared_id("two").to_s => "stays" })
+      expect([ follows("one"), prepared_key("two") ]).to eq([ [ again.product_id, z1 ], "former:#{row.former_product_id}:old-1" ])
+      expect(Stock::Status.rows.to_h { |found| [ found.sku, found.supplier.listings ] }).to eq("one" => [ again.product_id ], "two" => [ row.former_product_id ])
+      decisions(old).release_pair(ShopVariant.find_by!(sku: "two"))
+      decisions(old).pair_again(ShopVariant.find_by!(sku: "two"), key: z2)
+      expect(follows("two")).to eq([ again.product_id, z2 ])
+
+      decisions(old).undo_join(again.reload)
+      expect(snapshot(old)).to eq(before)
+    end
+
+    it "is undone where the closed listing lost the variant of one that stayed: that one has no pair, as without the join" do
+      join(one: "x1", two: "stays")
+      row.former_product.variants.find_by!(variant_key: "old-1").destroy!
+      decisions(old).pair_again(ShopVariant.find_by!(sku: "two"), key: "x2")
+      decisions(old).undo_join(row.reload)
+      expect([ follows("one").first, follows("two"), prepared_key("two") ]).to eq([ row.former_product_id, nil, "old-1" ])
+      expect(Stock::Status.rows.map { |found| found.supplier.kind }).to eq(%i[closed closed])
     end
 
     it "is undone exactly, by a person, also where a variant had lost its pair before" do
