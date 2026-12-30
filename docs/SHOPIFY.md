@@ -2017,8 +2017,9 @@ on nothing is in force anyway, and the page asks again.
 row of `storemate_warehouses` with `warehouse_id`; those without it are the
 uploads', by the name. A decision by name is taken over once for the
 warehouse of a reading that has exactly that name, not where two have it, and
-follows the one by name until a person decides for the warehouse itself. A
-renamed warehouse keeps its decision, and the page says how it was called.
+follows the one by name until a person decides for the warehouse itself. It is
+taken over with every good answer, also one that says the same as before. A
+warehouse left out by its name is never preselected as counting. A renamed warehouse keeps its decision, and the page says how it was called.
 
 **One warehouse without a decision holds up only its variants.** An upload
 with one proposes nothing at all, because a person looks at each upload. A
@@ -2036,13 +2037,26 @@ such a variant out ([The stock file](#the-stock-file)).
 | `undecided` | A unit of it without a sale is in a warehouse nobody decided about. |
 | `units_missing` | StoreMate has fewer units than were bought, all or some. |
 | `units_unassigned` | A purchase names the product or the SKU, may have a free unit, and its variant cannot be told. |
-| `sales_unassigned` | It has free units, and units of the product were sold without a variant, or on one no purchase names. An upload shows these sales as a warning and proposes all the same (FD). |
+| `sales_unassigned` | It has free units, and units of the product were sold without a variant, or on a variant the app cannot match, also under another of StoreMate's products (below). An upload shows these sales as a warning and proposes all the same (FD). |
 
 **How old a reading is** goes by StoreMate's own word, until when it knows the
 shop's sales, not by when it was read. For the comparison with a reading of
 the shop five minutes are taken off: a variant with free units is in a stock
-file only where that is not before the shop was read. Orders StoreMate
-could not load are named on the page and stop nothing.
+file only where that is not before the shop was read.
+
+**Orders StoreMate could not load stop nothing.** A unit sold with one of them
+looks free. So their number is said wherever the numbers of the reading in
+force are used: on the page "Purchases", on "Take the stock over", at the
+take-over on a product's page and on the page of the stock files.
+
+**A sale under another of StoreMate's products** (`Stock::Storemate::SalesElsewhere`).
+StoreMate may have one variant of the shop twice. A sale not linked yet that
+names the shop's variant by its number, under another entry than its
+purchases, is a doubt (`sales_unassigned`), here and in the stock file. Where
+the sale has no number of the shop, the purchases of its product in StoreMate
+tell it: by the product of the shop they name, or, for the same variant in
+StoreMate, by their SKU. An open sale has neither of its own, so one without a
+number of the shop and without a purchase is not noticed.
 
 **The same answer again** makes no new row: the times and the number of orders
 StoreMate could not load move on the row there is. Whether it is the same
@@ -3663,7 +3677,7 @@ number**. It is never set to 0 silently:
 | `warehouse_undecided` | Where the API counts: a unit without a sale is in a warehouse nobody decided about. An upload with such a warehouse gives no file at all. |
 | `units_missing` | StoreMate has a purchase of the variant and no unit for it; where the API counts, also fewer than were bought. |
 | `sales_not_known` | The variant has free units, and the second file (sold and not linked yet) was not uploaded: a unit sold already could be offered again. |
-| `sales_unassigned` | It has free units, and units of the product were sold without a variant, or on one no purchase names. |
+| `sales_unassigned` | It has free units, and units of the product were sold without a variant, or on a variant the app cannot match; where the API counts, also under another of StoreMate's products. |
 | `export_before` | It has free units, and the export is older than the reading; where the API counts, StoreMate's sales, less five minutes. A unit sold in between would be in `committed` and free as well, and be offered twice. The other way round, a unit sold in between is offered once less, never once more. |
 
 A variant no purchase names has no own unit and gets 0; the page says so. A
@@ -3679,7 +3693,7 @@ nothing is there that was not shown; one entry less does not end it.
 
 | Kind | What was shown | Asked again |
 | --- | --- | --- |
-| `units` | The purchases that name no product of the shop, with title, SKU and free units, and the rows of the export that could not be read | another purchase, another title or SKU, or **more units** than were shown (also units where there were none); a row that could not be read with every export |
+| `units` | The purchases that name no product of the shop, with title, SKU and free units, and the rows of the export that could not be read | another purchase, another title or SKU, or **more units** than were shown (also units where there were none; that not all units of a purchase are entered is said beside it and asks nothing again); a row that could not be read with every export |
 | `products` | The products of the class "no longer listed" | a product is added to it |
 | `listings` | The catalogue's listings whose studio cannot be read, each a link | another listing, or a new title of one |
 | `sales` | That the second file of this upload has its header alone | every such upload |

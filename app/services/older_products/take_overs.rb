@@ -91,7 +91,7 @@ module OlderProducts
 
     # { shop_products.id => its rows of Stock::Status }
     def status
-      @status ||= Stock::Status.rows(ShopVariant.where(shop_product: ShopProduct.awaiting_take_over), now: @now).group_by { |row| row.variant.shop_product_id }
+      @status ||= Stock::Status.rows(ShopVariant.where(shop_product: ShopProduct.awaiting_take_over).includes(:shop_product), now: @now).group_by { |row| row.variant.shop_product_id }
     end
 
     def row(link)

@@ -20,7 +20,7 @@ module Admin
       "undecided" => "A unit of this variant is in a warehouse nobody decided about, so nothing is proposed. Decide on the page “Purchases”, or enter your own units.",
       "no_units" => "StoreMate has fewer units of this variant than you bought, so nothing is proposed. Look in StoreMate and enter your own units.",
       "not_told" => "StoreMate names this product or its SKU in a purchase, but the app cannot tell for which variant. Look in StoreMate and enter your own units.",
-      "sold_unplaced" => "Units of this product were sold in StoreMate without a variant, or on one you bought none of, so nothing is proposed. Link those sales in StoreMate, or enter your own units."
+      "sold_unplaced" => "Units of this product were sold in StoreMate without a variant, or on a variant the app cannot match, so nothing is proposed. Link those sales in StoreMate, or enter your own units."
     }.freeze
 
     # Where a line's proposed number comes from.

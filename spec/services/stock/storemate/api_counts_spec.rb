@@ -85,6 +85,52 @@ RSpec.describe "Where StoreMate's API counts" do
       end
     end
 
+    it "names its doubt where a sale under another of StoreMate's products may be of the variant" do
+      regular, deluxe = variant_of("tavi-r"), variant_of("tavi-d")
+      both = [ of(regular, 2, purchase: 2, storemate: 61), of(deluxe, 3, purchase: 3, storemate: 62) ]
+      again = { product_id: 90, variant_id: 91 }
+      sold = ->(**changes) { [ api_sale(**again, **changes) ] }
+      {
+        # The sale names the shop's variant itself, with and without a purchase behind it.
+        { sales: sold.call(shopify_variant_id: regular.shopify_variant_id) } => %w[sold_unplaced export],
+        # The purchases of the sale's product name the shop's product, or the SKU.
+        { units: [ *both, api_unit(4, purchase_id: 4, **again, variant_id: 92, sale_linked: true, sale_status: "completed", shopify_product_id: api_shop(regular)[:shopify_product_id]) ], sales: sold.call } => %w[sold_unplaced sold_unplaced],
+        { units: [ *both, api_unit(4, purchase_id: 4, **again, sku: "TAVI-D", sale_linked: true, sale_status: "completed") ], sales: sold.call } => %w[export sold_unplaced],
+        # A title alone, another variant of the shop, and the SKU of another variant of that product say nothing.
+        { sales: sold.call } => %w[export export],
+        { sales: sold.call(shopify_variant_id: juna.shopify_variant_id) } => %w[export export],
+        { units: [ *both, api_unit(4, purchase_id: 4, **again, variant_id: 92, sku: "TAVI-D", sale_linked: true, sale_status: "completed") ], sales: sold.call } => %w[export export]
+      }.each do |changes, bases|
+        travel 1.minute
+        reading(**{ units: both }.merge(changes))
+        expect(lines.values_at("tavi-r", "tavi-d").map(&:first)).to eq(bases), changes.inspect
+        listed = holdings.list("sold_unplaced").map { |entry| entry.values_at("product", "variant", "units") }
+        expect(listed).to eq(bases.include?("sold_unplaced") ? [ [ 90, 91, 1 ] ] : [])
+      end
+    end
+
+    it "takes a sale off that the purchases of a second product of StoreMate's place, without a doubt" do
+      again = { product_id: 90, variant_id: 91 }
+      reading(units: [ of(juna, 1), of(juna, 2), of(juna, 3, purchase: 2, **again) ], sales: [ api_sale(**again, shopify_variant_id: juna.shopify_variant_id) ])
+      expect(lines["made-up-juna"]).to eq([ "export", 2 ])
+    end
+
+    it "asks the database for no product one by one, whatever the source" do
+      more = ->(names) { waiting_products(names.to_h { |name| [ name, { "made-up-#{name.downcase}" => 1 } ] }, supplier: supplier) }
+      queries = lambda do
+        count = 0
+        counter = ->(*, payload) { count += 1 if payload[:sql].include?('FROM "shop_products"') }
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { take_overs.rows }
+        count
+      end
+      reading(units: [ of(juna, 1) ])
+      use_export([ storemate_row(1, units: storemate_units(free: 1)) ])
+      before = %w[api upload].map { |source| with_environment("STOREMATE_SOURCE" => source) { queries.call } }
+      more.call(%w[Runa Sefa Tolu Umaro])
+      expect(take_overs.rows.size).to eq(6)
+      expect(%w[api upload].map { |source| with_environment("STOREMATE_SOURCE" => source) { queries.call } }).to eq(before)
+    end
+
     it "does not say none was bought where only the SKU of an unclear purchase names the variant" do
       reading(units: [ api_unit(1, variant_id: nil, sku: "TAVI-D") ])
       expect(lines).to include("tavi-d" => [ "not_told", nil ], "tavi-r" => [ "none_bought", 0 ])
@@ -179,6 +225,34 @@ RSpec.describe "Where StoreMate's API counts" do
       travel 1.minute
       reading(units: [ tavi(1), tavi(2, 22, purchase_id: 2) ], without_units: [ api_without_units(2, product_id: 402, variant_id: 622, **shop_ids(2, 22)) ])
       expect(beside).to eq("TAVI-D" => :units_missing)
+    end
+
+    it "leaves a variant beside where a sale under another of StoreMate's products may be of it" do
+      again = { product_id: 90, variant_id: 91 }
+      reading(units: [ tavi(1) ], sales: [ api_sale(**again, shopify_variant_id: "gid://shopify/ProductVariant/21") ])
+      expect(beside).to eq("TAVI-R" => :sales_unassigned)
+      reading(units: [ tavi(1) ], sales: [ api_sale(**again, shopify_variant_id: "gid://shopify/ProductVariant/22") ])
+      expect(beside).to eq({})
+      reading(units: [ tavi(1), tavi(2, 21, purchase_id: 2, **again) ], sales: [ api_sale(**again, shopify_variant_id: "gid://shopify/ProductVariant/21") ])
+      expect([ beside, stock_plan.blockers ]).to eq([ {}, [] ])
+    end
+
+    it "gives the free units of a purchase without a product, says apart that some are not entered, and asks again for more alone" do
+      elsewhere = { product_id: 90, variant_id: 91, product_title: "Made-up Elsewhere" }
+      free = ->(count) { Array.new(count) { |index| api_unit(50 + index, purchase_id: 5, **elsewhere) } }
+      partly = [ api_without_units(5, quantity: 2, **elsewhere) ]
+      shown = -> { stock_plan.unplaced.map { |entry| [ entry.free, entry.partly ] } }
+      reading(units: [ tavi(1), *free.call(1) ], without_units: partly)
+      expect(shown.call).to eq([ [ 1, true ] ])
+      expect(stock_plan.shown("units")).to eq([ { "id" => "purchase 5", "title" => "Made-up Elsewhere", "sku" => nil, "units" => 1 } ])
+      looked_at("units")
+
+      reading(units: [ tavi(1), *free.call(1) ])
+      expect([ shown.call, stock_plan.unplaced_open ]).to eq([ [ [ 1, false ] ], [] ])
+      reading(units: [ tavi(1), *free.call(2) ], without_units: partly)
+      expect([ shown.call, stock_plan.unplaced_open.size ]).to eq([ [ [ 2, true ] ], 1 ])
+      reading(units: [ tavi(1) ], without_units: partly)
+      expect(shown.call).to eq([ [ nil, false ] ])
     end
 
     it "gives no number to a variant with free units where StoreMate's sales are not five minutes newer than the shop" do

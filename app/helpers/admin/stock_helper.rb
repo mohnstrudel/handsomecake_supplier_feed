@@ -170,7 +170,7 @@ module Admin
       [
         ("#{holding.closed} linked to a cancelled or refunded sale" if holding.closed.positive?),
         ("#{pluralize(holding.sold_without_variant, 'unit')} of this product sold without a variant" if holding.sold_without_variant.positive?),
-        ("#{pluralize(holding.sold_elsewhere, 'unit')} of this product sold on variants without a purchase here" if holding.sold_elsewhere.positive?),
+        ("#{pluralize(holding.sold_elsewhere, 'unit')} of this product sold on a variant the app cannot match" if holding.sold_elsewhere.positive?),
         ("#{pluralize(holding.without_units, 'purchase')} without a unit" if holding.without_units.positive?),
         ("matched by SKU" if holding.by_sku),
         (StoremateHelper::DOUBTS_IN_SHORT.fetch(holding.doubt) if holding.doubt)

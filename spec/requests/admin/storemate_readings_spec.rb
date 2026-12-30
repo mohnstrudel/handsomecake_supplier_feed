@@ -169,7 +169,7 @@ RSpec.describe "Admin readings of StoreMate", type: :request do
       before, asked = untouched, waiting
       post use_admin_storemate_reading_path(asked)
       follow_redirect!
-      expect(flash_text).to start_with("Your units are taken from this reading from now on.")
+      expect(flash_text).to start_with("This is the last good reading now").and end_with("No purchase was recorded and no stock was written.")
       expect(kept).to have_attributes(id: asked.id, confirmed_by: "anna@example.com")
       expect(html.at_css("#waiting-reading")).to be_nil
       expect(untouched).to eq(before)
@@ -269,6 +269,55 @@ RSpec.describe "Admin readings of StoreMate", type: :request do
     end
   end
 
+  describe "a warehouse left out by its name" do
+    def chosen = html.css("#warehouses form li").map { |item| item.at_css("input[checked]")&.[]("value") }
+
+    it "is never preselected as counting: two have the name, or nothing was taken over yet" do
+      decide_warehouses("Shelf N" => false, "Shelf Y" => true)
+      read_storemate(api_answer(units: [ api_unit(1), api_unit(2, warehouse_id: 4), api_unit(3, warehouse_id: 5, warehouse_name: "Shelf Z") ]))
+      expect(StoremateWarehouse.by_number).to be_empty
+      get admin_storemate_reading_path(kept)
+      expect(chosen).to match_array([ "false", "false", nil ])
+    end
+  end
+
+  it "says in the answer to “Use this reading” whether the units come from it" do
+    { "upload" => "This is the last good reading now, but it is not used: your units come from the export you uploaded.", "api" => "Your units are taken from this reading from now on." }.each do |source, sentence|
+      StorematePurchase.delete_all
+      StoremateUpload.delete_all
+      far_apart
+      with_environment("STOREMATE_SOURCE" => source) do
+        post use_admin_storemate_reading_path(waiting)
+        follow_redirect!
+      end
+      expect(flash_text).to start_with(sentence)
+    end
+  end
+
+  describe "an upload's page while the readings count" do
+    def upload = Stock::Storemate::Intake.new(by: "anna@example.com").call(purchases: storemate_file(storemate_csv([ storemate_row(1, units: storemate_units(free: 1)) ])))
+
+    it "says that its export is not used now, and that a decision by the name moves the one taken over" do
+      record = upload
+      get admin_storemate_upload_path(record)
+      expect(text("#warehouses")).to include("the proposals of the export in use change with it.")
+      expect(text("#warehouses")).not_to include("The app takes your units")
+
+      decide_warehouses
+      read_storemate(api_answer(units: units(3)))
+      save_setting("STOREMATE_SOURCE", "api")
+      travel 25.hours
+      get admin_storemate_upload_path(record)
+      expect(text("#figures")).to include("The app takes your units from its own readings of StoreMate now, not from here.")
+      expect(text("#figures")).not_to include("upload a new one")
+      expect(text("#confirmation")).to include("Nothing changes by it now", "The confirmed export counts once you choose “You upload an export”").and(satisfy { |said| said.exclude?("proposes") })
+      expect(html.at_css("#confirmation form")["data-turbo-confirm"]).to eq("Confirm this export? It is not used while the app reads StoreMate itself.")
+      expect(html.at_css("#confirmation form input[type='submit']")["value"]).to eq("Confirm this export")
+      expect(text("#warehouses")).to include("The app takes your units from those readings now.", "It also holds for the warehouse of the same name in the app's own readings, until you decide about that one")
+      expect(text("#warehouses")).not_to include("export in use")
+    end
+  end
+
   describe "the pages that use StoreMate's units" do
     let!(:supplier) { create(:fnc_supplier) }
 
@@ -308,6 +357,34 @@ RSpec.describe "Admin readings of StoreMate", type: :request do
       expect_no_file_of_storemate
     end
 
+    it "say where units of a purchase are missing beside the free ones" do
+      elsewhere = { product_id: 90, variant_id: 91, product_title: "Made-up Elsewhere" }
+      take(api_answer(units: [ api_unit(2, purchase_id: 2, **elsewhere) ], without_units: [ api_without_units(2, **elsewhere), api_without_units(3, product_id: 92, product_title: "Made-up Nowhere") ]))
+      get units_admin_shop_inventory_files_path
+      said = html.css("[data-entry]").map { |row| row.text.squish }
+      expect(said.first).to include("Made-up Elsewhere", "1 free unit", "Not all units of this purchase are entered in StoreMate, so there may be more.")
+      expect(said.last).to include("Made-up Nowhere", "no units", "StoreMate has a purchase and no units for it.")
+      expect(html.css("[data-partly]").size).to eq(1)
+    end
+
+    it "say how many orders StoreMate could not load, while the reading is in force alone" do
+      juna = waiting_products({ "Juna" => { "made-up-juna" => 4 } }, supplier: supplier).fetch("Juna")
+      read_waiting
+      shop = api_shop(variant_of("made-up-juna"))
+      paths = [ admin_shop_inventory_take_overs_path, admin_product_preparation_path(juna.supplier_product), admin_shop_inventory_files_path ]
+      said = -> { paths.map { |path| get(path).then { text("#failed-sales") } } }
+      take(api_answer(units: units(3, **shop), failed_sales_count: 2))
+      sentence = "2 orders could not be loaded into StoreMate. A unit sold with one of them looks free here. Look at them in StoreMate."
+      expect(said.call).to eq([ sentence ] * 3)
+
+      take(api_answer(units: units(3, **shop)))
+      expect(said.call).to eq([ nil ] * 3)
+      take(api_answer(units: units(3, **shop), failed_sales_count: 2))
+      use_export([ storemate_row(1, units: storemate_units(free: 1)) ])
+      save_setting("STOREMATE_SOURCE", "upload")
+      expect(said.call).to eq([ nil ] * 3)
+    end
+
     it "have words for every reason" do
       Stock::Storemate::ShopUnits::DOUBTS.each { |doubt| expect(ApplicationController.helpers.inventory_beside_text(doubt)).to all(be_present) }
       expect(Admin::StoremateHelper::DOUBTS.keys).to eq(Stock::Storemate::Holdings::DOUBTS)
@@ -345,6 +422,9 @@ RSpec.describe "Admin readings of StoreMate", type: :request do
       expect([ list.last, page.last ]).to eq([ nil, nil ])
       expect(list.first).to start_with("Units of this product were sold in StoreMate without a variant")
       expect(page.first).to start_with("StoreMate: units of this product were sold in StoreMate without a variant")
+      expect([ list.first, page.first ]).to all(include("or on a variant the app cannot match"))
+      get admin_storemate_reading_path(kept, list: "sold_unplaced")
+      expect(text("#lists")).to include("or on a variant the app cannot match")
       expect(html.css("#stock .note-review").map(&:text).grep(/sold without a variant/)).to eq([])
 
       take(api_answer(units: units(3, variant_id: nil, sku: "MADE-UP-JUNA")))

@@ -126,6 +126,7 @@
         <p class="mt-1 text-xs text-muted">The shop had this product: its stock stays the shop's until a person takes it over. Then what the shop has counts as offered, the units you state as the owner's own, and the stock rule keeps it from then on.</p>
         <% if shop.prepared.stock_only? %><p class="note note-review mt-2" id="after-take-over">This product was taken in for its stock only. After the take-over: <%= Admin::StockTakeInsHelper::AFTER_TAKE_OVER %></p><% end %>
         <% if shop.take_over_ready? %>
+          <% if (failed = storemate_failed_sales_text(shop.export&.upload)) %><p class="note note-review mt-3" id="failed-sales"><%= failed %></p><% end %>
           <%= form_with url: take_over_admin_product_shop_path(@product), method: :post, class: "mt-3 space-y-3", data: { turbo_confirm: "Take the stock of these variants over? From then on the stock rule writes it." } do |form| %>
             <% shop.take_over_rows.each do |row| %>
               <% holding = shop.holding(row) %>

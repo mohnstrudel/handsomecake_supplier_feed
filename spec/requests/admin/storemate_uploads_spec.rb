@@ -81,11 +81,22 @@ RSpec.describe "Admin purchases from StoreMate", type: :request do
     expect(record.reload).to have_attributes(state: "in_use", confirmed_by: "anna@example.com")
     expect(html.at_css("#confirmation")).to be_nil
     get admin_storemate_uploads_path
-    expect(text("#in-use")).to include("confirmed by anna@example.com", "1 purchase, 8 units, 2 free")
+    expect(text("#in-use")).to include("confirmed by anna@example.com", "1 purchase, 8 units, 1 free")
 
     expect(untouched).to eq(before)
     expect(enqueued_jobs).to be_empty
     expect(a_request(:any, //)).not_to have_been_made
+  end
+
+  it "has one meaning of free on the page “Purchases”: what was sold and not linked is taken off" do
+    decide_warehouses
+    record = upload([ storemate_row(1, units: storemate_units(free: 5)) ], sales: [ [ 40, 60, 2 ] ])
+    get admin_storemate_uploads_path
+    expect(text("#waiting")).to include("5 units, 3 free")
+    open_page(record)
+    confirm(record)
+    get admin_storemate_uploads_path
+    expect([ text("#in-use"), text("#source [data-source='upload']") ]).to all(include("5 units, 3 free"))
   end
 
   it "discards the preview before it with a second upload, and by the button" do
@@ -194,7 +205,7 @@ RSpec.describe "Admin purchases from StoreMate", type: :request do
 
     get admin_storemate_uploads_path
     expect(text("#upload")).to include("its number, StoreMate's and the shop's numbers of the product and the variant, their titles, the SKU, the date, the order reference, the amount")
-    expect(text).to include("holds at once, for the export in use too")
+    expect(text).to include("holds at once, for the confirmed export too")
   end
 
   it "offers Discard for the preview alone" do
@@ -299,7 +310,7 @@ RSpec.describe "Admin purchases from StoreMate", type: :request do
     decide_warehouses
     open_page(upload([ storemate_row_for(regular, 1, units: storemate_units(free: 2, closed: 1)) ], sales: [ [ 40, nil, 1 ], [ 40, 99, 2 ] ]))
 
-    expect(text("#lists tbody")).to include("1 linked to a cancelled or refunded sale", "1 unit of this product sold without a variant", "2 units of this product sold on variants without a purchase here")
+    expect(text("#lists tbody")).to include("1 linked to a cancelled or refunded sale", "1 unit of this product sold without a variant", "2 units of this product sold on a variant the app cannot match")
   end
 
   it "tells the second of two at once to try again" do

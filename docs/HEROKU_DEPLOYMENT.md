@@ -654,10 +654,19 @@ in use, it is too old after a day. Choose the export on the page "Purchases"
 before. The Scheduler entry may stay: the task then says that it is off.
 
 **The way back to the version before**: that version uses no reading, since
-it asks for the states of an upload alone. It would take the decisions made by
-StoreMate's number for decisions by the name, so delete those first: `heroku
-run bin/rails runner 'StoremateWarehouse.by_number.delete_all'`. The
-migrations may stay. The first cannot be rolled back while there is a row of a
+it asks for the states of an upload alone. But it takes the decisions made by
+StoreMate's number for decisions by the name, and may then count a warehouse
+that was left out. So **before** the code goes back, in this order:
+
+1. Choose the export on the page "Purchases".
+2. Switch `STOREMATE_READING` off: a reading would make the decisions again.
+3. `heroku run bin/rails runner
+   'StoremateWarehouse.where.not(warehouse_id: nil).delete_all'`. The decisions
+   by the name stay. The command works in both versions: where the code went
+   back first, run it at once.
+4. Then `heroku rollback`.
+
+The migrations may stay. The first cannot be rolled back while there is a row of a
 reading; the second while a reading waits, was left alone or was taken by a
 person, or while a warehouse has a decision by the name and one by the number.
 The database refuses it and changes nothing.

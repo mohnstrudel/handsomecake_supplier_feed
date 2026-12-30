@@ -16,7 +16,7 @@ module Admin
       undecided: "a unit of this variant is in a warehouse nobody decided about, so nothing is proposed. Decide on the page “Purchases”",
       units_missing: "StoreMate has fewer units of this variant than you bought, so nothing is proposed. Enter the missing units in StoreMate",
       units_unassigned: "StoreMate names this product or its SKU in a purchase the app cannot give to one variant, so nothing is proposed. Link that purchase to its variant in StoreMate",
-      sales_unassigned: "units of this product were sold in StoreMate without a variant, or on one you bought none of, so nothing is proposed. Link those sales in StoreMate"
+      sales_unassigned: "units of this product were sold in StoreMate without a variant, or on a variant the app cannot match, so nothing is proposed. Link those sales in StoreMate"
     }.freeze
     # The same in a list, beside the variant.
     DOUBTS_IN_SHORT = {
@@ -33,6 +33,24 @@ module Admin
     def storemate_readable? = FeedSettings.storemate_reading? && Stock::Storemate::Client.new.missing.empty?
     def storemate_api? = FeedSettings.storemate_api_counts?
     def storemate_lists(upload) = upload.api? ? LISTS : StockHelper::STOREMATE_LISTS
+
+    # Such a decision moves those the readings took over with it (StoremateWarehouse.decide!).
+    BY_NAME_TOO = "It also holds for the warehouse of the same name in the app's own readings, until you decide about that one on a reading's page.".freeze
+
+    # The orders StoreMate could not load, or nil: they stop nothing, and are
+    # said wherever the numbers of a reading are used.
+    def storemate_failed_sales_text(upload)
+      return unless upload&.api? && upload.failed_sales_count.positive?
+
+      "#{pluralize(number_with_delimiter(upload.failed_sales_count), 'order')} could not be loaded into StoreMate. A unit sold with one of them looks free here. Look at them in StoreMate."
+    end
+
+    # What a decision about a warehouse by its name changes, on the page of an upload.
+    def storemate_warehouses_text
+      return "What you save holds at once and for every upload. #{BY_NAME_TOO} The app takes your units from those readings now." if storemate_api?
+
+      "What you save holds at once and for every upload: the proposals of the export in use change with it. #{BY_NAME_TOO}"
+    end
 
     # What a reading cannot know, with its times.
     def storemate_reading_limits(reading)

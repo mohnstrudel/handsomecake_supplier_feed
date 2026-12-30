@@ -19,7 +19,7 @@
     <% when "not_linked" %>Products of the shop with variants the import does not know. Once a product is linked and its variants are paired, <%= api ? "the app" : "the same export" %> proposes their units.
     <% when "no_variant" %>Purchases that name no variant of the shop, or not unambiguously.
     <% when "no_units" %><% if api %>Purchases with fewer units in StoreMate than were bought. Enter the missing units there: until then nothing is proposed for their variants.<% else %>Purchases StoreMate has no unit of. Whether the pieces still exist cannot be read from the file: they are not counted.<% end %>
-    <% when "sold_unplaced" %>Units sold in StoreMate without a variant, or on a variant you bought none of. Link the sales to a unit or a variant there: until then nothing is proposed for a variant of the product that has free units.
+    <% when "sold_unplaced" %>Units sold in StoreMate without a variant, or on a variant the app cannot match. Link the sales to a unit or a variant there: until then nothing is proposed for a variant of the product that has free units.
     <% when "unreadable" %>Rows that were left out. The first <%= StoremateUpload::UNREADABLE_LISTED %> are listed.
     <% end %>
   </p>

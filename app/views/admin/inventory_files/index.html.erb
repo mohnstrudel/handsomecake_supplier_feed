@@ -46,6 +46,7 @@
       </li>
     <% end %>
   </ul>
+  <% if (failed = storemate_failed_sales_text(upload)) %><p class="note note-review mx-4 mb-3" id="failed-sales"><%= failed %></p><% end %>
   <p class="px-4 pb-4 text-sm text-muted">Order matters: first <%= link_to "read the shop's inventory", admin_shop_inventory_path, class: "underline" %>, then <% if storemate_api? %>press “Read StoreMate again” on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %>. Before that, check that StoreMate already shows your latest orders: only a reading whose sales are newer than the shop's numbers gives a variant with free units its number.<% else %>export both files anew in StoreMate and upload them on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %>. Before you export, check that StoreMate already shows your latest orders: a unit just sold would otherwise count as free. <%= Admin::InventoryFilesHelper::SECOND_FILE %><% end %></p>
 </section>
 

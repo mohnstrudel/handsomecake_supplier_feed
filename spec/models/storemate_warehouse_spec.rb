@@ -68,6 +68,17 @@ RSpec.describe StoremateWarehouse do
     expect(by_number).to eq([ [ 3, "Shelf N", true, true ] ])
   end
 
+  it "takes one over with an answer that says the same as before, also for a reading kept without that" do
+    decide_warehouses("Shelf N" => false)
+    answer = -> { api_answer(units: [ api_unit(100) ]) }
+    kept = read_storemate(answer.call).reading
+    described_class.by_number.delete_all
+
+    travel 1.hour
+    expect(read_storemate(answer.call).reading).to eq(kept)
+    expect(by_number).to eq([ [ 3, "Shelf N", false, true ] ])
+  end
+
   it "decides only about a number a reading names, with one of the two choices, and changes no decision by name" do
     decide_warehouses("Shelf N" => true)
     read(w3: "Shelf N", w4: "New shelf")

@@ -108,7 +108,10 @@ module Stock
       def again(answer, good, waiting)
         same = good.find { |reading| reading.digest == answer.digest } or return
         waiting.pass! if waiting && same != waiting
-        same.tap { |reading| reading.update!(times(answer)) }
+        same.update!(times(answer))
+        # Also here: the release that kept it may have been one that took none over.
+        StoremateWarehouse.take_names_over!(same) if same.rows?
+        same
       end
 
       def times(answer)

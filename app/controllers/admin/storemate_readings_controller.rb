@@ -7,6 +7,9 @@ module Admin
   # No action asks StoreMate inside the request, records a purchase or
   # writes stock: "create" queues a job.
   class StoremateReadingsController < BaseController
+    USED = "Your units are taken from this reading from now on.".freeze
+    NOT_USED = "This is the last good reading now, but it is not used: your units come from the export you uploaded. “Where your units come from” changes that.".freeze
+    private_constant :USED, :NOT_USED
     OUT_OF_DATE = "Nothing was changed: this reading does not wait any more, or StoreMate is being read right now. Look again.".freeze
 
     def show
@@ -26,7 +29,7 @@ module Admin
     end
 
     def use
-      answer("Your units are taken from this reading from now on. No purchase was recorded and no stock was written.") { |readings| readings.use(params[:id].to_i, by: current_admin.email) }
+      answer("#{FeedSettings.storemate_api_counts? ? USED : NOT_USED} No purchase was recorded and no stock was written.") { |readings| readings.use(params[:id].to_i, by: current_admin.email) }
     end
 
     def leave

@@ -41,6 +41,13 @@ RSpec.describe Stock::Storemate::Reading do
     expect(kept.summary["without_sale"]).to eq(5)
   end
 
+  it "waits where the free units stay and all units move" do
+    read(free: 5, sold: 5)
+    expect(read(free: 5, sold: 7).status).to eq("stored")
+    expect(read(free: 5, sold: 10).status).to eq("waiting")
+    expect(read(free: 5, sold: 4).status).to eq("waiting")
+  end
+
   it "takes what is sold of one variant from that variant alone" do
     units = Array.new(5) { |index| api_unit(100 + index) } + [ api_unit(200, purchase_id: 2, variant_id: 61) ]
     read_storemate(api_answer(units: units))

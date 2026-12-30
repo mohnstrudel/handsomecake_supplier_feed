@@ -106,8 +106,11 @@ class StoremateWarehouse < ApplicationRecord
   # What the page preselects for a name without a decision, or nil where it
   # preselects nothing. first: nobody decided about any warehouse yet; then
   # every other one is one the owner knew when he said what counts.
-  def self.preselected(name, first:)
-    return false if LEFT_OUT.any? { |left_out| letters(left_out) == letters(name) }
+  # decisions: those by name, for a warehouse of a reading that has none of
+  # its own (two have the name, or it was not read since): one that is left
+  # out by its name is never preselected as counting.
+  def self.preselected(name, first:, decisions: {})
+    return false if decisions[name] == false || LEFT_OUT.any? { |left_out| letters(left_out) == letters(name) }
 
     first ? true : nil
   end

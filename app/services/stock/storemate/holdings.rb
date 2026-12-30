@@ -280,7 +280,7 @@ module Stock
         return :units_missing if rows.any?(&:units_missing?)
         return :units_unassigned if concerned?(found.shop_variant)
 
-        :sales_unassigned if found.free_now.positive? && (found.sold_without_variant + found.sold_elsewhere).positive?
+        :sales_unassigned if found.free_now.positive? && ((found.sold_without_variant + found.sold_elsewhere).positive? || elsewhere_of(found.shop_variant).any?)
       end
 
       # The purchases whose variant cannot be told and that may have a free
@@ -297,6 +297,13 @@ module Stock
       def named_products = @named_products ||= (list("no_variant").map { |entry| entry.purchase.shopify_product_id } + list("not_linked").map(&:shopify_product_id)).compact.to_set
 
       def sold(product) = upload.unlinked_sales.fetch(product.to_s, {})
+      # Sales under another product or variant of StoreMate's that may be of this one.
+      def elsewhere_of(variant) = elsewhere.of(variant_id: variant.shopify_variant_id, product_id: variant.shop_product.shopify_product_id, sku: variant.sku)
+      def elsewhere
+        @elsewhere ||= SalesElsewhere.new(upload: upload, purchases: purchases, placed: purchases.filter_map { |purchase|
+          matches[purchase].shop_variant&.then { |variant| [ [ purchase.storemate_product_id, purchase.storemate_variant_id ], variant.shopify_variant_id ] }
+        }.to_h)
+      end
       # StoreMate's variants whose sales some holding subtracts.
       def matched_variants = @matched_variants ||= purchases.select { |purchase| matches[purchase].shop_variant }.to_set { |purchase| purchase.storemate_variant_id.to_s }
 
@@ -306,7 +313,8 @@ module Stock
       def sold_unplaced
         @sold_unplaced ||= begin
           products = purchases.select { |purchase| matches[purchase].shop_variant }.to_set(&:storemate_product_id)
-          upload.unlinked_sales_titles.select { |entry| products.include?(entry["product"]) && !matched_variants.include?(entry["variant"].to_s) }
+          found = holdings.values.flat_map { |holding| elsewhere_of(holding.shop_variant) }.to_set
+          upload.unlinked_sales_titles.select { |entry| found.include?(entry) || (products.include?(entry["product"]) && !matched_variants.include?(entry["variant"].to_s)) }
                 .map { |entry| entry.merge("units" => sold(entry["product"])[entry["variant"]&.to_s || UnlinkedSales::NO_VARIANT].to_i) }.sort_by { |entry| [ entry["title"].to_s.downcase, entry["variant"].to_i ] }
         end
       end
