@@ -200,10 +200,13 @@ module Imports
 
       # A dry run of the prices, the cost, the discounts and a warehouse
       # location a person set, which leaves the stock and asks the supplier
-      # nothing: what a write of the prices of this run rests on (Prices). The
+      # nothing: what a write of the prices of this run rests on (Prices).
+      # ends_alone: it ends discounts and does nothing else. The
       # caller holds the product's lock and has checked that nobody is at it.
       # Returns the ShopPush, or nil where none was made.
-      def prices_for(prepared) = maintenance(prepared, values: Shopify::Maintenance::BY_ITSELF, reader: Writer::NO_LISTING)
+      def prices_for(prepared, ends_alone: false)
+        maintenance(prepared, values: ends_alone ? Shopify::Maintenance::ENDS_ALONE : Shopify::Maintenance::BY_ITSELF, reader: Writer::NO_LISTING)
+      end
 
       # Whether a dry run of this run did not read the shop's products
       # completely: what needs a plan waits for the next run.

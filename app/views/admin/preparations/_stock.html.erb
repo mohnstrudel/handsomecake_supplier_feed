@@ -212,8 +212,7 @@
     <% day = shop.discount_day %>
     <div class="card" id="discounts">
       <h3 class="card-title px-5">Discounts</h3>
-      <% by_itself = Imports::Automation::Mode.current.writes.include?(:prices) %>
-      <p class="card-subtitle px-5">(a fixed amount off a variant's price: the shop shows the regular price crossed out. <%= by_itself ? "A scheduled run writes it by itself" : "Only a confirmed run of keeping the stock and prices writes it" %>, and puts the regular price back once it is over.)</p>
+      <p class="card-subtitle px-5">(a fixed amount off a variant's price: the shop shows the regular price crossed out. <%= discounts_by_itself? ? "A scheduled run or a confirmed run of keeping the stock and prices writes it" : "Only a confirmed run of keeping the stock and prices writes it" %>, and puts the regular price back once it is over.)</p>
       <ul class="divide-y divide-line border-t border-line text-sm text-ink">
         <% shop.discount_rows.each do |row| %>
           <% discount = row.discount %>
@@ -230,6 +229,12 @@
                 <span class="text-muted">no discount</span>
               <% end %>
             </div>
+            <% if discount&.unanswered? %>
+              <p class="mt-2 text-xs text-review-ink">The shop did not answer the last write of this discount. The next run reads what became of it.</p>
+            <% end %>
+            <% if discount&.run_due?(day) && discounts_by_itself? %>
+              <p class="mt-2 text-xs text-muted"><%= discount_writer(shop.prepared, discount) %></p>
+            <% end %>
             <% if shop.prepared.stock_only? && !row.variant.managed? %>
               <p class="mt-2 text-xs text-muted">Take the stock over first; then a discount can be entered.</p>
               <% next %>
@@ -244,9 +249,9 @@
                   <%= date_field_tag :ends_on, discount&.ends_on, min: day, id: nil, class: "field field-sm mt-1 block font-normal" %></label>
                 <%= form.submit "Save the discount", class: "btn btn-secondary btn-sm", disabled: shop.busy? %>
               <% end %>
-              <% if discount && !discount.ended? %>
+              <% if discount && (!discount.ended? || row.variant.shop_product.missing?) %>
                 <%= button_to "End the discount", discount_admin_product_shop_path(@product), method: :delete, params: { shop_variant: row.variant.id }, class: "btn btn-secondary btn-sm", disabled: shop.busy?,
-                      form: { data: { turbo_confirm: discount.written? ? "End the discount? #{by_itself ? 'A scheduled run' : 'The next confirmed run of keeping the stock and prices'} puts the regular price back." : "End the discount? No run wrote it: the shop has nothing of it." } } %>
+                      form: { data: { turbo_confirm: end_discount_text(discount) } } %>
               <% end %>
             </div>
           </li>

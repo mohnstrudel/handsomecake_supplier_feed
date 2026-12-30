@@ -653,7 +653,7 @@ module Imports
         raise Error, GIVING_BACK if @prepared.stock_only? && variant.giving_back?
 
         discount = variant.discounts.not_closed.first
-        regular = discount&.written? ? discount.regular_price_eur : (variant.prepared_variant.price_eur if variant.shop_product.created?)
+        regular = discount&.known_regular || (variant.prepared_variant.price_eur if variant.shop_product.created?)
         if regular && amount >= regular
           raise Error, "#{variant.sku || variant.shopify_variant_id}: a discount of #{Shopify::ProductPlan.amount(amount)} EUR is too large, because the price is #{Shopify::ProductPlan.amount(regular)} EUR."
         end
@@ -669,17 +669,20 @@ module Imports
       end
     end
 
-    # Takes a discount back. One no run wrote is closed at once: nothing of
-    # it is in the shop. One a run wrote stays open until a maintenance run
-    # put the regular price back.
+    # Takes a discount back. One no run wrote or sent is closed at once:
+    # nothing of it is in the shop. One a run wrote, or sent without an
+    # answer, stays open until a maintenance run put the regular price back,
+    # or read that it never arrived. Where the shop no longer had the
+    # product when a push last looked, no run can: it is closed at once.
     def end_discount(shop_variant)
       change("end_discount") do
         variant = own_variant!(shop_variant)
         discount = variant.discounts.not_closed.first or next nil
-        next nil if discount.ended?
+        gone = variant.shop_product.missing?
+        next nil if discount.ended? && !gone
 
         now = Time.current
-        discount.update!(ended_at: now, ended_by: @by, closed_at: (now unless discount.written?))
+        discount.update!({ closed_at: (now if gone || !(discount.written? || discount.unanswered?)) }.merge(discount.ended? ? {} : { ended_at: now, ended_by: @by }))
         { "discount" => discount.id, "shop_variant" => variant.shopify_variant_id, "amount" => Shopify::ProductPlan.amount(discount.amount_eur), "closed" => discount.closed? }
       end
     end

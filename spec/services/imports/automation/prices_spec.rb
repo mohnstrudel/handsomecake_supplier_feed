@@ -345,6 +345,108 @@ RSpec.describe Imports::Automation::Prices do
     end
   end
 
+  describe "a write of a discount without an answer" do
+    # The shop takes the write, and the answer is lost.
+    def lose_answers = shop.on("UpdateVariants") { raise Faraday::TimeoutError, "execution expired" }
+    def answer_again = shop.on("UpdateVariants") { }
+
+    it "is settled by the next run: a start is adopted, and the discount ends when it is over" do
+      p = product
+      regular = p.active_variants.sole.price_eur
+      discount!(p, 50)
+      lose_answers
+      expect(automate(at(10)).price_stop).to eq("write_failed")
+      expect([ price_of(p), compare_at_of(p) ]).to eq([ regular - 50, regular ])
+      answer_again
+      ends_yesterday(p)
+
+      expect(check(at(10, 30)).summary).to include("ends" => 1)
+      run = automate(at(11))
+
+      expect(run.number(:prices_written)).to eq(1)
+      expect([ price_of(p), compare_at_of(p) ]).to eq([ regular, nil ])
+      expect(kept_variant(p).discounts.sole).to be_closed
+    end
+
+    it "is looked at although the same discount was looked at before it, and closes an end the shop took" do
+      p = product
+      discount!(p, 50)
+      automate(at(10))
+      ends_yesterday(p)
+      lose_answers
+      automate(at(11))
+      answer_again
+      p.shop_product.update_columns(prices_looked_at: at(11, 1), prices_looked_for: check(at(11)).due.sole.then { |item| Digest::SHA256.hexdigest(JSON.generate([ item.ends, [], item.values ])) })
+      expect(counts(automate(at(12)))).to eq([ 0, 0, 0, 0, 1, 0, 0 ])
+      expect(kept_variant(p).discounts.sole).to be_closed
+      expect(counts(automate(at(13)))).to eq([ 0 ] * 7)
+    end
+  end
+
+  describe "a price that rose around a discount" do
+    it "is in the shop once the discount ended" do
+      p = product
+      discount!(p, 50)
+      automate(at(10))
+      wanted = raise_price(p, 100)
+      ends_yesterday(p)
+      automate(at(11))
+      expect([ price_of(p), compare_at_of(p) ]).to eq([ wanted, nil ])
+      expect(counts(automate(at(12)))).to eq([ 0 ] * 7)
+    end
+
+    it "is not taken for compared while a stop of the discount leaves the price out, and is written once that is settled" do
+      p = product
+      in_shop(p)["compareAtPrice"] = "9999.00"
+      discount!(p, 50)
+      wanted = raise_price(p, 100)
+      seen = p.shop_product.reload.prices_seen
+      expect(counts(automate(at(10)))).to eq([ 0, 0, 0, 0, 1, 0, 0 ])
+      expect(p.shop_product.reload.prices_seen).to eq(seen)
+
+      in_shop(p)["compareAtPrice"] = nil
+      travel_to(at(10, 30)) { Imports::Decisions.new(p.reload, by: ScheduledStockHelpers::PERSON).end_discount(kept_variant(p)) }
+      automate(at(11))
+      expect(price_of(p)).to eq(wanted)
+    end
+  end
+
+  # A cost or a warehouse location sent without an answer is the import's own where the shop has exactly it.
+  describe "a value sent without an answer" do
+    it "is the import's own cost where the shop has it, and no other is" do
+      p, q = product(0), product(1)
+      [ p, q ].each { |prepared| set_cost(prepared, "111.11") }
+      shop.on("UpdateVariants") { raise Faraday::TimeoutError, "execution expired" }
+      automate(at(10))
+      automate(at(11))
+      shop.on("UpdateVariants") { }
+      expect([ cost_of(p), cost_of(q) ].map { |cost| BigDecimal(cost) }).to eq([ BigDecimal("111.11") ] * 2)
+      in_shop(q)["inventoryItem"]["unitCost"] = { "amount" => "77.00" }
+
+      [ p, q ].each { |prepared| set_cost(prepared, "122.22") }
+      automate(at(12))
+      automate(at(13))
+
+      expect([ cost_of(p), cost_of(q) ].map { |cost| BigDecimal(cost) }).to eq([ BigDecimal("122.22"), 77 ])
+    end
+
+    it "is the import's own warehouse location where the shop has it, also where the process stopped during the write" do
+      p = product
+      says = ->(place) { travel_to(at(9)) { p.reload.tap { |row| row.correct(warehouse_location: place) }.save! } }
+      says.call("Warehouse China")
+      automate(at(10))
+      # A process that stopped leaves the attempt with its dry run, and no push.
+      written = attempts.sole.shop_push_id
+      attempts.update_all(status: nil, finished_at: nil, shop_push_id: nil)
+      ShopPush.where(id: written).delete_all
+      expect(place_of(p)).to eq(WarehousePlaceHelpers::RELEASED)
+
+      says.call("In Production")
+      automate(at(11))
+      expect(place_of(p)).to eq(WarehousePlaceHelpers::IN_PRODUCTION)
+    end
+  end
+
   describe "the stock beside it" do
     it "keeps the stock first, in a run of its own, and neither says anything of the other" do
       p = product
@@ -368,15 +470,81 @@ RSpec.describe Imports::Automation::Prices do
       expect(automate(at(11)).number(:stock_written)).to eq(1)
     end
 
-    it "writes no price in a run whose stock writes ended for the shop or a doubt" do
-      p, q = product(0), product(1)
-      raise_price(q, 100)
-      shop.sell(sku_of(0), 2)
-      shop.refuse("SetStock", "no")
-      run = automate(at(10))
-      expect(run).to have_attributes(stock_stop: "write_failed", price_stop: "stock_ended", keeps_prices: true)
-      expect(attempts).to be_empty
-      expect(p.shop_pushes.where(dry_run: false).last.status).to eq("failed")
+    # Owner, 2026-12-13: the end of a discount is always written.
+    describe "after a stock write that left a doubt" do
+      attr_reader :p, :q, :r
+
+      # P is sold out and its stock write fails; Q's price rose; R's discount is over, and its price rose too.
+      def after_a_doubt
+        @p, @q, @r = product(0), product(1), product(2)
+        discount!(r, 50)
+        automate(at(9, 30))
+        @regular = raise_price(r, 0)
+        ends_yesterday(r)
+        [ q, r ].each { |prepared| raise_price(prepared, 100) }
+        set_cost(r, "111.11")
+        shop.sell(sku_of(0), 2)
+        shop.mutations.clear
+      end
+
+      def expect_the_end_alone(run, stock_stop)
+        expect(run).to have_attributes(stock_stop: stock_stop, price_stop: "stock_ended", keeps_prices: true)
+        expect([ price_of(r), compare_at_of(r), kept_variant(r).discounts.last.closed? ]).to eq([ @regular + 100, nil, true ])
+        expect(attempts.last).to have_attributes(prepared_product_id: r.id, ends_discount: true, status: "done")
+        # Nothing else, of the same variant either.
+        expect(price_of(q)).to eq(q.active_variants.sole.price_eur - 100)
+        expect(BigDecimal(cost_of(r))).not_to eq(BigDecimal("111.11"))
+        expect(counts(run)).to eq([ 1, 0, 0, 0, 0, 0, 1 ])
+      end
+
+      it "still ends the discounts that are over, and writes nothing else of the prices" do
+        after_a_doubt
+        shop.refuse("SetStock", "no")
+        expect_the_end_alone(automate(at(10)), "write_failed")
+        expect(p.shop_pushes.where(dry_run: false).last.status).to eq("failed")
+
+        # With the stock right again the rest is written.
+        shop.accept("SetStock")
+        travel_to(at(10, 30)) { with_env(stock_released) { Shopify::Push.new(by: ScheduledStockHelpers::PERSON, maintain: true, supplier_reader: ->(_ids) { [] }).call(p.reload) } }
+        expect(automate(at(11, 5)).price_stop).to be_nil
+        expect(price_of(q)).to eq(q.active_variants.sole.price_eur)
+        expect(BigDecimal(cost_of(r))).to eq(BigDecimal("111.11"))
+      end
+
+      it "does so after a number of the stock the shop does not show" do
+        after_a_doubt
+        shop.forget("SetStock")
+        expect_the_end_alone(automate(at(10)), "write_differs")
+      end
+
+      it "does so on a day of three doubts of the stock" do
+        after_a_doubt
+        allow(ScheduledMaintenance).to receive(:doubts_on).and_return(3)
+        expect_the_end_alone(automate(at(10)), "doubts_today")
+      end
+
+      it "does so after the stock work broke off" do
+        after_a_doubt
+        allow_any_instance_of(Imports::Automation::Maintenances).to receive(:call).and_raise(ArgumentError)
+        expect_the_end_alone(automate(at(10)), "stock_error")
+      end
+
+      it "writes no end where the shop refused, the time is over or a person stopped the run" do
+        after_a_doubt
+        shop.refuse("SetStock", "no")
+        stops = [ ->(run) { run.stock_stop = "shop_stopped" }, ->(_run) { @over_time = true }, ->(_run) { AutomationStop.stop!(by: "owner@example.com") } ]
+        allow_any_instance_of(described_class).to receive(:over_time?).and_wrap_original { |original| @over_time || original.call }
+        allow_any_instance_of(Imports::Automation::Maintenances).to receive(:call).and_wrap_original do |original, *arguments|
+          run = original.receiver.instance_variable_get(:@run)
+          original.call(*arguments).tap { stops.first.call(run) }
+        end
+
+        found = [ 10, 11, 12 ].map { |hour| automate(at(hour)).price_stop.tap { stops.shift && @over_time = false } }
+
+        expect(found).to eq(%w[stock_ended stock_ended stopped_by_person])
+        expect(compare_at_of(r)).to be_present
+        expect(attempts.where(ends_discount: true)).to be_empty
+      end
     end
 
     it "closes the open attempt of a run that died, and lets the stock go on" do

@@ -1639,8 +1639,12 @@ Read `docs/IMPORT.md` first.
   (`Shopify::Push` with `maintain` and `values: :by_itself`), apart from
   those of the stock, so that no price holds a stock write back or leaves
   the stock in doubt. `Imports::Automation::Run` calls it and nothing else
-  does, after the stock (and not where the stock's writes of the run ended
-  for a stop, the shop or a doubt), in the task's process and under the run's lock. It
+  does, after the stock, in the task's process and under the run's lock.
+  Where the stock's writes of the run ended for a doubt or an error
+  (`Run::STOCK_DOUBTS`), it ends the discounts that are over and writes
+  nothing else (`values: :ends_alone`: the end of a discount is always
+  written; owner, 2026-12-13, and here as built); where they ended for a
+  stop or the shop, it writes nothing. It
   writes only where all of this holds, checked by code under the product's
   lock: `IMPORT_AUTOMATION_PRICES` and `IMPORT_AUTOMATION_STOCK` are on, the
   stage is not `off`, and `IMPORT_AUTOMATION_SHOP` names the configured
@@ -1651,8 +1655,9 @@ Read `docs/IMPORT.md` first.
   `PriceCheck::NOTES_THAT_PASS` names. For a product the import created,
   whose stock it keeps and whose plan nothing blocks: a price that is higher
   than the shop's, and a cost and a warehouse location over the value the
-  import wrote last and over no other (`ShopPush.costs_sent_to`,
-  `.place_sent_to`); of the location only what a person set on the
+  import wrote last, or sent after it without an answer where the shop has
+  exactly that, and over no other (`ShopPush.costs_sent_to`,
+  `.places_sent_to`); of the location only what a person set on the
   product's page, never "Released in China" for goods that arrived (#168,
   above, which stays the stock run's). For a product of either origin: its
   discounts (`Discounts::Policy`). The end of a discount comes first, is
@@ -1686,7 +1691,10 @@ Read `docs/IMPORT.md` first.
     (`confirms:`); an event that starts one; a second request for a write
     that failed in the same run;
   * a look that is not recorded, or a reading of every product's price every
-    hour;
+    hour; or values taken for compared where the dry run left a price out
+    that is still due (`PriceCheck::NOT_COMPARED`);
+  * a sentence that the run writes a discount by itself without the check
+    that decides it (`PriceCheck#discount_refusal`);
   * a limit that holds back the end of a discount but the run's own, or a
     value that means "no limit";
   * a code in `NOTES_THAT_PASS` without the owner's word;
@@ -2238,8 +2246,13 @@ Read `docs/SHOPIFY.md` first.
   higher of the plan's and the shop's at the start, and then the higher of
   the plan's and the recorded one; that of a product the shop had is its
   price at the start, recorded and put back. What the shop accepted is
-  recorded on the discount at once and read back. Its end is always
-  written; for a product the import created its start and its follow wait
+  recorded on the discount at once and read back. As built: what is about
+  to be sent is committed on the discount before the request
+  (`discounts.sent`), and where no answer came the next reading of the shop
+  settles it (`Discount#settle!`); until then the discount is due, is never
+  `lapsed`, and "End the discount" keeps it open. Its end is always
+  written, at the plan's price where that rose and nothing blocks the plan
+  (as built); for a product the import created its start and its follow wait
   for a plan nothing blocks, and for a product the shop had the plan plays
   no part (owner, 2026-12-13: the end of a discount is always written; for
   a product the shop had, the plan plays no part for discounts). Do not
@@ -2252,6 +2265,9 @@ Read `docs/SHOPIFY.md` first.
   * replace a compare-at price the shop had before (`compare_at_in_shop`);
   * overwrite a price or compare-at price that is not what the run wrote
     (`discount_changed_in_shop`): a person sets them in the shop again;
+  * send a discount without recording it first, take a write without an
+    answer for one that did not arrive before a reading shows exactly what
+    the shop had, or close or lapse a discount while one is open;
   * change `price_eur` for a discount, or add a percentage;
   * touch the shop's discount codes or automatic discounts: no discount
     scope, no discount mutation.

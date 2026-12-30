@@ -163,6 +163,7 @@ module PlainWordsExamples
     "compare_at_in_shop" => [ "dragon-studio-messmer: the shop has the compare-at price 650.00 (a discount made by hand?): the discount of 55.00 does not start, and nothing of the variant's price is written, until it is removed in the shop." ],
     "discount_not_below_price" => [ "dragon-studio-messmer: the discount of 600.00 is not below the regular price 600.00: nothing of the variant's price is written." ],
     "discount_changed_in_shop" => [ "dragon-studio-messmer: the run wrote the price 1470.00 and the compare-at price 1520.00, and the shop has 1470.00 and 9999.00: nothing is overwritten. Set the two in the shop as the run wrote them, and the run goes on." ],
+    "discount_unanswered" => [ "dragon-studio-messmer: the shop did not answer the last write of the discount, and it may still arrive: nothing of the variant's price is written. Check again in a minute." ],
     "still_in_instalment_plan" => [ "The goods are in stock now, and the shop's product is still in \"Pre-order\": a person takes it out in Seal if it should not be." ],
     "stock_changed_meanwhile" => [ "dragon-studio-malenia: the shop's number changed after it was read (a sale?), and nothing was written. Check again." ]
   }.freeze

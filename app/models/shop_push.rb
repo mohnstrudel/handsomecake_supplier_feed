@@ -126,40 +126,49 @@ class ShopPush < ApplicationRecord
     written.where(shopify_product_id: shop_product_id).order(:id).flat_map(&:skus_sent).uniq
   end
 
-  # The cost the import wrote last for each variant of a product it created,
-  # by the shop's variant: { variant ID => "312.50" }, from the steps the shop
-  # accepted. What the creating call sent is known by the SKU it gave the
-  # variant (ShopVariant#sku). A person's pushes count too: what the app
-  # wrote is the import's.
+  # The costs of each variant of a product the import created that are the
+  # import's own, by the shop's variant: { variant ID => [ "312.50" ] }. The
+  # one it wrote last, from the steps the shop accepted (nil: none), and those
+  # it sent afterwards without an answer: whether they arrived the shop says.
+  # What the creating call sent is known by the SKU it gave the variant
+  # (ShopVariant#sku). A person's pushes count too: what the app wrote is the
+  # import's.
   def self.costs_sent_to(link)
     ids = link.shop_variants.filter_map { |variant| [ variant.sku.downcase, variant.shopify_variant_id ] if variant.sku.present? }.to_h
-    accepted_steps_for(link).each_with_object({}) do |step, costs|
+    sent_steps_for(link).each_with_object({}) do |(step, accepted), costs|
+      own = ->(id, cost) { costs[id] = accepted ? [ cost ] : [ *costs.fetch(id, [ nil ]), cost ] }
       case step["operation"]
       when "CreateProduct"
-        Array(step.dig("variables", "input", "variants")).each { |sent| (id = ids[sent["sku"].to_s.downcase]) && costs[id] = sent.dig("inventoryItem", "cost") }
+        Array(step.dig("variables", "input", "variants")).each { |sent| (id = ids[sent["sku"].to_s.downcase]) && own.call(id, sent.dig("inventoryItem", "cost")) }
       when "UpdateVariants"
-        Array(step.dig("variables", "variants")).each { |sent| costs[sent["id"]] = sent["inventoryItem"]["cost"] if sent["inventoryItem"]&.key?("cost") }
+        Array(step.dig("variables", "variants")).each { |sent| own.call(sent["id"], sent["inventoryItem"]["cost"]) if sent["inventoryItem"]&.key?("cost") }
       end
     end
   end
 
-  # The warehouse location the import wrote last for the product, by the ID
-  # of the shop's entry; nil where it never wrote one.
-  def self.place_sent_to(link)
-    sent = accepted_steps_for(link).flat_map do |step|
-      case step["operation"]
+  # The same of the warehouse location, by the IDs of the shop's entries.
+  def self.places_sent_to(link)
+    sent_steps_for(link).inject([ nil ]) do |places, (step, accepted)|
+      fields = case step["operation"]
       when "CreateProduct" then Array(step.dig("variables", "input", "metafields"))
       when "SetMetafields" then Array(step.dig("variables", "metafields"))
       else []
       end
+      place = fields.reverse.detect { |field| field["key"] == Shopify::WarehousePlace::KEY && field["namespace"] == Shopify::References::NAMESPACE } or next places
+      accepted ? [ place["value"] ] : [ *places, place["value"] ]
     end
-    sent.select { |field| field["key"] == Shopify::WarehousePlace::KEY && field["namespace"] == Shopify::References::NAMESPACE }.last&.fetch("value", nil)
   end
 
-  def self.accepted_steps_for(link)
-    written.where(shopify_product_id: link.shopify_product_id).order(:id).pluck(:steps).flat_map { |steps| steps.select { |step| step["status"] == "ok" } }
+  # [[step, whether the shop accepted it]] of what was sent to the product:
+  # accepted, or without an answer ("failed"). Of a write of the scheduled
+  # run whose process died no push says what it sent: its dry run does.
+  def self.sent_steps_for(link)
+    died = ScheduledMaintenance.where(prepared_product_id: link.prepared_product_id, shop_push_id: nil).select(:preview_id)
+    written.where(shopify_product_id: link.shopify_product_id).or(where(id: died)).order(:id).pluck(:dry_run, :steps).flat_map do |dry_run, steps|
+      steps.filter_map { |step| [ step, step["status"] == "ok" ] if (dry_run ? %w[planned] : %w[ok failed]).include?(step["status"]) }
+    end
   end
-  private_class_method :accepted_steps_for
+  private_class_method :sent_steps_for
 
   # The variants of the shop this push set a SKU on, after their creation
   # (Stock::Mapping): a step the shop accepted, in a write.

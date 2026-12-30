@@ -339,8 +339,7 @@ Stopped by an administrator since <%= report_time(stop["since"], zone) %>: no pr
 <% if prices["price_stops"].present? %>
 The price writes ended: <%= report_counts(prices["price_stops"]) %>.
 <% end %>
-<% [ [ "Not done", prices["unfinished"], true ], [ "Prices in doubt, a person runs \"Check stock and prices\"", prices["in_doubt"], false ] ].each do |label, list, attempt| %>
-<% next if list.nil? || list["total"].to_i.zero? %>
+<% report_price_lists(prices).each do |label, list, attempt| %>
 <%= label %> (<%= list["total"] %>):
 <% list["items"].each do |item| %>
 * <%= attempt ? report_line(item, report_price_attempt(item)) : report_line(item) %>

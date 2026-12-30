@@ -17,10 +17,17 @@ module Admin
       "lapsed" => [ "over before a run wrote it", :neutral ], "closed" => [ "closed", :neutral ]
     }.freeze
 
+    # The words of a state and their tone; the shop did not answer a write that is over.
+    def discount_state_badge(discount, state)
+      return [ "over, may still be in the shop", :warn ] if state == "over_in_shop" && discount.unanswered?
+
+      DISCOUNT_STATES.fetch(state)
+    end
+
     # What a discount is on that day (Discount#state), with since when.
     def discount_state_text(discount, day)
       state = discount.state(day)
-      text, tone = DISCOUNT_STATES.fetch(state)
+      text, tone = discount_state_badge(discount, state)
       since = case state
       when "in_shop" then timestamp(discount.written_at)
       when "over_in_shop" then discount.over_from&.iso8601
@@ -39,6 +46,30 @@ module Admin
       elsif discount.ends_on then tag.span(calendar_day(discount.ends_on), class: "whitespace-nowrap")
       else tag.span("no last day", class: "text-muted")
       end
+    end
+
+    # Who writes a discount that is due: the scheduled run, where the owner
+    # released the prices and its own check would take it now, else why it
+    # does not, else a person.
+    def discount_writer(prepared, discount)
+      return PlainWords.write_stock unless discount && discounts_by_itself?
+
+      refusal = Imports::Automation::PriceCheck.new.discount_refusal(prepared, discount)
+      return "A scheduled run writes it by itself, usually within the hour." unless refusal
+      return "A scheduled run writes it by itself, usually within the hour after the last push or check a person made of this product." if refusal.code == "person_at"
+
+      "The scheduled run does not write it now. #{refusal.detail}"
+    end
+
+    # Whether the scheduled run writes prices now, whatever a product says.
+    def discounts_by_itself? = Imports::Automation::Mode.current.writes.include?(:prices)
+
+    # What a person confirms before a discount is ended.
+    def end_discount_text(discount)
+      return "End the discount? The shop no longer has this product: the discount is closed here, and nothing is sent." if discount.shop_variant.shop_product.missing?
+      return "End the discount? No run wrote it: the shop has nothing of it." unless discount.written? || discount.unanswered?
+
+      "End the discount? #{discounts_by_itself? ? 'A scheduled run, or a confirmed run of keeping the stock and prices,' : 'The next confirmed run of keeping the stock and prices'} puts the regular price back."
     end
 
     def stock_rule_text(row)

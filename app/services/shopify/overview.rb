@@ -233,7 +233,7 @@ module Shopify
     DiscountRow = Data.define(:variant, :discount, :regular) do
       # created: whether the import created the variant's product. The list of all discounts asks it too (Admin::DiscountList).
       def self.of(variant, discount, created:)
-        new(variant: variant, discount: discount, regular: discount&.written? ? discount.regular_price_eur : (variant.prepared_variant.price_eur if created))
+        new(variant: variant, discount: discount, regular: discount&.known_regular || (variant.prepared_variant.price_eur if created))
       end
 
       def sku = variant.sku || variant.shopify_variant_id

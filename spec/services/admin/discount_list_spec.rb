@@ -71,6 +71,26 @@ RSpec.describe Admin::DiscountList do
     end
   end
 
+  it "keeps a discount whose write got no answer: over, it is still to be ended, and never among the ended ones" do
+    sent = discount(ends_on: today - 1, sent: { "change" => "start", "regular" => "500.0", "price" => "450.0", "compare_at" => "500.0", "from_price" => "500.0", "from_compare_at" => nil, "run_id" => SecureRandom.uuid }, sent_at: 1.hour.ago)
+    with_env(released) do
+      expect(ids("over")).to eq([ sent.id ])
+      expect(rows.sole.price).to have_attributes(regular: BigDecimal("500"), sale: BigDecimal("450"))
+    end
+  end
+
+  it "tells a person to close the discount of a product the shop no longer has" do
+    row = discount(**written, ends_on: today - 1)
+    link = row.shop_variant.shop_product
+    link.prepared_product.shop_pushes.create!(dry_run: true, status: "blocked", action: "maintain", started_by: "owner@example.com", shopify_product_id: link.shopify_product_id,
+                                              problems: [ { "code" => "shop_product_missing", "detail" => "", "blocks" => true } ], finished_at: Time.current)
+    with_env(released) do
+      expect(to_do(row)).to have_attributes(person?: true)
+      expect(to_do(row).sentence.to_s).to include("no longer has this product", "End the discount")
+      expect(ids("needs_you")).to eq([ row.id ])
+    end
+  end
+
   describe "the prices of a row" do
     def price(row) = rows.detect { |found| found.discount.id == row.id }.price.then { |found| [ found.regular, found.sale ] }
 

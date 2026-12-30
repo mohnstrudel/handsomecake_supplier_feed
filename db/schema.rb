@@ -283,10 +283,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_100000) do
     t.uuid "closed_run_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.jsonb "sent"
+    t.datetime "sent_at"
     t.index ["shop_variant_id"], name: "index_discounts_on_shop_variant_id"
     t.index ["shop_variant_id"], name: "index_discounts_one_open_per_variant", unique: true, where: "(closed_at IS NULL)"
     t.check_constraint "(ended_at IS NULL) = (ended_by IS NULL)", name: "discounts_ended_says_who"
     t.check_constraint "(regular_price_eur IS NULL) = (sale_price_eur IS NULL) AND (regular_price_eur IS NULL) = (written_at IS NULL) AND (regular_price_eur IS NULL) = (written_run_id IS NULL)", name: "discounts_written_together"
+    t.check_constraint "(sent IS NULL) = (sent_at IS NULL) AND (sent IS NULL OR closed_at IS NULL)", name: "discounts_sent_is_open"
     t.check_constraint "amount_eur > 0::numeric", name: "discounts_amount_positive"
     t.check_constraint "closed_run_id IS NULL OR closed_at IS NOT NULL", name: "discounts_closed_by_a_run_is_closed"
     t.check_constraint "sale_price_eur IS NULL OR sale_price_eur > 0::numeric AND sale_price_eur < regular_price_eur", name: "discounts_sale_below_regular"

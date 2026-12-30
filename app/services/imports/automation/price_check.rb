@@ -17,7 +17,8 @@ module Imports
     #
     # * a discount that is over and still in the shop (ends);
     # * a discount a person entered that no run wrote yet, or another amount
-    #   than the one written (discounts; Discount#run_due?);
+    #   than the one written, or one whose last write got no answer
+    #   (discounts; Discount#run_due?);
     # * for a product the import created, whose stock it keeps and whose
     #   preparation is complete: other prepared values than those the
     #   scheduled run last compared with the shop (values;
@@ -74,19 +75,29 @@ module Imports
             || '#' || CASE WHEN '#{Shopify::WarehousePlace::KEY}' = ANY (prepared_products.locked_fields) THEN coalesce(prepared_products.warehouse_location, '') ELSE '' END)
       SQL
 
-      # now: a time, or what tells it (the run's clock).
-      def initialize(now: Time.current)
+      # Notes after which the plan's values do not count as compared with the
+      # shop: a run left a price out that is due once the note is settled.
+      # price_kept, cost_kept and place_kept are the outcome of a comparison
+      # (the shop's value stays until the plan's is another one), and a
+      # variant the shop no longer has has no price to compare.
+      NOT_COMPARED = (%w[prices_wait discount_unanswered] + Discounts::Policy::STOPS).freeze
+
+      # now: a time, or what tells it (the run's clock). ends_only: only the
+      # discounts that end are due, and nothing else of their products.
+      def initialize(now: Time.current, ends_only: false)
         @now = now
+        @ends_only = ends_only
       end
 
       # only: the ID of one prepared product, read anew under its lock.
       def due(only: nil)
         today = FeedSettings.business_day(now)
         discounts = discounts_due(only, today)
-        values = values_due(only)
+        discounts = discounts.transform_values { |rows| rows.select { |discount| over?(discount, today) } }.reject { |_id, rows| rows.empty? } if @ends_only
+        values = @ends_only ? {} : values_due(only)
         links = ShopProduct.where(prepared_product_id: discounts.keys | values.keys).pluck(:prepared_product_id, :origin, :prices_looked_at, :prices_looked_for)
         found = links.map do |id, origin, looked_at, looked_for|
-          ends, goes = discounts.fetch(id, []).partition { |discount| discount.state(today) == "over_in_shop" }
+          ends, goes = discounts.fetch(id, []).partition { |discount| over?(discount, today) }
           Due.new(prepared_id: id, ends: ends.map(&:id), discounts: goes.map(&:id), values: values[id], created: origin == "created", looked_at: looked_at, looked_for: looked_for,
                   signature: signature(ends, goes, values[id]))
         end
@@ -104,6 +115,18 @@ module Imports
         return unless Shopify::ProductPlan.call(prepared, now: now).blocked?
 
         refuse("plan_blocked", "Something is in the way of this product, so no price is raised and no discount starts. Look under \"Shop\".")
+      end
+
+      # Why the scheduled run does not write this discount now, or nil: for
+      # the product's page, which says who writes it. The run may take the
+      # product for another reason and leave this discount.
+      def discount_refusal(prepared, discount)
+        item = due(only: prepared.id).first
+        return refuse("not_due", "Nothing of this discount is to be written.") unless item && (item.ends + item.discounts).include?(discount.id)
+
+        ends = item.ends.include?(discount.id)
+        item = item.with(ends: ends ? [ discount.id ] : [], discounts: ends ? [] : [ discount.id ])
+        refusal(prepared, item) || plan_refusal(prepared, item)
       end
 
       # The write itself: nothing makes it wait, and its dry run is the run's
@@ -146,6 +169,8 @@ module Imports
 
       private
 
+      def over?(discount, today) = discount.state(today) == "over_in_shop"
+
       # { prepared product => its discounts a run would write }. One of a
       # product taken in for its stock alone waits until that stock is taken
       # over: the run would leave it.
@@ -167,7 +192,7 @@ module Imports
 
       # What is due, so that a look made for one reason does not stand for another.
       def signature(ends, discounts, values)
-        Digest::SHA256.hexdigest(JSON.generate([ ends.map(&:id), discounts.map { |discount| [ discount.id, discount.amount_eur.to_s("F"), discount.ends_on&.iso8601 ] }, values ]))
+        Digest::SHA256.hexdigest(JSON.generate([ ends.map(&:id), discounts.map { |discount| [ discount.id, discount.amount_eur.to_s("F"), discount.ends_on&.iso8601 ] }, values, *(ends + discounts).filter_map { |discount| discount.sent_at&.to_f } ]))
       end
 
       # What the refusals rest on, for many products at once.

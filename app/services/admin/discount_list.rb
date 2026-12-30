@@ -150,8 +150,15 @@ module Admin
     # Asked of the discounts of #unclosed, which have their product's values;
     # the rows of a page take the answer from here.
     def to_do(discount)
-      @to_do.fetch(discount.id) { @to_do[discount.id] = stopped(discount) || in_doubt(discount) || (due(discount) if discount.run_due?(today)) }
+      @to_do.fetch(discount.id) { @to_do[discount.id] = gone(discount) || stopped(discount) || in_doubt(discount) || (due(discount) if discount.run_due?(today)) }
     end
+
+    # No run can write a product the shop no longer has: the discount is closed on its page (Imports::Decisions#end_discount).
+    def gone(discount)
+      person("The shop no longer has this product, so no run can end its discount.", "Open the product and press \"End the discount\".") if missing.include?(discount.prepared_id)
+    end
+
+    def missing = @missing ||= ShopProduct.missing.where(prepared_product_id: unclosed.map(&:prepared_id)).pluck(:prepared_product_id).to_set
 
     # The latest run that looked at the discounts left this one alone.
     def stopped(discount)

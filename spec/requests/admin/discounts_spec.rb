@@ -39,6 +39,25 @@ RSpec.describe "Admin discounts", type: :request do
     expect(html.at_css("#discount_shop_variant_#{variant.id} form")).to be_present
   end
 
+  it "closes the discount of a product the shop no longer has on the product's page, also one that is over" do
+    variant = variant_of("Gone Hero")
+    gone = discount(variant, **written, ended_at: 1.hour.ago, ended_by: "bob@example.com")
+    prepared = variant.shop_product.prepared_product
+    page = "/admin/products/#{prepared.supplier_product.id}"
+    get "#{page}/preparation"
+    expect(html.at_css("#discount_shop_variant_#{variant.id}").text).not_to include("End the discount")
+
+    prepared.shop_pushes.create!(dry_run: true, status: "blocked", action: "maintain", started_by: "owner@example.com", shopify_product_id: variant.shop_product.shopify_product_id,
+                                 problems: [ { "code" => "shop_product_missing", "detail" => "", "blocks" => true } ], finished_at: Time.current)
+    get "#{page}/preparation"
+    expect(html.at_css("#discount_shop_variant_#{variant.id} form[data-turbo-confirm*='no longer has this product']").text).to include("End the discount")
+
+    delete "#{page}/shop/discount", params: { shop_variant: variant.id }
+    expect(flash[:notice]).to eq("Discount closed. The shop no longer has this product, so nothing is sent.")
+    get "/admin/discounts"
+    expect(cell(gone, "state")).to include("closed", "the shop no longer had the product")
+  end
+
   it "says what a person has to do, what goes by itself, and what became of an ended one" do
     over = discount(variant_of("Over Hero"), **written, ends_on: today - 1)
     waiting = discount(variant_of("Waiting Hero", state: "ready", eligibility: "eligible"))

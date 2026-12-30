@@ -68,7 +68,7 @@ module Imports
 
       # Writes the prices, the cost, the discounts and a warehouse location a
       # person set, and no stock, on the run's own dry run of the prices.
-      def prices(prepared, preview) = write(:prices, prepared, preview)
+      def prices(prepared, preview, ends_alone: false) = write(:prices, prepared, preview, ends_alone: ends_alone)
 
       # Activates the draft, on the run's own activation dry run.
       def activation(prepared, preview) = write(:activation, prepared, preview)
@@ -76,7 +76,7 @@ module Imports
       private
 
       # The only lines of the scheduled run that build a writing client.
-      def write(kind, prepared, preview)
+      def write(kind, prepared, preview, ends_alone: false)
         @client = nil
         confirmation = Shopify::WriteConfirmation.new(by: BY, products: [ prepared.id ] & [ preview.prepared_product_id ], shop: FeedSettings.import_automation_shop)
         # The third place a client that may write is built (AGENTS.md): for this product only, for what the owner released.
@@ -87,7 +87,7 @@ module Imports
         @client = DryRuns::Watch.new(Shopify::Client.new(allow_mutations: confirmed), unread: preview.shop_not_read?)
         seal = kind == :draft ? Seal::Client.new(allow_writes: confirmed) : Seal::Client.new
         Shopify::Push.new(by: BY, client: @client, seal: seal, write: confirmed, maintain: %i[stock prices].include?(kind), activate: kind == :activation,
-                          values: kind == :prices ? Shopify::Maintenance::BY_ITSELF : false, now: @now,
+                          values: kind == :prices ? (ends_alone ? Shopify::Maintenance::ENDS_ALONE : Shopify::Maintenance::BY_ITSELF) : false, now: @now,
                           supplier_reader: NO_LISTING,
                           may_read: ->(_ids) { NO_READING }, may_read_references: -> { DryRuns::NO_REFERENCE_READING },
                           may_create_entry: method(:studio_in_shop)).call(prepared, confirms: preview)

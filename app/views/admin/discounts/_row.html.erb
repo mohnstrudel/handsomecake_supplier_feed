@@ -31,13 +31,13 @@
   </td>
   <td role="cell" data-cell="until" data-label="Last day"><%= discount_until_text(discount) %></td>
   <td role="cell" class="cell-wide" data-cell="state" data-label="State">
-    <div class="flex flex-wrap gap-1"><%= badge(*Admin::StockHelper::DISCOUNT_STATES.fetch(row.state)) %><% if row.to_do&.person? %> <%= badge "needs you", :warn %><% end %></div>
+    <div class="flex flex-wrap gap-1"><%= badge(*discount_state_badge(discount, row.state)) %><% if row.to_do&.person? %> <%= badge "needs you", :warn %><% end %></div>
     <% if row.changes?(day) %><p class="mt-1 text-xs">The amount was changed: the shop still has <%= eur(discount.sale_price_eur) %>.</p><% end %>
     <% if (to_do = row.to_do) %>
       <p class="mt-1 text-xs <%= to_do.person? ? 'text-ink' : 'text-muted' %>" data-cell="next"><% if to_do.label %><span class="font-semibold"><%= to_do.label %>.</span> <% end %><%= to_do.sentence %></p>
       <% if to_do.found_at %><p class="mt-0.5 text-xs text-muted">The app saw this in the shop <%= timestamp(to_do.found_at) %>.</p><% end %>
     <% elsif row.state == "closed" %>
-      <p class="mt-1 text-xs text-muted"><%= discount.closed_run_id ? "the regular price was put back" : "no run wrote it" %>, <%= calendar_day(FeedSettings.business_day(discount.closed_at)) %></p>
+      <p class="mt-1 text-xs text-muted"><%= discount.closed_run_id ? "the regular price was put back" : (discount.written? ? "the shop no longer had the product" : "no run wrote it") %>, <%= calendar_day(FeedSettings.business_day(discount.closed_at)) %></p>
     <% end %>
   </td>
 </tr>

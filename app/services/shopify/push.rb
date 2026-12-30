@@ -109,7 +109,7 @@ module Shopify
       @by = by.to_s.strip.presence or raise ArgumentError, "A push needs a name."
       raise ReadOnlyError, "A write needs a client that was built to write. Nothing was sent." if write && client.read_only?
       raise ArgumentError, "A run activates a draft or replaces SKUs, not both." if activate && replace_own_skus
-      raise ArgumentError, "Only a maintenance run is told which values it writes." if values == BY_ITSELF && !maintain
+      raise ArgumentError, "Only a maintenance run is told which values it writes." if [ BY_ITSELF, ENDS_ALONE ].include?(values) && !maintain
       raise ArgumentError, "A maintenance run neither activates a draft nor replaces SKUs." if maintain && (activate || replace_own_skus)
 
       @client = client

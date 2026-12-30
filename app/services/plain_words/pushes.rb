@@ -50,7 +50,7 @@ module PlainWords
       "stock_location_changed" => "The stock's location changed", "stock_item_missing" => "Variant unknown in the shop", "stock_not_at_location" => "No stock at the location",
       "refill_waits" => "Refill waits", "successor_proposed" => "Stock waits for your decision", "supplier_unknown" => "The supplier's stock is not known",
       "price_kept" => "Price kept", "discount_variant_missing" => "Discount for a missing variant", "compare_at_in_shop" => "A discount made by hand",
-      "discount_not_below_price" => "Discount too large", "discount_changed_in_shop" => "Discount changed in the shop",
+      "discount_not_below_price" => "Discount too large", "discount_changed_in_shop" => "Discount changed in the shop", "discount_unanswered" => "Discount without an answer",
       "still_in_instalment_plan" => "Still in the instalment plan", "stock_changed_meanwhile" => "Stock changed meanwhile"
     }.freeze
 
@@ -457,7 +457,11 @@ module PlainWords
     end
     def values_left(_) = say("This run looks after the stock, and sets \"In Production\" to \"Released in China\" once the goods are in stock. Price, cost and discounts stay as they are.")
     def stock_left(_) = say("This run looks after the prices: your discounts, a price that rose, the cost and a warehouse location you set. The stock has a run of its own.")
-    def prices_wait(_) = say("Something is in the way of this product, so no price is raised and no discount starts. A discount that is over still ends.", settle_first)
+    def prices_wait(details)
+      return say("The stock could not be kept as planned in this run, so it only ended the discounts that are over. The other prices wait for the next run.") if details == [ Shopify::Maintenance::ENDS_ALONE_DETAIL ]
+
+      say("Something is in the way of this product, so no price is raised and no discount starts. A discount that is over still ends.", settle_first)
+    end
     def cost_kept(details) = say("The cost of #{skus(details)} in the shop is not the one the app wrote last, so the scheduled run leaves it.", "To write the one from here, do it yourself. #{PlainWords.write_stock}")
     def place_kept(_) = say("The warehouse location in the shop is not the one the app wrote last, so the scheduled run leaves it.", "To write the one from here, do it yourself. #{PlainWords.write_stock}")
     # The form is there once the app knows which variant of the shop is which.
@@ -487,7 +491,11 @@ module PlainWords
     def compare_at_in_shop(details) = say("#{skus(details)} already has a crossed-out price in the shop, so your discount does not start.", "Remove the crossed-out price in Shopify. #{PlainWords.write_stock}")
     def discount_not_below_price(details) = say("The discount of #{skus(details)} is not smaller than its price, so it is not written.", "Enter a smaller amount under \"Discounts\".")
 
+    def discount_unanswered(details) = say("The shop did not answer when the app wrote the discount of #{skus(details)}. It may still arrive, so nothing of its price is written now.", "Wait a minute. #{PlainWords.write_stock}")
+
     def discount_changed_in_shop(details)
+      return discount_lost(details) if details.first.include?("got no answer")
+
       found = details.first.match(/wrote the price (?<price>\S+) and the compare-at price (?<regular>\S+),/)
       todo = found && details.one? ? "Set them in Shopify to #{found[:price]} and #{found[:regular]} (crossed out) again." : "Set them in Shopify as the app wrote them."
       say("Somebody changed the price or the crossed-out price of #{skus(details)} in the shop. The app does not overwrite that.", "#{todo} #{PlainWords.write_stock}")
@@ -502,6 +510,14 @@ module PlainWords
     def stock_changed_meanwhile(details) = say("The shop's stock of #{skus(details)} changed while the app was working (maybe a sale), so nothing was written.", PlainWords.write_stock)
 
     private
+
+    def discount_lost(details)
+      sent = details.first.match(/sent the price (?<price>\S+) and (?:the compare-at price (?<regular>[\d.]+)|no compare-at price), got no answer/)
+      say("The shop did not answer when the app wrote the discount of #{skus(details)}, and now it has other prices. The app does not overwrite them.",
+          "#{sent && details.one? ? lost_prices(sent) : "Set them in Shopify as the app sent them."} #{PlainWords.write_stock}")
+    end
+
+    def lost_prices(sent) = sent[:regular] ? "Set them in Shopify to #{sent[:price]} and #{sent[:regular]} (crossed out)." : "Set the price in Shopify to #{sent[:price]} and take the crossed-out one out."
 
     def lines_by_hand = say("The draft in the shop lacks the lines of the letters you released, and a push cannot add them now.", "The other sentence about the lines says why. Do that, or take the release back under \"What the letters stand for\".")
 

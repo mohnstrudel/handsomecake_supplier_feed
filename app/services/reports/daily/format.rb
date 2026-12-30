@@ -305,7 +305,15 @@ module Reports
       # The same of the prices (version 17 on).
       def report_scheduled_prices?(prices)
         prices["on"] || prices["price_stops"].present? || prices["written"].to_i.positive? ||
-          [ prices["unfinished"], prices["in_doubt"] ].any? { |list| list && list["total"].to_i.positive? }
+          [ prices["unfinished"], prices["in_doubt"], *prices["places"]&.values ].any? { |list| list && list["total"].to_i.positive? }
+      end
+
+      # The lists of the section on the prices: [label, list, whether its items are attempts].
+      def report_price_lists(prices)
+        [
+          [ "Not done", prices["unfinished"], true ], [ "Prices in doubt, a person runs \"Check stock and prices\"", prices["in_doubt"], false ],
+          [ "Warehouse location written, as a person set it", prices.dig("places", "written"), false ], [ "Warehouse location not written", prices.dig("places", "failed"), false ]
+        ].reject { |_label, list, _attempt| list.nil? || list["total"].to_i.zero? }
       end
 
       # What the scheduled run would write of the prices now, and why the others wait, in PriceCheck's words and order.

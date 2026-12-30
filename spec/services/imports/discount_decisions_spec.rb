@@ -127,6 +127,20 @@ RSpec.describe Imports::Decisions, "discounts" do
       expect(decisions.end_discount(variant)).to be(false)
     end
 
+    # No run can put a price back that is nowhere (#16, review).
+    it "closes one a run wrote where the shop no longer has the product, also one that was ended before" do
+      decisions.set_discount(variant, amount: 50)
+      written(discount)
+      decisions.end_discount(variant)
+      ended_at = discount.ended_at
+      link = prepared.shop_product
+      prepared.shop_pushes.create!(dry_run: true, status: "blocked", action: "maintain", started_by: by, shopify_product_id: link.shopify_product_id,
+                                   problems: [ { "code" => "shop_product_missing", "detail" => "", "blocks" => true } ], finished_at: Time.current)
+
+      expect(decisions.end_discount(variant)).to be(true)
+      expect(discount).to have_attributes(closed?: true, ended_at: ended_at, closed_run_id: nil)
+    end
+
     it "logs nothing where there is nothing to end" do
       expect(decisions.end_discount(variant)).to be(false)
       expect(prepared.decisions).to be_empty

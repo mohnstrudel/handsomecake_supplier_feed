@@ -76,7 +76,7 @@ module Shopify
   # * the price, the cost and the warehouse location of a product the import
   #   created only where the import keeps its stock;
   # * a cost and a warehouse location only over what the import itself wrote
-  #   last (ShopPush.costs_sent_to, .place_sent_to): another value is a
+  #   last (ShopPush.costs_sent_to, .places_sent_to): another value is a
   #   person's or another app's, and stays (cost_kept, place_kept);
   # * of the warehouse location only what a person set on the product's page.
   #   "Released in China" for goods that arrived is the stock run's, and is
@@ -106,6 +106,10 @@ module Shopify
                   "a person's maintenance run writes them.".freeze
     # values: the scheduled run's run of the prices, which leaves the stock alone.
     BY_ITSELF = :by_itself
+    # values: such a run that ends discounts and does nothing else, after the
+    # stock's writes of the scheduled run ended with a doubt.
+    ENDS_ALONE = :ends_alone
+    ENDS_ALONE_DETAIL = "The stock's writes of this scheduled run ended early: this run ends the discounts that are over, and writes nothing else of the prices.".freeze
     # What such a run says it left, always, whatever stopped it: it is how its
     # rows are told from those of the stock (ShopPush.keeping_stock).
     STOCK_LEFT = "stock_left".freeze
@@ -123,7 +127,10 @@ module Shopify
     # What a discount makes of one variant's input: its price and compare-at
     # price (nil removes it), or nothing where it waits, stops or wants
     # nothing (Discounts::Policy). In words, for a dry run, and for the log.
-    DiscountWrite = Data.define(:discount, :decision, :input, :about)
+    # shop: the variant as the shop had it.
+    DiscountWrite = Data.define(:discount, :decision, :input, :about, :shop) do
+      def initialize(shop: nil, **rest) = super
+    end
     DISCOUNT_CHANGES = { "start" => "starts", "follow" => "follows", "end" => "ends" }.freeze
     DISCOUNTS_DONE = { "start" => "started", "follow" => "followed", "end" => "ended" }.freeze
 
@@ -162,7 +169,8 @@ module Shopify
       # The plan knows the status an earlier push read; this run has just read it.
       review = plan.blockers.any? { |problem| problem.code == ProductPlan::REVIEW_OPEN }
       refills &&= state.status == ProductState::ACTIVE if review
-      if by_itself? then note("prices_wait", prices_wait(plan)) unless ready || link.existing?
+      if ends_alone? then note("prices_wait", ENDS_ALONE_DETAIL)
+      elsif by_itself? then note("prices_wait", prices_wait(plan)) unless ready || link.existing?
       else
         note("plan_blocked", plan_blocked(plan, link)) unless refills
         note("review_open", REVIEW_OPEN) if @values && refills && link.created? && review
@@ -190,10 +198,11 @@ module Shopify
     end
 
     # Whether this is the scheduled run's run of the prices.
-    def by_itself? = @values == BY_ITSELF
+    def by_itself? = @values == BY_ITSELF || ends_alone?
+    def ends_alone? = @values == ENDS_ALONE
 
     # Whether the plan's price, cost and warehouse location may be written.
-    def plan_values?(link, ready) = link.created? && ready && (!by_itself? || link.stock_kept?)
+    def plan_values?(link, ready) = !ends_alone? && link.created? && ready && (!by_itself? || link.stock_kept?)
 
     # What waits in a run of the prices while something blocks the plan.
     def prices_wait(plan)
@@ -379,20 +388,22 @@ module Shopify
       if variants.any?
         about = { "variants" => variants.map { |variant| variant.except("id").merge("sku" => state.variants.detect { |shop| shop["id"] == variant["id"] }&.dig("sku")).merge(discounts[variant["id"]]&.about.to_h) } }
         written = discounts.values.select { |write| write.input.any? }
+        before = -> { discounts_sent(written) } if written.any?
         intents << Intent.new(name: "prices", document: Mutations::UPDATE_VARIANTS, variables: { "productId" => state.id, "variants" => variants }, payload: "productVariantsBulkUpdate", about: about,
-                              after: (->(answer) { record_discounts(written) if answer } if written.any?))
+                              before: before, after: (->(answer) { record_discounts(written, answer) } if written.any?))
       end
       intents
     end
 
     # Whether the cost the shop has may be written over: in a person's run
     # always, by itself only where the import wrote it. Where the import never
-    # wrote one, only a cost that is missing is written.
+    # wrote one, only a cost that is missing is written. One it sent without
+    # an answer is its own where the shop has exactly it (ShopPush.costs_sent_to).
     def cost_ours?(link, row, shop)
       return true unless by_itself?
 
       @costs_sent ||= ShopPush.costs_sent_to(link)
-      return true if decimal(shop["cost"]) == decimal(@costs_sent[shop["id"]])
+      return true if @costs_sent.fetch(shop["id"], [ nil ]).any? { |cost| decimal(cost) == decimal(shop["cost"]) }
 
       note("cost_kept", "#{row['sku']}: the shop's cost #{shop['cost'] || '(none)'} is not the one the import wrote last, and stays; the plan's is #{row['cost']}.")
       false
@@ -436,7 +447,7 @@ module Shopify
       return [] if planned.nil? || planned == had
       return [] if WarehousePlace.moves?(link, had: had, entries: place_entries, arrival: Imports::GoodsArrived.of([ @prepared.id ])[@prepared.id])
 
-      unless had == ShopPush.place_sent_to(link)
+      unless ShopPush.places_sent_to(link).include?(had)
         note("place_kept", "The shop's warehouse location (\"#{references.entry_by_id(had)&.name || had || 'none'}\") is not the one the import wrote last, and stays; this page has \"#{field['shows']}\".")
         return []
       end
@@ -483,16 +494,20 @@ module Shopify
     # discount that is over does not stay in the shop. One the shop had
     # starts, follows and ends whatever blocks its plan: its price was never
     # the plan's.
-    def discount_moves?(decision, link, ready) = ready || !link.created? || decision.intent == "end"
+    def discount_moves?(decision, link, ready)
+      return decision.intent == "end" if ends_alone?
+
+      ready || !link.created? || decision.intent == "end"
+    end
 
     # { the shop's variant ID => DiscountWrite } for each open discount of
-    # the product that a run wrote or that is on today, where the shop still
+    # the product that a run wrote or sent or that is on today, where the shop still
     # has its variant. An entry with an empty input still takes the variant
     # out of the upward-only rule: its price is the discount's.
     def discount_writes(link, plan, state, pairs, ready)
       today = FeedSettings.business_day(@now.call)
       rows = Discount.not_closed.where(shop_variant_id: link.shop_variants.select(:id)).includes(:shop_variant).order(:id)
-      rows.select { |discount| discount.written? || discount.on?(today) }.each_with_object({}) do |discount, writes|
+      rows.select { |discount| discount.written? || discount.unanswered? || discount.on?(today) }.each_with_object({}) do |discount, writes|
         variant = discount.shop_variant
         # Taken in for its stock alone: its price is the shop's as long as its stock is.
         next if @prepared.stock_only? && !variant.managed?
@@ -502,9 +517,18 @@ module Shopify
           note("discount_variant_missing", "#{label(variant)}: the shop no longer has the variant #{variant.shopify_variant_id} the discount of #{ProductPlan.amount(discount.amount_eur)} is for: nothing of it is written.")
           next
         end
-        # The plan's price counts only for a product the import created: the
-        # regular price of one the shop had is its own.
-        row = plan.variants.detect { |entry| pairs[entry["key"]] == shop["id"] } if link.created?
+        if discount.unanswered? && !answer_found?(discount, today, shop)
+          # The variant's price is the discount's: nothing else writes it.
+          writes[shop["id"]] = DiscountWrite.new(discount: discount, decision: Discounts::Policy.none, input: {}, about: {})
+          next
+        end
+        # What the reading settled may have been all of it: one that is out of the shop leaves the price to the plan.
+        next if discount.closed? || !(discount.written? || discount.on?(today))
+
+        # The plan's price counts only for a product the import created and
+        # while nothing blocks the plan: the regular price of one the shop
+        # had is its own.
+        row = plan.variants.detect { |entry| pairs[entry["key"]] == shop["id"] } if link.created? && ready
         decision = Discounts::Policy.call(
           amount: discount.amount_eur, on: discount.on?(today), shop_price: decimal(shop["price"]), shop_compare_at: decimal(shop["compareAtPrice"]),
           written_regular: discount.regular_price_eur, written_sale: discount.sale_price_eur, plan_price: decimal(row&.dig("price"))
@@ -512,6 +536,26 @@ module Shopify
         writes[shop["id"]] = discount_write(discount, decision, link, ready, label(variant), shop)
       end
     end
+
+    # Whether the shop's prices say what became of a write of the discount
+    # that got no answer (Discount#settle!). Recorded in a dry run too, as
+    # the levels of the stock are: it says what the shop has.
+    def answer_found?(discount, today, shop)
+      sku, sent = label(discount.shop_variant), discount.sent
+      case discount.settle!(today, price: decimal(shop["price"]), compare_at: decimal(shop["compareAtPrice"]), now: @now.call)
+      when "waits"
+        note("discount_unanswered", "#{sku}: the shop did not answer the last write of the discount, and it may still arrive: nothing of the variant's price is written. Check again in a minute.")
+      when "unclear"
+        note("discount_changed_in_shop",
+             "#{sku}: the run sent the price #{amount_text(sent['price'])} and #{compare_at_text(sent['compare_at'])}, got no answer, and the shop has #{shop['price']} and #{compare_at_text(shop['compareAtPrice'])}, " \
+             "which is neither that nor what it had before (#{amount_text(sent['from_price'])} and #{compare_at_text(sent['from_compare_at'])}): nothing is overwritten. Set one of the two in the shop, and the run goes on.")
+      else return true
+      end
+      false
+    end
+
+    def amount_text(amount) = ProductPlan.amount(BigDecimal(amount))
+    def compare_at_text(amount) = amount ? "the compare-at price #{amount_text(amount)}" : "no compare-at price"
 
     def discount_write(discount, decision, link, ready, sku, shop)
       nothing = DiscountWrite.new(discount: discount, decision: decision, input: {}, about: {})
@@ -522,7 +566,7 @@ module Shopify
 
       input = { "price" => ProductPlan.amount(decision.price), "compareAtPrice" => ProductPlan.amount(decision.compare_at) }
       about = { "discount" => { "change" => DISCOUNT_CHANGES.fetch(decision.intent), "amount" => ProductPlan.amount(discount.amount_eur), "regular" => ProductPlan.amount(decision.regular), "last_day" => discount.ends_on&.iso8601 }.compact }
-      DiscountWrite.new(discount: discount, decision: decision, input: input, about: about)
+      DiscountWrite.new(discount: discount, decision: decision, input: input, about: about, shop: shop)
     end
 
     def discount_stop(decision, discount, sku, shop)
@@ -538,18 +582,26 @@ module Shopify
       end
     end
 
-    # Right after the shop accepted the call, before it is read back, as
-    # the ledger of the stock is: the row keeps what the run wrote, so that
-    # a shop that does not show it stops the next run (discount_changed_in_shop).
-    def record_discounts(writes)
+    # Right before the call is sent, committed: an answer that is lost, or a
+    # process that dies, leaves what the next reading is compared with.
+    def discounts_sent(writes)
+      now = @now.call
+      Discount.transaction do
+        writes.each { |write| write.discount.sent!(write.decision, from_price: decimal(write.shop["price"]), from_compare_at: decimal(write.shop["compareAtPrice"]), run_id: @run_id, now: now) }
+      end
+    end
+
+    # Right after the shop answered, before it is read back, as the ledger
+    # of the stock is: the row keeps what the run wrote, so that a shop that
+    # does not show it stops the next run (discount_changed_in_shop). answer:
+    # nil where the shop refused and wrote nothing.
+    def record_discounts(writes, answer)
       now = @now.call
       writes.each do |write|
         discount, decision = write.discount, write.decision
-        if decision.intent == "end"
-          discount.update!(closed_at: now, closed_run_id: @run_id)
-        else
-          discount.update!(regular_price_eur: decision.regular, sale_price_eur: decision.price, written_at: discount.written_at || now, written_run_id: @run_id)
-        end
+        next discount.not_taken!(now: now) unless answer
+
+        discount.took!(FeedSettings.business_day(now), at: now)
         EventLog.info("shopify.discount", prepared_product: @prepared.id, shop_variant: discount.shop_variant.shopify_variant_id, change: DISCOUNTS_DONE.fetch(decision.intent))
       end
     end

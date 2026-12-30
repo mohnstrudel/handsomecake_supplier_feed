@@ -563,7 +563,7 @@ module Reports
                      "by_reason" => summary["waiting"] },
           "limits" => { "per_run" => FeedSettings.import_automation_stock_per_run, "per_day" => FeedSettings.import_automation_stock_per_day },
           "today" => ScheduledMaintenance.today(@end).counted.count,
-          "places" => scheduled_places(all, check),
+          "places" => scheduled_places(all.reject(&:prices_only?), check),
           "stop" => (stop && { "since" => time(stop.created_at) }),
           "stock_stops" => ImportRun.where(updated_at: @period).where.not(stock_stop: nil).group(:stock_stop).count.sort.to_h
         }
@@ -573,7 +573,9 @@ module Reports
       # #30, part 2): what it wrote in the period and how many discounts
       # ended with it, what did not end done, whose prices wait for a person,
       # what it would write now and what waits, the limits (the stock's
-      # numbers, counted apart), a stop and why its price writes ended. Read
+      # numbers, counted apart), a stop and why its price writes ended.
+      # places: the warehouse locations a person set that it wrote, and those
+      # that did not get there. Read
       # from scheduled_maintenances and PriceCheck; nothing about the shop is asked.
       def scheduled_prices
         attempts = ScheduledMaintenance.of_prices.where(finished_at: @period).includes(:shop_push, :preview).order(:finished_at, :id).to_a
@@ -586,6 +588,7 @@ module Reports
           "written" => done.size, "discounts_ended" => done.count(&:ends_discount),
           "unfinished" => capped(latest.map(&:prepared_product_id)) { |id| price_entry(latest.detect { |attempt| attempt.prepared_product_id == id }) },
           "in_doubt" => capped(summary["in_doubt"]) { |id| named(id) },
+          "places" => written_places(attempts),
           "now" => summary.slice(*Imports::Automation::PriceCheck::KINDS).merge("by_reason" => summary["waiting"]),
           "limits" => { "per_run" => FeedSettings.import_automation_stock_per_run, "per_day" => FeedSettings.import_automation_stock_per_day },
           "today" => ScheduledMaintenance.today(@end).prices_counted.count,
@@ -594,15 +597,22 @@ module Reports
         }
       end
 
-      def price_entry(attempt) = stock_entry(attempt).merge("status" => attempt.status)
+      # Every run of the prices notes that it left the stock: that is no reason for what became of it.
+      def price_entry(attempt)
+        entry = stock_entry(attempt)
+        entry.merge("status" => attempt.status, "codes" => entry["codes"] - [ Shopify::Maintenance::STOCK_LEFT ])
+      end
 
       def scheduled_places(attempts, check)
         summary = Imports::Automation::PlaceCheck.new(now: @end, stock: check).summary
-        written, failed = [ :place_written?, :place_failed? ].map { |what| attempts.select(&what).reverse.map(&:prepared_product_id).uniq }
-        {
-          "written" => capped(written) { |id| named(id) }, "failed" => capped(failed - written) { |id| named(id) },
+        written_places(attempts).merge(
           "given_up" => capped(summary["given_up"]) { |id| named(id) }, "now" => summary.slice("due", "unread").merge("by_reason" => summary["waiting"])
-        }
+        )
+      end
+
+      def written_places(attempts)
+        written, failed = [ :place_written?, :place_failed? ].map { |what| attempts.select(&what).reverse.map(&:prepared_product_id).uniq }
+        { "written" => capped(written) { |id| named(id) }, "failed" => capped(failed - written) { |id| named(id) } }
       end
 
       # The scheduled run's activations (stage activate, #29): what it

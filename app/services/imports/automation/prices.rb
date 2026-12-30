@@ -39,6 +39,9 @@ module Imports
     # of a business day for the day. One that failed is made anew by a later
     # run on what it reads then, PriceCheck::TRIES times; one the shop does
     # not show waits for a person.
+    #
+    # ends_alone: after a stock write that left a doubt the run ends the
+    # discounts that are over and writes nothing else of the prices.
     class Prices
       include OneWrite
 
@@ -63,12 +66,13 @@ module Imports
       end
 
       # dry_runs: the run's DryRuns. elapsed: the seconds since the run began.
-      def initialize(run:, dry_runs:, now:, elapsed:)
+      def initialize(run:, dry_runs:, now:, elapsed:, ends_alone: false)
         @run = run
         @dry_runs = dry_runs
         @now = now
         @elapsed = elapsed
-        @check = PriceCheck.new(now: now)
+        @ends_alone = ends_alone
+        @check = PriceCheck.new(now: now, ends_only: ends_alone)
         @writer = Writer.new(now: now)
         @looks = 0
       end
@@ -84,6 +88,7 @@ module Imports
 
       def work
         items = @check.due
+        @run.bump(:prices_waiting, PriceCheck.new(now: @now).due.size - items.size) if @ends_alone
         items.each_with_index do |item, index|
           # A limit ends the run's looks: the day's holds for every product after the ends.
           if @stop || @looks >= LOOKS_A_RUN || gate(item)
@@ -146,7 +151,7 @@ module Imports
           next left if @dry_runs.shop_unread? && item.created && !item.ends?
 
           @looks += 1
-          preview = @dry_runs.prices_for(prepared)
+          preview = @dry_runs.prices_for(prepared, ends_alone: @ends_alone)
           next left if preview.nil? || @dry_runs.stop
           next nothing(prepared, item, preview) if preview.planned? && !Shopify::Preview.sends?(preview)
           if @check.write_refusal(prepared.reload, preview, since: @run.started_at, item: item)
@@ -170,13 +175,15 @@ module Imports
         looked(prepared, item, preview)
       end
 
-      # Records the look. The values are compared once the plan let them be:
-      # not while something blocked it (prices_wait), and a dry run that did
-      # not get to read the shop's products says nothing at all.
+      # Records the look. The values count as compared only where the dry run
+      # left no price out that is still due (PriceCheck::NOT_COMPARED). A dry
+      # run that did not get to read the shop's products says nothing at all,
+      # and neither does one that found a write that may still arrive.
       def looked(prepared, item, preview = nil)
-        return if preview&.shop_not_read?
+        noted = Array(preview&.notes).map { |note| note["code"] }
+        return if preview&.shop_not_read? || noted.include?("discount_unanswered")
 
-        compared = preview && preview.notes.none? { |note| note["code"] == "prices_wait" }
+        compared = preview && (noted & PriceCheck::NOT_COMPARED).empty?
         prepared.shop_product.prices_looked!(item.signature, seen: (item.values if compared), now: @now.call)
       end
 
@@ -198,7 +205,7 @@ module Imports
           return left
         end
         @item, @preview, @attempt = item, preview, attempt
-        with_outcome(attempt) { @writer.prices(prepared, preview) }
+        with_outcome(attempt) { @writer.prices(prepared, preview, ends_alone: @ends_alone) }
       end
 
       # From what the dry run shows, not from what was due: the day's limit counts the rest.
