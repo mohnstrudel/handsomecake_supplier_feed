@@ -1679,7 +1679,7 @@ Read `docs/IMPORT.md` first.
     discount of a product taken in for its stock alone before its stock is
     taken over;
   * a doubt about the stock because of a price, a stock write that waits
-    for one, or a place of a price among the stock's limits;
+    for one, or a write of the prices among those the stock's limits count;
   * a write that rests on a person's dry run, on one of an earlier run, or
     on none, or that the push does not check again under the lock
     (`confirms:`); an event that starts one; a second request for a write
@@ -1847,7 +1847,7 @@ Read `docs/SHOPIFY.md` first.
   settings page or on the app; the first run against the live shop is his
   word for that run, with both stock limits at 1. For the prices it is
   `IMPORT_AUTOMATION_PRICES` on top of these, and the first run against the
-  live shop is his word for that run, with the same two limits at 1. For the activation it is
+  live shop is the owner's word for that run, with the same two limits at 1. For the activation it is
   the stage `activate` together with `IMPORT_AUTOMATION_SHOP`; the first
   run against the live shop is his word for that run, with both
   activation limits at 1. Do not set the switches,
@@ -2962,6 +2962,7 @@ Read `docs/IMPORT.md`, "The daily report", first.
   `Stock::Status`, `Stock::NotFoundCheck`, `Ai::Budget`,
   `Imports::Automation::Selection`, `Imports::Automation::DraftCheck`,
   `Imports::Automation::MaintenanceCheck`,
+  `Imports::Automation::PriceCheck`,
   `Imports::Automation::ActivationCheck`,
   `ShopPush.latest_states`, `FeedSettings::History`). A number the
   report needs that they lack is added to them, never counted a second way
