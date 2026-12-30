@@ -2291,13 +2291,14 @@ listing comparison is the exception, as before: a photo of either listing
 that is not the reviewed file is a photo that could not be had, and the
 pair is a person's case (`photos_unavailable`), never a join.
 
-What it means for a product of the shop while a step waits or has failed (an
-open review of a product that is active there lets the refill through, #182):
+What it means for a product of the shop while a step waits or has failed:
 its plan is blocked (`not_ready`), so nothing is created, completed or
 activated and a draft of the scheduled run is not activated; a maintenance
 run still lowers the stock, offers the owner's own units and ends a
 discount, and sets goods that arrived to "Released in China" (#168); a
-refill, a price, a cost and the warehouse location the plan names wait.
+refill, a price, a cost and the warehouse location the plan names wait. For
+an open review of a product that is active in the shop the same holds, but
+the refill does not wait (`review_open` in place of `not_ready`, #182).
 
 **The deploy of #120** runs three migrations and asks nobody. The first
 adds four columns to `prepared_images`: what a row knows of its file

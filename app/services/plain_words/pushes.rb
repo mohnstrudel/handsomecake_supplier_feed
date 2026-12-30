@@ -113,7 +113,7 @@ module PlainWords
     # From the product as it is now: the dry run may be older than what holds it.
     def not_ready(_) = @c.not_ready.then { |now| now.todo ? now : say(now.says, "Press #{@c.again}") }
     # Active in the shop and in review (#182): only the stock goes on.
-    def review_open(_) = say("Something about this product is still open, so only its stock is written.", @c.not_ready.todo || "Press #{@c.again}")
+    def review_open(_) = say("Something about this product is still open, so no price of it is written and only its stock is kept.", @c.not_ready.todo || "Press #{@c.again}")
     def preparation_due(_) = say("Something about the listing or the product changed, so it has to be prepared again first.", "#{@c.prepare.upcase_first}.")
     def no_variant(_) = say("No variant of this product can be sold.", "Press #{FETCH} to see whether the supplier has one again. When it is done, #{@c.prepare}.")
     def sku_missing(details) = say("#{variants(details)} no SKU.", "Enter it under #{VARIANTS}.")

@@ -36,8 +36,9 @@ module Shopify
   # through the synchronisation, and a listing that cannot be read gets no
   # refill. A refill also needs a plan nothing blocks, but for the hold
   # "stock_only" of a product taken in for its stock alone (owner,
-  # 2026-12-24, #51; ProductPlan::Plan#refills?): that hold keeps everything
-  # else of the product back, and nothing here writes it. Lowering and the
+  # 2026-12-24, #51), and for the open review of a product that is active in
+  # the shop (owner, 2026-12-30, #182; ProductPlan::Plan#refills?): both keep
+  # everything else of the product back, and nothing here writes it. Lowering and the
   # owner's own units need neither: the import is the authority for the
   # stock (owner, 2026-12-08). A lowering for a listing that sold out, closed
   # or is gone rests on the last reading, and reads nothing (owner,
@@ -135,8 +136,11 @@ module Shopify
       return refuse_alone("shop_product_missing", "The shop no longer has #{link.shopify_product_id}: nothing is written, and nothing is created again.") if state.nil?
 
       ready, refills = !plan.blocked?, plan.refills?
+      # The plan knows the status an earlier push read; this run has just read it.
+      review = plan.blockers.any? { |problem| problem.code == ProductPlan::REVIEW_OPEN }
+      refills &&= state.status == ProductState::ACTIVE if review
       note("plan_blocked", plan_blocked(plan, link)) unless refills
-      note("review_open", REVIEW_OPEN) if @values && refills && link.created? && plan.blockers.any? { |problem| problem.code == ProductPlan::REVIEW_OPEN }
+      note("review_open", REVIEW_OPEN) if @values && refills && link.created? && review
       pairs = plan.variants.any? ? Completion.call(plan, state, references: references).variants : {}
       # Taken in for its stock alone (#51): a person said which variant is which, and one they left to the shop stays there.
       Stock::Mapping.from_reading!(@prepared, plan, state, pairs) if pairs.any? && !@prepared.stock_only?

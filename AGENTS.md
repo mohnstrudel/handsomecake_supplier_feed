@@ -1888,8 +1888,9 @@ Read `docs/SHOPIFY.md` first.
   units, also while the plan is blocked, because the shop must not go on
   selling what the supplier no longer delivers and the owner's units are
   his whatever the supplier does. A refill, a price, a cost and the warehouse
-  location the plan names wait for a plan nothing blocks ("Released in
-  China" for goods that arrived does not: #168), and so do the start and the
+  location the plan names wait for a plan nothing blocks (for the refill
+  alone but for the hold `stock_only` and the open review of a product that
+  is active in the shop, #182; "Released in China" for goods that arrived does not: #168), and so do the start and the
   follow of a discount of a product the import created. A discount is the
   other exception (owner, 2026-12-13: the end of a discount is always
   written; for a product the shop had, the plan plays no part for

@@ -154,6 +154,17 @@ RSpec.describe Shopify::Push, "maintaining a product" do
 
       expect(planned(push)).to eq([ [ "stock", "planned", { "sku" => sku, "rule" => "refill", "from" => 0, "to" => 2 } ] ])
       expect(codes(push)).to eq([ "review_open" ])
+
+      # Set back to a draft by hand since: the run goes by the status it reads itself.
+      %w[DRAFT ARCHIVED].each do |status|
+        shop.product["status"] = "ACTIVE"
+        maintain(prepared)
+        shop.product["status"] = status
+        push = maintain(prepared, write: true)
+        expect(push.steps).to eq([])
+        expect(codes(push)).to include("plan_blocked", "refill_waits")
+      end
+      expect(shop.stock_of(sku)).to eq(0)
     end
 
     # Owner, 2026-12-22 (#104): beside a link, what only the wider rule

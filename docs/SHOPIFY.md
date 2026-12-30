@@ -1521,7 +1521,8 @@ With the rule for a closed listing (part 1 of #51) the cases are:
 
 After a join of a product whose listing was gone, the product is `excluded`
 until it was prepared again; the refill waits for that (`refill_waits`), as
-every refill waits for a plan nothing blocks. Usually the hourly
+a refill waits for whatever blocks the plan but the two exceptions under
+"Stock". Usually the hourly
 synchronisation knows the new listing days before the old one counts as
 gone, and the next scheduled run opens the proposal or joins once the old
 listing is closed. Until that run the closed listing is due for 0 already
@@ -2089,7 +2090,9 @@ the run ends `incomplete` with `stock_changed_meanwhile`: the next run reads
 again. The idempotency key (one per run and inventory item, required by the
 API since 2026-04) makes a repeated request of the same run harmless.
 
-**A refill needs a fresh reading of the supplier** and a plan nothing blocks.
+**A refill needs a fresh reading of the supplier** and a plan nothing blocks,
+with two exceptions: the hold `stock_only` (#51), and the open review of a
+product this run reads as active in the shop (`review_open`, #182).
 Lowering the stock and offering the owner's own units need neither: the shop
 must not go on selling what the supplier no longer delivers, whatever else
 the prepared product waits for. A lowering for a listing that sold out,
@@ -3680,7 +3683,7 @@ delivers. The hold keeps everything else of the product back, not the refill
 refill back holds this one too: the shop's entries not read or too old, a
 listing that could not be read just now, a successor listing proposed. A
 product that is released from this hold is an ordinary one: its refill then
-waits until it is `ready`.
+waits until it is `ready`, or in review and active in the shop.
 
 **Undoing it, before the take-over:** "Remove link" in the section "Shop" of
 its page. The product then stands in the comparison and on this page again.
@@ -4263,7 +4266,7 @@ specs hold this table against the code), for a dry run of a push:
 | --- | --- | --- |
 | `on_hold` | Paused or excluded | A person paused this product. Press "Release". |
 | `not_ready` | Not ready yet | This product is not ready for the shop yet. Do what the page asks for first. |
-| `review_open` | Something is still open | Something about this product is still open, so only its stock is written. Do what the page asks for first. |
+| `review_open` | Something is still open | Something about this product is still open, so no price of it is written and only its stock is kept. Do what the page asks for first. |
 | `stock_only` | Taken in for its stock only | This product was taken in for its stock only, so nothing else of it is written. There is nothing to do. |
 | `preparation_due` | Has to be prepared again | Something about the listing or the product changed, so it has to be prepared again first. Press "Prepare again". |
 | `no_variant` | No variant to sell | No variant of this product can be sold. Press "Re-fetch details" on the tab "Supplier data" to see whether the supplier has one again. When it is done, press "Prepare again". |
