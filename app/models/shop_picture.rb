@@ -8,7 +8,7 @@
 # change keeps its fingerprint, and the others are then asked for one by one
 # in the order of their rows, those that could not be read before last, so
 # that one picture never keeps the others from being read. Read by the page
-# "Shop inventory" and its comparison, and for a product taken in for its
+# "Stock sync" and its comparison, and for a product taken in for its
 # stock as the photos a successor listing is recognised by
 # (Imports::Successors::TakenIn).
 #

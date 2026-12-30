@@ -36,7 +36,7 @@ module Imports
     STOCK_ONLY_NOTE = "Taken in for its stock alone: the app prepares nothing and changes nothing else of it in the shop, but for \"Released in China\" once the goods are in stock and a discount you enter, both only after its stock is taken over.".freeze
 
     # What to do with such a product once its link was removed.
-    STOCK_ONLY_UNLINKED = "This product was taken in for its stock only, and its link was removed. To take it in again, open \"Shop inventory\", \"Take in for the stock\". " \
+    STOCK_ONLY_UNLINKED = "This product was taken in for its stock only, and its link was removed. To take it in again, open \"Stock sync\", \"Take in for the stock\". " \
                           "To have the app prepare it like any other product, press \"Release\" in the menu \"More\"; then it can be linked here.".freeze
 
     # Why nothing is entered for a variant whose stock goes back to the shop.

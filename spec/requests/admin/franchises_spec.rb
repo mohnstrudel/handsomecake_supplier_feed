@@ -244,7 +244,7 @@ RSpec.describe "Admin franchises", type: :request do
       Franchises::Directory.new.set_standing(elden, "main", by: admin.email)
       get admin_franchises_path
       waited = " A side product that waited 14 days is no longer created by itself, also if you sort its franchise as main afterwards: " \
-               "open these products in Shop import and push each, exclude it, or mark that product itself as main."
+               "open the list of these products and push each, exclude it, or mark that product itself as main."
       resting = ->(why) { "The scheduled run creates no products by itself at the moment (#{why}), so the sorting changes nothing yet. Once it does, it creates #{rule}.#{waited}" }
       expect(use).to eq(resting.call("its stage creates none"))
       with_env("IMPORT_AUTOMATION" => "dry_run") { get admin_franchises_path }

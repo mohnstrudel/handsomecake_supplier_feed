@@ -16,6 +16,6 @@
   <% end %>
   <% if list.any_main? %>
     A side product that waited <%= days %> days is no longer created by itself, also if you sort its franchise as main afterwards:
-    <%= link_to "open these products in Shop import", admin_imports_path(draft: Imports::Automation::DraftCheck::WAITED_OUT), class: "underline" %> and push each, exclude it, or mark that product itself as main.
+    <%= link_to "open the list of these products", admin_imports_path(draft: Imports::Automation::DraftCheck::WAITED_OUT), class: "underline" %> and push each, exclude it, or mark that product itself as main.
   <% end %>
 </span>

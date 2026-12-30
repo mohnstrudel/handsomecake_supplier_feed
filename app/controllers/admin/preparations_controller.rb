@@ -58,7 +58,7 @@ module Admin
         successor: [ { images: :product_image }, { primary_source: :product } ]
       ).order(:id).to_a
       # The head of the page (#77, PR 4): what every tab shows, from what this tab loaded, and the
-      # shop's line in the words of Shop import's row, from the same readers.
+      # shop's line in the words of Products' row, from the same readers.
       @head = ProductHead.new(@product, prepared: @prepared, steps: @steps, images: @images)
       ids = [ @prepared.id ]
       @shop_entry = ShopLinks.for_prepared(ids).fetch(@prepared.id)

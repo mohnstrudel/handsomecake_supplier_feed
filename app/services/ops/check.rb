@@ -305,7 +305,7 @@ module Ops
     # Nor does anything wait for a turn where the run creates no products
     # (DraftCheck.resting, as the page "Franchises" says it): the line says
     # why. What waited out is a person's either way; its list has no filter
-    # to choose on Shop import and is opened from the dashboard.
+    # to choose on Products and is opened from the dashboard.
     def side_products
       spacing = Imports::Automation::Spacing
       numbers = Admin::ShopNumbers.new

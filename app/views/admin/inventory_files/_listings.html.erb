@@ -4,7 +4,7 @@
   <h2 class="card-title">Listings the app cannot read</h2>
   <div class="space-y-3 px-4 pb-4 text-sm text-ink">
     <p class="max-w-3xl">The supplier's catalogue has <%= pluralize(plan.unreadable.size, "listing") %> whose title begins in other letters than ours. Any of them may be one of your products, and that product would then wrongly be “No longer listed” and set to 0.
-      Open <%= plan.unreadable.one? ? "it" : "each of them" %> and look at the picture. If you find a product of yours, leave it out on <%= link_to "Shop inventory", admin_shop_inventory_path(tab: "no_longer_listed", anchor: "list"), class: "underline" %>.</p>
+      Open <%= plan.unreadable.one? ? "it" : "each of them" %> and look at the picture. If you find a product of yours, leave it out on <%= link_to "Stock sync", admin_shop_inventory_path(tab: "no_longer_listed", anchor: "list"), class: "underline" %>.</p>
     <ul class="list-disc space-y-0.5 pl-5">
       <% plan.unreadable.each do |card| %><li><%= external_link(card.title.presence || "Listing #{card.external_id}", card.url, class: "underline") %></li><% end %>
     </ul>

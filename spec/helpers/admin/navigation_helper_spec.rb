@@ -14,8 +14,8 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
 
       expect(entries).to eq(
         [
-          [ "Dashboard", "house", "/admin" ], [ "Shop import", "package", "/admin/imports" ], [ "Supplier catalog", "list", "/admin/products" ],
-          [ "Shop inventory", "shopping-bag", "/admin/shop_inventory" ], [ "Supplier syncs", "refresh-cw", "/admin/sync_runs" ],
+          [ "Dashboard", "house", "/admin" ], [ "Products", "package", "/admin/imports" ], [ "Supplier catalog", "list", "/admin/products" ],
+          [ "Stock sync", "shopping-bag", "/admin/shop_inventory" ], [ "Supplier syncs", "refresh-cw", "/admin/sync_runs" ],
           [ "Scheduled runs", "calendar", "/admin/import_runs" ], [ "Purchases", "truck", "/admin/storemate_uploads" ],
           [ "Connected apps", "layout-grid", "/admin/connected_apps" ], [ "Settings", "settings", "/admin/settings" ]
         ]
@@ -41,27 +41,27 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
   describe "#marked_entry" do
     it "marks the entry of a page" do
       expect(marked("dashboard", "show")).to eq("Dashboard")
-      expect(marked("imports")).to eq("Shop import")
-      expect(marked("franchises")).to eq("Shop import")
-      expect(marked("description_instructions", "show")).to eq("Shop import")
+      expect(marked("imports")).to eq("Products")
+      expect(marked("franchises")).to eq("Products")
+      expect(marked("description_instructions", "show")).to eq("Products")
       expect(marked("sync_runs")).to eq("Supplier syncs")
       expect(marked("sync_runs", "show")).to eq("Supplier syncs")
       expect(marked("import_runs")).to eq("Scheduled runs")
       expect(marked("storemate_uploads", "show")).to eq("Purchases")
-      expect(marked("shop_inventory", "show")).to eq("Shop inventory")
-      expect(marked("shop", "confirm")).to eq("Shop import")
+      expect(marked("shop_inventory", "show")).to eq("Stock sync")
+      expect(marked("shop", "confirm")).to eq("Products")
       expect(marked("connected_apps", "edit")).to eq("Connected apps")
       expect(marked("settings", "takeover")).to eq("Settings")
     end
 
-    it "marks the catalog for the list of the supplier's products and for an import by URL, and Shop import for a product's own pages" do
+    it "marks the catalog for the list of the supplier's products and for an import by URL, and Products for a product's own pages" do
       expect(marked("products", "index")).to eq("Supplier catalog")
       expect(marked("products", "new")).to eq("Supplier catalog")
       expect(marked("products", "create")).to eq("Supplier catalog")
-      expect(marked("products", "show")).to eq("Shop import")
-      expect(marked("products", "history")).to eq("Shop import")
-      expect(marked("preparations", "show")).to eq("Shop import")
-      expect(marked("shop", "confirm")).to eq("Shop import")
+      expect(marked("products", "show")).to eq("Products")
+      expect(marked("products", "history")).to eq("Products")
+      expect(marked("preparations", "show")).to eq("Products")
+      expect(marked("shop", "confirm")).to eq("Products")
     end
 
     it "marks nothing for a page the sidebar does not know" do
@@ -113,7 +113,7 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
 
       expect(entry.to_h).to include("href" => "/admin/imports", "class" => "nav-item", "data-action" => "sidebar#close")
       expect(entry.to_h.keys).not_to include("aria-current")
-      expect(entry.text).to eq("Shop import")
+      expect(entry.text).to eq("Products")
       expect(entry.css("svg").size).to eq(1)
       expect(entry.at_css("svg")["aria-hidden"]).to eq("true")
     end

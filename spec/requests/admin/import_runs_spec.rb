@@ -172,7 +172,7 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       expect(page.css("[data-spaced]").size).to eq(2)
     end
 
-    it "counts the side products that wait as their own tiles, each a link to its products in Shop import" do
+    it "counts the side products that wait as their own tiles, each a link to its products in Products" do
       franchise = create(:franchise, name: "Main Saga")
       Franchises::Directory.new.set_standing(franchise, "main", by: "owner@example.com")
       first, second, waited = Array.new(3) { pushed(status: "planned", action: "create", steps: planned) }

@@ -1,5 +1,5 @@
 # Asks a model about the products that need clarification and the listings
-# beside them, on behalf of the confirmed button of the page "Shop inventory"
+# beside them, on behalf of the confirmed button of the page "Stock sync"
 # (owner, 2026-12-29, on #165; docs/AI.md, "The statue comparison"). A person
 # starts each run; nothing schedules it.
 #

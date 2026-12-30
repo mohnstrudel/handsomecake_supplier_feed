@@ -16,7 +16,7 @@
 #   48_216  Daily::Lock                 one tick of the daily run
 #   48_217  Stock::Storemate::Lock      one upload
 #   48_218  Franchises::Lock            waits; takes its lock itself
-#   48_219  OlderProducts::Decisions    waits; one save on "Shop inventory",
+#   48_219  OlderProducts::Decisions    waits; one save on "Stock sync",
 #                                       shared on purpose by TakeInRequests
 #                                       and InventoryFiles::Maker
 #   48_220  ShopPicturesJob::Lock       one slice of the shop's pictures

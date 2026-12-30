@@ -3,7 +3,7 @@ module Admin
   # the import and its pushes recorded. Nothing here asks the shop. A number
   # that links to a list is counted with that list's filter
   # (Admin::ShopLinks), and the status last read by the rules of the section
-  # "Shop" (ShopPush.latest_states, #status_of, #read_at). Shop import takes
+  # "Shop" (ShopPush.latest_states, #status_of, #read_at). Products takes
   # its state counts, its successor proposals, its franchises to confirm and
   # the time of the stock's reading from here too, so that the two pages
   # cannot count two ways. The products taken in for their stock alone (#51)
@@ -19,7 +19,7 @@ module Admin
     def listings = @listings ||= Product.not_delisted.count
 
     # The listings whose details were read, that are not delisted and that
-    # no prepared product is made from: what Shop import says is not
+    # no prepared product is made from: what Products says is not
     # prepared yet.
     def not_prepared
       @not_prepared ||= Product.published.not_delisted.where.not(id: PreparedProductSource.select(:product_id)).count
@@ -59,7 +59,7 @@ module Admin
     def franchise_list = @franchise_list ||= FranchiseList.new
 
     # Side products that waited 14 days for their turn in the scheduled run
-    # and are a person's to decide: what Shop import lists under that reason
+    # and are a person's to decide: what Products lists under that reason
     # (Imports::Automation::DraftCheck#waited).
     def side_waited_out = @side_waited_out ||= Imports::Automation::DraftCheck.new.waited.count
 

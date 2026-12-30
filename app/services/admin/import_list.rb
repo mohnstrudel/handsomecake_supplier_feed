@@ -1,5 +1,5 @@
 module Admin
-  # The list of Shop import (/admin/imports) as its filters leave it: the
+  # The list of Products (/admin/imports) as its filters leave it: the
   # rows, the numbers on its status tabs and the filters that are set, from
   # one object, so that no filter is counted a second way. It reads the
   # database alone. A value it does not know is ignored, and so is an array

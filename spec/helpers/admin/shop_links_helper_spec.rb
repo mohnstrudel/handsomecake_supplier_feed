@@ -97,7 +97,7 @@ RSpec.describe Admin::ShopLinksHelper, type: :helper do
   end
 
   # #171
-  it "says of a product the shop no longer has that alone, in the word, the sentence and Shop import's row" do
+  it "says of a product the shop no longer has that alone, in the word, the sentence and Products' row" do
     gone = entry(shop_id: 1, origin: "existing", missing: true)
 
     expect(helper.shop_word(gone)).to eq("No longer in the shop")

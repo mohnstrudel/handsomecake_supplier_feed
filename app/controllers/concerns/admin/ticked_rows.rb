@@ -1,5 +1,5 @@
 module Admin
-  # What a page of "Shop inventory" with one button for its ticked products
+  # What a page of "Stock sync" with one button for its ticked products
   # sends ("Take in for the stock", "Take the stock over"): the signature
   # each ticked row was shown with, and a text per variant. What does not
   # have that form counts as not sent.

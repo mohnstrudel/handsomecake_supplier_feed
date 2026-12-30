@@ -8,7 +8,7 @@
 # the variant at another location only (stocked: false).
 #
 # Never changed once written; deleted when a later reading replaces its
-# reading. Read by the page "Shop inventory" alone (Admin::InventoryList),
+# reading. Read by the page "Stock sync" alone (Admin::InventoryList),
 # which hands the variants to the stock file (InventoryFiles).
 class ShopInventoryItem < ApplicationRecord
   include OptionValues

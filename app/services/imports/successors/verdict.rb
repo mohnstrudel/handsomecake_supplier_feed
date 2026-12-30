@@ -13,7 +13,7 @@ module Imports
     # * where the old listing was no pre-order, the title carries and at
     #   least one photo agrees, identical or similar (title_and_photo_needed;
     #   owner, 2026-12-13: "if a photo matches, it is the same figure");
-    # * no word of a person on "Shop inventory" speaks against it (against:
+    # * no word of a person on "Stock sync" speaks against it (against:
     #   TakenIn#against; for a product taken in for its stock, #170);
     # * one kind of evidence carries. The first that does is what the join
     #   rests on (carried_by):

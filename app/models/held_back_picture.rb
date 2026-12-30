@@ -1,8 +1,8 @@
 # A picture the content review did not approve when a product of the shop was
 # to be compared with a listing (#165; docs/AI.md, "The statue comparison"):
 # its stored address, of the shop's picture server or the supplier's, and what
-# the review said (ImageReview::STATUSES but "approved"). The page "Shop
-# inventory" shows it nowhere, and names the products of the shop that have
+# the review said (ImageReview::STATUSES but "approved"). The page "Stock
+# sync" shows it nowhere, and names the products of the shop that have
 # one, so that a person looks at them there. No code decides anything by it.
 #
 # Written by OlderProducts::AskModel alone, as soon as a picture was reviewed

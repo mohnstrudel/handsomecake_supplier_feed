@@ -1,5 +1,5 @@
 module Admin
-  # The list of the page "Shop inventory" (/admin/shop_inventory; #51;
+  # The list of the page "Stock sync" (/admin/shop_inventory; #51;
   # docs/SHOPIFY.md, "The shop's inventory") as its filters leave it: the
   # products of the shop as the complete reading found them, each with its
   # variants, the numbers on the tabs and the reading's figures, from one

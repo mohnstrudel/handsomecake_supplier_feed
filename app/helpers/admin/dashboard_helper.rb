@@ -2,7 +2,7 @@ module Admin
   # The words of the dashboard (docs/design/README.md, "The dashboard"): the
   # rows of "Waits for a person", what happens next to a stock the supplier
   # no longer covers, and what the tile "Automation" says of the scheduled
-  # run; and the entries and the mode pill of Shop import's status bar. The
+  # run; and the entries and the mode pill of Products' status bar. The
   # readers say what is the case (Admin::StatusLine, Admin::AutomationNumbers,
   # Imports::Automation::Mode, Admin::CatalogNumbers, Admin::ShopNumbers);
   # how it is worded is decided here, once.
@@ -133,7 +133,7 @@ module Admin
     def attention_rows(catalog, shop)
       [
         [ :failed, "Failed preparations", shop.failed ],
-        [ :review, "Shop import reviews", shop.review ],
+        [ :review, "Products to review", shop.review ],
         [ :side_waited_out, "Side products that waited #{Imports::Automation::Spacing::WAIT_LIMIT.in_days.to_i} days", shop.side_waited_out ],
         [ :successors_proposed, "Successor listings to decide", shop.successors_proposed ],
         [ :franchises_to_confirm, "Franchises to confirm", shop.franchises_to_confirm ],
@@ -196,8 +196,8 @@ module Admin
     # ones are left (their "Confirm" sorts them): no distance is kept then.
     def sorting_idle?(shop) = !shop.main_franchise? && shop.franchises?
 
-    # Where a budget stands, decided once for the dashboard's card and Shop
-    # import's line: :none for a limit of 0, :used_up from the limit on,
+    # Where a budget stands, decided once for the dashboard's card and Products
+    # 's line: :none for a limit of 0, :used_up from the limit on,
     # :open below it.
     def budget_state(spent, limit)
       raise ArgumentError, "Money is a BigDecimal, never a Float." if [ spent, limit ].any?(Float)
@@ -207,7 +207,7 @@ module Admin
       spent.to_d >= limit.to_d ? :used_up : :open
     end
 
-    # The budget that stops model work, in a sentence for Shop import, or nil
+    # The budget that stops model work, in a sentence for Products, or nil
     # where both have room: the day's before the month's. A limit of 0 reads
     # as on the dashboard (NO_BUDGET), never as a budget of 0.00 USD that is
     # used up.
@@ -220,7 +220,7 @@ module Admin
     end
 
     # The budget that stops model work, as [name, state, budget], or nil:
-    # the one budget_stop words, for the tone of Shop import's line.
+    # the one budget_stop words, for the tone of Products' line.
     def budget_stopping(summary)
       [ [ "daily", summary[:day] ], [ "monthly", summary[:month] ] ].each do |name, budget|
         state = budget_state(budget[:spent], budget[:limit])
@@ -243,7 +243,7 @@ module Admin
 
     # What the scheduled run may write now, as the first sentence of the tile
     # "Automation". Imports::Automation::Mode says what holds; the pill of
-    # Shop import words the same in short (#mode_pill). It names
+    # Products words the same in short (#mode_pill). It names
     # IMPORT_AUTOMATION_SHOP as a key, never its value.
     def mode_sentence(mode)
       return safe_join([ "The scheduled run is ", tag.strong("off"), ": it prepares nothing and writes nothing." ]) if mode.off?

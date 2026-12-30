@@ -64,7 +64,7 @@ RSpec.describe Admin::ShopNumbers do
     expect(numbers.readings).to have_attributes(statuses: {}, unread: 0, oldest: nil)
   end
 
-  # What the dashboard and Shop import both take from here (#77, PR 2).
+  # What the dashboard and Products both take from here (#77, PR 2).
   describe "the states, the proposals, the franchises and the stock's reading" do
     it "counts the products in review and the failed ones, with one grouped query for every state" do
       shop_in_every_state(now: now)
@@ -164,7 +164,7 @@ RSpec.describe Admin::ShopNumbers do
     end
   end
 
-  # Shop import's bar (#77, PR 3): the listings nothing is prepared from yet.
+  # Products' bar (#77, PR 3): the listings nothing is prepared from yet.
   it "counts the published listings that are not delisted and that no prepared product is made from" do
     waiting = create_list(:product, 2, :published)
     create(:product, supplier: waiting.first.supplier, extraction_status: "pending", published_at: nil)

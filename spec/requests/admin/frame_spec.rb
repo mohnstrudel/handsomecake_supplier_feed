@@ -13,7 +13,7 @@ RSpec.describe "The frame of the admin interface", type: :request do
   # The entries of the sidebar in their order, each with the address it leads to.
   LINKS = [
     [ "Dashboard", "/admin" ],
-    [ "Shop import", "/admin/imports" ], [ "Supplier catalog", "/admin/products" ], [ "Shop inventory", "/admin/shop_inventory" ],
+    [ "Products", "/admin/imports" ], [ "Supplier catalog", "/admin/products" ], [ "Stock sync", "/admin/shop_inventory" ],
     [ "Supplier syncs", "/admin/sync_runs" ], [ "Scheduled runs", "/admin/import_runs" ], [ "Purchases", "/admin/storemate_uploads" ],
     [ "Connected apps", "/admin/connected_apps" ],
     [ "Settings", "/admin/settings" ]
@@ -31,24 +31,24 @@ RSpec.describe "The frame of the admin interface", type: :request do
   # here (the last example finds one that has none).
   PAGES = {
     "admin/dashboard#show" => "Dashboard",
-    "admin/imports#index" => "Shop import",
-    "admin/franchises#index" => "Shop import",
-    "admin/option_words#index" => "Shop import",
-    "admin/description_instructions#show" => "Shop import",
+    "admin/imports#index" => "Products",
+    "admin/franchises#index" => "Products",
+    "admin/option_words#index" => "Products",
+    "admin/description_instructions#show" => "Products",
     "admin/products#index" => "Supplier catalog",
     "admin/products#new" => "Supplier catalog",
-    "admin/products#show" => "Shop import",
-    "admin/products#history" => "Shop import",
-    "admin/preparations#show" => "Shop import",
-    "admin/shop#confirm" => "Shop import",
-    "admin/shop_inventory#show" => "Shop inventory",
-    "admin/inventory_vendors#show" => "Shop inventory",
-    "admin/inventory_model#show" => "Shop inventory",
-    "admin/stock_take_ins#show" => "Shop inventory",
-    "admin/stock_take_overs#show" => "Shop inventory",
-    "admin/inventory_files#index" => "Shop inventory",
-    "admin/inventory_files#show" => "Shop inventory",
-    "admin/inventory_files#units" => "Shop inventory",
+    "admin/products#show" => "Products",
+    "admin/products#history" => "Products",
+    "admin/preparations#show" => "Products",
+    "admin/shop#confirm" => "Products",
+    "admin/shop_inventory#show" => "Stock sync",
+    "admin/inventory_vendors#show" => "Stock sync",
+    "admin/inventory_model#show" => "Stock sync",
+    "admin/stock_take_ins#show" => "Stock sync",
+    "admin/stock_take_overs#show" => "Stock sync",
+    "admin/inventory_files#index" => "Stock sync",
+    "admin/inventory_files#show" => "Stock sync",
+    "admin/inventory_files#units" => "Stock sync",
     "admin/sync_runs#index" => "Supplier syncs",
     "admin/sync_runs#show" => "Supplier syncs",
     "admin/import_runs#index" => "Scheduled runs",
@@ -201,7 +201,7 @@ RSpec.describe "The frame of the admin interface", type: :request do
 
     # Below 1024 px: the four pages used most and the menu, at the foot of the screen.
     it "has the bar of a narrow screen on every page, lit for the entry the page marks" do
-      lit = { "Dashboard" => "Dashboard", "Shop import" => "Products", "Supplier catalog" => "Products", "Shop inventory" => "Products",
+      lit = { "Dashboard" => "Dashboard", "Products" => "Products", "Supplier catalog" => "Products", "Stock sync" => "Products",
               "Supplier syncs" => "Runs", "Scheduled runs" => "Runs", "Purchases" => "Purchases" }
       addresses.each do |name, address|
         get address

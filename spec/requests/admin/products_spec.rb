@@ -213,7 +213,7 @@ RSpec.describe "Admin products", type: :request do
     end
 
     # The grid enlarges a picture to the card's width (#77, PR 3). A listing whose prepared product the import excluded
-    # keeps its small picture in the list, as on main, and the grid shows the placeholder, as in Shop import: nothing
+    # keeps its small picture in the list, as on main, and the grid shows the placeholder, as in Products: nothing
     # shows a product excluded for its content large (AGENTS.md). Read with the shop's link, in the same query.
     it "keeps the picture of a listing the import excluded small: the grid shows the placeholder, with no further query" do
       queries = count_queries { get "/admin/products" }
@@ -641,7 +641,7 @@ RSpec.describe "Admin products", type: :request do
           expect(in_words(shop_cells.fetch("Goes On Statue"))).to eq([ "Ready, waits for you", "Scheduled run: an administrator stopped its writes", [ "Ready, waits for you" ] ])
         end
 
-        it "filters by what goes on by itself and what waits for a person, each on its tab with its number, and the way to Shop import" do
+        it "filters by what goes on by itself and what waits for a person, each on its tab with its number, and the way to Products" do
           ready("Goes On Statue")
           ready("Unread Statue", dry_run: false)
           ready("Stuck Statue").tap { |prepared| read_by_run(prepared, blocked: "similar_in_shop") }
@@ -757,7 +757,7 @@ RSpec.describe "Admin products", type: :request do
       def chips = page.css("a.chip").to_h { |chip| [ chip["id"], [ chip.text.squish, chip["href"] ] ] }
       def query(href) = Rack::Utils.parse_query(URI(href).query.to_s)
 
-      it "heads the page Supplier catalog, with the button Import by URL and the switch to Shop import" do
+      it "heads the page Supplier catalog, with the button Import by URL and the switch to Products" do
         get "/admin/products", params: { q: "messmer", shop: "no", flag: "delisted", status: "complete" }
 
         expect(page.css("main h1").map(&:text)).to eq([ "Supplier catalog" ])
@@ -765,7 +765,7 @@ RSpec.describe "Admin products", type: :request do
         button = page.at_css("header a.btn-primary")
         expect([ button.text.squish, button["href"] ]).to eq([ "Import by URL", "/admin/products/new" ])
         switch = page.css("header nav.segmented a").map { |link| [ link.text, link["href"], link["aria-current"] ] }
-        expect(switch).to eq([ [ "Shop import", "/admin/imports?q=messmer&shop=no", nil ], [ "Supplier catalog", "/admin/products?q=messmer&shop=no", "true" ] ])
+        expect(switch).to eq([ [ "Products", "/admin/imports?q=messmer&shop=no", nil ], [ "Supplier catalog", "/admin/products?q=messmer&shop=no", "true" ] ])
       end
 
       it "has a tab for each state in the shop, which counts what its address lists, within the other filters (#171)" do

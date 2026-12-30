@@ -99,7 +99,7 @@ module Admin
     # where a tab shows it: { "q" => "messmer", "flag" => "delisted" }.
     def active = FILTERS.filter_map { |name| [ name, public_send(name) ] if public_send(name) && !(name == "shop" && tab?) }.to_h
 
-    # What Shop import takes over when the list is switched (owner,
+    # What Products takes over when the list is switched (owner,
     # decision X): the search, and the shop where it is a value both lists
     # know.
     def compatible = { "q" => @q, "shop" => (@shop if ImportList::COMPATIBLE_SHOP.include?(@shop)) }.compact

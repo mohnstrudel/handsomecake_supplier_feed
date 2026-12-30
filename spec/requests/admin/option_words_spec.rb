@@ -62,7 +62,7 @@ RSpec.describe "Admin option words", type: :request do
     expect(html.at_css("#words").text).to include("No word is used by two listings or more.")
   end
 
-  it "is linked from Shop import" do
+  it "is linked from Products" do
     get "/admin/imports"
     expect(html.at_css("main a[href='/admin/option_words']").text).to eq("Option words")
   end

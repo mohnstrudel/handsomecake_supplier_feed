@@ -703,7 +703,7 @@ RSpec.describe Reports::Daily::Content do
       expect(report["scheduled_drafts"]["waiting"]).to include("would_create" => 1, "by_reason" => { "side_distance" => 3 })
     end
 
-    it "count the products that waited out as the dashboard and Shop import do, and name those whose 14 days ended in the period" do
+    it "count the products that waited out as the dashboard and Products do, and name those whose 14 days ended in the period" do
       before_period = candidate("Before the period", side)
       waited_out(before_period, 3.days)
       at_start = candidate("At its start", side)

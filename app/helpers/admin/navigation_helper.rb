@@ -12,14 +12,15 @@ module Admin
       def marks?(page) = marks.include?(page)
     end
 
-    # All on one level, each with its icon (owner, 2026-12-30, #181): no
+    # All on one level, each with its icon; "Products" was called "Shop import"
+    # and "Stock sync" "Shop inventory" before (owner, 2026-12-30, #181): no
     # heading, which would look like a menu that folds.
     ENTRIES = [
       Entry.new(label: "Dashboard", icon: "house", route: :admin_root_path, marks: %w[dashboard]),
       # A product's own pages belong to the list of prepared products.
-      Entry.new(label: "Shop import", icon: "package", route: :admin_imports_path, marks: %w[imports franchises option_words description_instructions products preparations shop]),
+      Entry.new(label: "Products", icon: "package", route: :admin_imports_path, marks: %w[imports franchises option_words description_instructions products preparations shop]),
       Entry.new(label: "Supplier catalog", icon: "list", route: :admin_products_path, marks: %w[products#index products#new products#create]),
-      Entry.new(label: "Shop inventory", icon: "shopping-bag", route: :admin_shop_inventory_path, marks: %w[shop_inventory inventory_model inventory_vendors inventory_files stock_take_ins stock_take_overs]),
+      Entry.new(label: "Stock sync", icon: "shopping-bag", route: :admin_shop_inventory_path, marks: %w[shop_inventory inventory_model inventory_vendors inventory_files stock_take_ins stock_take_overs]),
       Entry.new(label: "Supplier syncs", icon: "refresh-cw", route: :admin_sync_runs_path, marks: %w[sync_runs]),
       Entry.new(label: "Scheduled runs", icon: "calendar", route: :admin_import_runs_path, marks: %w[import_runs]),
       Entry.new(label: "Purchases", icon: "truck", route: :admin_storemate_uploads_path, marks: %w[storemate_uploads]),
@@ -33,7 +34,7 @@ module Admin
     BarItem = Data.define(:label, :icon, :route, :entries)
     BAR = [
       BarItem.new(label: "Dashboard", icon: "house", route: :admin_root_path, entries: %w[Dashboard].freeze),
-      BarItem.new(label: "Products", icon: "package", route: :admin_imports_path, entries: [ "Shop import", "Supplier catalog", "Shop inventory" ].freeze),
+      BarItem.new(label: "Products", icon: "package", route: :admin_imports_path, entries: [ "Products", "Supplier catalog", "Stock sync" ].freeze),
       BarItem.new(label: "Runs", icon: "refresh-cw", route: :admin_sync_runs_path, entries: [ "Supplier syncs", "Scheduled runs" ].freeze),
       BarItem.new(label: "Purchases", icon: "truck", route: :admin_storemate_uploads_path, entries: %w[Purchases].freeze)
     ].freeze

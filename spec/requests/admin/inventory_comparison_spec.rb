@@ -1,7 +1,7 @@
 require "rails_helper"
 
 # The comparison of the shop's older products with the supplier's catalogue
-# on the page "Shop inventory", and its vendors' page (#51, the revised
+# on the page "Stock sync", and its vendors' page (#51, the revised
 # plan's second pull request): what the page says of each product, what a
 # person can choose, the one save of a page and the one save of the vendors.
 # Nothing is written but a person's words, and nobody is asked. Every title
@@ -111,7 +111,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
     it "says what the comparison rests on and how old that is, and numbers each class with a link to its tab" do
       open_page
 
-      expect(html.css("main h1").map(&:text)).to eq([ "Shop inventory" ])
+      expect(html.css("main h1").map(&:text)).to eq([ "Stock sync" ])
       expect(text("#comparison-basis")).to eq(
         "Compared with the supplier's catalogue as it was read completely 2026-12-21 15:00 UTC and again 2026-12-23 15:00 UTC, and with the shop as it was read 2026-12-17 10:00 UTC. " \
         "A reading of the catalogue counts for 30 days, so this comparison is good until 2027-01-20 15:00 UTC. After that, every product is under “Needs clarification” until the catalogue has been read again, except those you left out and those of vendors that are not this supplier's."
@@ -1063,7 +1063,7 @@ RSpec.describe "Admin shop inventory: the older products and the supplier's cata
       shown = fields
       ShopInventoryReading.update_all(state: "replaced")
       open_vendors
-      expect(text("#vendors")).to eq("The shop's inventory was not read yet, so there is no vendor to show. Open Shop inventory and press “Read the shop's inventory” first.")
+      expect(text("#vendors")).to eq("The shop's inventory was not read yet, so there is no vendor to show. Open Stock sync and press “Read the shop's inventory” first.")
 
       say({ "Other Works" => "not_suppliers" }, page: shown)
       expect(flash_text).to eq(Admin::InventoryVendorsController::NO_READING)

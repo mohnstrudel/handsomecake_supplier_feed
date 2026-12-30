@@ -1,7 +1,7 @@
 module Ai
   module Prompts
     # The question about a product of the shop and one listing beside it on
-    # the page "Shop inventory" (#165; docs/AI.md, "The statue comparison"):
+    # the page "Stock sync" (#165; docs/AI.md, "The statue comparison"):
     # is it the same statue? The wording and the schema are those of the
     # listing comparison, changed where the case differs: whose the two are,
     # and that the listing has one photo, which may show several units.

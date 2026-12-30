@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The list of Shop import as its filters leave it (#77, PR 3): the rows, the
+# The list of Products as its filters leave it (#77, PR 3): the rows, the
 # numbers on the tabs and the filters that are set come from one object, so
 # that a tab never counts what a click on it would not list.
 RSpec.describe Admin::ImportList do

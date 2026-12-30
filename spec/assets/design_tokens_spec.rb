@@ -172,7 +172,7 @@ RSpec.describe "The design tokens" do
     expect(views.select { |file| file.read.match?(PALETTE) }.map { |file| file.basename.to_s }).to eq([])
   end
 
-  # The page "Shop inventory" (#51) names the tokens from its first line.
+  # The page "Stock sync" (#51) names the tokens from its first line.
   it "finds no colour of Tailwind's own palette in the page of the shop's inventory" do
     # With the comparison of the older products and the vendors' page (#51, the second pull request), and the stock file's pages (the third);
     # and the pictures of the comparison and the model's run (#165).

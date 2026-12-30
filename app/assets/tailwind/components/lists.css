@@ -1,5 +1,5 @@
 /*
- * The lists (Shop import, the supplier catalog, Shop inventory): the status
+ * The lists (Products, the supplier catalog, Stock sync): the status
  * line, the tools (tabs, search, filters, chips), and the product list as a
  * table, blocks or a grid of cards.
  */
@@ -15,7 +15,7 @@
   /* --------------------------------------------------------- status line */
 
   /*
-   * Shop import's status (imports/_status_bar): words and pills on the page
+   * Products' status (imports/_status_bar): words and pills on the page
    * itself, one line where they fit, so that the list starts high. Its two
    * folds stand at the line's end; an opened one takes a line of its own and
    * shows its content in a tile.
@@ -333,7 +333,7 @@
   /* -------------------------------------------------------- product list */
 
   /*
-   * A list of products (Shop import, the supplier catalog): one table in one
+   * A list of products (Products, the supplier catalog): one table in one
    * markup, laid out by the stylesheet in three ways. Its roles are written
    * out (role="table", "row", "cell", ...), so that it stays a table for a
    * screen reader whatever the layout; each cell names itself (data-cell).
@@ -609,7 +609,7 @@
   }
 
   @container product-list (width < 36rem) {
-    /* The shop is the first line under the name. In Shop import the state and the day share the next one, above the reason and the price. */
+    /* The shop is the first line under the name. In Products the state and the day share the next one, above the reason and the price. */
     .product-list tr > [data-cell="shop"] {
       flex-basis: 100%;
       padding-bottom: 0.125rem;

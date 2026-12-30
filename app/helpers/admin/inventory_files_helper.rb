@@ -10,10 +10,10 @@ module Admin
     AGAIN = "Something was read or uploaded at the same moment. Nothing was made. Please try again.".freeze
     # Why a file is not made or not given out, and what to do.
     REFUSALS = {
-      no_reading: "The shop's inventory has not been read yet. Open “Shop inventory” and press “Read the shop's inventory”.",
-      reading_old: "The shop was last read more than 24 hours ago. Open “Shop inventory” and press “Read the shop's inventory”; it takes about a minute.",
+      no_reading: "The shop's inventory has not been read yet. Open “Stock sync” and press “Read the shop's inventory”.",
+      reading_old: "The shop was last read more than 24 hours ago. Open “Stock sync” and press “Read the shop's inventory”; it takes about a minute.",
       reading_partly: AGAIN, reading_replaced: AGAIN, upload_partly: AGAIN,
-      no_basis: "The supplier's catalogue has not been read completely twice within the last 30 days, so the app cannot say which products are no longer listed. “Shop inventory” says how far it is.",
+      no_basis: "The supplier's catalogue has not been read completely twice within the last 30 days, so the app cannot say which products are no longer listed. “Stock sync” says how far it is.",
       no_upload: "No StoreMate export is in use, so the app does not know which units are yours. Without it every number would become 0. Upload one on the page “Purchases” and press “Use this export” there.",
       upload_old: "The StoreMate export in use is more than 24 hours old: what you sold since then is missing in it. Export both files anew in StoreMate, upload them on the page “Purchases” and press “Use this export” there.",
       sales_not_confirmed: "The second StoreMate file has no entry, so it does not say when it was exported. Say below, under “No open sales”, that this is right.",
@@ -28,7 +28,7 @@ module Admin
       shown_changed: "Nothing was saved: the list has changed since the page was opened. Please look at it again.",
       file_out_of_date: "This file is out of date: a number, a title or the list of products has changed since it was made. If you have imported it already, that is as it should be. Otherwise make a new file.",
       not_reversible: "This file already puts something back. To change the stock again, make a new file.",
-      reading_before: "The shop has not been read since this file was made. Open “Shop inventory”, press “Read the shop's inventory”, and come back.",
+      reading_before: "The shop has not been read since this file was made. Open “Stock sync”, press “Read the shop's inventory”, and come back.",
       other_location: "The shop's stock location is another one than when this file was made, so the app cannot undo it.",
       products_not_looked_at: "Look through the products that are “No longer listed” first (on this page, under “The products it is about”).",
       header_empty: "Nothing was pasted. Copy the first line of the export and paste it.",

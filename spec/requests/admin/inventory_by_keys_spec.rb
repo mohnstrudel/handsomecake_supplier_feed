@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# "Needs clarification" of "Shop inventory", product by product (#162): how
+# "Needs clarification" of "Stock sync", product by product (#162): how
 # many are left, the listings folded beyond the third, what the keys act on
 # (decide_controller.js), and where a save returns to.
 RSpec.describe "Admin shop inventory: deciding product by product", type: :request do

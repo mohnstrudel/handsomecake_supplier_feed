@@ -247,7 +247,7 @@ RSpec.describe Imports::Successors::TakenIn do
     end
   end
 
-  describe "what a person said on \"Shop inventory\"" do
+  describe "what a person said on \"Stock sync\"" do
     let(:old) { taken_in_with_preorder(supplier: supplier) }
     let(:fresh) { returned_in_stock(supplier: supplier) }
     let(:listing) { fresh.supplier_product }

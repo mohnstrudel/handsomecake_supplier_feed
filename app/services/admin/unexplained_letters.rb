@@ -2,7 +2,7 @@ module Admin
   # The products of the shop that have versions named by a letter while the
   # description there, as far as the app knows, does not say what each
   # letter stands for (#117; docs/IMPORT.md, "Products the shop has"): the
-  # filter "Letters not explained in the shop" of Shop import. The one
+  # filter "Letters not explained in the shop" of Products. The one
   # reader of it: the rows and the numbers on the tabs take the same IDs.
   #
   # It reads the database and asks nobody. Where a person released the lines

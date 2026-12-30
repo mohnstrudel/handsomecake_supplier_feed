@@ -17,7 +17,7 @@ module Imports
     #   #proposed);
     # * the photos: the shop's own pictures (shop_pictures, #165), by their
     #   fingerprints (Evidence);
-    # * and what a person said about the product on "Shop inventory", which
+    # * and what a person said about the product on "Stock sync", which
     #   may speak against a join by itself (#against).
     class TakenIn
       # A person's word when they join: this variant of the shop is none of
@@ -37,7 +37,7 @@ module Imports
       def self.names(title) = [ Shopify::Likeness.title_studio(title), Shopify::Likeness.title_name(title).presence ]
 
       # The pictures the shop shows of the product, in its order, as the
-      # reading of "Shop inventory" stored them; and those of every other product.
+      # reading of "Stock sync" stored them; and those of every other product.
       def self.pictures(prepared) = ShopPicture.where(shopify_product_id: prepared.shop_product&.shopify_product_id).order(:position, :id)
       def self.pictures_of_others(prepared) = ShopPicture.where.not(shopify_product_id: prepared.shop_product&.shopify_product_id)
 
@@ -84,7 +84,7 @@ module Imports
         found
       end
 
-      # Why a person's word on "Shop inventory" speaks against joining this
+      # Why a person's word on "Stock sync" speaks against joining this
       # listing by itself, as codes of Successors::NOT_JOINED: the product's
       # latest word, given while the page showed the listing, names another
       # one or none; the product is left out; or the listing was chosen for

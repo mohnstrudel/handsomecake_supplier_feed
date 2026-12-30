@@ -94,7 +94,7 @@ are ignored.
 | Creating and maintaining products | `write_products`, `write_inventory`, `write_publications`, `write_translations`, `write_purchase_options` |
 | Optional: creating a studio entry the shop does not have (with a product), or the entry of a franchise a person confirmed ([A franchise's entry](#a-franchises-entry)) | `write_metaobjects` |
 | Keeping the stock: reading the levels and the webhook `inventory_levels/update`, writing stock, price, compare-at price and cost | `read_inventory`, `write_inventory`, `write_products` (all in the rows above) |
-| The page "Shop inventory": every variant with its product and its numbers at the stock location; the addresses of the older products' pictures | `read_products`, `read_inventory`, `read_locations` (all in the first row) |
+| The page "Stock sync": every variant with its product and its numbers at the stock location; the addresses of the older products' pictures | `read_products`, `read_inventory`, `read_locations` (all in the first row) |
 
 A write scope includes reading the same resource. The lists are
 `Shopify::Scopes`; the inspection compares them with what the shop granted and
@@ -668,8 +668,8 @@ answers with a first few.
 
 One run of a push makes one reading, and its plans share it. The next run
 makes its own, so a write never rests on the reading of its dry run. No reading
-is kept in a table or a cache, but for the shop's inventory as the page "Shop
-inventory" last read it, which that page alone reads (see
+is kept in a table or a cache, but for the shop's inventory as the page "Stock
+sync" last read it, which that page alone reads (see
 [The shop's inventory](#the-shops-inventory)).
 
 A reading is complete or an error (`Shopify::NotReadError`), never "the shop
@@ -865,7 +865,7 @@ person released ([`IMPORT.md`](IMPORT.md), "Products the shop has"):
   "versions", "variants" or "editions". Not: "Edition" in a specification
   cell, "A-grade paint", the letters of a size ("30 (A) x 20 (B)"), or a
   sentence that begins with "A". In doubt it names: nothing is added, the push
-  says why, and the product stays in the filter of Shop import.
+  says why, and the product stays in the filter of Products.
 * *Once per language and release*, by recorded facts
   (`prepared_products.version_lines_release`, "done"). A language counts from
   the moment its block is sent, also where the answer was lost, and once a
@@ -878,7 +878,7 @@ person released ([`IMPORT.md`](IMPORT.md), "Products the shop has"):
   the next one does not touch those texts, which the shop calls outdated, and
   names each with the lines a person adds in Shopify. The same column keeps what the
   last reading found ("found", for the panel) and which letters the shop's text
-  explained ("read", for the filter of Shop import, which outlives the release).
+  explained ("read", for the filter of Products, which outlives the release).
 * *Every language or none.* Shopify keeps the translations of a text that
   changed and marks them as outdated (`Translation.outdated`; a translation is
   registered against the digest of the text it is of). So right after the
@@ -1406,7 +1406,7 @@ the base of the prepared variant, whether add-ons are left or not. Such a varian
 primary listing where that is closed or gone: own units, otherwise 0. While
 that listing is open, or its last reading failed, what the supplier has of the
 variant is unknown and its stock stays. The product's page says so ("not
-paired with the supplier's listing any more"), and "Shop import",
+paired with the supplier's listing any more"), and "Products",
 `stock:status` and the daily report count these variants (`dropped`;
 `Stock::Supply::DROPPED`). A variant that stayed with an earlier listing when
 its product followed a successor listing follows that earlier listing instead,
@@ -1750,7 +1750,7 @@ Shopify answers before it runs a request; a bare HTTP 429 proves nothing).
 Without an answer nothing more is written for the variant until a reading of
 the shop, at least a minute later, settles it. A webhook does not: it may come
 late. Where a webhook's number is newer than the reading's, it stays, and the
-reading settles the write by it. "Shop import", `stock:status` and the daily
+reading settles the write by it. "Products", `stock:status` and the daily
 report count the variants whose last write is still open (`unanswered`).
 
 Whether anything arrived is read from the shop's own clock alone: the time the
@@ -2014,7 +2014,7 @@ behind a product taken over that is on offer, then those at 0
 
 **What the app cannot see.** Sales are read from the shop's numbers. Where
 somebody else raises a number (a cancelled order, a person, another program),
-a sale behind it stays hidden. "Shop import" and the daily report count the
+a sale behind it stays hidden. "Products" and the daily report count the
 variants whose number is above what the app
 last wrote. A number a person types in Shopify looks like units that came back,
 and the app cannot tell the two apart. A number the app and
@@ -2335,8 +2335,7 @@ Two ways bring the shop's numbers in, and neither writes to the shop.
 **The reconciliation** (`Stock::Reconciliation`) reads the levels of every
 variant the import knows, at the location it keeps or would keep them at,
 and records them. `bin/rails stock:reconcile` runs it, and so does
-`StockReconciliationJob`, which "Read the shop's stock" on the page "Shop
-import" queues. The daily run runs it every morning, an hour before
+`StockReconciliationJob`, which "Read the shop's stock" on the page "Products" queues. The daily run runs it every morning, an hour before
 `REPORT_TIME` (its job `shop_stock`), in its own process and not as a job;
 without the shop's settings that job is `not_configured`, and without a
 reading of the shop's references it fails (it reads none itself: see "Not
@@ -2391,7 +2390,7 @@ exists yet.
 **What follows** is `Stock::Status`, from the database alone: per variant
 what the supplier says, bought, offered, sold, what the shop has and since
 when, the rule's number and why, and who keeps the stock. The section "Shop"
-shows it, `bin/rails stock:status` prints it, and the page "Shop import"
+shows it, `bin/rails stock:status` prints it, and the page "Products"
 counts the variants not at the rule's number and the products with a closed
 or gone listing that are still on offer: a managed variant whose listing is
 closed or gone and for which the shop does not state 0 (units on offer, or a
@@ -2405,7 +2404,7 @@ the scheduled run writes what `Stock::Status` shows as due, within the hour
 ### The shop's inventory
 
 The reconciliation above reads the variants the import knows. The page
-"Shop inventory" (`/admin/shop_inventory`) shows all of
+"Stock sync" (`/admin/shop_inventory`) shows all of
 them: every product of the shop with its variants and what the stock
 location has of each, as the shop was last read
 ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51),
@@ -2544,7 +2543,7 @@ products at once, and its undo.
 
 The second pull request of the revised plan of
 [#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51)
-(section (a)). The page "Shop inventory" compares the shop's older products
+(section (a)). The page "Stock sync" compares the shop's older products
 with the cards of [the catalogue walk](ARCHITECTURE.md#the-catalogue-walk),
 and with the listings the hourly synchronisation met since, and gives each
 a class. The class "no longer listed" is what
@@ -3664,7 +3663,7 @@ no model is asked; the product is never `ready`, and no push creates,
 completes, activates or prices it. A discount is refused until the stock of its
 variant is taken over; then a person's discount is written as for every product
 the shop had ([Discounts](#discounts)). It is in no count and no list of the
-products being prepared; "Shop import" shows it under the hold "Taken in for
+products being prepared; "Products" shows it under the hold "Taken in for
 the stock only", and among those with a successor proposed (#170). A maintenance run does not pair further variants of it: one a
 person left to the shop stays there. "Release" makes it an ordinary prepared
 product, which costs model work; its page says so.
@@ -3727,7 +3726,7 @@ is a small change.
 | A stock given back is never more than the shop had at the take-over, also where units came back meanwhile. | `Stock::Policy.put_back` |
 | A listing shown as closed whose last reading failed is unknown until it is read again (decision 7 of #51); gone is checked first. | `Stock::Supply#listing` |
 | A proposed successor holds a closed, a gone and a sold-out listing, after the own units (decision 1 of #51); a proposal for a listing that was no pre-order holds only with an identical or similar photo stored on the row (#68). | `Stock::Policy::HELD`, `SuccessorCandidate#holds_stock?` |
-| A product taken in for its stock is recognised in a new listing by the listing a person confirmed, the shop's title, the supplier's option words and the shop's own pictures; a letter, or a person's word on "Shop inventory" against it, makes it a person's case (#170). | `Imports::Successors::TakenIn` |
+| A product taken in for its stock is recognised in a new listing by the listing a person confirmed, the shop's title, the supplier's option words and the shop's own pictures; a letter, or a person's word on "Stock sync" against it, makes it a person's case (#170). | `Imports::Successors::TakenIn` |
 | The stock is written with the reason `correction`, without a reference document, and with one idempotency key per run and inventory item. | `Shopify::Maintenance` |
 | The receiver takes one topic, a delivery once (`X-Shopify-Webhook-Id`, not the event ID, which several subscriptions share) and no body over 16 KB; the secret falls back to the client secret. A number for a variant whose stock is still the shop's is taken only at the location the import would keep it at. The deliveries are kept, never cleaned up. | `Stock::Webhook` |
 | The reconciliation and the webhook's job are not retried: the next reading or delivery brings the number. | `StockReconciliationJob`, `StockWebhookJob` |
@@ -4149,16 +4148,16 @@ A push that creates a product and does not find it right afterwards says
 nothing of the kind: the shop may not show it yet.
 
 **What happens next with a product that is not in the shop** (#158;
-`Admin::ShopOutlook`), the same words in the supplier catalog, in Shop import
+`Admin::ShopOutlook`), the same words in the supplier catalog, in Products
 and on the product's page:
 
 | Word | When | The line under it |
 | --- | --- | --- |
 | Planned | It is ready, and the scheduled run creates it as a draft by itself, or what holds it ends without a person | nothing, or what it waits for: "No dry run yet", "Somebody is working on it", "Side product, its turn has not come", "Has to be prepared again" |
 | Ready, waits for you | It is ready, and the scheduled run does not create it by itself | why, with what stands in the way by name: "Maybe in the shop already", "Translation missing", "Scheduled run: its stage creates none", "Listed before the scheduled run's first day" |
-| In review | A person has to look at it | nothing: Shop import names the reason |
+| In review | A person has to look at it | nothing: Products names the reason |
 | Paused | A person paused it | nothing |
-| Excluded | The import or a person excluded it | why, in the supplier catalog; Shop import names it under "Open" |
+| Excluded | The import or a person excluded it | why, in the supplier catalog; Products names it under "Open" |
 | Joined | It went into another product of the shop | nothing |
 | In preparation | It is new, or a step of its preparation waits | nothing |
 | Failed | A step of its preparation failed | nothing |
@@ -4172,7 +4171,7 @@ changes the word. The words are read from the database. The number of
 queries does not grow with the rows of a page, but with how many ready
 products wait in line for the run.
 
-**Shop import** (`/admin/imports`) says the same of each prepared product in
+**Products** (`/admin/imports`) says the same of each prepared product in
 its column "Shop" (#77, PR 3): the shop's status when a push last read it
 ("Active", "Draft", "Archived", "Unlisted", "In shop, status not read"), that the shop no
 longer has it, or what happens
@@ -4205,7 +4204,7 @@ Further up on the page, the same reader gives (#77; `docs/design/README.md`,
 | Number | Where | What it counts | Leads to |
 | --- | --- | --- | --- |
 | ready, not in the shop (`ready_not_in_shop`) | the strip | `ready` and without a link (one the shop no longer has is not counted here); an excluded product is never `ready` | `/admin/imports?state=ready&shop=no` |
-| Prepared products to review (`review`) | the strip, "wait for you"; "Waits for a person", "Shop import reviews" | Prepared products in the state `review` | `/admin/imports?state=review` |
+| Prepared products to review (`review`) | the strip, "wait for you"; "Waits for a person", "Products to review" | Prepared products in the state `review` | `/admin/imports?state=review` |
 | Preparation failed (`failed`) | the strip; "Waits for a person" | Prepared products in the state `failed` | `/admin/imports?state=failed` |
 | Successor listings to decide (`successors_proposed`) | "Waits for a person" | Prepared products with an open proposal of a successor listing, on either side | `/admin/imports?successor=proposed` |
 | Franchises to confirm (`franchises_to_confirm`) | "Waits for a person" | Franchises a model proposed that no person confirmed | `/admin/franchises` |
@@ -4217,7 +4216,7 @@ Further up on the page, the same reader gives (#77; `docs/design/README.md`,
 | The shop's stock was read (`stock_read_at`) | the tile "Automation" | The time of the latest reading of the shop's stock levels the app recorded (`shop_variants.shop_read_at`); out of date after two days and a quarter of an hour (`Admin::StatusLine`) | no list |
 
 `review`, `failed`, `ready` and `excluded` come from one grouped query
-(`states`), which the page "Shop import" shows state by state.
+(`states`), which the page "Products" shows state by state.
 
 A number is counted with the filter of the list it leads to
 (`Admin::ShopLinks.prepared`), so that the two cannot differ. The latest push
@@ -4225,7 +4224,7 @@ and the status last read are those of this section: the push with the highest
 ID, dry runs included (`ShopPush.latest_of`), and the latest push that looked at
 the linked product (`ShopPush.latest_states`, `ShopPush#status_of`, `#missing?`).
 
-**The page "Shop import"** (`/admin/imports`) counts the ready products by
+**The page "Products"** (`/admin/imports`) counts the ready products by
 what their latest push says when it is a dry run of a push, a person's or the
 scheduled run's: would create the product, would complete it, blocked (with
 the dry runs that could not read the product), nothing to send. Each number
@@ -4460,7 +4459,7 @@ number becomes and that a sale in between stops it, and its button queues
 `ShopPushJob`, which writes a maintenance run and nothing else. The
 decisions about the stock (purchases, taking it over) and the discounts are
 decisions of `Imports::Decisions` like the others; a closed or gone listing
-needs none. The page "Shop import" counts the variants not at the rule's
+needs none. The page "Products" counts the variants not at the rule's
 number and the products with a closed or gone listing that are still on
 offer, and "Read the
 shop's stock" queues the reconciliation (`StockReconciliationJob`, queries
