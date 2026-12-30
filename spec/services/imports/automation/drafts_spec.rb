@@ -809,19 +809,22 @@ RSpec.describe Imports::Automation::Drafts do
         end
 
         it "are a number of attempts a business day, failed ones included, and yesterday's do not count" do
-          open_shop
-          listing(1)
-          listing(2)
-          today = FeedSettings.business_time_zone.now.beginning_of_day
-          earlier_attempts(today + 1.minute, *Array.new(7) { Time.current - 1.minute })
-          earlier_attempts(Time.current - 2.minutes, status: "incomplete")
-          earlier_attempts(today - 1.minute, today - 2.hours)
+          # Noon of a business day: "two minutes ago" is the same day (#179).
+          travel_to(midnight + 1.day + 12.hours) do
+            open_shop
+            listing(1)
+            listing(2)
+            today = FeedSettings.business_time_zone.now.beginning_of_day
+            earlier_attempts(today + 1.minute, *Array.new(7) { Time.current - 1.minute })
+            earlier_attempts(Time.current - 2.minutes, status: "incomplete")
+            earlier_attempts(today - 1.minute, today - 2.hours)
 
-          run = automate
+            run = automate
 
-          expect(created).to eq(1)
-          expect(codes(run)).to include("drafts_day_limit")
-          expect(run.counts).to include("drafts_created" => 1, "drafts_waiting" => 1)
+            expect(created).to eq(1)
+            expect(codes(run)).to include("drafts_day_limit")
+            expect(run.counts).to include("drafts_created" => 1, "drafts_waiting" => 1)
+          end
         end
 
         it "is never more than a run or a day may: the time and LATEST_START end the writes" do
