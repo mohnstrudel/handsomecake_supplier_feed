@@ -216,6 +216,8 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
     end
 
     it "names the days of the rule (Spacing::WAIT_LIMIT), not days of its own" do
+      # Loaded before: its LABELS keep the days they are read with, for every example after this one.
+      Imports::Automation::DraftCheck
       stub_const("Imports::Automation::Spacing::WAIT_LIMIT", 10.days)
       expect(helper.attention_rows(catalog, shop).map(&:label)).to include("Side products that waited 10 days")
     end
