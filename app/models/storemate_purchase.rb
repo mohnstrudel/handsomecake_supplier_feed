@@ -6,8 +6,8 @@
 # units: [ { "warehouse", "linked", "closed", "count" } ], how many units
 # stand in a warehouse, with a sale linked to them or without, and whether
 # that sale is cancelled or refunded; with "warehouse_id" from the API.
-# amount less units_count: the units StoreMate lacks. From the API, paid is
-# known where there is a unit, and purchased_on is missing where there is none.
+# amount less units_count: the units StoreMate lacks. paid: from the
+# API alone, and only where there is a unit.
 #
 # Never changed once written; deleted with its upload's rows.
 class StorematePurchase < ApplicationRecord

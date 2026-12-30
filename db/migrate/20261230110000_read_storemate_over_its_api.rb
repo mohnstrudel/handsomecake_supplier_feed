@@ -13,9 +13,7 @@
 # digest: of what the answer says, so that the same answer makes no new row.
 # unlinked_sales_titles: what names the entries of unlinked_sales.
 #
-# storemate_purchases: paid, which the export does not say (nil). A purchase
-# StoreMate has no unit of has no date in the API, so purchased_on may be
-# missing there, and nowhere else.
+# storemate_purchases: paid, which the export does not say (nil).
 class ReadStoremateOverItsApi < ActiveRecord::Migration[8.1]
   def change
     change_table :storemate_uploads, bulk: true do |t|
@@ -39,7 +37,5 @@ class ReadStoremateOverItsApi < ActiveRecord::Migration[8.1]
     add_index :storemate_uploads, :state, unique: true, where: "state = 'kept'", name: "index_storemate_uploads_one_reading_kept"
 
     add_column :storemate_purchases, :paid, :boolean
-    change_column_null :storemate_purchases, :purchased_on, true
-    add_check_constraint :storemate_purchases, "purchased_on IS NOT NULL OR units_count = 0", name: "storemate_purchases_units_have_a_date"
   end
 end

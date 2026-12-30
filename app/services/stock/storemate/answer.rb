@@ -33,6 +33,7 @@ module Stock
         units(lists[Format::UNITS])
         without_units(lists[Format::WITHOUT_UNITS])
         sales(lists[Format::UNLINKED_SALES])
+        too_many! if @purchases.size > Export::MAX_PURCHASES
         @rows = @purchases.sort.each_with_index.map { |(id, purchase), index| row(id, purchase, index + 1) }
         @purchases = @warehouses = nil
       end
@@ -97,17 +98,15 @@ module Stock
         end
       end
 
-      # A purchase that lacks units: all of them, or some. The API gives it no
-      # date, and none is made up; whether its variant is deactivated is known
-      # where a unit of the variant says so.
+      # A purchase that lacks units: all of them, or some. Whether it is paid is
+      # said of a unit alone.
       def without_units(entries)
-        deactivated = @purchases.each_value.filter_map { |purchase| purchase[:said][:variant] if purchase[:said][:deactivated] }.to_set
         seen = Set.new
         each(Format::WITHOUT_UNITS, entries) do |lacking, where|
           raise Refused.new("twice", "StoreMate's answer: #{where} is a purchase that was named before.") unless seen.add?(lacking[:purchase])
 
           said = lacking.except(:purchase, :quantity)
-          purchase = @purchases[lacking[:purchase]] ||= { said: { deactivated: deactivated.include?(lacking[:variant]), **said }, units: {}, missing: 0 }
+          purchase = @purchases[lacking[:purchase]] ||= { said: said, units: {}, missing: 0 }
           same!(purchase[:said].slice(*said.keys), said, where, "purchase")
           purchase[:missing] = lacking[:quantity]
         end
@@ -128,6 +127,9 @@ module Stock
         @unlinked_sales = unlinked_sales.sort.to_h { |product, variants| [ product, variants.sort.to_h ] }
         unlinked_sales_titles.sort_by! { |entry| [ entry["product"], entry["variant"].to_i ] }
       end
+
+      # As for the export: more would not fit the memory of the smallest dyno.
+      def too_many! = raise(Refused.new("too_many", "StoreMate's answer has more than #{Export::MAX_PURCHASES.to_fs(:delimited)} purchases."))
 
       def same!(before, now, where, what)
         raise Refused.new("apart", "StoreMate's answer: #{where} says something else of its #{what} than an entry before it.") unless before == now

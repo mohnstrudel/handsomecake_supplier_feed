@@ -1584,7 +1584,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_110000) do
     t.string "title", limit: 200
     t.string "variant_title", limit: 100
     t.boolean "deactivated", default: false, null: false
-    t.date "purchased_on"
+    t.date "purchased_on", null: false
     t.string "order_reference", limit: 100
     t.integer "amount", null: false
     t.integer "units_count", null: false
@@ -1593,7 +1593,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_110000) do
     t.index ["storemate_upload_id", "shopify_variant_id"], name: "index_storemate_purchases_on_upload_and_shop_variant"
     t.index ["storemate_upload_id", "storemate_purchase_id"], name: "index_storemate_purchases_once_per_upload", unique: true
     t.check_constraint "amount >= 0 AND units_count >= 0", name: "storemate_purchases_counts_not_negative"
-    t.check_constraint "purchased_on IS NOT NULL OR units_count = 0", name: "storemate_purchases_units_have_a_date"
     t.check_constraint "shopify_product_id IS NULL OR shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "storemate_purchases_product_is_a_product"
     t.check_constraint "shopify_variant_id IS NULL OR shopify_variant_id::text ~ '^gid://shopify/ProductVariant/[0-9]+$'::text", name: "storemate_purchases_variant_is_a_variant"
   end

@@ -2835,7 +2835,8 @@ Read `docs/SHOPIFY.md` first.
   the goods are kept only in StoreMate; the rest of this rule is as built.
   `bin/rails storemate:read`, which Heroku Scheduler starts, may ask
   StoreMate once a run for the full list of its units
-  (`Stock::Storemate::Client`: one GET, one host, the token in the
+  (`Stock::Storemate::Client`: one GET, tried once more after a failure on
+  the way, one host, the token in the
   `Authorization` header, no redirect), where `STOREMATE_READING` is on and
   the host and the token are set. It checks the whole answer
   (`Stock::Storemate::Answer`) and writes `storemate_uploads` and
@@ -2854,7 +2855,7 @@ Read `docs/SHOPIFY.md` first.
     missing field read as `false`, 0 or "free", or units kept where the
     count in `meta` says another number;
   * a path or a field name of StoreMate's API outside `Format`;
-  * a second request to StoreMate, another host, a redirect that is
+  * another request to StoreMate than that one, more tries, another host, a redirect that is
     followed, a request that changes something there, or a reading from a
     page, a webhook or another task;
   * a refused or a missing reading that deletes the last good one, or that

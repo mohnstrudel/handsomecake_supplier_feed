@@ -638,8 +638,8 @@ uses it. The Scheduler entry may stay: the task then says that it is off.
 
 **The way back to the version before**: that version uses no reading, since
 it asks for the states of an upload alone. The migration may stay. It cannot
-be rolled back while a reading is kept: the database refuses it and changes
-nothing.
+be rolled back while there is a row of a reading, a refused one included: the
+database refuses it and changes nothing.
 
 ## Switching on stage 3 of the scheduled run
 

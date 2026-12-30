@@ -1781,8 +1781,8 @@ after a reading settled the write enters nothing a second time. The simulation
 ### Purchases
 
 **Who fills them: a person, until StoreMate is connected** (owner,
-2026-12-10). StoreMate, where the owner's purchases are kept, can be read
-over an API of its own since #21, but what is read is used for nothing yet
+2026-12-10). Since #21 the app can ask StoreMate, where the owner's purchases are
+kept, over an API; what is read is used for nothing yet
 ([StoreMate over its API](#storemate-over-its-api)). A purchase is
 entered in the section "Shop" of a product ("Record the purchase": variant,
 units, date, reference) or read from a file:
@@ -1961,8 +1961,8 @@ the task says which is missing.
 
 **The task.** `bin/rails storemate:read`, from Heroku Scheduler every hour at
 :20. It sends one GET with the token in the `Authorization` header to that
-one host and follows no redirect. The answer may have 20 MB and may take 60
-seconds; a failure on the way is tried once more, a refused token is not. One
+one host and follows no redirect. The answer may have 20 MB, and the app waits
+at most 60 seconds for the next part of it; a failure on the way is tried once more, a refused token is not. One
 reading runs at a time (`Stock::Storemate::ReadingLock`); an upload does not
 wait for it. The task ends with an error where StoreMate should have been
 read and was not.
@@ -1972,13 +1972,12 @@ read and was not.
 
 | Kept | Where |
 | --- | --- |
-| Per purchase: its number, whether it is paid, StoreMate's and the shop's numbers of the product and the variant, the SKU, the titles, the date, how many units it lacks, and per warehouse (number and name) how many units have a sale, a closed sale or none | `storemate_purchases`, of the last good reading alone |
+| Per purchase: its number, whether it is paid, StoreMate's and the shop's numbers of the product and the variant, the SKU, the titles, the date, whether the variant is deactivated, how many units it lacks, and per warehouse (number and name) how many units have a sale, a closed sale or none | `storemate_purchases`, of the last good reading alone |
 | The units sold and not linked yet, per product and variant, and the titles that name them | the reading's row |
 | When StoreMate made the answer, until when it knows the shop's sales, and how many orders it could not load | the reading's row |
 | A refused reading: when, and one sentence why | a row of its own |
 
-A purchase that has no unit is kept without a date: the answer states none for
-it. A field the format does not have is not kept, not logged and not named,
+A field the format does not have is not kept, not logged and not named,
 and neither is a value of a wrong field: the sentence of a refusal has the
 list, the number of the entry and the name of the field.
 
@@ -2003,6 +2002,7 @@ does not depend on the order of the entries.
 | A field that is missing or of the wrong kind | One unit left out makes the numbers wrong. |
 | A unit, a purchase without units, or a product and variant sold and not linked, named twice | It would count twice. |
 | Units of one purchase, or of one warehouse, that disagree about it | One of them is wrong. |
+| More than 20,000 purchases, the limit of the export too | They would not fit the memory of the smallest dyno. |
 | A unit with a sale's status and no linked sale | It might look free. |
 | An answer whose time is more than 15 minutes from now, or before the last good one's | It is not today's state. |
 | Sales known until a time after the answer was made | The time is what later parts rest on. |
@@ -2021,7 +2021,8 @@ not on a dyno): an answer of 20,000 units in 5,000 purchases has about 12 MB
 and is read in under two seconds. The process grows from about 140 MB to about
 260 MB, to about 290 MB at the third reading in one process, and to about 320
 MB where every unit is a purchase of its own. An answer of 20 MB took about
-290 MB. The rows of 5,200 purchases take about 9 MB with their indexes.
+290 MB; the most that was measured is 414 MB, with far more purchases than
+are taken today. The rows of 5,200 purchases take about 9 MB with their indexes.
 
 ### Taking the stock over
 

@@ -38,7 +38,7 @@ module Stock
         **VARIANT, **TITLES, shop_variant: [ "shopify_variant_id", :shop_variant ], quantity: [ "quantity", :quantity ]
       ))
       WITHOUT_UNITS = List.new(name: "purchases_without_units", count: "purchases_without_units_count", fields: fields(
-        purchase: [ "purchase_id", :id ], **VARIANT, **TITLES, **IN_SHOP, quantity: [ "quantity", :quantity ]
+        purchase: [ "purchase_id", :id ], date: [ "purchase_date", :day ], **VARIANT, **TITLES, **IN_SHOP, deactivated: [ "variant_deactivated", :flag ], quantity: [ "quantity", :quantity ]
       ))
       LISTS = [ UNITS, UNLINKED_SALES, WITHOUT_UNITS ].freeze
 
@@ -77,8 +77,9 @@ module Stock
           parts && Date.valid_date?(*parts) ? Date.new(*parts) : WRONG
         end
 
+        # Time.iso8601 makes the first of the next month of a day that is none.
         def time(value)
-          value.is_a?(String) && value.match?(UnlinkedSales::TIME) ? Time.iso8601(value) : WRONG
+          value.is_a?(String) && value.match?(UnlinkedSales::TIME) && !day(value[0, 10]).equal?(WRONG) ? Time.iso8601(value) : WRONG
         rescue ArgumentError
           WRONG
         end

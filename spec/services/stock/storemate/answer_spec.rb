@@ -33,11 +33,11 @@ RSpec.describe Stock::Storemate::Answer do
     expect(given.summary).to eq("units" => 7, "without_sale" => 4, "unlinked_sales" => 0, "missing_units" => 0)
   end
 
-  it "keeps a purchase without units, with no date, and one that lacks some, by what it lacks" do
-    given = answer(api_answer(units: [ api_unit(101, variant_deactivated: true) ], without_units: [ api_without_units(1, quantity: 2), api_without_units(9, quantity: 3), api_without_units(10, variant_id: 61) ]))
+  it "keeps a purchase without units, and one that lacks some, by what it lacks" do
+    given = answer(api_answer(units: [ api_unit(101, variant_deactivated: true) ], without_units: [ api_without_units(1, variant_deactivated: true, quantity: 2), api_without_units(9, variant_deactivated: true, purchase_date: "2026-11-02", quantity: 3), api_without_units(10, variant_id: 61) ]))
 
     expect(given.rows.map { |row| row.values_at(:storemate_purchase_id, :purchased_on, :paid, :deactivated, :amount, :units_count, :title) }).to eq([
-      [ 1, Date.new(2026, 10, 15), true, true, 3, 1, "Made-up Statue" ], [ 9, nil, nil, true, 3, 0, "Made-up Statue" ], [ 10, nil, nil, false, 1, 0, "Made-up Statue" ]
+      [ 1, Date.new(2026, 10, 15), true, true, 3, 1, "Made-up Statue" ], [ 9, Date.new(2026, 11, 2), nil, true, 3, 0, "Made-up Statue" ], [ 10, Date.new(2026, 10, 15), nil, false, 1, 0, "Made-up Statue" ]
     ])
     expect(given.summary).to include("missing_units" => 6)
   end
@@ -121,7 +121,7 @@ RSpec.describe Stock::Storemate::Answer do
     end
 
     it "is a time of the answer without a zone or that is none" do
-      [ nil, "2026-12-29 21:00", "2026-12-29T21:00:00", "2026-13-29T21:00:00Z", 1_767_042_000 ].each { |time| expect(refused(api_answer(generated_at: time))&.first).to eq("field"), time.inspect }
+      [ nil, "2026-12-29 21:00", "2026-12-29T21:00:00", "2026-13-29T21:00:00Z", "2026-11-31T21:00:00Z", "2027-02-29T21:00:00+01:00", 1_767_042_000 ].each { |time| expect(refused(api_answer(generated_at: time))&.first).to eq("field"), time.inspect }
     end
 
     it "is a list with another number of entries than meta says" do
@@ -145,6 +145,14 @@ RSpec.describe Stock::Storemate::Answer do
       expect(refused(api_answer(sales: [ api_sale(variant_id: nil), api_sale(variant_id: nil) ])).first).to eq("twice")
     end
 
+    it "is more purchases than the export may have, with units or without" do
+      stub_const("Stock::Storemate::Export::MAX_PURCHASES", 2)
+      units = [ api_unit(101), api_unit(102, purchase_id: 2) ]
+
+      expect(answer(api_answer(units: units, without_units: [ api_without_units(2) ])).rows.size).to eq(2)
+      expect(refused(api_answer(units: units, without_units: [ api_without_units(3) ]))).to eq([ "too_many", "StoreMate's answer has more than 2 purchases." ])
+    end
+
     it "is a sale's status without a sale: one of the two is wrong, and the unit might look free" do
       expect(refused(api_answer(units: [ api_unit(101, sale_status: "processing") ]))).to eq([ "sale", "StoreMate's answer: units, entry 1 has a sale's status and no sale." ])
     end
@@ -153,7 +161,9 @@ RSpec.describe Stock::Storemate::Answer do
       { purchase_date: "2026-10-16", purchase_paid: false, product_id: 41, variant_id: 61, sku: "x", variant_deactivated: true, product_title: "Another" }.each do |field, value|
         expect(refused(api_answer(units: [ api_unit(101), api_unit(102, field => value) ]))).to eq([ "apart", "StoreMate's answer: units, entry 2 says something else of its purchase than an entry before it." ])
       end
-      expect(refused(api_answer(units: [ api_unit(101) ], without_units: [ api_without_units(1, variant_id: 61) ])).first).to eq("apart")
+      [ { variant_id: 61 }, { purchase_date: "2026-10-16" }, { variant_deactivated: true } ].each do |change|
+        expect(refused(api_answer(units: [ api_unit(101) ], without_units: [ api_without_units(1, **change) ])).first).to eq("apart"), change.inspect
+      end
       expect(refused(api_answer(units: [ api_unit(101), api_unit(102, purchase_id: 2, warehouse_name: "Shelf M") ])).last).to include("of its warehouse than")
     end
   end
@@ -212,7 +222,7 @@ RSpec.describe Stock::Storemate::Answer do
 
       kept = from_files.purchases.map { |purchase| purchase.attributes.except("id", "storemate_upload_id", "line") }
       read = from_api.purchases.map { |purchase| purchase.attributes.except("id", "storemate_upload_id", "line") }
-      plain = ->(rows) { rows.map { |row| row.merge("units" => row["units"].map { |entry| entry.except("warehouse_id") }.to_set, "paid" => nil, "purchased_on" => (row["purchased_on"] if row["units_count"].positive?)) } }
+      plain = ->(rows) { rows.map { |row| row.merge("units" => row["units"].map { |entry| entry.except("warehouse_id") }.to_set, "paid" => nil) } }
       expect(plain.call(read)).to eq(plain.call(kept))
     end
   end

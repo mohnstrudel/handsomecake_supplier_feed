@@ -20,7 +20,7 @@ module StoremateApiHelpers
   end
 
   def api_sale(**changes) = API_VARIANT.except("shopify_product_id", "sku").merge("quantity" => 1).merge(EXTRA, changes.stringify_keys)
-  def api_without_units(purchase, **changes) = API_VARIANT.merge("purchase_id" => purchase, "quantity" => 1).merge(EXTRA, changes.stringify_keys)
+  def api_without_units(purchase, **changes) = API_VARIANT.merge("purchase_id" => purchase, "purchase_date" => "2026-10-15", "variant_deactivated" => false, "quantity" => 1).merge(EXTRA, changes.stringify_keys)
 
   # The shop's numbers of a variant, for any of the three.
   def api_shop(shop_variant) = { shopify_product_id: shop_variant.shop_product.shopify_product_id, shopify_variant_id: shop_variant.shopify_variant_id, sku: shop_variant.sku }

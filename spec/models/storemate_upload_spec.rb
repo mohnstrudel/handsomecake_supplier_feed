@@ -124,7 +124,7 @@ RSpec.describe StoremateUpload do
 
     it "is neither confirmed nor discarded, and passes with its counts alone" do
       kept = reading(purchases_count: 1, unlinked_sales: { "40" => { "60" => 1 } }, unlinked_sales_titles: [ { "product" => 40 } ])
-      StorematePurchase.create!(upload: kept, line: 1, storemate_purchase_id: 1, storemate_product_id: 40, amount: 1, units_count: 0)
+      StorematePurchase.create!(upload: kept, line: 1, storemate_purchase_id: 1, storemate_product_id: 40, purchased_on: Date.new(2026, 11, 1), amount: 1, units_count: 0)
       expect { kept.use!(by: "owner@example.com") }.to raise_error(ActiveRecord::ReadOnlyRecord)
       expect { kept.discard! }.to raise_error(ActiveRecord::ReadOnlyRecord)
       expect { upload.pass! }.to raise_error(ActiveRecord::ReadOnlyRecord)
@@ -132,13 +132,6 @@ RSpec.describe StoremateUpload do
       kept.pass!
       expect(kept.reload).to have_attributes(state: "passed", purchases_count: 1, unlinked_sales: {}, unlinked_sales_titles: [])
       expect(kept.purchases).to be_empty
-    end
-
-    it "may lack a purchase's date only where the purchase has no unit" do
-      row = { upload: reading, line: 1, storemate_purchase_id: 1, storemate_product_id: 40, amount: 1 }
-
-      expect { StorematePurchase.transaction(requires_new: true) { StorematePurchase.create!(**row, units_count: 1) } }.to raise_error(ActiveRecord::StatementInvalid, /units_have_a_date/)
-      expect(StorematePurchase.create!(**row, units_count: 0)).to be_persisted
     end
   end
 
