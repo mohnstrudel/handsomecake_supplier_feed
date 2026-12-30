@@ -386,7 +386,7 @@ RSpec.describe "rake ops:check" do
       end
       ScheduledMaintenance.create!(prepared_product: prepared, import_run: ImportRun.last, preview: push.call(true, status: "planned"), shop_domain: ShopifyHelpers::SHOP, lowers: false, prices_only: true,
                                    shop_push: push.call(false, status: "incomplete", problems: [ { "code" => "differs_after_write", "detail" => "x", "blocks" => false } ]),
-                                   started_at: 20.minutes.ago, status: "incomplete", finished_at: 15.minutes.ago)
+                                   started_at: 2.seconds.ago, status: "incomplete", finished_at: 1.second.ago) # Today's, also right after midnight.
 
       output = check(stock.merge("IMPORT_AUTOMATION_PRICES" => "true"))
       expect(line(output, "IMPORT_AUTOMATION_PRICES")).to match(/\Aok  IMPORT_AUTOMATION_PRICES\s+on: the scheduled run writes prices that rose/)

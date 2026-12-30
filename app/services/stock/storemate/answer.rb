@@ -106,6 +106,10 @@ module Stock
           raise Refused.new("twice", "StoreMate's answer: #{where} is a purchase that was named before.") unless seen.add?(lacking[:purchase])
 
           said = lacking.except(:purchase, :quantity)
+          # Where StoreMate does not say it, what the units of the purchase say holds. Without a
+          # unit the variant is taken for an active one: its number is in doubt then
+          # (units_missing), and never too high.
+          said.delete(:deactivated) if said[:deactivated].nil?
           purchase = @purchases[lacking[:purchase]] ||= { said: said, units: {}, missing: 0 }
           same!(purchase[:said].slice(*said.keys), said, where, "purchase")
           purchase[:missing] = lacking[:quantity]
@@ -141,7 +145,7 @@ module Stock
         {
           line: line, storemate_purchase_id: id, storemate_product_id: said[:product], storemate_variant_id: said[:variant], shopify_product_id: said[:shop_product],
           shopify_variant_id: said[:shop_variant], sku: cut(said[:sku], SKU), title: cut(said[:title], TITLE), variant_title: cut(said[:variant_title], VARIANT_TITLE),
-          deactivated: said[:deactivated], purchased_on: said[:date], paid: said[:paid], amount: count + purchase[:missing], units_count: count,
+          deactivated: said[:deactivated] || false, purchased_on: said[:date], paid: said[:paid], amount: count + purchase[:missing], units_count: count,
           units: purchase[:units].sort_by { |(_, warehouse_id, linked, closed), _| [ warehouse_id, linked ? 1 : 0, closed ? 1 : 0 ] }.map do |(warehouse, warehouse_id, linked, closed), units|
             { "warehouse" => warehouse, "warehouse_id" => warehouse_id, "linked" => linked, "closed" => closed, "count" => units }
           end
