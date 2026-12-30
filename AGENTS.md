@@ -2606,7 +2606,10 @@ Read `docs/SHOPIFY.md` first.
   same rule as a product's the import created, a refill included (owner,
   2026-12-24): the hold keeps back everything else, but not the refill
   (`Shopify::ProductPlan::Plan#refills?`), while every other blocker of the
-  plan holds a refill back as before. Until its stock is taken over it stays in the
+  plan holds a refill back as before, but for the open review of a product
+  that is active in the shop (owner, 2026-12-30, #182: such a review does not
+  keep a refill back either; the same place says so, and all else of the
+  product waits). Until its stock is taken over it stays in the
   comparison and in the stock file (`ShopProduct.awaiting_take_over`): nothing
   else lowers it when the supplier no longer lists it. Which listing it is
   comes from the class "still listed", which variant is which from code

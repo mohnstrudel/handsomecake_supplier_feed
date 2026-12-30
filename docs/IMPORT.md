@@ -2291,7 +2291,8 @@ listing comparison is the exception, as before: a photo of either listing
 that is not the reviewed file is a photo that could not be had, and the
 pair is a person's case (`photos_unavailable`), never a join.
 
-What it means for a product of the shop while a step waits or has failed:
+What it means for a product of the shop while a step waits or has failed (an
+open review of a product that is active there lets the refill through, #182):
 its plan is blocked (`not_ready`), so nothing is created, completed or
 activated and a draft of the scheduled run is not activated; a maintenance
 run still lowers the stock, offers the owner's own units and ends a
@@ -3850,7 +3851,8 @@ the database alone: a product with a variant the import keeps
 (`ShopVariant.managed`) for which `Stock::Status` says the rule wants
 another number than the shop last stated. A refill counts only where the
 plan, built from the database, lets it through (`Plan#refills?`: nothing
-blocks it but the hold `stock_only`). Every trigger (a sale, a
+blocks it but the hold `stock_only`, or the open review of a product that
+is active in the shop, #182). Every trigger (a sale, a
 return, a person's change in the shop, the supplier sold out, delivers
 again, states another number, closed or is gone, a purchase, a take-over, a
 successor proposal opened, decided or lapsed, a stock given back) is a
@@ -3895,8 +3897,7 @@ something, plans stock steps and "Released in China" and nothing else, and notes
 `MaintenanceCheck::NOTES_THAT_PASS` names (`plan_blocked`,
 `stock_not_taken_over`, `stock_not_recorded`, `stock_location_changed`,
 `stock_item_missing`, `stock_not_at_location`, `refill_waits`,
-`supplier_unknown`, `successor_proposed`, `still_in_instalment_plan`,
-`values_left`). Every other note waits for a person; a spec fails when a
+`supplier_unknown`, `successor_proposed`, `values_left`). Every other note waits for a person; a spec fails when a
 note the maintenance run can make is in neither list. The push checks the
 dry run again under the product's lock and sends nothing unless what it
 would send is exactly what the dry run showed (`preview_outdated`).
@@ -4215,7 +4216,7 @@ never filled in.
 | Review cases | The products in state `review` with their open reasons, without those the shop has as active (#180); those in state `failed` with the step that failed and its error's class. | `prepared_products`, `import_steps` |
 | Missing metadata | From each product's latest push that creates or completes it, the problems that name something the shop lacks (an entry for the franchise, scale, edition, colour or warehouse location; the studio, the category, a metafield definition, a translation), by code; and how many products carry an assumed release date. Excluded products are left out. Then the option words the shop has no entry for whose fifth listing the import took in during the period, counted by the listings that count now. Nothing is stored about it: a word is named again where a listing left the count (excluded, joined, its options changed) and a later one makes it five again, and not named where an older listing comes back into the count. It comes with a link to the page "Option words" (version 12, #99; 5 is `Content::OPTION_WORD_LISTINGS`, as built; a stored report of version 11 or older has no such line and renders without it). | `shop_pushes.problems` (the codes of `Shopify::ProductPlan`), `prepared_products.notes`, `Admin::OptionWords` |
 | Waiting | Products waiting, by step and reason; products not prepared yet; ready products the shop does not have, with what their dry runs say, those that would be created and those blocked, with what blocks them; drafts the import created that a push read as a draft, with what a dry run of their activation found; paused products; open proposals of a successor listing, with both products, what the titles say (the same, they differ, a title does not name the character; not on a row the step has not weighed since #68), the photos' numbers, the model's answer and why the code did not join. | `import_steps`, `Admin::ShopNumbers`, `Admin::ShopLinks`, `shop_products`, `shop_pushes`, `successor_candidates` |
-| Instalment plan | Products of the shop whose latest push left the instalment plan open (its step planned, skipped or failed, or a note that a person has to do it), and products a maintenance run found still in the plan. | `shop_pushes`: the step `selling_plan`, the notes `selling_plan_by_hand`, `selling_plan_group_missing` and `still_in_instalment_plan` |
+| Instalment plan | Products of the shop whose latest push left the instalment plan open (its step planned, skipped or failed, or a note that a person has to do it). Up to version 15 also products in stock and still in the plan: they stay in it (owner, 2026-12-30, #22). | `shop_pushes`: the step `selling_plan`, the notes `selling_plan_by_hand` and `selling_plan_group_missing` |
 | Stock | The counts of the stock status (version 13: among them the variants with more units in the shop than the app last wrote; a sale behind such a number is not seen), when the shop's levels were last read, the variants whose stock is due to be written (a closed or gone listing among them, with the reason `listing_closed`), and the products with a closed or gone listing that are still on offer: the shop does not state 0 for a variant of theirs. At 0 a product leaves that list by itself. | `Stock::Status`, `shop_variants` |
 | Model work | Images reviewed, by status; paid requests by purpose, and cache hits; the period's cost; what the business day before cost against the day's budget; the month's spending against its budget; why model work stops, if it does. | `image_reviews`, `ai_requests`, `Ai::Budget` (`#summary`, `#spent_on`), `Imports::Pipeline.ai_blocker` |
 | Scheduled drafts (version 5, #28) | The drafts the scheduled run created in the period, with the link to the shop's admin; those whose attempt did not end `done`, with the push's codes and the steps that did not go through (`unknown`: look in the shop); what stage 2 would create now, what waits for which reason, and the first the next run would take; the two limits and today's attempts; an administrator's stop in force; why the runs' writes ended. Shown in the stage `drafts`, and in another stage where something happened. A stored report of version 4 has no such section and renders without it. | `scheduled_drafts`, `Imports::Automation::DraftCheck`, `automation_stops`, `import_runs.write_stop` |

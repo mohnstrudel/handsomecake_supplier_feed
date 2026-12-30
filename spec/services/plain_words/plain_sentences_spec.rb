@@ -207,7 +207,7 @@ RSpec.describe PlainWords do
 
     # What the reading itself settles: what was in the way of a dry run, and
     # the variants it pairs again (Stock::Mapping).
-    READING_ENDS = %w[not_ready stock_undecided shop_not_read skus_not_read scopes_missing not_a_draft draft_differs images_not_ready images_processing stock_not_recorded].freeze
+    READING_ENDS = %w[not_ready review_open stock_undecided shop_not_read skus_not_read scopes_missing not_a_draft draft_differs images_not_ready images_processing stock_not_recorded].freeze
 
     it "names that write, and never the dry run alone" do
       reading = findings.select { |finding| finding.sentences.any? { |sentence| sentence.todo.to_s.match?(/\(dry run\)"\.\z/) } }.map(&:code).uniq

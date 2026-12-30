@@ -137,6 +137,25 @@ RSpec.describe Shopify::Push, "maintaining a product" do
       expect(reads).to eq([])
     end
 
+    # Owner, 2026-12-30 (#182), with a state the import itself gave.
+    it "does not wait for an open review once the shop has the product active, while a price does, and waits for it as a draft" do
+      prepared = created_product
+      shop.sell(sku, 2)
+      shop.product["variants"]["nodes"].sole["price"] = "1.00"
+      prepared.update!(review_note: "The price looks low")
+      Imports::State.refresh!(prepared)
+      expect(prepared).to have_attributes(state: "review", eligibility: "manual_review")
+      expect(codes(maintain(prepared))).to include("plan_blocked", "refill_waits")
+
+      # The run that reads the product as active is the first that says so; the next one refills.
+      shop.product["status"] = "ACTIVE"
+      maintain(prepared)
+      push = maintain(prepared)
+
+      expect(planned(push)).to eq([ [ "stock", "planned", { "sku" => sku, "rule" => "refill", "from" => 0, "to" => 2 } ] ])
+      expect(codes(push)).to eq([ "review_open" ])
+    end
+
     # Owner, 2026-12-22 (#104): beside a link, what only the wider rule
     # finds is a note of the plan and stops nothing.
     it "does not wait for a person's word on another product whose name agrees only by the wider rule" do
@@ -839,14 +858,14 @@ RSpec.describe Shopify::Push, "maintaining a product" do
     end
   end
 
-  it "says that goods in stock now are still in the instalment plan, and leaves that to a person" do
+  it "says nothing of goods in stock that are in the instalment plan: they stay in it (owner, 2026-12-30, #22)" do
     prepared = created_product
     prepared.update_columns(warehouse_location: Imports::WarehouseLocation::WAREHOUSE_CHINA)
     shop.join_group(shop.product["id"], { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments" })
 
     push = maintain(prepared)
 
-    expect(push.problems).to include(a_hash_including("code" => "still_in_instalment_plan", "blocks" => false))
+    expect(codes(push)).to be_empty
     expect(push.steps.map { |entry| entry["name"] }).to eq([ "warehouse_location" ])
   end
 
