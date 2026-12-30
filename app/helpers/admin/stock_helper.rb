@@ -66,7 +66,7 @@ module Admin
 
     # What a person confirms before a discount is ended.
     def end_discount_text(discount)
-      return "End the discount? The shop no longer has this product: the discount is closed here, and nothing is sent." if discount.shop_variant.shop_product.missing?
+      return "End the discount? The shop no longer has this product or variant: the discount is closed here, and nothing is sent." if discount.out_of_shop?
       return "End the discount? No run wrote it: the shop has nothing of it." unless discount.written? || discount.unanswered?
 
       "End the discount? #{discounts_by_itself? ? 'A scheduled run, or a confirmed run of keeping the stock and prices,' : 'The next confirmed run of keeping the stock and prices'} puts the regular price back."

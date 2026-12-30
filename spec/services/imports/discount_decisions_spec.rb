@@ -141,6 +141,20 @@ RSpec.describe Imports::Decisions, "discounts" do
       expect(discount).to have_attributes(closed?: true, ended_at: ended_at, closed_run_id: nil)
     end
 
+    it "closes one whose write got no answer there, and one whose variant the shop no longer has" do
+      decisions.set_discount(variant, amount: 50)
+      discount.update!(sent: { "change" => "start", "regular" => "500.0", "price" => "450.0", "compare_at" => "500.0", "from_price" => "500.0", "from_compare_at" => nil, "run_id" => SecureRandom.uuid }, sent_at: 1.hour.ago)
+      decisions.end_discount(variant)
+      expect(discount.closed?).to be(false)
+      push = prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: by, shopify_product_id: prepared.shop_product.shopify_product_id, product_status: "ACTIVE",
+                                          problems: [ { "code" => "discount_variant_missing", "detail" => "another-sku: the shop no longer has it", "blocks" => false } ], finished_at: Time.current)
+      expect(decisions.end_discount(variant)).to be(false)
+
+      push.dup.tap { |later| later.problems = [ { "code" => "discount_variant_missing", "detail" => "#{variant.sku}: the shop no longer has it", "blocks" => false } ] }.save!
+      expect(decisions.end_discount(variant)).to be(true)
+      expect(discount).to have_attributes(closed?: true, unanswered?: false)
+    end
+
     it "logs nothing where there is nothing to end" do
       expect(decisions.end_discount(variant)).to be(false)
       expect(prepared.decisions).to be_empty

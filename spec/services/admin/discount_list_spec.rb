@@ -10,7 +10,12 @@ RSpec.describe Admin::DiscountList do
   def variant_of(origin: "created", **options) = stocked_product(origin: origin, skus: [ "studio-#{SecureRandom.hex(4)}" ], managed: true, **options).then { |prepared| ShopVariant.find_by!(shop_product: prepared.shop_product) }
   def discount(variant = variant_of, **changes) = variant.discounts.create!({ amount_eur: BigDecimal("50"), entered_by: "owner@example.com" }.merge(changes))
   def written(regular = "500", sale = "450", at: 2.days.ago) = { regular_price_eur: BigDecimal(regular), sale_price_eur: BigDecimal(sale), written_at: at, written_run_id: SecureRandom.uuid }
-  def ready(row) = row.shop_variant.shop_product.prepared_product.tap { |prepared| prepared.update_columns(state: "ready", eligibility: "eligible") }
+  # Ready, and nothing in the way of its plan, which these made-up products lack much of.
+  def plan(blocked:) = allow(Shopify::ProductPlan).to receive(:call).and_return(instance_double(Shopify::ProductPlan::Plan, blocked?: blocked))
+  def ready(row)
+    plan(blocked: false)
+    row.shop_variant.shop_product.prepared_product.tap { |prepared| prepared.update_columns(state: "ready", eligibility: "eligible") }
+  end
 
   def list(state = nil, **options) = described_class.new({ "state" => state }.compact, **options)
   def rows(state = nil) = list(state).page(1)
@@ -76,6 +81,24 @@ RSpec.describe Admin::DiscountList do
     with_env(released) do
       expect(ids("over")).to eq([ sent.id ])
       expect(rows.sole.price).to have_attributes(regular: BigDecimal("500"), sale: BigDecimal("450"))
+      expect(to_do(sent).sentence.to_s).to start_with("The shop did not answer the last write.")
+      sent.update!(ends_on: nil, amount_eur: 60, **written)
+      expect(rows.sole.changes?(today)).to be(false)
+    end
+    expect(to_do(sent)).to have_attributes(person?: true)
+    expect(to_do(sent).sentence.to_s).to include("No scheduled run reads whether it arrived now.")
+  end
+
+  # The run asks the whole plan before it starts one (PriceCheck#plan_refusal), and so does the list.
+  it "says that a person has to act where something blocks the plan of a ready product, and not of one the shop had or of an end" do
+    waiting, over = discount, discount(**written, ends_on: today - 1)
+    before = discount(variant_of(origin: "existing"))
+    [ waiting, over ].each { |row| ready(row) }
+    plan(blocked: true)
+    with_env(released) do
+      expect(to_do(waiting)).to have_attributes(person?: true)
+      expect(to_do(waiting).sentence.to_s).to include("Something is in the way of this product")
+      expect([ to_do(over).person?, to_do(before).person? ]).to eq([ false, false ])
     end
   end
 

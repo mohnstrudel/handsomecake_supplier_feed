@@ -14,7 +14,8 @@ module Admin
   #
   # The open discounts are few, at most one per variant, and are sorted here;
   # the closed ones only grow, and of them the times are read, and the rows of
-  # the page. The number of queries does not depend on either.
+  # the page. The number of queries does not depend on either, but for the
+  # plan of each discount the next run would write (#plan_refusal).
   class DiscountList
     PER_PAGE = 50
     # The tabs, each with its words. "Needs you" cuts across the others.
@@ -27,12 +28,8 @@ module Admin
     NO_LAST_DAY = Date.new(9999, 12, 31)
 
     # What a run notes where it leaves a discount alone.
-    STOPS = (Discounts::Policy::STOPS + [ "discount_variant_missing" ]).freeze
+    STOPS = (Discounts::Policy::STOPS + [ Discount::VARIANT_MISSING ]).freeze
     TOO_LARGE = "discount_not_below_price".freeze
-    # A run that looked at the discounts: one that got to its end, and not one
-    # that keeps the stock alone, which says so in this note.
-    LOOKED = %w[planned done incomplete].freeze
-    STOCK_ALONE = '[{"code": "values_left"}]'.freeze
     # What a run would do, by the tab.
     DOES = { "over" => "puts the regular price back", "waiting" => "puts it into the shop", "running" => "writes the new price" }.freeze
     # Why the scheduled run waits with a product, where that ends without anybody doing something for it.
@@ -52,7 +49,7 @@ module Admin
       def variant = discount.shop_variant
       def prepared = variant.shop_product.prepared_product
       # The shop has it with another amount than the one entered since.
-      def changes?(day) = state == "in_shop" && discount.run_due?(day)
+      def changes?(day) = state == "in_shop" && !discount.unanswered? && discount.run_due?(day)
     end
 
     # How many discounts run now, for the link on the page "Products": the number on the tab "Running".
@@ -178,7 +175,7 @@ module Admin
     def settled?(discount, look) = look.created_at < discount.updated_at || discount.state(today) == "over_in_shop"
 
     def looks
-      @looks ||= ShopPush.latest_of(ShopPush.where(prepared_product_id: unclosed.map(&:prepared_id), action: Shopify::Maintenance::MAINTAIN, status: LOOKED).where.not("shop_pushes.problems @> ?", STOCK_ALONE))
+      @looks ||= ShopPush.latest_of(ShopPush.looked_at_discounts.where(prepared_product_id: unclosed.map(&:prepared_id)))
                          .select(:id, :prepared_product_id, :problems, :created_at).index_by(&:prepared_product_id)
     end
 
@@ -195,13 +192,24 @@ module Admin
       if discount.hold == "stock_only" && discount.managed_since.nil?
         return person("This product was taken in for its stock only, and its stock is not taken over: no run writes its discount.", "Take the stock over first.")
       end
-      does = DOES.fetch(tab_of(discount))
-      return person("No scheduled run #{does} now.", PlainWords.write_stock) unless by_itself?
+      does = discount.unanswered? ? "reads whether it arrived" : DOES.fetch(tab_of(discount))
+      lost = "The shop did not answer the last write. " if discount.unanswered?
+      return person("#{lost}No scheduled run #{does} now.", PlainWords.write_stock) unless by_itself?
 
-      refusal = verdicts[discount.prepared_id]
-      return by_itself("A scheduled run #{does} by itself, usually within the hour.") if refusal.nil?
+      refusal = verdicts[discount.prepared_id] || plan_refusal(discount)
+      return by_itself("#{lost}A scheduled run #{does} by itself, usually within the hour.") if refusal.nil?
 
       BY_ITSELF.include?(refusal.code) ? by_itself(refusal.detail) : person(refusal.detail)
+    end
+
+    # What only the product's whole plan says, and what holds this discount
+    # while another of the product ends. It builds a plan, so it is asked of
+    # those that go into the shop now and that nothing else holds: few, as the
+    # next run writes them.
+    def plan_refusal(discount)
+      return if tab_of(discount) == "over"
+
+      check.discount_refusal(PreparedProduct.find(discount.prepared_id), discount)
     end
 
     # { prepared product => why the scheduled run leaves its prices now, or nil }

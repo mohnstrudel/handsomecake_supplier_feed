@@ -2364,8 +2364,8 @@ until a person removed it there.
 | `discount_not_below_price` | no | The amount is not below the regular price: nothing of the variant's price is written. |
 | `discount_variant_missing` | no | The shop no longer has the variant the discount is for: nothing of it is written. |
 
-**A product the shop no longer has.** No run can take a discount out of it.
-Once a push looked and did not find the product, "End the discount" closes the
+**A product or a variant the shop no longer has.** No run can take a discount
+out of it. Once a run looked and did not find it, "End the discount" closes the
 discount at once, also one that is over already, and nothing is sent.
 
 **The list of the discounts** (`/admin/discounts`, "Discounts" in the head of

@@ -672,17 +672,19 @@ module Imports
     # Takes a discount back. One no run wrote or sent is closed at once:
     # nothing of it is in the shop. One a run wrote, or sent without an
     # answer, stays open until a maintenance run put the regular price back,
-    # or read that it never arrived. Where the shop no longer had the
-    # product when a push last looked, no run can: it is closed at once.
+    # or read that it never arrived. Where the shop no longer has the
+    # product or the variant (Discount#out_of_shop?), no run can: it is
+    # closed at once.
     def end_discount(shop_variant)
       change("end_discount") do
         variant = own_variant!(shop_variant)
         discount = variant.discounts.not_closed.first or next nil
-        gone = variant.shop_product.missing?
+        gone = discount.out_of_shop?
         next nil if discount.ended? && !gone
 
         now = Time.current
-        discount.update!({ closed_at: (now if gone || !(discount.written? || discount.unanswered?)) }.merge(discount.ended? ? {} : { ended_at: now, ended_by: @by }))
+        closes = gone || !(discount.written? || discount.unanswered?)
+        discount.update!((closes ? { closed_at: now, sent: nil, sent_at: nil } : {}).merge(discount.ended? ? {} : { ended_at: now, ended_by: @by }))
         { "discount" => discount.id, "shop_variant" => variant.shopify_variant_id, "amount" => Shopify::ProductPlan.amount(discount.amount_eur), "closed" => discount.closed? }
       end
     end

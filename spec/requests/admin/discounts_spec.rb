@@ -53,9 +53,9 @@ RSpec.describe "Admin discounts", type: :request do
     expect(html.at_css("#discount_shop_variant_#{variant.id} form[data-turbo-confirm*='no longer has this product']").text).to include("End the discount")
 
     delete "#{page}/shop/discount", params: { shop_variant: variant.id }
-    expect(flash[:notice]).to eq("Discount closed. The shop no longer has this product, so nothing is sent.")
+    expect(flash[:notice]).to eq("Discount closed. The shop no longer has this product or variant, so nothing is sent.")
     get "/admin/discounts"
-    expect(cell(gone, "state")).to include("closed", "the shop no longer had the product")
+    expect(cell(gone, "state")).to include("closed", "the shop no longer had it")
   end
 
   it "says what a person has to do, what goes by itself, and what became of an ended one" do
@@ -75,6 +75,7 @@ RSpec.describe "Admin discounts", type: :request do
     expect(cell(back, "until")).to eq("taken back #{day(today)} by bob@example.com")
     expect(cell(back, "state")).to eq("closed the regular price was put back, #{day(today)}")
 
+    allow(Shopify::ProductPlan).to receive(:call).and_return(instance_double(Shopify::ProductPlan::Plan, blocked?: false))
     with_env(stock_released.merge("IMPORT_AUTOMATION_PRICES" => "true")) { get "/admin/discounts" }
     expect(html.at_css("[data-cell='who-writes']").text).to start_with("A scheduled run puts a discount into the shop")
     expect(cell(waiting, "state")).to eq("waiting for a run A scheduled run puts it into the shop by itself, usually within the hour.")
