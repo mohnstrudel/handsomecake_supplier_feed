@@ -46,7 +46,7 @@ RSpec.describe "Admin purchases from StoreMate", type: :request do
     before = untouched
     get admin_storemate_uploads_path
     expect(html.css("main h1").map(&:text)).to eq([ "Purchases from StoreMate" ])
-    expect([ text("#in-use"), text("#waiting") ]).to eq([ "In use No export is in use.", "Waits for your confirmation Nothing waits." ])
+    expect([ text("#in-use"), text("#waiting") ]).to eq([ "The confirmed export No export is confirmed.", "Waits for your confirmation Nothing waits." ])
     form = html.at_css("#upload form")
     expect(form.to_h).to include("method" => "post", "action" => admin_storemate_uploads_path, "enctype" => "multipart/form-data")
     expect(form.css("input[type='file']").map { |field| [ field["name"], field.key?("required") ] }).to eq([ [ "purchases_file", true ], [ "sales_file", false ] ])
@@ -194,7 +194,7 @@ RSpec.describe "Admin purchases from StoreMate", type: :request do
 
     get admin_storemate_uploads_path
     expect(text("#upload")).to include("its number, StoreMate's and the shop's numbers of the product and the variant, their titles, the SKU, the date, the order reference, the amount")
-    expect(text).to include("A decision about a warehouse holds at once.", "holds at once, for the export in use too")
+    expect(text).to include("holds at once, for the export in use too")
   end
 
   it "offers Discard for the preview alone" do

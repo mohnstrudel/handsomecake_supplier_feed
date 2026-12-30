@@ -38,7 +38,7 @@ module Admin
     private
 
     # A take-over by variant, the units a person stated first and never cut
-    # off; behind them what StoreMate's export proposed (#107).
+    # off; behind them what StoreMate proposed (#107, #21).
     def take_over_details_text(details)
       variants = details["variants"]
       stated = variants.map { |variant| "#{variant['shop_variant'].to_s[/[^\/]+\z/]}: #{variant['own_units']} (the shop had #{variant['shop_had']})" }
@@ -46,7 +46,7 @@ module Admin
         export = variant["export"] or next
         "#{variant['shop_variant'].to_s[/[^\/]+\z/]}: #{export['proposed'] || 'nothing'} (#{export['free']} free, #{export['unlinked_sales'] || 'not known how many'} sold and not linked)"
       end
-      [ "the owner's own units: #{stated.join(', ')}", ("proposed by StoreMate's export: #{proposed.join(', ')}" if proposed.any?), "location: #{details['location']}" ].compact.join(" · ")
+      [ "the owner's own units: #{stated.join(', ')}", ("proposed by StoreMate: #{proposed.join(', ')}" if proposed.any?), "location: #{details['location']}" ].compact.join(" · ")
     end
   end
 end

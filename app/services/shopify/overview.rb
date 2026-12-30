@@ -188,8 +188,8 @@ module Shopify
     # Whether such a variant follows an earlier listing once it is released: it stayed there at a join (#170).
     def earlier_once_released?(row) = pair_again.left_once_released?(row.variant, listed_variants.fetch(row.variant.prepared_variant_id))
 
-    # StoreMate's export in use (#107; docs/SHOPIFY.md, "StoreMate's
-    # export"), or nil, and what it says about a variant (nil where it names
+    # What StoreMate says, by the export in use or the reading of its API
+    # (docs/SHOPIFY.md, "StoreMate's export"), or nil, and what it says about a variant (nil where it names
     # no purchase of it): the units a person may state at the take-over.
     def export = (@export ||= [ Stock::Storemate::Holdings.current ]).first
     def holding(row) = export&.for(row.variant)

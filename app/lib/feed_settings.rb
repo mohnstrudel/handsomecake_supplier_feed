@@ -504,6 +504,12 @@ module FeedSettings
 
   def storemate_reading? = raw("STOREMATE_READING").to_s.strip.downcase == "true"
 
+  # Which of the two says what the owner has: the export a person uploaded, or
+  # the last good reading of the API (StoremateUpload.in_force).
+  STOREMATE_SOURCES = %w[upload api].freeze
+  def storemate_source = raw("STOREMATE_SOURCE").to_s.strip.downcase.then { |value| STOREMATE_SOURCES.include?(value) ? value : "upload" }
+  def storemate_api_counts? = storemate_source == "api"
+
   # The stock of the shop's products (docs/SHOPIFY.md, "Stock").
   #
   # A reading of a supplier's listing older than this says nothing about

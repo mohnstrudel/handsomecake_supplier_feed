@@ -101,8 +101,9 @@ RSpec.describe "The readers of the shop's stored inventory" do
     files = sources.keys.grep(%r{\Aapp/services/inventory_files/})
 
     expect(files.size).to eq(7)
+    # storemate_upload.rb asks which readings a stock file names, so that their rows stay (#21).
     expect(without_views(naming(/InventoryFiles::|InventoryFile\b|InventoryFileRow|InventoryConfirmation|InventoryHeader|inventory_files\b/)) - files)
-      .to eq([ JOB, *STOCK_FILE.first(1), *STOCK_FILE_MODELS, "app/helpers/admin/navigation_helper.rb", "config/routes.rb" ].sort)
+      .to eq([ JOB, *STOCK_FILE.first(1), *STOCK_FILE_MODELS, "app/helpers/admin/navigation_helper.rb", "app/models/storemate_upload.rb", "config/routes.rb" ].sort)
     (files + STOCK_FILE + STOCK_FILE_MODELS + %w[app/services/stock/storemate/shop_units.rb]).each do |path|
       expect(sources.fetch(path)).not_to match(/allow_mutations|allow_writes|Mutations|mutation\b|Seal::|Http::Client|Shopify::Client|perform_later|perform_now|StockEntry|Purchase\.(create|new)|ShopPush/), path
     end

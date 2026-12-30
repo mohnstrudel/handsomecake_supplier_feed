@@ -35,7 +35,7 @@
           <p data-cell="outcome">With 0 own units: <%= take_over_outcome_text(line) %>. With 1 or more: the shop offers exactly these.</p>
         <% end %>
         <p class="text-xs text-muted" data-cell="basis"><%= take_over_basis_text(line, export) %></p>
-        <% if line.more_than_shop? %><p class="note note-review" data-cell="more">StoreMate shows <%= pluralize(line.proposal, "free unit") %>, and the shop offers <%= line.available %>. One may have been sold since the export was made. Check it in StoreMate, then tick this product by itself: “Tick all” leaves it out.</p><% end %>
+        <% if line.more_than_shop? %><p class="note note-review" data-cell="more">StoreMate shows <%= pluralize(line.proposal, "free unit") %>, and the shop offers <%= line.available %>. One may have been sold since StoreMate was <%= export.upload.api? ? "read" : "exported" %>. Check it in StoreMate, then tick this product by itself: “Tick all” leaves it out.</p><% end %>
         <% if (warning = take_over_export_warning(line.holding)) %><p class="note note-review"><%= warning %></p><% end %>
         <% item = without_stock[line.variant.shopify_variant_id] %>
         <% if item&.continues? %><p class="note note-review" data-cell="sells-on">The shop sells this variant also at 0. The stock rule does not stop that: change it in Shopify.</p><% end %>

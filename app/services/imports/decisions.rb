@@ -559,7 +559,7 @@ module Imports
     # then counts as offered, the units as bought. Purchases dated before
     # tomorrow are in that number already and do not count again.
     #
-    # Where StoreMate's export in use names a variant (#107), the log says
+    # Where StoreMate names a variant (#107, #21), the log says
     # what it proposed beside what the person stated. It decides nothing.
     # export: a caller that takes over many has read it already.
     def take_over_stock(units, seen:, now: Time.current, export: Stock::Storemate::Holdings.current)
@@ -963,11 +963,11 @@ module Imports
       raise Error, "The shipping cost can have two digits after the comma at most." unless (amount.to_r * 100).denominator == 1
     end
 
-    # What StoreMate's export in use proposed for the variant, for the log;
+    # What StoreMate, by the source in force, proposed for the variant, for the log;
     # nil without one, or where it names no purchase of the variant.
     def proposed_by(export, variant)
       holding = export&.for(variant) or return
-      { "upload" => export.upload.id, "free" => holding.free, "unlinked_sales" => holding.unlinked_sales, "proposed" => holding.proposal }
+      { "upload" => export.upload.id, "source" => export.upload.source, "free" => holding.free, "unlinked_sales" => holding.unlinked_sales, "proposed" => holding.proposal }
     end
 
     def check_reading!(variant, units, seen, location, now)

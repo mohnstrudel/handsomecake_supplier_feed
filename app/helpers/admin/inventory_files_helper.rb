@@ -40,6 +40,7 @@ module Admin
 
     # Why a variant is not in the file, and what a person can do.
     BESIDE_WORDS = {
+      warehouse_undecided: [ "A unit is in a warehouse nobody decided about", "Say on the page “Purchases” whether the units in that warehouse count as yours." ],
       units_unassigned: [ "StoreMate has units that may belong to this product", "The app cannot tell which variant a purchase belongs to. Link the purchase to the right variant in StoreMate and upload a new export, or set the number in Shopify yourself." ],
       units_missing: [ "A purchase without units in StoreMate", "StoreMate has a purchase of this variant but no units for it, so nobody can tell how many you still have. Correct it in StoreMate and upload a new export, or set the number in Shopify yourself." ],
       sales_not_known: [ "You have free units, but open sales are not known", "The second StoreMate file (units sold and not linked yet) was not uploaded with the export. Without it, a unit you have already sold could be offered again. Export both files anew in StoreMate and upload them together." ],
@@ -49,6 +50,19 @@ module Admin
       numbers: [ "Shopify's numbers do not add up", "On hand is less than available and committed together. Look at the variant in Shopify." ],
       cells: [ "Cannot be written into the file safely", "The title, the SKU or an option begins with a sign such as =, +, - or @, which a spreadsheet program would run as a formula, or the variant has more than three options. Set the number in Shopify yourself." ],
       untracked: [ "Stock not tracked", "Shopify does not count this variant's stock." ]
+    }.freeze
+
+    # The same where the app reads StoreMate itself (#21): nothing is exported or uploaded then.
+    API_REFUSALS = {
+      no_upload: "StoreMate has not been read yet, so the app does not know which units are yours. Without them every number would become 0. Press “Read StoreMate again” on the page “Purchases”.",
+      upload_old: "What the app knows from StoreMate is more than 24 hours old, or StoreMate does not say until when it knows your sales. Press “Read StoreMate again” on the page “Purchases”; that page says what is wrong if it does not help.",
+      units_not_looked_at: "StoreMate has units the app cannot match with a product of the shop. Look at them first (on this page, under “Units without a product”)."
+    }.freeze
+    API_BESIDE_WORDS = {
+      units_unassigned: [ "StoreMate has units that may belong to this product", "The app cannot tell which variant a purchase belongs to. Link the purchase to the right variant in StoreMate; the next reading takes it in. Or set the number in Shopify yourself." ],
+      units_missing: [ "Units are missing in StoreMate", "StoreMate has fewer units of this variant than you bought, so nobody can tell how many you still have. Enter them in StoreMate; the next reading takes them in. Or set the number in Shopify yourself." ],
+      sales_unassigned: [ "You have free units, and some were sold without a variant", "StoreMate has sales of this product that are not linked to one of these variants. Link them in StoreMate; the next reading takes it in. Or set the number in Shopify yourself." ],
+      export_before: [ "You have free units, and StoreMate's sales are older than the reading of the shop", "A unit sold in between would be offered twice. Wait until StoreMate has loaded its orders again, or press “Read StoreMate again” on the page “Purchases”." ]
     }.freeze
 
     # Why a row is not in an undo file.
@@ -66,9 +80,13 @@ module Admin
     # Where the second file of StoreMate comes from.
     SECOND_FILE = "The second file, the units sold and not linked yet, comes from the short script for StoreMate's console in this app's documentation (docs/SHOPIFY.md, “StoreMate's export”); whoever looks after the app can run it for you.".freeze
 
+    # The sentence of a refusal, and the heading and the advice for a reason, by the source StoreMate's units come from now.
+    def inventory_refusal_text(code) = (FeedSettings.storemate_api_counts? && API_REFUSALS[code]) || REFUSALS.fetch(code)
+    def inventory_beside_text(reason) = (FeedSettings.storemate_api_counts? && API_BESIDE_WORDS[reason]) || BESIDE_WORDS.fetch(reason)
+
     # missing: the columns a pasted line lacks (InventoryFiles::Header).
     def inventory_file_refusal(codes, missing: [])
-      sentences = codes.map { |code| REFUSALS.fetch(code) }.uniq.join(" ")
+      sentences = codes.map { |code| inventory_refusal_text(code) }.uniq.join(" ")
       missing.any? ? "#{sentences} #{missing.join(', ')}. In Shopify, choose “All states” when you export, then paste the first line of that file." : sentences
     end
     # A heading inside a sentence. A name keeps its capital letter.

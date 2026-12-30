@@ -144,7 +144,7 @@ RSpec.describe Imports::Decisions do
       decisions(prepared).take_over_stock({ variants.first.id => 2, variants.last.id => 0 }, seen: seen)
 
       expect(prepared.decisions.sole.details["variants"]).to eq(
-        [ { "shop_variant" => variants.first.shopify_variant_id, "shop_had" => 5, "own_units" => 2, "export" => { "upload" => upload.id, "free" => 4, "unlinked_sales" => 1, "proposed" => 3 } },
+        [ { "shop_variant" => variants.first.shopify_variant_id, "shop_had" => 5, "own_units" => 2, "export" => { "upload" => upload.id, "source" => "upload", "free" => 4, "unlinked_sales" => 1, "proposed" => 3 } },
           { "shop_variant" => variants.last.shopify_variant_id, "shop_had" => 5, "own_units" => 0 } ]
       )
       expect(variants.first.reload.purchases.sole).to have_attributes(source: "take_over", quantity: 2)

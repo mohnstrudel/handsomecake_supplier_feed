@@ -23,7 +23,7 @@ module Admin
       Entry.new(label: "Stock sync", icon: "shopping-bag", route: :admin_shop_inventory_path, marks: %w[shop_inventory inventory_model inventory_vendors inventory_files stock_take_ins stock_take_overs]),
       Entry.new(label: "Supplier syncs", icon: "refresh-cw", route: :admin_sync_runs_path, marks: %w[sync_runs]),
       Entry.new(label: "Scheduled runs", icon: "calendar", route: :admin_import_runs_path, marks: %w[import_runs]),
-      Entry.new(label: "Purchases", icon: "truck", route: :admin_storemate_uploads_path, marks: %w[storemate_uploads]),
+      Entry.new(label: "Purchases", icon: "truck", route: :admin_storemate_uploads_path, marks: %w[storemate_uploads storemate_readings]),
       Entry.new(label: "Connected apps", icon: "layout-grid", route: :admin_connected_apps_path, marks: %w[connected_apps]),
       Entry.new(label: "Settings", icon: "settings", route: :admin_settings_path, marks: %w[settings])
     ].freeze

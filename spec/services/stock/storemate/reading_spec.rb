@@ -4,7 +4,7 @@ require "rake"
 # StoreMate read over its API and kept beside the uploads (#21, the first
 # pull request): what makes a new row, what is refused, and that nothing of
 # it but the format is kept or logged. That nothing uses it:
-# spec/services/stock/storemate/reading_unused_spec.rb.
+# spec/services/stock/storemate/upload_counts_spec.rb.
 RSpec.describe Stock::Storemate::Reading do
   let(:now) { Time.utc(2026, 12, 30, 10, 20) }
   let(:lines) { [] }
@@ -91,12 +91,12 @@ RSpec.describe Stock::Storemate::Reading do
     end
 
     it "takes the place of the one before, which keeps its counts and no rows" do
-      read_storemate(api_answer(units: [ api_unit(101), api_unit(102) ], sales: [ api_sale ]))
+      read_storemate(api_answer(units: Array.new(5) { |index| api_unit(101 + index) }, sales: [ api_sale ]))
       first = kept
       later
-      read_storemate(api_answer(units: [ api_unit(101) ]))
+      read_storemate(api_answer(units: Array.new(4) { |index| api_unit(101 + index) }))
 
-      expect(first.reload).to have_attributes(state: "passed", summary: include("units" => 2), unlinked_sales: {}, unlinked_sales_titles: [])
+      expect(first.reload).to have_attributes(state: "passed", summary: include("units" => 5), unlinked_sales: {}, unlinked_sales_titles: [])
       expect(rows).to eq([ %w[api passed], %w[api kept] ])
       expect(StorematePurchase.distinct.pluck(:storemate_upload_id)).to eq([ kept.id ])
     end
@@ -154,7 +154,7 @@ RSpec.describe Stock::Storemate::Reading do
     end
 
     it "is one made before the last reading, or not within 15 minutes of now" do
-      read_storemate(api_answer(generated_at: 14.minutes.from_now.utc.iso8601))
+      read_storemate(api_answer(units: [ api_unit(101), api_unit(102) ], sales: [ api_sale(product_id: 99) ], generated_at: 14.minutes.from_now.utc.iso8601))
       travel(-50.minutes)
       expect(refused { api_answer(generated_at: 3.minutes.from_now.utc.iso8601) }).to eq([ "older", "StoreMate's answer is older than the last reading." ])
       message = "StoreMate's answer was not made now: its time is more than 15 minutes away."

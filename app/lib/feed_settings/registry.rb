@@ -488,9 +488,16 @@ module FeedSettings
              TEXT
       define("STOREMATE_READING", group: :import, label: "Reading of StoreMate", type: :boolean, default: "false",
              reader: :storemate_reading?, description: <<~TEXT),
-               Whether `bin/rails storemate:read` asks StoreMate for its units (#21; `SHOPIFY.md`, "StoreMate over its API"). It keeps
-               the last good answer beside the uploaded exports and uses it for nothing yet: no proposal, no stock file, no stock.
-               Needs `STOREMATE_API_HOST` and `STOREMATE_API_TOKEN`. Only `true` switches it on; off, no request is sent.
+               Whether `bin/rails storemate:read` and the button "Read StoreMate again" ask StoreMate for its units (#21;
+               `SHOPIFY.md`, "StoreMate over its API"). The last good answer is kept beside the uploaded exports;
+               `STOREMATE_SOURCE` says which of the two is used. Needs `STOREMATE_API_HOST` and `STOREMATE_API_TOKEN`. Only `true`
+               switches it on; off, no request is sent.
+             TEXT
+      define("STOREMATE_SOURCE", group: :import, label: "Source of StoreMate's units", type: :choice, default: "upload",
+             accepts: FeedSettings::STOREMATE_SOURCES, reader: :storemate_source, description: <<~TEXT),
+               What the proposals at "Take the stock over" and the stock files take StoreMate's units from: `upload`, the export a
+               person uploaded and confirmed, or `api`, the last good reading (`SHOPIFY.md`, "StoreMate over its API"). The page
+               "Purchases" changes it too. It moves no stock.
              TEXT
 
       # --- Model work ---------------------------------------------------------------------

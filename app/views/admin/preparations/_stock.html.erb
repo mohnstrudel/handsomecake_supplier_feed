@@ -136,8 +136,8 @@
                 <%= label_tag "units_#{row.variant.id}", "the owner's own units", class: "text-xs font-semibold text-muted" %>
                 <%= number_field_tag "units[#{row.variant.id}]", holding&.proposal, min: 0, step: 1, required: true, id: "units_#{row.variant.id}", class: "field field-sm w-20" %>
                 <% if shop.export %>
-                  <%# StoreMate's export in use (#107): where the number in the field comes from. A person states it all the same. %>
-                  <p class="basis-full <%= shop.export.upload.old? ? "note note-review" : "text-xs text-muted" %>" id="export_<%= row.variant.id %>"><%= take_over_export_text(holding, shop.export) %></p>
+                  <%# What StoreMate says (#107, #21): where the number in the field comes from. A person states it all the same. %>
+                  <p class="basis-full <%= shop.export.upload.old? ? "note note-review" : "text-xs text-muted" %>" id="export_<%= row.variant.id %>"><%= take_over_export_text(holding, shop.export, row.variant) %></p>
                   <% if (warning = take_over_export_warning(holding)) %><p class="note note-review basis-full"><%= warning %></p><% end %>
                 <% end %>
               </div>

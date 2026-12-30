@@ -1,13 +1,14 @@
 <%# locals: (holdings:, list:, entries:) -%>
-<%# The lists of an upload (Stock::Storemate::Holdings::LISTS), each a tab with its number; entries is the page of the chosen one. -%>
+<%# The lists of an upload or a reading (Stock::Storemate::Holdings#lists), each a tab with its number; entries is the page of the chosen one. -%>
 <%
   counts = holdings.counts
+  api = holdings.upload.api?
   left_out = ->(holding) { holding.left_out.map { |name, units| "#{units} in #{name}" }.join(", ") }
 %>
 <section class="card table-frame mt-5" id="lists">
   <h2 class="card-title">The purchases</h2>
   <nav class="tabs px-4 pb-3" aria-label="Lists">
-    <% Admin::StockHelper::STOREMATE_LISTS.each do |name, words| %>
+    <% storemate_lists(holdings.upload).each do |name, words| %>
       <%= link_to "#{query_address(list: name)}#lists", class: "tab", aria: { current: ("true" if name == list) } do %><%= words %> <span class="tab-count"><%= number_with_delimiter(counts.fetch(name)) %></span><% end %>
     <% end %>
   </nav>
@@ -15,9 +16,10 @@
     <% case list
        when "proposed" %>Variants of products the shop had. "Take the stock over" on the product's page shows the proposal; a person states the number.
     <% when "kept" %>Nothing is recorded for these yet (#107, part 2). Free and counted stand side by side to compare.
-    <% when "not_linked" %>Products of the shop with variants the import does not know. Once a product is linked and its variants are paired, the same export proposes their units.
+    <% when "not_linked" %>Products of the shop with variants the import does not know. Once a product is linked and its variants are paired, <%= api ? "the app" : "the same export" %> proposes their units.
     <% when "no_variant" %>Purchases that name no variant of the shop, or not unambiguously.
-    <% when "no_units" %>Purchases StoreMate has no unit of. Whether the pieces still exist cannot be read from the file: they are not counted.
+    <% when "no_units" %><% if api %>Purchases with fewer units in StoreMate than were bought. Enter the missing units there: until then nothing is proposed for their variants.<% else %>Purchases StoreMate has no unit of. Whether the pieces still exist cannot be read from the file: they are not counted.<% end %>
+    <% when "sold_unplaced" %>Units sold in StoreMate without a variant, or on a variant you bought none of. Link the sales to a unit or a variant there: until then nothing is proposed for a variant of the product that has free units.
     <% when "unreadable" %>Rows that were left out. The first <%= StoremateUpload::UNREADABLE_LISTED %> are listed.
     <% end %>
   </p>
@@ -87,7 +89,7 @@
           </tbody>
         <% when "no_variant", "no_units" %>
           <thead role="rowgroup">
-            <tr role="row"><th role="columnheader" scope="col">Purchase</th><th role="columnheader" scope="col">Bought on</th><th role="columnheader" scope="col">Product</th><th role="columnheader" scope="col">SKU</th><th role="columnheader" scope="col" class="number">Amount</th><% if list == "no_variant" %><th role="columnheader" scope="col" class="number">Units</th><th role="columnheader" scope="col">Why</th><% end %></tr>
+            <tr role="row"><th role="columnheader" scope="col">Purchase</th><th role="columnheader" scope="col">Bought on</th><th role="columnheader" scope="col">Product</th><th role="columnheader" scope="col">SKU</th><th role="columnheader" scope="col" class="number">Amount</th><% if list == "no_variant" %><th role="columnheader" scope="col" class="number">Units</th><th role="columnheader" scope="col">Why</th><% elsif api %><th role="columnheader" scope="col" class="number">Units there</th><% end %></tr>
           </thead>
           <tbody role="rowgroup">
             <% entries.each do |entry| %>
@@ -101,8 +103,17 @@
                 <% if list == "no_variant" %>
                   <td role="cell" class="number" data-label="Units"><%= purchase.units_count %></td>
                   <td role="cell" class="text-xs text-muted cell-wide" data-label="Why"><%= Stock::Storemate::Holdings::REASONS.fetch(entry.reason) %></td>
+                <% elsif api %>
+                  <td role="cell" class="number" data-label="Units there"><%= purchase.units_count %></td>
                 <% end %>
               </tr>
+            <% end %>
+          </tbody>
+        <% when "sold_unplaced" %>
+          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Product in StoreMate</th><th role="columnheader" scope="col">Variant</th><th role="columnheader" scope="col" class="number">Units sold</th></tr></thead>
+          <tbody role="rowgroup">
+            <% entries.each do |entry| %>
+              <tr role="row"><td role="cell" class="font-medium"><%= entry["title"] || "without a title" %></td><td role="cell" class="cell-wide" data-label="Variant"><%= entry["variant"] ? (entry["variant_title"] || "without a title") : "none" %></td><td role="cell" class="number" data-label="Units sold"><%= entry["units"] %></td></tr>
             <% end %>
           </tbody>
         <% when "unreadable" %>

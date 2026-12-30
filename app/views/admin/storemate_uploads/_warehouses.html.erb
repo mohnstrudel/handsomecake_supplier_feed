@@ -1,12 +1,14 @@
 <%# locals: (holdings:) -%>
-<%# The warehouses an upload names, each with a person's decision whether a unit without a sale counts there (StoremateWarehouse). A decision holds for every upload. -%>
+<%# The warehouses an upload or a reading names, each with a person's decision whether a unit without a sale counts there (StoremateWarehouse). A decision holds for every upload,
+    or, by StoreMate's number of the warehouse, for every reading. -%>
+<% api = holdings.upload.api? %>
 <% undecided = holdings.undecided_warehouses.size %>
-<% first = StoremateWarehouse.none? %>
+<% first = api ? StoremateWarehouse.by_number.none? : StoremateWarehouse.by_name.none? %>
 <section class="card mt-5" id="warehouses">
   <h2 class="card-title">Warehouses</h2>
-  <p class="card-subtitle">A unit is free when no sale is linked to it and its warehouse counts. What you save holds at once and for every upload: the proposals of the export in use change with it.</p>
+  <p class="card-subtitle">A unit is free when no sale is linked to it and its warehouse counts. <%= api ? "What you save holds at once and for every reading, also when a warehouse gets another name in StoreMate." : "What you save holds at once and for every upload: the proposals of the export in use change with it." %></p>
   <% if undecided.positive? %>
-    <p class="note note-review mx-4 mb-3"><%= undecided == 1 ? "1 warehouse has" : "#{undecided} warehouses have" %> no decision. Nothing is counted before.</p>
+    <p class="note note-review mx-4 mb-3"><%= undecided == 1 ? "1 warehouse has" : "#{undecided} warehouses have" %> no decision. <%= api ? "Nothing is proposed for a variant with a unit there." : "Nothing is counted before." %></p>
   <% end %>
   <% if holdings.warehouses.any? %>
     <%= form_with url: admin_storemate_warehouses_path, method: :patch do |form| %>
@@ -18,11 +20,12 @@
               <legend class="sr-only"><%= warehouse.name %></legend>
               <span class="min-w-0 break-words font-medium sm:w-72" aria-hidden="true"><%= warehouse.name %></span>
               <span class="text-xs tabular-nums text-muted sm:w-48"><%= pluralize(number_with_delimiter(warehouse.units), "unit") %>, <%= number_with_delimiter(warehouse.without_sale) %> without a sale</span>
-              <%= hidden_field_tag "warehouses[#{index}][name]", warehouse.name, id: nil %>
+              <%= hidden_field_tag "warehouses[#{index}][#{api ? 'number' : 'name'}]", api ? warehouse.number : warehouse.name, id: nil %>
               <% [ [ true, "counts as the owner's stock" ], [ false, "left out" ] ].each do |value, words| %>
                 <label class="choice"><%= radio_button_tag "warehouses[#{index}][counts]", value.to_s, chosen == value, id: nil %> <%= words %></label>
               <% end %>
               <% unless warehouse.decided? %><%= badge "new", :warn %><% end %>
+              <% if warehouse.renamed? %><span class="text-xs text-muted" data-renamed>renamed in StoreMate, was “<%= warehouse.before %>”</span><% end %>
             </fieldset>
           </li>
         <% end %>
@@ -30,6 +33,6 @@
       <div class="px-4 py-3"><%= form.submit "Save the warehouses", class: "btn btn-secondary" %></div>
     <% end %>
   <% else %>
-    <p class="px-4 pb-4 text-sm text-muted">The export names no unit.</p>
+    <p class="px-4 pb-4 text-sm text-muted"><%= api ? "StoreMate" : "The export" %> names no unit.</p>
   <% end %>
 </section>

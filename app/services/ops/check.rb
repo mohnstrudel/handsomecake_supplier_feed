@@ -638,11 +638,11 @@ module Ops
 
     # StoreMate over its API (#21; docs/SHOPIFY.md, "StoreMate over its
     # API"): whether it is read, when it was last asked and what came of it.
-    # The host is said to be set, never shown. The uploads a person confirms
-    # are not part of it: the page "Purchases" shows them.
+    # The host is said to be set, never shown. And which source counts, the
+    # readings or the uploads a person confirms, and whether a reading waits.
     def storemate
       on = FeedSettings.storemate_reading?
-      if on then ok("STOREMATE_READING", "on#{origin('STOREMATE_READING')}: StoreMate's units are read and kept, and nothing uses them yet")
+      if on then ok("STOREMATE_READING", "on#{origin('STOREMATE_READING')}: StoreMate's units are read and kept")
       else optional("STOREMATE_READING", "off#{origin('STOREMATE_READING')}: StoreMate is not asked")
       end
       need = (:health if on)
@@ -653,6 +653,23 @@ module Ops
       else optional("STOREMATE_API_HOST", "not set: StoreMate is not asked")
       end
       storemate_reading(on)
+      storemate_source(on)
+    end
+
+    def storemate_source(on)
+      waiting = StoremateUpload.waiting
+      missing("Waiting reading of StoreMate", "read #{at(waiting.created_at)}, far from the one before it: a person answers on the page \"Purchases\"", need: :health) if waiting
+      used = "#{FeedSettings.storemate_source}#{origin('STOREMATE_SOURCE')}"
+      return ok("STOREMATE_SOURCE", "#{used}: proposals and stock files rest on the export a person uploaded") unless FeedSettings.storemate_api_counts?
+
+      kept = StoremateUpload.reading
+      wrong = if kept.nil? then "there is no good reading"
+      elsif kept.old?(@now) then kept.known_until ? "StoreMate knew the sales until #{at(kept.known_until)}, longer than a day ago" : "StoreMate does not say until when it knows the sales"
+      elsif !on then "STOREMATE_READING is off, so nothing is proposed once the last reading is a day old"
+      end
+      return ok("STOREMATE_SOURCE", "#{used}: proposals and stock files rest on the last good reading") unless wrong
+
+      missing("STOREMATE_SOURCE", "#{used}: proposals and stock files rest on the readings, and #{wrong}", need: :health)
     end
 
     def storemate_reading(on)
@@ -666,7 +683,8 @@ module Ops
       end
       return optional(label, text) unless on
 
-      old = kept && @now - kept.last_read_at > StoremateUpload::READING_OLD_AFTER
+      good_at = StoremateUpload.last_good_at
+      old = good_at && @now - good_at > StoremateUpload::READING_OLD_AFTER
       if last.nil? || last.state == "refused" then missing(label, text, need: :health)
       elsif old then missing(label, "#{text}: longer ago than #{duration(StoremateUpload::READING_OLD_AFTER)}, so the Scheduler entry is missing or failing", need: :health)
       else ok(label, text)

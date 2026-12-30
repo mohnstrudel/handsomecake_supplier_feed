@@ -235,6 +235,15 @@ Rails.application.routes.draw do
       member { post :confirmation, action: :confirm }
     end
     resource :storemate_warehouses, only: :update
+    # The readings of StoreMate's API, and which of the two is used (#21;
+    # docs/SHOPIFY.md, "StoreMate over its API").
+    resources :storemate_readings, only: %i[create show] do
+      member do
+        post :use
+        post :leave
+      end
+    end
+    resource :storemate_source, only: :update
     resources :connected_apps, only: %i[index new create edit update destroy] do
       member { post :revoke }
     end

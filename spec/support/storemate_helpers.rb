@@ -75,7 +75,7 @@ module StoremateHelpers
 
   # Decides about warehouses: { name => whether it counts }. The usual three without an argument.
   def decide_warehouses(decisions = { SHELF => true, SENT => false, WAITING => false })
-    decisions.each { |name, counts| StoremateWarehouse.find_or_initialize_by(name: name).update!(counts: counts, decided_by: "owner@example.com") }
+    decisions.each { |name, counts| StoremateWarehouse.by_name.find_or_initialize_by(name: name).update!(counts: counts, decided_by: "owner@example.com") }
   end
 
   # No canary, neither as it is nor in an inspected or escaped text.

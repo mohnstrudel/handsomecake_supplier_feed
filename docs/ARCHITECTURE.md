@@ -787,7 +787,7 @@ the supplier replaced with a new one).
   way the shop can say that something changed; the alternative, reading
   every variant often, costs more points and still lags. It needs no new
   infrastructure: a route, a table and a job. Purchases are a table a person
-  keeps up until what is read from StoreMate is used; a file of them is read with the `csv`
+  keeps up until the stock rule counts what is read from StoreMate; a file of them is read with the `csv`
   gem, which is no longer a default gem since Ruby 3.4 and so is named in
   the `Gemfile`. StoreMate's own export is uploaded by a person and read in
   that request, without a job or a stored file: it holds customers' data, and
@@ -816,8 +816,9 @@ the supplier replaced with a new one).
   own; `Stock::Storemate::Answer` checks the whole answer and brings it into
   the attributes an uploaded export has, so that one class counts both
   (`Stock::Storemate::Holdings`). The reading stands beside the uploads in the
-  same two tables, in states the uploads do not have, and nothing uses it yet
-  (`SHOPIFY.md`, "StoreMate over its API"). StoreMate gives the full list each
+  same two tables, in states the uploads do not have, and a person chooses which
+  of the two counts (`StoremateUpload.in_force`; `SHOPIFY.md`, "StoreMate over its
+  API"). A person's button makes the same reading as a job. StoreMate gives the full list each
   time: there is no difference to add up, and an hour that failed is made good
   by the next.
 

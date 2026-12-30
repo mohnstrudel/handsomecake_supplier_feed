@@ -81,7 +81,7 @@ RSpec.describe Admin::HistoryHelper, type: :helper do
 
     stated, proposed, location = text.split(" · ")
     expect(stated).to eq("the owner's own units: #{(1..8).map { |n| "4900000000000#{n}: #{n} (the shop had 5)" }.join(', ')}")
-    expect(proposed).to start_with("proposed by StoreMate's export: 49000000000001: 3 (4 free, 1 sold and not linked), ").and end_with("49000000000007: nothing (4 free, not known how many sold and not linked)")
+    expect(proposed).to start_with("proposed by StoreMate: 49000000000001: 3 (4 free, 1 sold and not linked), ").and end_with("49000000000007: nothing (4 free, not known how many sold and not linked)")
     expect(location).to eq("location: gid://shopify/Location/11")
   end
 end

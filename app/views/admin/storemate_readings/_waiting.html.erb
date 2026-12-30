@@ -1,0 +1,26 @@
+<%# locals: (waiting:, kept:) -%>
+<%# A reading far from the one before it (Stock::Storemate::Figures#far_from?): what changed, and a person's two answers. Both are Figures. -%>
+<%
+  reading = waiting.upload
+  before = kept.warehouses.index_by(&:number)
+  now = waiting.warehouses.index_by(&:number)
+  moved = (now.keys | before.keys).map { |number| [ (now[number] || before[number]).name, before[number]&.units.to_i, now[number]&.units.to_i ] }.reject { |_, was, is| was == is }.sort_by { |_, was, is| -(is - was).abs }
+  rows = [ [ "Units", kept.units, waiting.units ], [ "Free", kept.left, waiting.left ], [ "Purchases", kept.upload.purchases_count, reading.purchases_count ], *moved.map { |name, was, is| [ "Units in #{name}", was, is ] } ]
+%>
+<section class="card table-frame mt-5" id="waiting-reading">
+  <h2 class="card-title">A reading waits for you</h2>
+  <p class="px-4 pb-3 text-sm text-ink">What StoreMate said <%= timestamp(reading.last_read_at) %> is more than <%= (Stock::Storemate::Figures::FAR * 100).to_i %> % away from the reading before it. That is right after a large delivery or a clean-up in StoreMate, and wrong if something was lost there. Until you answer, the reading before it stays.</p>
+  <table class="table-tile table-stack" role="table" aria-label="What changed">
+    <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">In StoreMate</th><th role="columnheader" scope="col" class="number">Before</th><th role="columnheader" scope="col" class="number">Now</th><th role="columnheader" scope="col" class="number">Change</th></tr></thead>
+    <tbody role="rowgroup">
+      <% rows.each do |label, was, is| %>
+        <tr role="row"><td role="cell" class="font-medium"><%= label %></td><td role="cell" class="number" data-label="Before"><%= number_with_delimiter(was) %></td><td role="cell" class="number" data-label="Now"><%= number_with_delimiter(is) %></td><td role="cell" class="number" data-label="Change"><%= storemate_change(was, is) %></td></tr>
+      <% end %>
+    </tbody>
+  </table>
+  <div class="flex flex-wrap gap-2 border-t border-line px-4 py-3">
+    <%= button_to "Use this reading", use_admin_storemate_reading_path(reading), class: "btn btn-primary" %>
+    <%= button_to "Leave it", leave_admin_storemate_reading_path(reading), class: "btn btn-secondary" %>
+    <%= link_to "Show its units", admin_storemate_reading_path(reading), class: "btn btn-secondary" %>
+  </div>
+</section>

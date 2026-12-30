@@ -63,6 +63,15 @@ RSpec.describe "Admin authentication", type: :request do
   end
 
   # An uploaded export of StoreMate that waits for its confirmation, with a warehouse a person may decide about.
+  # A reading of StoreMate's API that waits beside a good one (#21): what the two answers and the choice of the source would change.
+  let!(:storemate_reading) do
+    good = { source: "api", uploaded_by: "StoreMate's API", generated_at: Time.current, last_read_at: Time.current, failed_sales_count: 0, digest: "digest", summary: { "units" => 1 } }
+    StoremateUpload.create!(**good, state: "kept")
+    StoremateUpload.create!(**good, state: "waiting").tap do |reading|
+      StorematePurchase.create!(upload: reading, line: 1, storemate_purchase_id: 1, storemate_product_id: 40, title: "Confidential Statue Title", purchased_on: Date.new(2026, 11, 1), amount: 1,
+                                units_count: 1, units: [ { "warehouse" => "Confidential Shelf", "warehouse_id" => 3, "linked" => false, "closed" => false, "count" => 1 } ])
+    end
+  end
   let!(:storemate_upload) do
     StoremateUpload.create!(uploaded_by: "owner@example.com", purchases_count: 1).tap do |upload|
       StorematePurchase.create!(upload: upload, line: 2, storemate_purchase_id: 1, storemate_product_id: 40, title: "Confidential Statue Title", purchased_on: Date.new(2026, 11, 1), amount: 1,
@@ -101,6 +110,7 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/sync_runs/:sync_run_id
     /admin/storemate_uploads
     /admin/storemate_uploads/:upload_id
+    /admin/storemate_readings/:reading_id
     /admin/connected_apps
     /admin/connected_apps/new
     /admin/connected_apps/:app_id/edit
@@ -190,6 +200,11 @@ RSpec.describe "Admin authentication", type: :request do
     [ :delete, "/admin/storemate_uploads/:upload_id" ],
     [ :post, "/admin/storemate_uploads/:upload_id/confirmation" ],
     [ :patch, "/admin/storemate_warehouses" ],
+    [ :post, "/admin/storemate_readings" ],
+    [ :post, "/admin/storemate_readings/:reading_id/use" ],
+    [ :post, "/admin/storemate_readings/:reading_id/leave" ],
+    [ :patch, "/admin/storemate_source" ],
+    [ :put, "/admin/storemate_source" ],
     [ :put, "/admin/storemate_warehouses" ],
     [ :post, "/admin/connected_apps" ],
     [ :patch, "/admin/connected_apps/:app_id" ],
@@ -202,7 +217,7 @@ RSpec.describe "Admin authentication", type: :request do
     {
       ":product_id" => product, ":listing_id" => product, ":sync_run_id" => sync_run, ":app_id" => connected_app,
       ":franchise_id" => franchise, ":variant_id" => prepared_variant, ":image_id" => prepared_image, ":purchase_id" => purchase,
-      ":text_id" => description_text, ":candidate_id" => successor_candidate, ":upload_id" => storemate_upload, ":stock_file_id" => stock_file
+      ":text_id" => description_text, ":candidate_id" => successor_candidate, ":upload_id" => storemate_upload, ":reading_id" => storemate_reading, ":stock_file_id" => stock_file
     }.reduce(template) { |path, (placeholder, record)| path.sub(placeholder, record.id.to_s) }.sub(":key", "IMPORT_AUTOMATION")
   end
 
@@ -217,6 +232,7 @@ RSpec.describe "Admin authentication", type: :request do
     when "/admin/shop_inventory/files/header" then { header_line: InventoryFiles::Csv::HEADERS.join(",") }
     when %r{/shop_inventory/files/:stock_file_id/confirm_others\z} then { reading: stock_file.checked_reading_id }
     when "/admin/storemate_warehouses" then { warehouses: { "0" => { name: "Confidential Shelf", counts: "true" } } }
+    when "/admin/storemate_source" then { source: "api" }
     when %r{\A/admin/connected_apps} then { name: "Another app", redirect_uri: "https://chatgpt.com/connector/oauth/another" }
     when %r{/preparation/hold\z} then { state: "exclude", note: "No." }
     when %r{/preparation/unlock\z} then { field: "title" }
@@ -301,7 +317,7 @@ RSpec.describe "Admin authentication", type: :request do
         [ route.verb.downcase.to_sym, route.path.spec.to_s.delete_suffix("(.:format)") ]
       end
       listed = admin_pages.map { |path| [ :get, path ] } + admin_actions
-      normalised = listed.map { |verb, path| [ verb, path.sub(/:(product|sync_run|app|franchise|upload|stock_file)_id/, ":id").sub(":listing_id", ":product_id") ] }
+      normalised = listed.map { |verb, path| [ verb, path.sub(/:(product|sync_run|app|franchise|upload|reading|stock_file)_id/, ":id").sub(":listing_id", ":product_id") ] }
 
       expect(normalised).to match_array(routed)
     end

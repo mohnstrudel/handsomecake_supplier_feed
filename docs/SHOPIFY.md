@@ -1782,7 +1782,8 @@ after a reading settled the write enters nothing a second time. The simulation
 
 **Who fills them: a person, until StoreMate is connected** (owner,
 2026-12-10). Since #21 the app can ask StoreMate, where the owner's purchases are
-kept, over an API; what is read is used for nothing yet
+kept, over an API; what is read is proposed at a take-over and used for the
+stock file, and records no purchase
 ([StoreMate over its API](#storemate-over-its-api)). A purchase is
 entered in the section "Shop" of a product ("Record the purchase": variant,
 units, date, reference) or read from a file:
@@ -1940,24 +1941,32 @@ and shipping or payment lines. It has not been run yet.
 The owner asked on 2026-12-30 for StoreMate's API in place of the CSV files,
 and said that with it the goods are kept only in StoreMate
 ([#21](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/21)).
-The first part is built: the app reads StoreMate's units and keeps the
-reading. **It uses it for nothing yet.** Every proposal, take-over, stock
-file and page still rests on the export a person uploaded and confirmed. What
-follows below is as built; nothing of it is the owner's word but the two
-sentences above.
+Two parts are built: the app reads StoreMate's units and keeps the reading,
+and a person can put the readings in the place of the uploaded export for the
+proposals at a take-over and the stock files. Until somebody does, the export
+counts as before. **No stock moves by it**: a person states the number at a
+take-over, and a person imports a stock file. What follows below is as built;
+nothing of it is the owner's word but the two sentences above.
 
 StoreMate's side of it does not exist yet. The path and the names of the
 fields are in one file, `Stock::Storemate::Format`: a change over there is a
 change of that file and of nothing else.
 
-**Three settings.** All three are needed; without one, nothing is asked and
-the task says which is missing.
+**The settings.** The first three are needed for a reading; without one,
+nothing is asked and the task says which is missing.
 
 | Setting | What it is |
 | --- | --- |
 | `STOREMATE_READING` | Whether StoreMate is asked. Off by default. |
 | `STOREMATE_API_HOST` | The host name alone. An owner switch: it decides who receives the token. |
 | `STOREMATE_API_TOKEN` | A secret, in the environment only. |
+| `STOREMATE_SOURCE` | What counts: `upload`, the export a person confirmed (the default), or `api`, the last good reading. The page "Purchases" changes it with one button. |
+
+**One place says what is in force** (`StoremateUpload.in_force`): the upload in
+use or the kept reading, never both and never one in place of the other. Where
+the API counts and there is no reading, nothing is proposed and no file is
+made. The other source goes on as it is: an export can be uploaded and
+confirmed, StoreMate is read, and the page says which of the two is in use.
 
 **The task.** `bin/rails storemate:read`, from Heroku Scheduler every hour at
 :20. It sends one GET with the token in the `Authorization` header to that
@@ -1965,14 +1974,16 @@ one host and follows no redirect. The answer may have 20 MB, and the app waits
 at most 60 seconds for the next part of it; a failure on the way is tried once more, a refused token is not. One
 reading runs at a time (`Stock::Storemate::ReadingLock`); an upload does not
 wait for it. The task ends with an error where StoreMate should have been
-read and was not.
+read and was not. The button "Read StoreMate again" on the page "Purchases"
+queues the same reading as a job (`StoremateReadingJob`), never retried; the
+page looks for the answer for three minutes.
 
 **What is kept.** The same two tables as for an upload, in rows of their own
 (`source` is `api`):
 
 | Kept | Where |
 | --- | --- |
-| Per purchase: its number, whether it is paid, StoreMate's and the shop's numbers of the product and the variant, the SKU, the titles, the date, whether the variant is deactivated, how many units it lacks, and per warehouse (number and name) how many units have a sale, a closed sale or none | `storemate_purchases`, of the last good reading alone |
+| Per purchase: its number, whether it is paid, StoreMate's and the shop's numbers of the product and the variant, the SKU, the titles, the date, whether the variant is deactivated, how many units it lacks, and per warehouse (number and name) how many units have a sale, a closed sale or none | `storemate_purchases`, of the last good reading and of the one that waits |
 | The units sold and not linked yet, per product and variant, and the titles that name them | the reading's row |
 | When StoreMate made the answer, until when it knows the shop's sales, and how many orders it could not load | the reading's row |
 | A refused reading: when, and one sentence why | a row of its own |
@@ -1982,12 +1993,56 @@ and neither is a value of a wrong field: the sentence of a refusal has the
 list, the number of the entry and the name of the field.
 
 **The states of a reading.** `kept` is the last good one, and there is one.
-`passed` is one a newer one took the place of: its counts stay, its rows are
+`waiting` is one far from it that a person has to answer; there is one at
+most. These two have their purchases. `passed` is one a newer one took the
+place of, `left` one a person left alone: their counts stay, their rows are
 deleted. `refused` had an answer that was not taken, or none. They are other
 states than an upload's, and the database holds the two apart: no code that
 asks for the upload in use, or the one that waits, can find a reading. 48 rows
-of `passed` and `refused` are kept, two days of hourly readings; older ones
-are deleted.
+of `passed`, `left` and `refused` are kept, two days of hourly readings; older
+ones are deleted, but for those a stock file or the log of a take-over names.
+
+**A reading far from the one before it waits.** Where the units, or the free
+units less those sold and not linked yet, are more than 20 % more or fewer
+than in the kept reading, both counted by today's decisions about the
+warehouses (`Stock::Storemate::Figures`), the new one waits and the kept one
+stays in force. The page "Purchases" shows both side by side, with two
+buttons: "Use this reading" and "Leave it". The next good answer takes the
+place of the one that waits; one near the kept reading is taken as always. The
+first reading never waits. An answer a person left alone does not wait again
+while StoreMate says the same, until the kept reading is a day old: from then
+on nothing is in force anyway, and the page asks again.
+
+**The warehouses go by StoreMate's number.** A decision for the readings is a
+row of `storemate_warehouses` with `warehouse_id`; those without it are the
+uploads', by the name. A decision by name is taken over once for the
+warehouse of a reading that has exactly that name, not where two have it, and
+follows the one by name until a person decides for the warehouse itself. A
+renamed warehouse keeps its decision, and the page says how it was called.
+
+**One warehouse without a decision holds up only its variants.** An upload
+with one proposes nothing at all, because a person looks at each upload. A
+reading comes every hour, so only a variant with a unit without a sale in
+such a warehouse waits. The page names the warehouse and how many variants
+wait.
+
+**A doubt instead of a number.** For a variant the first of these that
+applies means: no proposal, with the reason beside it. The stock file leaves
+such a variant out ([The stock file](#the-stock-file)).
+
+| Doubt (`Holdings::DOUBTS`) | What it means |
+| --- | --- |
+| `old` | StoreMate knew the shop's sales until more than 24 hours ago, or does not say until when. |
+| `undecided` | A unit of it without a sale is in a warehouse nobody decided about. |
+| `units_missing` | StoreMate has fewer units than were bought, all or some. |
+| `units_unassigned` | A purchase names the product or the SKU, may have a free unit, and its variant cannot be told. |
+| `sales_unassigned` | It has free units, and units of the product were sold without a variant, or on one no purchase names. An upload shows these sales as a warning and proposes all the same (FD). |
+
+**How old a reading is** goes by StoreMate's own word, until when it knows the
+shop's sales, not by when it was read. For the comparison with a reading of
+the shop five minutes are taken off: a variant with free units is in a stock
+file only where that is not before the shop was read. Orders StoreMate
+could not load are named on the page and stop nothing.
 
 **The same answer again** makes no new row: the times and the number of orders
 StoreMate could not load move on the row there is. Whether it is the same
@@ -2008,13 +2063,16 @@ does not depend on the order of the entries.
 | Sales known until a time after the answer was made | The time is what later parts rest on. |
 | No unit at all, where the last good reading had some | StoreMate did not lose everything in an hour. |
 
-A reading with far fewer units than the one before is kept: whether it waits
-for a person is part 2 of #21, where a reading gets an effect.
-
-**Where it shows.** `ops:check` has the section "StoreMate": whether it is
-read, when it was last asked, what came of it, and which good reading stands.
-The log has one line per reading, `stock.storemate_reading`, with counts and a
-code.
+**Where it shows.** The page "Purchases": which source is in use, the last
+reading, until when StoreMate knew the sales, what the last try brought, and a
+reading that waits; its numbers are added up in the database, and it loads no
+purchase. A reading has a page of its own (`/admin/storemate_readings/:id`)
+with the warehouses and the same lists as an upload, and one more: units sold
+whose variant is not clear. `ops:check` has the section "StoreMate": whether it is
+read, when it was last asked, what came of it, which good reading stands,
+which source counts, and whether a reading waits. The log has one line per
+reading, `stock.storemate_reading`, with counts and a code, and one per
+answer of a person, `stock.storemate_reading_answered`.
 
 **Memory and space** (measured on 2026-12-30 on a Mac with made-up answers,
 not on a dyno): an answer of 20,000 units in 5,000 purchases has about 12 MB
@@ -2023,6 +2081,9 @@ and is read in under two seconds. The process grows from about 140 MB to about
 MB where every unit is a purchase of its own. An answer of 20 MB took about
 290 MB; the most that was measured is 414 MB, with far more purchases than
 are taken today. The rows of 5,200 purchases take about 9 MB with their indexes.
+A page that shows proposals or lists reads every purchase in force, as with an
+upload: at 5,000 purchases that takes about 40 MB, at 20,000 about 100 MB. The
+totals of the page "Purchases" take 15 and 35 MB.
 
 ### Taking the stock over
 
@@ -2031,8 +2092,10 @@ over (owner, 2026-12-10). A dry run of keeping the stock reads what the shop
 has of each of its variants; within the 30 minutes after it the section
 "Shop" offers "Take the stock over" with the owner's own units for each
 variant (0 where everything on offer is the supplier's pre-order). Where an
-export of StoreMate is in use, the field has its proposal and a line says
-where the number comes from (see [StoreMate's export](#storemates-export));
+export of StoreMate, or a reading of its API, is in use, the field has its
+proposal and a line says where the number comes from (see
+[StoreMate's export](#storemates-export) and
+[StoreMate over its API](#storemate-over-its-api));
 the person states the number, and the log keeps what was proposed. The
 decision rests on exactly the reading the page showed: what the shop had then
 counts as offered, the stated units as bought, and purchases from the next
@@ -2064,7 +2127,9 @@ has no tick and no field, and the page says so.
   yet; 0 where the export names no purchase of the product. No proposal
   where there is no export, where it is more than a day old, where one of
   its warehouses is not decided yet, where the units are open, and where it
-  names the product with a variant it cannot tell;
+  names the product with a variant it cannot tell. Where the API counts, one
+  warehouse without a decision holds up its own variants alone, and each
+  doubt of [StoreMate over its API](#storemate-over-its-api) has its sentence;
 * what the rule would make of the shop's number without own units, and that
   with own units exactly these are offered (`Stock::Policy`, asked as a run
   asks it);
@@ -3548,7 +3613,8 @@ no answer is recorded yet, so it is built as recommended. Shopify compares
 1. Paste the first line of an export of the shop's own inventory (once).
 2. "Read the shop's inventory".
 3. Export StoreMate's two files anew, upload them on the page "Purchases" and
-   use them. After the reading, not before it (below).
+   use them. After the reading, not before it (below). Where the API counts,
+   "Read StoreMate again" there instead.
 4. Look through the units no product was found for, where there are any.
 5. Make a file with **one product**, best one with an open order; those are
    offered first. Import it in Shopify and read the shop again. Look at the
@@ -3557,7 +3623,7 @@ no answer is recorded yet, so it is built as recommended. Shopify compares
    said and nothing else changed, the whole file is offered.
 7. Look through the class "no longer listed", and at the listings of the
    catalogue the app cannot read, where there are any.
-8. Export StoreMate's files anew and upload them (the shop was read since), make the
+8. Export StoreMate's files anew and upload them, or read StoreMate again (the shop was read since), make the
    **whole file**, import it, read the shop again, and look at its page.
 
 **The conditions.** All of them are checked when the file is made, in one
@@ -3570,7 +3636,7 @@ out. What the page showed when it was opened decides nothing.
 | --- | --- |
 | A complete reading of the shop, at most 24 hours old, with all its variants | no file |
 | Two complete walks of the catalogue that bear a basis | no file |
-| An export of StoreMate in use, at most 24 hours old (the older of its two files counts), with all its purchases and a decision for each warehouse | no file: without the units every number would be 0 |
+| An export of StoreMate in use, at most 24 hours old (the older of its two files counts), with all its purchases and a decision for each warehouse; where the API counts, a reading whose sales are known until at most 24 hours ago | no file: without the units every number would be 0 |
 | Where the second file has its header alone: a person's word that both files were made right before the upload and no sale is open | no file: it names no time, and an old or empty file looks the same |
 | The first line of the shop's own export was pasted | no file |
 | A person looked at every unit that names no product of the shop | no file |
@@ -3594,10 +3660,11 @@ number**. It is never set to 0 silently:
 | Reason | What it means |
 | --- | --- |
 | `units_unassigned` | A purchase with a unit that may be free names the product, or a SKU of it, and its variant is not sure (deactivated, none, a SKU two variants have, a number the shop no longer has). Every variant it may mean waits. |
-| `units_missing` | StoreMate has a purchase of the variant and no unit for it. |
+| `warehouse_undecided` | Where the API counts: a unit without a sale is in a warehouse nobody decided about. An upload with such a warehouse gives no file at all. |
+| `units_missing` | StoreMate has a purchase of the variant and no unit for it; where the API counts, also fewer than were bought. |
 | `sales_not_known` | The variant has free units, and the second file (sold and not linked yet) was not uploaded: a unit sold already could be offered again. |
 | `sales_unassigned` | It has free units, and units of the product were sold without a variant, or on one no purchase names. |
-| `export_before` | It has free units, and the export is older than the reading. A unit sold in between would be in `committed` and free as well, and be offered twice. The other way round, a unit sold in between is offered once less, never once more. |
+| `export_before` | It has free units, and the export is older than the reading; where the API counts, StoreMate's sales, less five minutes. A unit sold in between would be in `committed` and free as well, and be offered twice. The other way round, a unit sold in between is offered once less, never once more. |
 
 A variant no purchase names has no own unit and gets 0; the page says so. A
 purchase with such units that names no product of the shop at all, and a row
@@ -3725,6 +3792,9 @@ others: kept, downloaded, imported by a person, checked.
 * A purchase that StoreMate does not have is no unit of the owner's here.
 * StoreMate's purchases export says no time at all. It counts as made when it
   was uploaded; the page asks to export both files anew.
+* A file made on a reading of the API stays good while the next readings say
+  the same, and also after one that changes none of its rows. It keeps until
+  when StoreMate knew the sales as it was made (`units_known_until`).
 * The undo of the whole file does not have the product of the try, whose
   number was right already: it needs the undo of its own file, and the page
   says so.
@@ -3891,7 +3961,7 @@ is a small change.
 | A listing read again for the starting stock while a step of the preparation is due stops the push (`preparation_due`), whatever the step: the push does not tell a change that matters from one that does not. | `Shopify::Push#check_preparation` |
 | Lowering and the owner's own units are written also while something blocks the plan; a refill, a price, a cost and the warehouse location the plan names are not ("Released in China" is, #168). For a discount the owner decided (2026-12-13; see [Discounts](#discounts)). | `Shopify::Maintenance` |
 | Taking the stock over rests on a reading of at most 30 minutes, the one the page showed, of every variant the import does not keep yet. | `Imports::Decisions#take_over_stock` |
-| On the page for many, an export of StoreMate older than a day proposes no units; a product's own page still shows its proposal. | `OlderProducts::TakeOvers` |
+| On the page for many, an export of StoreMate older than a day proposes no units; a product's own page still shows its proposal. Where StoreMate's API counts, neither page proposes any. | `OlderProducts::TakeOvers` |
 | Any signed-in administrator may take a stock over and give it back, for one product or for many. | `Admin::StockTakeOversController`, `Admin::ShopController#give_back` |
 | A stock given back is never more than the shop had at the take-over, also where units came back meanwhile. | `Stock::Policy.put_back` |
 | A listing shown as closed whose last reading failed is unknown until it is read again (decision 7 of #51); gone is checked first. | `Stock::Supply#listing` |
@@ -4183,7 +4253,7 @@ condition, no form and no sentence.
 | The link | Which product of the shop this one is, how it was found, who said so, and the status it had in the shop when a push last read it (`shop_pushes.product_status`), with the time. A link the shop had can be removed; the link of a product the import created stays. |
 | Other statues | The products of the shop a person said are other statues, with what they were found by and their SKUs. Taken back here while the product has no link. |
 | What the shop has | The products the latest reading found, what each was found by, its SKUs, and what was decided about it: this product, another statue, linked to another prepared product, or nothing yet (then it stands in the way). |
-| Stock | For a linked product, per variant: what the supplier says and when it was read, bought, offered, sold, what the shop has (and when, and how it was learned), the rule's number and why, and who keeps the stock since when (`Stock::Status`). The purchases, with "Record the purchase" and "Void"; for a product the shop had, "Take the stock over", with the proposal of StoreMate's export in use. For a closed or gone listing a sentence: the shop offers the owner's own units, otherwise 0, and the next run of keeping the stock writes it; where a successor listing is proposed, that the stock stays until it is decided, with a link to the proposal's panel. No button (see [Stock](#stock)). The discounts, for both origins once variants are paired: per variant the regular price as far as the database knows it and the open discount (amount, the price it leaves, last day, who entered it, its state and whether a run is due), with "Save the discount" and "End the discount", and the latest five closed ones (see [Discounts](#discounts)). |
+| Stock | For a linked product, per variant: what the supplier says and when it was read, bought, offered, sold, what the shop has (and when, and how it was learned), the rule's number and why, and who keeps the stock since when (`Stock::Status`). The purchases, with "Record the purchase" and "Void"; for a product the shop had, "Take the stock over", with the proposal of what is in use of StoreMate, the export or the reading. For a closed or gone listing a sentence: the shop offers the owner's own units, otherwise 0, and the next run of keeping the stock writes it; where a successor listing is proposed, that the stock stays until it is decided, with a link to the proposal's panel. No button (see [Stock](#stock)). The discounts, for both origins once variants are paired: per variant the regular price as far as the database knows it and the open discount (amount, the price it leaves, last day, who entered it, its state and whether a run is due), with "Save the discount" and "End the discount", and the latest five closed ones (see [Discounts](#discounts)). |
 | Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who (a person's address, or `scheduled run`), the steps and what stood in the way; the notes of the latest. Under a push that creates the product, one line with the product type and Shopify's standard category it gets. The latest is in sight, directly under the action; where it is a dry run with steps, "What it would send" lists each step with its operation and summary (`Shopify::PushReport.summary`); the four before it are under "Earlier pushes". |
 
 The variants' table of the same page offers the shop's entries for scale,
@@ -4952,11 +5022,10 @@ on the last reading a push, the scheduled run or the task made.
 
 For the stock:
 
-* **Any use of what StoreMate's API says** (#21, parts 2 to 4): the app reads
-  and keeps it, and nothing rests on it (see
-  [StoreMate over its API](#storemate-over-its-api)). Purchases are a person's
-  entries, and StoreMate's export is uploaded by a person (see
-  [StoreMate's export](#storemates-export)).
+* **StoreMate's units as what the stock rule counts** (#21, parts 3 and 4):
+  what the app reads is a proposal and the base of a stock file, and nothing
+  else (see [StoreMate over its API](#storemate-over-its-api)). For the rule,
+  purchases are a person's entries.
 * **Recording StoreMate's purchases** for the variants the import keeps
   already (#107, part 2): the page shows them side by side with what the
   import counts. Taking many products over at once, and a shortfall counted

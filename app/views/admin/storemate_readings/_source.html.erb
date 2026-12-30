@@ -1,0 +1,33 @@
+<%# locals: (current:, kept:) -%>
+<%# Which of the two says what the owner has (STOREMATE_SOURCE), side by side with what each says now. figures: Stock::Storemate::Figures or nil. -%>
+<%
+  sources = [
+    { key: "api", title: "The app reads StoreMate itself", figures: kept, none: "StoreMate has not been read yet." },
+    { key: "upload", title: "You upload an export", figures: current, none: "No export is confirmed." }
+  ]
+%>
+<section class="card mt-5" id="source">
+  <h2 class="card-title">Where your units come from</h2>
+  <p class="card-subtitle">“Take the stock over” and the stock files take the number of your own units from here. Changing it writes no stock.</p>
+  <ul class="divide-y divide-line border-t border-line text-sm text-ink">
+    <% sources.each do |source| %>
+      <% used = FeedSettings.storemate_source == source[:key] %>
+      <% figures = source[:figures] %>
+      <li class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3" data-source="<%= source[:key] %>">
+        <div class="min-w-0 flex-1 basis-72">
+          <p class="flex flex-wrap items-center gap-2"><span class="font-semibold"><%= source[:title] %></span> <%= badge("in use", :good) if used %></p>
+          <% if figures %>
+            <p class="mt-1 text-muted"><%= pluralize(number_with_delimiter(figures.units), "unit") %>, <span class="font-semibold text-ink"><%= number_with_delimiter(figures.left) %> free</span><% if figures.upload.known_until %>; sales known until <%= timestamp(figures.upload.known_until) %><% end %></p>
+            <% if used && figures.upload.old? %><p class="note note-review mt-2" data-old><%= figures.upload.known_until ? "That is more than a day ago" : "StoreMate does not say until when it knows your sales" %>. Nothing is proposed and no stock file is made <%= figures.upload.api? ? "until a newer reading is there." : "until you upload a newer export." %></p><% end %>
+          <% else %>
+            <p class="mt-1 text-muted"><%= source[:none] %><%= " Until then nothing is proposed." if used %></p>
+          <% end %>
+        </div>
+        <% if !used && (figures || source[:key] == "upload") %>
+          <%= button_to "Use this", admin_storemate_source_path, method: :patch, params: { source: source[:key] }, class: "btn btn-secondary", aria: { label: "Use this: #{source[:title]}" } %>
+        <% end %>
+      </li>
+    <% end %>
+  </ul>
+  <p class="border-t border-line px-4 py-3 text-xs text-muted">Free: no sale is linked to the unit, its warehouse counts, and what was sold and not linked yet is taken off.</p>
+</section>

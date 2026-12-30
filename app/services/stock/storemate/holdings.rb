@@ -1,14 +1,19 @@
 module Stock
   module Storemate
-    # What the owner has according to an uploaded export, unit by unit: the
-    # one reader of its rows, for the page "Purchases" and for "Take the
-    # stock over" (docs/SHOPIFY.md, "StoreMate's export"). From the database
+    # What the owner has according to StoreMate, unit by unit: the one reader
+    # of the rows of an uploaded export or a reading of the API, for the page
+    # "Purchases", "Take the stock over" and the stock files (docs/SHOPIFY.md,
+    # "StoreMate's export" and "StoreMate over its API"). From the database
     # alone, and it writes nothing.
     #
     # A unit is free where no sale is linked to it and its warehouse counts
     # (owner, 2026-12-22). Whether a warehouse counts is a person's saved
-    # decision per name (StoremateWarehouse); without one its units are not
-    # counted.
+    # decision (StoremateWarehouse); without one its units are not counted.
+    #
+    # An upload with a warehouse nobody decided about proposes nothing at all.
+    # For a reading of the API (#21), which comes every hour and may bring a
+    # new warehouse, only the variants with a unit in it are held up, and a
+    # variant whose number is not sure has a doubt (DOUBTS) and no proposal.
     #
     # Which variant of the shop a purchase belongs to is worked out here and
     # not stored, so that a product linked after the upload is found.
@@ -21,11 +26,24 @@ module Stock
         sku_unknown: "no variant the import knows has the SKU",
         sku_twice_in_export: "two of StoreMate's variants have the SKU",
         sku_twice_in_shop: "two variants the import knows have the SKU",
-        sku_other_product: "the export names another product of the shop than the one whose variant has the SKU",
+        sku_other_product: "StoreMate names another product of the shop than the one whose variant has the SKU",
         sku_taken: "another of StoreMate's variants names the shop's variant with this SKU"
       }.freeze
 
-      # What the export says about one variant of the shop: every purchase
+      # Why a reading of the API proposes nothing for a variant, the first
+      # that applies:
+      #
+      #   old               the reading is older than a day, or StoreMate does
+      #                     not say until when it knows the sales
+      #   undecided         a unit of it is in a warehouse nobody decided about
+      #   units_missing     StoreMate has fewer units than were bought
+      #   units_unassigned  a purchase names the product or the SKU, may have a
+      #                     free unit, and its variant cannot be told
+      #   sales_unassigned  it has free units, and units of the product were
+      #                     sold without a variant or on another one
+      DOUBTS = %i[old undecided units_missing units_unassigned sales_unassigned].freeze
+
+      # What StoreMate says about one variant of the shop: every purchase
       # that names it, whatever its date.
       #
       # units: the units of its purchases. free, linked (of them closed: the
@@ -37,16 +55,18 @@ module Stock
       # without a variant, or of a variant without a purchase of a variant
       # of the shop; shown, never subtracted. without_units:
       # its purchases StoreMate has no unit of. decided: whether every
-      # warehouse of the upload has a decision.
+      # warehouse has a decision, for an upload of all of it, for a reading of
+      # the units of this variant. doubt: one of DOUBTS, nil for an upload.
       Holding = Data.define(:shop_variant, :title, :variant_title, :by_sku, :units, :free, :linked, :closed, :left_out, :undecided,
-                            :unlinked_sales, :sold_without_variant, :sold_elsewhere, :without_units, :decided) do
+                            :unlinked_sales, :sold_without_variant, :sold_elsewhere, :without_units, :decided, :doubt) do
         # Free and promised to nobody. Below 0: more was sold than is there.
         def free_now = free - unlinked_sales.to_i
 
         # The owner's own units to state at a take-over. None while a
         # warehouse has no decision, and none where StoreMate has no unit
         # of any of the purchases: the file cannot say what is left of them.
-        def proposal = ([ free_now, 0 ].max if decided && units.positive?)
+        # None where the number is in doubt.
+        def proposal = ([ free_now, 0 ].max if decided && units.positive? && doubt.nil?)
         def owed = [ -free_now, 0 ].max
 
         def sku = shop_variant.sku || shop_variant.shopify_variant_id
@@ -63,29 +83,50 @@ module Stock
       # know. shop_product: the link, where the product is linked and only
       # the variant is not paired.
       Unlinked = Data.define(:shopify_product_id, :title, :variants, :units, :free, :left_out, :shop_product)
-      Warehouse = Data.define(:name, :units, :without_sale, :counts) do
+      # number: StoreMate's, nil for an upload. before: the name it had when
+      # it was decided about.
+      Warehouse = Data.define(:number, :name, :units, :without_sale, :counts, :before) do
+        def initialize(number: nil, before: nil, **) = super
         def decided? = !counts.nil?
+        def renamed? = !before.nil? && before != name
       end
       Unmatched = Data.define(:purchase, :reason)
       Totals = Data.define(:purchases, :units, :free, :linked, :left_out, :undecided)
 
       LISTS = %w[proposed kept not_linked no_variant no_units unreadable].freeze
+      # A reading has no row that does not read. Listed instead: units sold of
+      # a product that is there, without a variant or on another one.
+      API_LISTS = [ *LISTS.without("unreadable"), "sold_unplaced" ].freeze
 
       attr_reader :upload
 
-      # Of the upload a person confirmed, or nil.
-      def self.current = StoremateUpload.current&.then { |upload| new(upload) }
+      # Of what is in force, the upload in use or the kept reading, or nil.
+      def self.current = StoremateUpload.in_force&.then { |upload| new(upload) }
 
       def initialize(upload)
         @upload = upload
       end
 
-      # What the export says about the variant, or nil where no purchase names it.
+      # What StoreMate says about the variant, or nil where no purchase names it.
       def for(shop_variant) = holdings[shop_variant.id]
 
-      # The lists of the page. Every purchase that was read counts in exactly
-      # one: without a unit in no_units, else where its variant of the shop
-      # belongs.
+      # Whether StoreMate names the product, or for a reading the SKU, of the
+      # variant with a purchase whose variant cannot be told: "none bought"
+      # would be a guess.
+      def not_told?(shop_variant)
+        return true if named_products.include?(shop_variant.shop_product.shopify_product_id)
+
+        upload.api? && concerned?(shop_variant)
+      end
+
+      # Whether anything of it is counted: an upload only once every warehouse has a decision.
+      def counted? = upload.api? || decided?
+      def lists = upload.api? ? API_LISTS : LISTS
+
+      # The lists of the page. Every purchase of an upload that was read counts
+      # in exactly one: without a unit in no_units, else where its variant of
+      # the shop belongs. In a reading one that lacks some of its units is in
+      # both.
       def list(name)
         case name
         when "proposed" then proposed
@@ -94,12 +135,13 @@ module Stock
         when "no_variant" then no_variant
         when "no_units" then no_units
         when "unreadable" then upload.unreadable
+        when "sold_unplaced" then sold_unplaced
         else raise ArgumentError, "No list is named #{name.inspect}."
         end
       end
 
       # { list => how many entries it has }
-      def counts = LISTS.index_with { |name| name == "unreadable" ? upload.unreadable_count : list(name).size }
+      def counts = lists.index_with { |name| name == "unreadable" ? upload.unreadable_count : list(name).size }
 
       def totals
         @totals ||= Totals.new(purchases: purchases.size, units: purchases.sum(&:units_count), left_out: tally(purchases).left_out.values.sum,
@@ -107,14 +149,8 @@ module Stock
       end
 
       # The warehouses the upload names, by their units.
-      def warehouses
-        @warehouses ||= purchases.flat_map(&:units).group_by { |entry| entry["warehouse"] }.map do |name, entries|
-          Warehouse.new(name: name, units: entries.sum { |entry| entry["count"] }, without_sale: entries.sum { |entry| entry["linked"] ? 0 : entry["count"] }, counts: decisions[name])
-        end.sort_by { |warehouse| [ -warehouse.units, warehouse.name ] }
-      end
-
-      def undecided_warehouses = warehouses.reject(&:decided?)
-      def decided? = undecided_warehouses.empty?
+      def figures = @figures ||= Figures.new(upload)
+      delegate :warehouses, :undecided_warehouses, :decided?, to: :figures
 
       # The units sold and not linked yet: how many, and of how many products.
       def unlinked_sales = [ upload.unlinked_sales.values.sum { |variants| variants.values.sum }, upload.unlinked_sales.size ]
@@ -124,7 +160,7 @@ module Stock
       # the shop was read.
       def shop_units(variants, read_at:) = ShopUnits.new(upload: upload, purchases: purchases, variants: variants, tally: method(:tally), read_at: read_at)
 
-      # Whether the export's purchases are not all there: a newer export took its place meanwhile.
+      # Whether its purchases are not all there: a newer one took its place meanwhile.
       def incomplete? = purchases.size != upload.purchases_count
 
       # What a confirmation page was shown with: the upload and the decisions
@@ -137,7 +173,7 @@ module Stock
       private_constant :Tally
 
       def purchases = @purchases ||= upload.purchases.to_a
-      def decisions = @decisions ||= StoremateWarehouse.decisions
+      def decisions = @decisions ||= WarehouseDecisions.new(upload)
 
       # Every unit once: with a sale, or without one where its warehouse
       # counts, does not count, or has no decision.
@@ -151,7 +187,7 @@ module Stock
               linked += count
               closed += count if entry["closed"]
             else
-              case decisions[entry["warehouse"]]
+              case decisions.counts(entry["warehouse_id"], entry["warehouse"])
               when true then free += count
               when false then left_out[entry["warehouse"]] += count
               else undecided += count
@@ -225,15 +261,40 @@ module Stock
       def holding(rows)
         latest = rows.max_by(&:purchased_on)
         products = rows.map(&:storemate_product_id).uniq
-        Holding.new(
+        tally = tally(rows)
+        found = Holding.new(
           shop_variant: matches[latest].shop_variant, title: latest.title, variant_title: latest.variant_title, by_sku: rows.any? { |row| matches[row].by_sku },
-          units: rows.sum(&:units_count), without_units: rows.count { |row| row.units_count.zero? }, decided: decided?,
+          units: rows.sum(&:units_count), without_units: rows.count { |row| row.units_count.zero? },
+          decided: upload.api? ? tally.undecided.zero? : decided?, doubt: nil,
           unlinked_sales: (rows.map { |row| [ row.storemate_product_id, row.storemate_variant_id ] }.uniq.sum { |product, variant| sold(product)[variant.to_s].to_i } if upload.sales_given),
           sold_without_variant: products.sum { |product| sold(product)[UnlinkedSales::NO_VARIANT].to_i },
           sold_elsewhere: products.sum { |product| sold(product).except(UnlinkedSales::NO_VARIANT).sum { |variant, count| matched_variants.include?(variant) ? 0 : count } },
-          **tally(rows).to_h
+          **tally.to_h
         )
+        upload.api? ? found.with(doubt: doubt(found, rows)) : found
       end
+
+      def doubt(found, rows)
+        return :old if upload.old?
+        return :undecided unless found.decided
+        return :units_missing if rows.any?(&:units_missing?)
+        return :units_unassigned if concerned?(found.shop_variant)
+
+        :sales_unassigned if found.free_now.positive? && (found.sold_without_variant + found.sold_elsewhere).positive?
+      end
+
+      # The purchases whose variant cannot be told and that may have a free
+      # unit: a unit without a sale, one nobody decided about included, or one
+      # StoreMate has not entered (ShopUnits says the same for the stock file).
+      def concerned?(shop_variant)
+        @concerned ||= purchases.select { |purchase| REASONS.key?(matches[purchase].reason) && (purchase.units_missing? || tally([ purchase ]).then { |tally| tally.free + tally.undecided }.positive?) }
+                                .then { |found| [ found.filter_map(&:shopify_product_id).to_set, found.filter_map { |purchase| purchase.sku&.downcase }.to_set ] }
+        products, skus = @concerned
+        products.include?(shop_variant.shop_product.shopify_product_id) || skus.include?(shop_variant.sku.to_s.downcase)
+      end
+
+      # The products of the shop StoreMate names with a unit of a variant that cannot be told or that the import does not know.
+      def named_products = @named_products ||= (list("no_variant").map { |entry| entry.purchase.shopify_product_id } + list("not_linked").map(&:shopify_product_id)).compact.to_set
 
       def sold(product) = upload.unlinked_sales.fetch(product.to_s, {})
       # StoreMate's variants whose sales some holding subtracts.
@@ -241,10 +302,20 @@ module Stock
 
       # --- the lists --------------------------------------------------------------------
 
+      # What keeps the variants of its product from a proposal (sales_unassigned), as StoreMate names it.
+      def sold_unplaced
+        @sold_unplaced ||= begin
+          products = purchases.select { |purchase| matches[purchase].shop_variant }.to_set(&:storemate_product_id)
+          upload.unlinked_sales_titles.select { |entry| products.include?(entry["product"]) && !matched_variants.include?(entry["variant"].to_s) }
+                .map { |entry| entry.merge("units" => sold(entry["product"])[entry["variant"]&.to_s || UnlinkedSales::NO_VARIANT].to_i) }.sort_by { |entry| [ entry["title"].to_s.downcase, entry["variant"].to_i ] }
+        end
+      end
+
       def with_units = @with_units ||= holdings.values.select { |holding| holding.units.positive? }.sort_by { |holding| [ -holding.free_now, holding.title.to_s, holding.sku ] }
       def proposed = with_units.select(&:take_over?)
       def kept = with_units.reject(&:take_over?)
-      def no_units = @no_units ||= purchases.select { |purchase| purchase.units_count.zero? }
+      # For a reading also those with fewer units than were bought: they hold their variant up.
+      def no_units = @no_units ||= purchases.select { |purchase| purchase.units_count.zero? || (upload.api? && purchase.units_missing?) }
 
       def no_variant
         @no_variant ||= purchases.filter_map do |purchase|

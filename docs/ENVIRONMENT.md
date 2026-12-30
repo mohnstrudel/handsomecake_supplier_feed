@@ -205,7 +205,8 @@ whatever it holds.
 | `STOCK_SUPPLIER_MAX_AGE_HOURS` | `72` | 1 to 336 h | A listing not read within this time counts as unknown: no refill and no lowering rests on it, and a new product gets no starting stock from it; a push that would create the product reads an older one again first, through the synchronisation. |
 | `STOCK_CHECK_BATCH_SIZE` | `40` | 1 to 500 | How many listings `bin/rails stock:check_suppliers` reads in one run, and the daily run's job `stock_listings` in a day. |
 | `STOCK_CHECK_AFTER_HOURS` | `24` | 1 to 336 h | `stock:check_suppliers` reads a listing again once its last reading is older than this. The daily run takes 20 hours where this is more, so that a listing read yesterday morning is read again this morning. |
-| `STOREMATE_READING` | `false` | `true` or `false` | Whether `bin/rails storemate:read` asks StoreMate for its units (#21; `SHOPIFY.md`, "StoreMate over its API"). It keeps the last good answer beside the uploaded exports and uses it for nothing yet: no proposal, no stock file, no stock. Needs `STOREMATE_API_HOST` and `STOREMATE_API_TOKEN`. Only `true` switches it on; off, no request is sent. |
+| `STOREMATE_READING` | `false` | `true` or `false` | Whether `bin/rails storemate:read` and the button "Read StoreMate again" ask StoreMate for its units (#21; `SHOPIFY.md`, "StoreMate over its API"). The last good answer is kept beside the uploaded exports; `STOREMATE_SOURCE` says which of the two is used. Needs `STOREMATE_API_HOST` and `STOREMATE_API_TOKEN`. Only `true` switches it on; off, no request is sent. |
+| `STOREMATE_SOURCE` | `upload` | `upload`, `api` | What the proposals at "Take the stock over" and the stock files take StoreMate's units from: `upload`, the export a person uploaded and confirmed, or `api`, the last good reading (`SHOPIFY.md`, "StoreMate over its API"). The page "Purchases" changes it too. It moves no stock. |
 
 ### Model work
 
