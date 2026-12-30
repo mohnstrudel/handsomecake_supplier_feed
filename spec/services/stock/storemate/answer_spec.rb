@@ -42,6 +42,14 @@ RSpec.describe Stock::Storemate::Answer do
     expect(given.summary).to include("missing_units" => 6)
   end
 
+  it "keeps a purchase that lacks units also where StoreMate leaves out whether its variant is deactivated: what the units say holds, and without one it is active" do
+    lacking = ->(purchase) { api_without_units(purchase).except("variant_deactivated") }
+    given = answer(api_answer(units: [ api_unit(101, variant_deactivated: true) ], without_units: [ lacking.call(1), lacking.call(9), api_without_units(10, variant_deactivated: nil) ]))
+
+    expect(given.rows.map { |row| row.values_at(:storemate_purchase_id, :deactivated, :amount, :units_count) }).to eq([ [ 1, true, 2, 1 ], [ 9, false, 1, 0 ], [ 10, false, 1, 0 ] ])
+    expect(refused(api_answer(without_units: [ api_without_units(9, variant_deactivated: "false") ]))).to eq([ "field", "StoreMate's answer: purchases_without_units, entry 1, variant_deactivated is missing or of the wrong kind." ])
+  end
+
   it "keeps the units sold and not linked as the second file does, and what names them beside it" do
     given = answer(api_answer(sales: [ api_sale(quantity: 2, shopify_variant_id: "gid://shopify/ProductVariant/7"), api_sale(variant_id: nil, variant_title: nil), api_sale(product_id: 39) ]))
 
@@ -92,6 +100,8 @@ RSpec.describe Stock::Storemate::Answer do
     it "is a field that is missing, in every list and in meta" do
       { units: api_unit(101), sales: api_sale, without_units: api_without_units(5) }.each do |list, entry|
         (entry.keys - StoremateApiHelpers::EXTRA.keys).each do |field|
+          next if list == :without_units && field == "variant_deactivated" # May be left out there, see above.
+
           code, message = refused(api_answer(list => [ entry.except(field) ]))
           expect([ code, message ]).to match([ "field", /, entry 1, #{field} is missing or of the wrong kind\.\z/ ]), "#{list}: #{field}"
         end
