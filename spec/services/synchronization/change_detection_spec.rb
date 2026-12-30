@@ -230,6 +230,22 @@ RSpec.describe "Change detection" do
       expect(product.images.order(:position).first.image_key).to eq(data.images.first.key)
     end
 
+    # Every second reading of an unchanged gallery used to take the mark away (#177).
+    it "keeps the primary image through further readings of the same gallery, and gives it back to one that lost it" do
+      primary = -> { product.reload.images.where(primary: true).pluck(:image_key) }
+      stated = [ parse_fnc_product("yagami").images.find(&:primary).key ]
+
+      3.times do
+        save(parse_fnc_product("yagami"))
+        expect(primary.call).to eq(stated)
+      end
+
+      product.images.update_all(primary: false)
+      result = save(parse_fnc_product("yagami"))
+      expect(primary.call).to eq(stated)
+      expect(result.changes).to be_empty
+    end
+
     it "links images to variants when the supplier associates them" do
       data = parse_fnc_product("yagami")
       data.variants.first.image_keys = [ data.images.first.key ]

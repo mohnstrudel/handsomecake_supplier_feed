@@ -28,14 +28,21 @@ module AdvisoryLock
   # it, and returns what the block returns.
   def self.hold(namespace, key)
     ActiveRecord::Base.connection_pool.with_connection do |connection|
-      acquired = connection.select_value("SELECT pg_try_advisory_lock(#{namespace.to_i}, #{key.to_i})")
+      acquired = ask(connection, "pg_try_advisory_lock", namespace, key)
       return yield(false) unless acquired
 
       begin
         yield(true)
       ensure
-        connection.select_value("SELECT pg_advisory_unlock(#{namespace.to_i}, #{key.to_i})")
+        ask(connection, "pg_advisory_unlock", namespace, key)
       end
     end
+  end
+
+  # Past the query cache, which is on in requests and jobs: it would repeat
+  # the last answer without asking PostgreSQL (#178). Franchises::Lock, which
+  # waits, asks here too.
+  def self.ask(connection, function, namespace, key)
+    connection.uncached { connection.select_value("SELECT #{function}(#{namespace.to_i}, #{key.to_i})") }
   end
 end

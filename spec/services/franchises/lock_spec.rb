@@ -52,6 +52,20 @@ RSpec.describe Franchises::Lock do
     end
   end
 
+  # A confirmation runs in a job, with Rails' query cache on (#178).
+  it "sees that the lock was given back also with the query cache on" do
+    other_session do |connection|
+      hold_lock(connection)
+      times = [ 0, 1, 45 ]
+      granted = ActiveRecord::Base.cache do
+        described_class.with_entries(sleeper: ->(_seconds) { give_back(connection) }, clock: -> { times.shift }) { |acquired| acquired }
+      end
+
+      expect(granted).to be(true)
+      expect(free?(connection)).to be(true)
+    end
+  end
+
   it "gives up after its time, and not before: 45 seconds" do
     other_session do |connection|
       hold_lock(connection)

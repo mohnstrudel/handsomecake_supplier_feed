@@ -57,13 +57,26 @@ RSpec.describe AdvisoryLock do
     end
 
     it "are all of them: whatever takes a lock of the database names a number of the list, its own or the one it shares" do
-      takers = ruby.select { |file| code.call(file).match?(/pg_(?:try_)?advisory(?:_xact)?_lock|AdvisoryLock\.hold/) }.map { |file| file.relative_path_from(Rails.root).to_s }
+      takers = ruby.select { |file| code.call(file).match?(/pg_(?:try_)?advisory(?:_xact)?_lock|AdvisoryLock\.(?:hold|ask)/) }.map { |file| file.relative_path_from(Rails.root).to_s }
       expect(takers).to match_array(%w[
         app/jobs/model_comparison_job.rb app/jobs/shop_pictures_job.rb app/lib/advisory_lock.rb app/lib/feed_settings/save.rb app/lib/feed_settings/takeover.rb app/services/ai/budget.rb
         app/services/daily/lock.rb app/services/franchises/lock.rb app/services/imports/automation/lock.rb app/services/imports/lock.rb app/services/inventory_files/maker.rb
         app/services/older_products/decisions.rb app/services/reports/daily/lock.rb app/services/stock/storemate/lock.rb app/services/stock/storemate/reading_lock.rb app/services/synchronization/lock.rb
       ])
       expect(InventoryFiles::Maker::LOCK).to equal(OlderProducts::Decisions::LOCK)
+    end
+  end
+
+  # A request and a job run with Rails' query cache on (#178).
+  it "is asked for and given back in PostgreSQL each time, also with the query cache on" do
+    other_session do |connection|
+      ActiveRecord::Base.cache do
+        connection.exec("SELECT pg_advisory_lock(48299, 1)")
+        expect(described_class.hold(48_299, 1) { |acquired| acquired }).to be(false)
+        connection.exec("SELECT pg_advisory_unlock(48299, 1)")
+        2.times { expect(described_class.hold(48_299, 1) { |acquired| [ acquired, held ] }).to eq([ true, [ [ 48_299, 1 ] ] ]) }
+        expect(held).to be_empty
+      end
     end
   end
 

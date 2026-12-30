@@ -31,11 +31,11 @@ module Franchises
         begin
           yield(true)
         ensure
-          connection.select_value("SELECT pg_advisory_unlock(#{NAMESPACE}, #{KEY})")
+          AdvisoryLock.ask(connection, "pg_advisory_unlock", NAMESPACE, KEY)
         end
       end
     end
 
-    def obtain(connection) = connection.select_value("SELECT pg_try_advisory_lock(#{NAMESPACE}, #{KEY})")
+    def obtain(connection) = AdvisoryLock.ask(connection, "pg_try_advisory_lock", NAMESPACE, KEY)
   end
 end
