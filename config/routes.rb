@@ -190,6 +190,8 @@ Rails.application.routes.draw do
     resource :automation_stop, only: %i[create destroy]
     # The option words the shop has no entry for, counted (#99): it reads the database only.
     resources :option_words, only: :index
+    # Every discount a person entered (#16): it reads the database and changes nothing.
+    resources :discounts, only: :index
     resources :franchises, only: %i[index update] do
       # Main or side for every franchise the table shows, in one save
       # (#121): the app's directory only.

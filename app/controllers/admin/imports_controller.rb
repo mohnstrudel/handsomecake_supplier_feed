@@ -34,6 +34,7 @@ module Admin
       @successors_proposed = numbers.successors_proposed
       @not_taken_in = numbers.not_prepared
       @proposed_franchises = numbers.franchises_to_confirm
+      @running_discounts = DiscountList.running
       @budget = Ai::Budget.new.summary
       @ai_blocker = Imports::Pipeline.ai_blocker
       @stock = Stock::Status.counts

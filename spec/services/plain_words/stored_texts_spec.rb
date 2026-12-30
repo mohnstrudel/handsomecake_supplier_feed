@@ -20,12 +20,13 @@ RSpec.describe PlainWords, "and what is stored" do
 
   # What writes a row, reads a stored text or decides something may not know of the sentences. The checks of the
   # scheduled run and "Push & activate" put a code into words in what they say; neither compares it or stores it as a reason.
+  # The reader of the page "Discounts" (#16) words what its rows show.
   it "is called where a person reads, and by no step, rule or push" do
     callers = Rails.root.glob("{app,lib}/**/*.{rb,erb,rake}").select { |file| file.read.match?(/\bPlainWords(?:::|\.)/) }.map { |file| file.relative_path_from(Rails.root).to_s }
     allowed = %r{\Aapp/(?:services/plain_words|helpers/admin/|views/admin/|controllers/admin/)}
 
     expect(callers.reject { |file| file.match?(allowed) }).to match_array(
-      %w[app/services/imports/automation.rb app/services/imports/automation/activation_check.rb app/services/imports/automation/draft_check.rb app/services/imports/automation/maintenance_check.rb app/services/reports/daily/format.rb app/services/shopify/push_and_activate.rb]
+      %w[app/services/admin/discount_list.rb app/services/imports/automation.rb app/services/imports/automation/activation_check.rb app/services/imports/automation/draft_check.rb app/services/imports/automation/maintenance_check.rb app/services/reports/daily/format.rb app/services/shopify/push_and_activate.rb]
     )
   end
 

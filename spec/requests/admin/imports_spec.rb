@@ -541,7 +541,7 @@ RSpec.describe "Admin shop import", type: :request do
       end
     end
 
-    it "heads the page with its note, its three links and the switch to the supplier catalog" do
+    it "heads the page with its note, its four links and the switch to the supplier catalog" do
       create(:franchise, name: "Proposed", status: "proposed", origin: "model")
 
       get admin_imports_path(q: "reze", shop: "open", state: "ready")
@@ -550,7 +550,7 @@ RSpec.describe "Admin shop import", type: :request do
       expect(page.at_css("header p").text).to eq("Products as the shop will offer them. Nothing on this list writes to the shop: a push is confirmed on a product's own page.")
       expect(page.css("header a.btn").map { |link| [ link.text, link["href"] ] }).to eq([
         [ "Instructions for descriptions", admin_description_instructions_path ], [ "Franchises (1 to confirm)", admin_franchises_path ],
-        [ "Option words", admin_option_words_path ]
+        [ "Option words", admin_option_words_path ], [ "Discounts", admin_discounts_path ]
       ])
       expect(page.css("header nav.segmented a").map { |link| [ link.text, link["href"], link["aria-current"] ] }).to eq([
         [ "Products", "/admin/imports?q=reze", "true" ], [ "Supplier catalog", "/admin/products?q=reze", nil ]

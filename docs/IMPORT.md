@@ -829,7 +829,9 @@ whatever the reading's outcome. A held product is not prepared. Without
 Shopify's settings the button refuses (owner, 2026-12-14).
 
 `/admin/option_words` counts the words of the supplier's options the shop has
-no entry for ("Option words without an entry").
+no entry for ("Option words without an entry"). `/admin/discounts` lists every
+discount a person entered, with what happens next
+([`SHOPIFY.md`](SHOPIFY.md), "Discounts").
 
 A run is never executed inside a request. It is queued
 (`ProductPreparationJob`, Solid Queue) and obeys the same switches and

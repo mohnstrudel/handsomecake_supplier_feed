@@ -28,6 +28,19 @@ module Admin
       safe_join([ badge(text, tone), (tag.span(safe_join([ "since", since ], " "), class: "text-xs text-muted") if since) ].compact, " ")
     end
 
+    # An e-mail address that breaks before its "@" where a cell is narrow.
+    def breakable_address(address) = safe_join(address.to_s.split(/(?=@)/), tag.wbr)
+
+    # Until when a discount holds, or held: the day a person took it back
+    # where that came first (Discount#over_from), with who did.
+    def discount_until_text(discount)
+      taken_back = FeedSettings.business_day(discount.ended_at) if discount.ended?
+      if taken_back && taken_back == discount.over_from then safe_join([ "taken back ", tag.span(calendar_day(taken_back), class: "whitespace-nowrap"), " by ", breakable_address(discount.ended_by) ])
+      elsif discount.ends_on then tag.span(calendar_day(discount.ends_on), class: "whitespace-nowrap")
+      else tag.span("no last day", class: "text-muted")
+      end
+    end
+
     def stock_rule_text(row)
       decision = row.decision
       return tag.span("the shop's: not taken over", class: "text-muted") if decision.nil?

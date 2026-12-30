@@ -1,0 +1,36 @@
+<% content_for :title, "Discounts" %>
+<%# The page "Discounts" (#16; docs/SHOPIFY.md, "Discounts"): every discount a person entered, with what happens next. Every number and word is
+    Admin::DiscountList's; the page reads the database only and has nothing to press but links. %>
+<%= back_link "Products", admin_imports_path %>
+<%= render layout: "admin/shared/page_header", locals: {
+      title: "Discounts",
+      note: "Every discount that was entered: a fixed amount off the price of one variant. This page changes nothing: open a product to change or end its discount."
+    } do %><% end %>
+
+<div class="mt-5">
+  <%= filter_tabs(@list.state_counts, @list.total, param: "state", labels: Admin::DiscountList::STATE_WORDS, current: @list.state, label: "Discounts") %>
+  <section class="card table-frame mt-2.5" id="discounts">
+    <p class="px-4 py-3 text-sm text-muted" data-cell="who-writes"><% if @list.by_itself? %>A scheduled run puts a discount into the shop and takes it out again by itself, usually within the hour.<% else %>No scheduled run writes discounts now: a discount gets into the shop, and out of it, only when you run "Check stock and prices" on the product's page.<% end %></p>
+    <% if @rows.any? %>
+      <table class="table-tile table-stack table-top" role="table" aria-label="Discounts">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col" class="w-1/3">Product and variant</th>
+            <th role="columnheader" scope="col" class="number">Price</th>
+            <th role="columnheader" scope="col" class="number">Discount</th>
+            <th role="columnheader" scope="col">Since</th>
+            <th role="columnheader" scope="col">Last day</th>
+            <th role="columnheader" scope="col" class="w-1/4">State</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup"><%= render partial: "row", collection: @rows, locals: { day: @list.today } %></tbody>
+      </table>
+    <% else %>
+      <div class="border-t border-line px-4 py-6 text-sm" data-cell="empty">
+        <p class="font-semibold"><%= @list.state ? "No discount is on this tab." : "No discount was entered yet." %></p>
+        <p class="mt-1 max-w-3xl text-muted">To enter one, open the page of a product that is in the shop and go to "Shop", "Discounts". Type the amount in EUR beside the variant, and a last day if it should end by itself, then press "Save the discount".</p>
+      </div>
+    <% end %>
+  </section>
+  <%= render "admin/shared/pagination" %>
+</div>
