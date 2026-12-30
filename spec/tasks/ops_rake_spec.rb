@@ -843,6 +843,62 @@ RSpec.describe "rake ops:check" do
     end
   end
 
+  # Whether StoreMate is read over its API, when it was last asked and what came of it (#21).
+  describe "StoreMate" do
+    let(:label) { "Last reading of StoreMate" }
+    let(:api) { StoremateApiHelpers::API_ENV }
+
+    def verdict(output) = line(output, "Needs a look").to_s
+
+    it "is off, asks for nothing and needs no look, whatever is missing" do
+      output = check
+
+      expect(line(output, "STOREMATE_READING")).to match(/\A--  STOREMATE_READING\s+off \(default\): StoreMate is not asked\z/)
+      expect(line(output, "STOREMATE_API_TOKEN")).to match(/\A--  STOREMATE_API_TOKEN\s+not set: StoreMate is not asked\z/)
+      expect(line(output, "STOREMATE_API_HOST")).to match(/\A--  STOREMATE_API_HOST\s+not set: StoreMate is not asked\z/)
+      expect(line(output, label)).to match(/\A--  #{label}\s+none yet: bin\/rails storemate:read makes one/)
+      expect(verdict(output)).not_to include("STOREMATE", label)
+    end
+
+    it "names what is missing once it is on, and shows neither the token nor the host" do
+      output = check("STOREMATE_READING" => "true")
+      expect(verdict(output)).to include("STOREMATE_API_TOKEN", "STOREMATE_API_HOST", label)
+
+      output = check(api)
+      expect(line(output, "STOREMATE_API_TOKEN")).to match(/\Aok  STOREMATE_API_TOKEN\s+set\z/)
+      expect(line(output, "STOREMATE_API_HOST")).to match(/\Aok  STOREMATE_API_HOST\s+set \(Heroku\)\z/)
+      expect(output).not_to include(api["STOREMATE_API_HOST"], api["STOREMATE_API_TOKEN"])
+
+      expect(line(check(api.merge("STOREMATE_API_HOST" => "10.0.0.7")), "STOREMATE_API_HOST")).to match(/\A!!  .*set, but not a public host name: StoreMate is not asked\z/)
+    end
+
+    it "says when the last reading was and what it had" do
+      travel_to(Time.utc(2026, 12, 30, 10, 20)) { read_storemate(api_answer(failed_sales_count: 2, sales: [ api_sale ])) }
+
+      travel_to(Time.utc(2026, 12, 30, 13, 20)) do
+        expect(line(check(api), label)).to match(/\Aok  #{label}\s+2026-12-30 10:20 UTC.*, 1 units of 1 purchases, sales known until 2026-12-30 10:15 UTC, orders it could not load: 2\z/)
+      end
+      travel_to(Time.utc(2026, 12, 30, 13, 21)) do
+        output = check(api)
+        expect(line(output, label)).to match(/\A!!  .*: longer ago than 3 h, so the Scheduler entry is missing or failing\z/)
+        expect(verdict(output)).to include(label)
+      end
+      travel_to(Time.utc(2027, 1, 5)) { expect(verdict(check)).not_to include(label) }
+    end
+
+    it "says why the last one was refused, and which good one stands" do
+      travel_to(Time.utc(2026, 12, 30, 10, 20)) { read_storemate({ status: 401, body: "" }) }
+      travel_to(Time.utc(2026, 12, 30, 10, 21)) do
+        expect(line(check(api), label)).to match(/\A!!  .*refused: StoreMate refused the token \(HTTP 401\)\. It was not tried again\. There is no good one yet\z/)
+      end
+      travel_to(Time.utc(2026, 12, 30, 11, 20)) { read_storemate(api_answer(shopify_sales_synced_at: nil)) }
+      travel_to(Time.utc(2026, 12, 30, 12, 20)) { read_storemate({ status: 500, body: "" }) }
+      travel_to(Time.utc(2026, 12, 30, 12, 21)) do
+        expect(line(check(api), label)).to match(/2026-12-30 12:20 UTC.*, refused: StoreMate answered HTTP 500\. The last good one 2026-12-30 11:20 UTC.*, 1 units of 1 purchases, not stated until when sales are known/)
+      end
+    end
+  end
+
   describe "the settings (#76)" do
     it "names the source of each value: the page, Heroku or the default" do
       save_setting("STOCK_CHECK_BATCH_SIZE", "40")
@@ -854,7 +910,7 @@ RSpec.describe "rake ops:check" do
       expect(line(output, "IMPORT_AUTOMATION_LIMIT")).to match(/\Aok  IMPORT_AUTOMATION_LIMIT\s+20 \(Heroku\)\z/)
       expect(line(output, "STOCK_CHECK_AFTER_HOURS")).to match(/\Aok  STOCK_CHECK_AFTER_HOURS\s+\d+ h \(default\)\z/)
       expect(line(output, "APP_HOST")).to match(/\Aok  APP_HOST\s+feed\.example\.com \(page\)\z/)
-      expect(line(output, "Sources")).to match(/\Aok  Sources\s+2 saved on the settings page, 1 from Heroku, \d+ at their default \(of 87\)\z/)
+      expect(line(output, "Sources")).to match(/\Aok  Sources\s+2 saved on the settings page, 1 from Heroku, \d+ at their default \(of 89\)\z/)
       expect(line(output, "Overridden in Heroku")).to match(/\A--  Overridden in Heroku\s+APP_HOST, STOCK_CHECK_BATCH_SIZE: a value saved on the page holds; the config vars can be removed\z/)
       expect(line(output, "Read at the start")).to match(/\Aok  Read at the start\s+outside production the process settings come from the environment\z/)
     end

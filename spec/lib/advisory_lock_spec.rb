@@ -12,6 +12,7 @@ RSpec.describe AdvisoryLock do
     "Reports::Daily::Lock" => [ 48_215, 1, ->(&block) { Reports::Daily::Lock.with_lock(&block) } ],
     "Daily::Lock" => [ 48_216, 1, ->(&block) { Daily::Lock.with_lock(&block) } ],
     "Stock::Storemate::Lock" => [ 48_217, 1, ->(&block) { Stock::Storemate::Lock.with_upload_lock(&block) } ],
+    "Stock::Storemate::ReadingLock" => [ 48_222, 1, ->(&block) { Stock::Storemate::ReadingLock.hold(&block) } ],
     "ShopPicturesJob::Lock" => [ 48_220, 1, ->(&block) { ShopPicturesJob::Lock.hold(&block) } ]
   }
 
@@ -60,7 +61,7 @@ RSpec.describe AdvisoryLock do
       expect(takers).to match_array(%w[
         app/jobs/model_comparison_job.rb app/jobs/shop_pictures_job.rb app/lib/advisory_lock.rb app/lib/feed_settings/save.rb app/lib/feed_settings/takeover.rb app/services/ai/budget.rb
         app/services/daily/lock.rb app/services/franchises/lock.rb app/services/imports/automation/lock.rb app/services/imports/lock.rb app/services/inventory_files/maker.rb
-        app/services/older_products/decisions.rb app/services/reports/daily/lock.rb app/services/stock/storemate/lock.rb app/services/synchronization/lock.rb
+        app/services/older_products/decisions.rb app/services/reports/daily/lock.rb app/services/stock/storemate/lock.rb app/services/stock/storemate/reading_lock.rb app/services/synchronization/lock.rb
       ])
       expect(InventoryFiles::Maker::LOCK).to equal(OlderProducts::Decisions::LOCK)
     end

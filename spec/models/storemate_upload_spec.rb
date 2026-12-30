@@ -95,6 +95,53 @@ RSpec.describe StoremateUpload do
     end
   end
 
+  # The readings of StoreMate's API (#21): rows of the same table in states of their own.
+  describe "a reading" do
+    def reading(state: "kept", **attributes)
+      described_class.create!({ source: "api", state: state, uploaded_by: "x", last_read_at: Time.current, generated_at: Time.current, failed_sales_count: 0, digest: "d" }.merge(attributes))
+    end
+
+    def refused_by_the_database(record, **wrong)
+      expect { described_class.transaction(requires_new: true) { record.update_columns(wrong) } }.to raise_error(ActiveRecord::StatementInvalid)
+    end
+
+    it "is never the upload in use or the one that waits, in the database too" do
+      kept = reading
+      expect([ described_class.current, described_class.preview, described_class.reading ]).to eq([ nil, nil, kept ])
+
+      described_class.where(source: "api").delete_all
+      described_class::STATES["upload"].each { |state| expect { described_class.transaction(requires_new: true) { reading(state: "kept").update_columns(state: state) } }.to raise_error(ActiveRecord::StatementInvalid) }
+      described_class::STATES["api"].each { |state| refused_by_the_database(upload(rows: 0).tap { |created| created.update_columns(state: "discarded") }, state: state) }
+      expect(described_class.new(source: "api", state: "read", uploaded_by: "x")).not_to be_valid
+    end
+
+    it "is kept once, and has its answer, its time and, where it was refused, its reason" do
+      kept = reading
+      expect { described_class.transaction(requires_new: true) { reading } }.to raise_error(ActiveRecord::RecordNotUnique)
+
+      [ { generated_at: nil }, { failed_sales_count: nil }, { digest: nil }, { last_read_at: nil }, { refusal: "x" }, { state: "refused" } ].each { |wrong| refused_by_the_database(kept, **wrong) }
+    end
+
+    it "is neither confirmed nor discarded, and passes with its counts alone" do
+      kept = reading(purchases_count: 1, unlinked_sales: { "40" => { "60" => 1 } }, unlinked_sales_titles: [ { "product" => 40 } ])
+      StorematePurchase.create!(upload: kept, line: 1, storemate_purchase_id: 1, storemate_product_id: 40, amount: 1, units_count: 0)
+      expect { kept.use!(by: "owner@example.com") }.to raise_error(ActiveRecord::ReadOnlyRecord)
+      expect { kept.discard! }.to raise_error(ActiveRecord::ReadOnlyRecord)
+      expect { upload.pass! }.to raise_error(ActiveRecord::ReadOnlyRecord)
+
+      kept.pass!
+      expect(kept.reload).to have_attributes(state: "passed", purchases_count: 1, unlinked_sales: {}, unlinked_sales_titles: [])
+      expect(kept.purchases).to be_empty
+    end
+
+    it "may lack a purchase's date only where the purchase has no unit" do
+      row = { upload: reading, line: 1, storemate_purchase_id: 1, storemate_product_id: 40, amount: 1 }
+
+      expect { StorematePurchase.transaction(requires_new: true) { StorematePurchase.create!(**row, units_count: 1) } }.to raise_error(ActiveRecord::StatementInvalid, /units_have_a_date/)
+      expect(StorematePurchase.create!(**row, units_count: 0)).to be_persisted
+    end
+  end
+
   describe StoremateWarehouse do
     it "preselects the owner's two names by their letters alone, and any other only while nobody has decided" do
       left_out = [ "An Kunden verschickt & archiviert", "An Kunden verschickt &amp; archiviert", "an kunden  verschickt archiviert", "AN KUNDEN VERSCHICKT &AMP; ARCHIVIERT", "Waiting for Payment", "waiting for payment " ]

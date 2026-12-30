@@ -1781,8 +1781,9 @@ after a reading settled the write enters nothing a second time. The simulation
 ### Purchases
 
 **Who fills them: a person, until StoreMate is connected** (owner,
-2026-12-10). StoreMate, where the owner's purchases are kept, has no
-interface this application could read; nothing reads it. A purchase is
+2026-12-10). StoreMate, where the owner's purchases are kept, can be read
+over an API of its own since #21, but what is read is used for nothing yet
+([StoreMate over its API](#storemate-over-its-api)). A purchase is
 entered in the section "Shop" of a product ("Record the purchase": variant,
 units, date, reference) or read from a file:
 
@@ -1933,6 +1934,94 @@ StoreMate's active states (`Sale::ACTIVE_STATUSES`) and in `on-hold`,
 its payment is the customer's already. Completed, cancelled, failed,
 refunded, draft and trashed sales stay out, and so do instalment follow-ups
 and shipping or payment lines. It has not been run yet.
+
+### StoreMate over its API
+
+The owner asked on 2026-12-30 for StoreMate's API in place of the CSV files,
+and said that with it the goods are kept only in StoreMate
+([#21](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/21)).
+The first part is built: the app reads StoreMate's units and keeps the
+reading. **It uses it for nothing yet.** Every proposal, take-over, stock
+file and page still rests on the export a person uploaded and confirmed. What
+follows below is as built; nothing of it is the owner's word but the two
+sentences above.
+
+StoreMate's side of it does not exist yet. The path and the names of the
+fields are in one file, `Stock::Storemate::Format`: a change over there is a
+change of that file and of nothing else.
+
+**Three settings.** All three are needed; without one, nothing is asked and
+the task says which is missing.
+
+| Setting | What it is |
+| --- | --- |
+| `STOREMATE_READING` | Whether StoreMate is asked. Off by default. |
+| `STOREMATE_API_HOST` | The host name alone. An owner switch: it decides who receives the token. |
+| `STOREMATE_API_TOKEN` | A secret, in the environment only. |
+
+**The task.** `bin/rails storemate:read`, from Heroku Scheduler every hour at
+:20. It sends one GET with the token in the `Authorization` header to that
+one host and follows no redirect. The answer may have 20 MB and may take 60
+seconds; a failure on the way is tried once more, a refused token is not. One
+reading runs at a time (`Stock::Storemate::ReadingLock`); an upload does not
+wait for it. The task ends with an error where StoreMate should have been
+read and was not.
+
+**What is kept.** The same two tables as for an upload, in rows of their own
+(`source` is `api`):
+
+| Kept | Where |
+| --- | --- |
+| Per purchase: its number, whether it is paid, StoreMate's and the shop's numbers of the product and the variant, the SKU, the titles, the date, how many units it lacks, and per warehouse (number and name) how many units have a sale, a closed sale or none | `storemate_purchases`, of the last good reading alone |
+| The units sold and not linked yet, per product and variant, and the titles that name them | the reading's row |
+| When StoreMate made the answer, until when it knows the shop's sales, and how many orders it could not load | the reading's row |
+| A refused reading: when, and one sentence why | a row of its own |
+
+A purchase that has no unit is kept without a date: the answer states none for
+it. A field the format does not have is not kept, not logged and not named,
+and neither is a value of a wrong field: the sentence of a refusal has the
+list, the number of the entry and the name of the field.
+
+**The states of a reading.** `kept` is the last good one, and there is one.
+`passed` is one a newer one took the place of: its counts stay, its rows are
+deleted. `refused` had an answer that was not taken, or none. They are other
+states than an upload's, and the database holds the two apart: no code that
+asks for the upload in use, or the one that waits, can find a reading. 48 rows
+of `passed` and `refused` are kept, two days of hourly readings; older ones
+are deleted.
+
+**The same answer again** makes no new row: the times and the number of orders
+StoreMate could not load move on the row there is. Whether it is the same
+does not depend on the order of the entries.
+
+**What is refused**, always as a whole. The last good reading stays as it is.
+
+| Refused | Why |
+| --- | --- |
+| No answer, a redirect, any status but 200, more than 20 MB, not JSON | There is nothing to read, or a part of it. |
+| A list with another number of entries than `meta` says | A part would look like fewer units. |
+| A field that is missing or of the wrong kind | One unit left out makes the numbers wrong. |
+| A unit, a purchase without units, or a product and variant sold and not linked, named twice | It would count twice. |
+| Units of one purchase, or of one warehouse, that disagree about it | One of them is wrong. |
+| A unit with a sale's status and no linked sale | It might look free. |
+| An answer whose time is more than 15 minutes from now, or before the last good one's | It is not today's state. |
+| Sales known until a time after the answer was made | The time is what later parts rest on. |
+| No unit at all, where the last good reading had some | StoreMate did not lose everything in an hour. |
+
+A reading with far fewer units than the one before is kept: whether it waits
+for a person is part 2 of #21, where a reading gets an effect.
+
+**Where it shows.** `ops:check` has the section "StoreMate": whether it is
+read, when it was last asked, what came of it, and which good reading stands.
+The log has one line per reading, `stock.storemate_reading`, with counts and a
+code.
+
+**Memory and space** (measured on 2026-12-30 on a Mac with made-up answers,
+not on a dyno): an answer of 20,000 units in 5,000 purchases has about 12 MB
+and is read in under two seconds. The process grows from about 140 MB to about
+260 MB, to about 290 MB at the third reading in one process, and to about 320
+MB where every unit is a purchase of its own. An answer of 20 MB took about
+290 MB. The rows of 5,200 purchases take about 9 MB with their indexes.
 
 ### Taking the stock over
 
@@ -4862,8 +4951,10 @@ on the last reading a push, the scheduled run or the task made.
 
 For the stock:
 
-* **A connection to StoreMate.** It has no interface yet; purchases are a
-  person's entries until it has one. Its export is uploaded by a person (see
+* **Any use of what StoreMate's API says** (#21, parts 2 to 4): the app reads
+  and keeps it, and nothing rests on it (see
+  [StoreMate over its API](#storemate-over-its-api)). Purchases are a person's
+  entries, and StoreMate's export is uploaded by a person (see
   [StoreMate's export](#storemates-export)).
 * **Recording StoreMate's purchases** for the variants the import keeps
   already (#107, part 2): the page shows them side by side with what the

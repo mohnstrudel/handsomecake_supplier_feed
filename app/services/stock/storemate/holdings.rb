@@ -223,7 +223,8 @@ module Stock
       end
 
       def holding(rows)
-        latest = rows.max_by(&:purchased_on)
+        # A purchase without a unit has no date where StoreMate's API said it (#21).
+        latest = rows.max_by { |row| row.purchased_on&.jd.to_i }
         products = rows.map(&:storemate_product_id).uniq
         Holding.new(
           shop_variant: matches[latest].shop_variant, title: latest.title, variant_title: latest.variant_title, by_sku: rows.any? { |row| matches[row].by_sku },

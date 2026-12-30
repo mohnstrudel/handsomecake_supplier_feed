@@ -406,7 +406,7 @@ repository deploys nothing by itself.
 
 ## Not built yet
 
-The rest of the import engine: availability beyond the stock, a connection to StoreMate (purchases are a person's entries until
+The rest of the import engine: availability beyond the stock, any use of what is read from StoreMate over its API (#21; purchases are a person's entries until
 then; its export can be uploaded, and proposes units at a take-over), and every other write to the shop by itself: the completion of a
 product. The preparation of products exists with its admin
 views (`docs/IMPORT.md`) and uses the model work (`docs/AI.md`); the

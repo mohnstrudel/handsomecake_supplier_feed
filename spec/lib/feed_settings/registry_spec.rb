@@ -108,7 +108,7 @@ RSpec.describe FeedSettings::Registry do
       "IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS", "IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN", "IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY",
       "IMPORT_AUTOMATION_STOCK", "IMPORT_AUTOMATION_STOCK_PER_RUN", "IMPORT_AUTOMATION_STOCK_PER_DAY", "IMPORT_AUTOMATION_PRICES",
       "IMPORT_AUTOMATION_MODEL_VARIANTS", "IMPORT_AUTOMATION_SINCE", "SHOPIFY_ADMIN_PUSH_ENABLED", "IMPORT_AI_ENABLED", "IMPORT_JOIN_SUCCESSORS",
-      "FEEDS_PUBLIC", "APP_HOST", "SHOPIFY_SHOP_DOMAIN", "SHOPIFY_API_VERSION", "SMTP_ADDRESS", "SMTP_PORT", "SMTP_AUTHENTICATION",
+      "FEEDS_PUBLIC", "APP_HOST", "SHOPIFY_SHOP_DOMAIN", "SHOPIFY_API_VERSION", "STOREMATE_API_HOST", "SMTP_ADDRESS", "SMTP_PORT", "SMTP_AUTHENTICATION",
       "SMTP_ENCRYPTION", "OAUTH_REDIRECT_HOSTS", "MCP_ALLOWED_ORIGINS", "SCRAPER_USER_AGENT", "SCRAPER_CONTACT"
     )
     expect(described_class.secrets.map(&:key)).to include(*Ops::Check::SECRETS.keys, "ADMIN_EMAIL")
@@ -175,7 +175,7 @@ RSpec.describe FeedSettings::Registry do
       user_agent: [ "HandsomeCakeSupplierFeed/1.1 (catalog sync)" ], contact: %w[https://handsomecake.example/bot bot@handsomecake.example],
       sender: [ "Feed <feed@example.com>", "feed@example.com" ], addresses: [ "a@example.com, b@example.com" ],
       hosts: [ "feed.example.com, .example.org" ], redirect_hosts: [ "chatgpt.com, claude.ai" ],
-      origins: [ "https://chatgpt.com, https://example.com:8443" ], shop_domain: %w[test-shop.myshopify.com], api_version: %w[2026-10 2027-01]
+      origins: [ "https://chatgpt.com, https://example.com:8443" ], public_host: %w[storemate.example.com], shop_domain: %w[test-shop.myshopify.com], api_version: %w[2026-10 2027-01]
     }.freeze
     define_method(:samples) { samples }
 

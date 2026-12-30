@@ -787,7 +787,7 @@ the supplier replaced with a new one).
   way the shop can say that something changed; the alternative, reading
   every variant often, costs more points and still lags. It needs no new
   infrastructure: a route, a table and a job. Purchases are a table a person
-  keeps up until StoreMate can be read; a file of them is read with the `csv`
+  keeps up until what is read from StoreMate is used; a file of them is read with the `csv`
   gem, which is no longer a default gem since Ruby 3.4 and so is named in
   the `Gemfile`. StoreMate's own export is uploaded by a person and read in
   that request, without a job or a stored file: it holds customers' data, and
@@ -809,6 +809,17 @@ the supplier replaced with a new one).
   (`bin/rails seal:rules`); its one change, appending products to a rule, is
   refused unless the client was built for writing, which only a confirmed
   write of the push does (`docs/SHOPIFY.md`, "Reading only").
+* `Stock::Storemate::Client` reaches StoreMate, where the owner keeps the
+  purchases, a third service behind `Http::Client.for_service`: one GET, one
+  host, no redirect. `bin/rails storemate:read` (`Stock::Storemate::Reading`)
+  asks it once an hour in a one-off dyno of the Scheduler, under a lock of its
+  own; `Stock::Storemate::Answer` checks the whole answer and brings it into
+  the attributes an uploaded export has, so that one class counts both
+  (`Stock::Storemate::Holdings`). The reading stands beside the uploads in the
+  same two tables, in states the uploads do not have, and nothing uses it yet
+  (`SHOPIFY.md`, "StoreMate over its API"). StoreMate gives the full list each
+  time: there is no difference to add up, and an hour that failed is made good
+  by the next.
 
 Why no Shopify gem: `shopify_api` opens its own connections, which would be a
 second path to the network beside `Http::Client` (rule 6), and what is needed

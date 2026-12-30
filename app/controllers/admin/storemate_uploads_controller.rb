@@ -19,7 +19,7 @@ module Admin
     end
 
     def show
-      @upload = StoremateUpload.find(params[:id])
+      @upload = StoremateUpload.uploaded.find(params[:id])
       return unless @upload.rows?
 
       @holdings = Stock::Storemate::Holdings.new(@upload)
@@ -66,7 +66,7 @@ module Admin
       Stock::Storemate::Lock.with_upload_lock do |acquired|
         next redirect_to admin_storemate_uploads_path, alert: Stock::Storemate::Intake::BUSY unless acquired
 
-        yield StoremateUpload.find(params[:id])
+        yield StoremateUpload.uploaded.find(params[:id])
       end
     end
   end

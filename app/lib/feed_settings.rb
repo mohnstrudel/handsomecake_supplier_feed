@@ -490,6 +490,20 @@ module FeedSettings
   # The token is sent in the X-Seal-Token header only.
   def seal_api_token = ENV["SEAL_API_TOKEN"].to_s.strip.presence
 
+  # StoreMate, where the owner keeps their goods (#21; docs/SHOPIFY.md,
+  # "StoreMate over its API"). The token is a secret and is sent to the one
+  # host in the Authorization header only; anything that is not a public host
+  # name is taken as not set. The reading is off until somebody switches it
+  # on: only the exact value true.
+  def storemate_api_token = ENV["STOREMATE_API_TOKEN"].to_s.strip.presence
+
+  def storemate_api_host
+    host = raw("STOREMATE_API_HOST").to_s.strip.downcase.delete_prefix("https://").delete_suffix("/")
+    host if Types.public_host?(host)
+  end
+
+  def storemate_reading? = raw("STOREMATE_READING").to_s.strip.downcase == "true"
+
   # The stock of the shop's products (docs/SHOPIFY.md, "Stock").
   #
   # A reading of a supplier's listing older than this says nothing about

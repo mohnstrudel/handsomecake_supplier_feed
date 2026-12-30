@@ -113,6 +113,13 @@ RSpec.describe FeedSettings::Types do
     expect(refused("SMTP_ADDRESS", "smtp://example.com")).to eq([ "is not a host name" ])
   end
 
+  it "takes one public host name for StoreMate, which receives a token" do
+    expect(accepted("STOREMATE_API_HOST", "StoreMate.Example.com")).to eq("storemate.example.com")
+    [ "https://storemate.example.com", "storemate.example.com/api", "storemate.example.com:8443", "a.example.com, b.example.com", "localhost", "10.0.0.7", "storemate" ].each do |value|
+      expect(refused("STOREMATE_API_HOST", value)).to eq([ "is not a host name with a dot" ]), value
+    end
+  end
+
   it "keeps the User-Agent's product token: the version and the comment only" do
     expect(accepted("SCRAPER_USER_AGENT", "HandsomeCakeSupplierFeed/1.1 (catalog sync)")).to eq("HandsomeCakeSupplierFeed/1.1 (catalog sync)")
     expect(accepted("SCRAPER_USER_AGENT", "HandsomeCakeSupplierFeed/2")).to eq("HandsomeCakeSupplierFeed/2")
