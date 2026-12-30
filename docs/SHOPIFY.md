@@ -1941,9 +1941,11 @@ and shipping or payment lines. It has not been run yet.
 The owner asked on 2026-12-30 for StoreMate's API in place of the CSV files,
 and said that with it the goods are kept only in StoreMate
 ([#21](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/21)).
-Two parts are built: the app reads StoreMate's units and keeps the reading,
-and a person can put the readings in the place of the uploaded export for the
-proposals at a take-over and the stock files. Until somebody does, the export
+Three parts are built: the app reads StoreMate's units and keeps the reading;
+a person can put the readings in the place of the uploaded export for the
+proposals at a take-over and the stock files; and the app counts the own units
+of each variant by them and shows the number beside its own
+([What StoreMate says, variant by variant](#what-storemate-says-variant-by-variant)). Until somebody does, the export
 counts as before. **No stock moves by it**: a person states the number at a
 take-over, and a person imports a stock file. What follows below is as built;
 nothing of it is the owner's word but the two sentences above.
@@ -1974,8 +1976,9 @@ one host and follows no redirect. The answer may have 20 MB, and the app waits
 at most 60 seconds for the next part of it; a failure on the way is tried once more, a refused token is not. One
 reading runs at a time (`Stock::Storemate::ReadingLock`); an upload does not
 wait for it. The task ends with an error where StoreMate should have been
-read and was not. The button "Read StoreMate again" on the page "Purchases"
-queues the same reading as a job (`StoremateReadingJob`), never retried; the
+read and was not. Before StoreMate it reads the shop's numbers, and afterwards
+it counts the own units (the next section). The button "Read StoreMate again" on the page "Purchases"
+queues the same work as a job (`StoremateReadingJob`), never retried; the
 page looks for the answer for three minutes.
 
 **What is kept.** The same two tables as for an upload, in rows of their own
@@ -2098,6 +2101,115 @@ are taken today. The rows of 5,200 purchases take about 9 MB with their indexes.
 A page that shows proposals or lists reads every purchase in force, as with an
 upload: at 5,000 purchases that takes about 40 MB, at 20,000 about 100 MB. The
 totals of the page "Purchases" take 15 and 35 MB.
+
+### What StoreMate says, variant by variant
+
+As built (#21, part 3): the app works out how many own units each variant
+whose stock the import keeps has according to StoreMate, and shows it beside
+what the import counts itself. **It is only shown.** The stock rule, a dry
+run, a write, a proposal, a stock file and the daily report read none of it.
+
+**When it is counted.** `bin/rails storemate:read` and the button "Read
+StoreMate again" do three things, one after the other, under the lock of the
+readings (`Stock::Storemate::CountedReading`):
+
+1. The shop's numbers of the variants the import keeps are read, by queries
+   (`Stock::Reconciliation`). Without such a variant the shop is not asked.
+2. StoreMate is read, as described above.
+3. The own units are counted (`Stock::Storemate::Counts`).
+
+Where the shop cannot be read, StoreMate's reading is kept all the same and no
+count changes. A single variant whose number the shop did not state keeps the
+count it had. Only the kept reading is counted, never one that waits, was
+left alone or refused. One a person took with "Use this reading" is counted at
+the next reading. Whether the export or the API is chosen as the source
+(`STOREMATE_SOURCE`) plays no part: the comparison is there to be looked at
+before anybody chooses.
+
+**The count.** `S` is the time until which StoreMate certainly knew the shop's
+sales: its own word less five minutes (`StoremateUpload#as_of`).
+
+    own = free - (sold now - the lowest "sold" since the number that held at S)
+
+`free` are StoreMate's free units less those sold and not linked yet. What is
+taken off are the sales StoreMate may not know. A sale it knows already may
+be taken off once more, until its next load: that offers too few and heals by
+itself. The lowest "sold" counts and not the first, because after a cancelled
+order and a new one StoreMate may know the first alone.
+
+The number shown is always the one of now: a sale the shop reports after the
+count is taken off at once, without a new row.
+
+**The log of the shop's numbers** (`shop_quantities`). One row per number the
+shop stated of a kept variant: the number, what was sold by it (what the
+import had offered less the number), and since when the shop has it.
+`ShopVariant#record_shop_quantity!` writes it and nothing else does. A write of
+the import moves the offer and the number together, so "sold" stays the same.
+Not logged is
+
+* a number that came while a write had no answer: the shop may have the new
+  number and the ledger not yet. The next reading makes it good;
+* a number from before the last write in the ledger: a webhook that came late,
+  or a reading that began before the write;
+* a number older than the one known;
+* the same number with the same "sold" again.
+
+The shop's times have whole seconds. Of two numbers of one second that
+webhooks brought, nobody knows which came last, so both stay and the larger
+difference is taken off, until the next reading of the shop leaves one.
+
+"Sold" may be below 0 in the log, where the shop has more than was offered
+(somebody raised the number in the shop). The stock rule reads that as
+"nothing sold". The log keeps it, so that a sale behind such a number is seen.
+
+**When a variant has no new count.** It keeps the count it had, which goes on
+losing what the shop sells; one that never had a count is listed with the
+reason (`Comparison::REASONS`):
+
+| Reason | What it means |
+| --- | --- |
+| `no_reading` | StoreMate has not been read yet. |
+| `sales_unknown` | StoreMate does not say until when it knows the sales. |
+| `kept_since` | `S` is before the take-over, or before the import created the product. |
+| `no_number` | No number of the shop is known that held at `S`. |
+| `not_counted_yet` | The last reading did not count it: the shop could not be read right before, or a person took the reading by hand. |
+
+After a stock was given back and taken over again, everything starts anew: the
+ledger does, so older rows of the log and older counts are of another one.
+
+**A doubt never raises and never hides a fall.** The doubts are those of
+[StoreMate over its API](#storemate-over-its-api) without `old`, which says
+nothing about the units. With one, the count is the smaller of
+
+* what counted before, less the sales since; before the first count, what the
+  import counts itself;
+* the most the reading allows: the free units and those in a warehouse nobody
+  decided about, less the same sales. Units StoreMate lacks, and units of a
+  purchase whose variant cannot be told, are not added.
+
+**What is kept** (`storemate_counts`): one row per variant and change, with the
+free units, the sales taken off, the own units, the doubts and, in doubt, the
+two numbers above. While StoreMate comes out the same, only the times of the
+last row move. 30 rows per variant stay. Of the log stay the row that held at
+`S` and all later ones; of those older than two days only that one and the one
+with the lowest "sold", so that a StoreMate silent for months costs next to
+nothing. What is taken off can grow by that and never shrink.
+
+**Where it shows.** The page "Purchases" says how many variants differ, are in
+doubt and have no count. "Show the comparison" (`/admin/storemate_counts`)
+lists them, 50 a page, those that differ first and the widest apart on top:
+what the app counts and from what, what StoreMate says and from what, and the
+doubt or the reason. The database adds it up (`Stock::Storemate::Comparison`);
+no purchase of StoreMate's is loaded. Neither number is shown below 0. There is
+no button that writes. `ops:check` has the line "Own units by StoreMate"; it
+marks a count that is more than 3 hours old while the reading is on, and never
+a difference. The log line is `stock.storemate_counts`, with counts, or the
+class of an error.
+
+**What it cannot see**: a cancelled order and a new one between two looks at
+the shop, where no webhook tells of them: the shop's number is then what it
+was. It can be one unit too many for that time. With the webhooks subscribed it
+is seen.
 
 ### Taking the stock over
 
@@ -2580,6 +2692,9 @@ from the schema of `2026-10` (see
 ### What the shop has
 
 Two ways bring the shop's numbers in, and neither writes to the shop.
+Each number of a variant the import keeps also goes into a log, for the
+comparison with StoreMate alone
+([What StoreMate says, variant by variant](#what-storemate-says-variant-by-variant)).
 
 **The reconciliation** (`Stock::Reconciliation`) reads the levels of every
 variant the import knows, at the location it keeps or would keep them at,
@@ -2590,7 +2705,8 @@ without the shop's settings that job is `not_configured`, and without a
 reading of the shop's references it fails (it reads none itself: see "Not
 built yet"). Nothing else schedules it. With the stock released, the
 scheduled run reads the levels of the variants the import keeps at its
-start, every hour, by the same queries.
+start, every hour, by the same queries. So does `bin/rails storemate:read`
+before it reads StoreMate, where that is switched on.
 
 **The webhook receiver** takes what the shop announces at once. It is the one
 endpoint without a session or a token (`AGENTS.md`, rule 11):
@@ -5036,10 +5152,10 @@ on the last reading a push, the scheduled run or the task made.
 
 For the stock:
 
-* **StoreMate's units as what the stock rule counts** (#21, parts 3 and 4):
-  what the app reads is a proposal and the base of a stock file, and nothing
-  else (see [StoreMate over its API](#storemate-over-its-api)). For the rule,
-  purchases are a person's entries.
+* **StoreMate's units as what the stock rule counts** (#21, part 4): what the
+  app reads is a proposal, the base of a stock file and a number that is shown
+  ([What StoreMate says, variant by variant](#what-storemate-says-variant-by-variant)),
+  and nothing else. For the rule, purchases are a person's entries.
 * **Recording StoreMate's purchases** for the variants the import keeps
   already (#107, part 2): the page shows them side by side with what the
   import counts. Taking many products over at once, and a shortfall counted

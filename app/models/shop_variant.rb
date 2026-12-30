@@ -37,6 +37,9 @@ class ShopVariant < ApplicationRecord
   has_many :stock_entries, -> { order(:id) }, dependent: :restrict_with_exception, inverse_of: :shop_variant
   has_many :purchases, -> { order(:id) }, dependent: :restrict_with_exception, inverse_of: :shop_variant
   has_many :discounts, -> { order(:id) }, dependent: :restrict_with_exception, inverse_of: :shop_variant
+  # What the shop stated and what StoreMate says of it (#21): shown, and part of no rule. The database deletes them with the variant.
+  has_many :shop_quantities, -> { in_order }, inverse_of: :shop_variant
+  has_many :storemate_counts, -> { order(:id) }, inverse_of: :shop_variant
 
   validates :shopify_variant_id, format: { with: ID }, uniqueness: true
   validates :inventory_item_id, format: { with: ITEM }, uniqueness: true
@@ -45,6 +48,8 @@ class ShopVariant < ApplicationRecord
   validates :shop_read_via, inclusion: { in: READ_VIA }, allow_nil: true
 
   scope :managed, -> { where.not(managed_since: nil) }
+  # Those the stock rule holds for: not one that is being given back.
+  scope :kept, -> { managed.where(giving_back_since: nil) }
 
   def managed? = managed_since.present?
 
@@ -141,6 +146,9 @@ class ShopVariant < ApplicationRecord
   # got no answer (#settle_stock_sent), by the newest number known: also
   # where that is a webhook's, whose time the reading does not reach.
   #
+  # The number is written to the log as well, once it is known what was sold
+  # by it (#log_shop_quantity).
+  #
   # Under the row's lock: a webhook and a reading of the same variant may
   # arrive at once.
   def record_shop_quantity!(available, at:, via:, location: nil, read_at: Time.current)
@@ -157,6 +165,7 @@ class ShopVariant < ApplicationRecord
       end
       settle_stock_sent if stock_unanswered? && via != "webhook" && read_at >= stock_sent_at + SETTLES_AFTER
       given_back! if giving_back? && !stock_unanswered? && (as_taken_over? || !decision(nil).write?(shop_available))
+      log_shop_quantity(via: via, read_at: read_at, newest: newest)
       newest
     end
   end
@@ -165,6 +174,46 @@ class ShopVariant < ApplicationRecord
   def number = shopify_variant_id[/\d+\z/]
 
   private
+
+  # Writes the number that is known now, with what was sold by it, to the
+  # log (ShopQuantity): one row per number, none where it says the same as the
+  # last one. For StoreMate's count alone (#21).
+  #
+  # Not while a write has no answer: the shop's number may have moved already
+  # and the ledger not yet. Nor a number from before the last write the
+  # ledger has (#stated_after_the_ledger?). The next reading makes it good.
+  #
+  # The shop's time has whole seconds. Of two numbers of one second a webhook
+  # brought, nobody knows which came last: both stay. A reading was made
+  # later, and the other ones go.
+  def log_shop_quantity(via:, read_at:, newest:)
+    return unless managed? && !giving_back? && !stock_unanswered? && shop_available
+
+    sold = offered - shop_available
+    rows = shop_quantities.to_a
+    logged = rows.select { |row| row.created_at >= managed_since }
+    return unless stated_after_the_ledger?(logged.last, sold, via: via, read_at: read_at, newest: newest)
+
+    now, others = logged.select { |row| row.held_since == shop_available_at }.partition { |row| row.available == shop_available && row.sold == sold }
+    others = [] if via == "webhook" || !newest
+    last = (logged - others).last
+    rows << shop_quantities.create!(held_since: shop_available_at, available: shop_available, sold: sold) unless now.any? || (last && last.available == shop_available && last.sold == sold)
+    outdated = others
+    outdated |= ShopQuantity.outdated(rows - others, managed_since: managed_since, as_of: storemate_counts.where(as_of: managed_since..).last&.as_of) if rows.last&.previously_new_record?
+    ShopQuantity.where(id: outdated.map(&:id)).delete_all if outdated.any?
+    shop_quantities.reset
+  end
+
+  # Whether the number belongs to the ledger as it is. It does where the
+  # import wrote nothing since the last row. Otherwise it may be the one from
+  # before the write: a reading has to have begun after it, and a webhook,
+  # which may come late, has to have a later time than the last row.
+  def stated_after_the_ledger?(last, sold, via:, read_at:, newest:)
+    return true if last && last.available + last.sold == shop_available + sold
+
+    written = stock_entries.counting.where.not(reason: %w[take_over starting_stock]).maximum(:created_at) or return true
+    via == "webhook" ? newest && !last.nil? && shop_available_at > last.held_since : read_at >= written
+  end
 
   # What became of a write without an answer, from the newest number the
   # shop stated and since when it has it.

@@ -63,7 +63,7 @@ what exists. (The diagram leaves out the shop: its receiver of webhooks,
 | Images | `app/services/images/` | Downloads a gallery image to a temporary file and records its SHA-256; scales images and builds numbered contact sheets for a model; makes the visual fingerprint of a photo (`Images::Fingerprint`). Nothing but the hashes is kept. |
 | Model work | `app/services/ai/`, `config/ai_model_prices.yml` | The import layer's calls to a model API: prompts with strict answer schemas, result cache, cost record, budgets, content review of images, product analysis, descriptions, translations. Writes only its own tables (`ai_*`, `image_reviews`). See [`AI.md`](AI.md). |
 | Preparation | `app/services/imports/`, `app/services/pricing/`, `app/services/franchises/` | The import layer's deterministic part: prepared products and variants, the steps of a preparation and their state, prices with the ECB rate, titles, SKUs, the franchise directory. Writes only its own tables (`prepared_*`, `import_steps`, `franchise*`, `exchange_rates`). See [`IMPORT.md`](IMPORT.md). |
-| Shop | `app/services/shopify/`, `app/services/stock/`, `app/services/seal/` | The shop's GraphQL Admin API and Seal's Merchant API: client, access token, inspection of the shop's setup, the shop's references, what a prepared product would be in the shop (the plan), the push that writes it, and the stock of the shop's products. Reads only, unless who, which products and which shop were said for that run (`Shopify::WriteConfirmation`). Writes only its own tables (`shop_references`, `shop_products`, `other_statues`, `shop_pushes`, `shop_push_requests`, `shop_variants`, `stock_entries`, `purchases`, `discounts`, `stock_webhook_events`, `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`, `shop_inventory_readings`, `shop_inventory_items`, `inventory_files`, `inventory_file_rows`, `inventory_headers`, `inventory_confirmations`). See [`SHOPIFY.md`](SHOPIFY.md). |
+| Shop | `app/services/shopify/`, `app/services/stock/`, `app/services/seal/` | The shop's GraphQL Admin API and Seal's Merchant API: client, access token, inspection of the shop's setup, the shop's references, what a prepared product would be in the shop (the plan), the push that writes it, and the stock of the shop's products. Reads only, unless who, which products and which shop were said for that run (`Shopify::WriteConfirmation`). Writes only its own tables (`shop_references`, `shop_products`, `other_statues`, `shop_pushes`, `shop_push_requests`, `shop_variants`, `stock_entries`, `purchases`, `discounts`, `stock_webhook_events`, `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`, `storemate_counts`, `shop_quantities`, `shop_inventory_readings`, `shop_inventory_items`, `inventory_files`, `inventory_file_rows`, `inventory_headers`, `inventory_confirmations`). See [`SHOPIFY.md`](SHOPIFY.md). |
 | Synchronisation | `app/services/synchronization/` | Supplier-independent orchestration: scanning, checkpoints, identity, persistence, change detection, locking. |
 | Delivery | `app/controllers/api/v1`, `app/serializers`, `app/services/api`, `app/services/feeds`, `app/controllers/admin`, `app/services/admin` | Read-only JSON API, feeds and the admin interface. |
 | MCP | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp`, `app/controllers/oauth`, `app/services/oauth` | Read-only MCP endpoint for AI clients and the OAuth authorization server that protects it. |
@@ -820,7 +820,11 @@ the supplier replaced with a new one).
   of the two counts (`StoremateUpload.in_force`; `SHOPIFY.md`, "StoreMate over its
   API"). A person's button makes the same reading as a job. StoreMate gives the full list each
   time: there is no difference to add up, and an hour that failed is made good
-  by the next.
+  by the next. The task reads the shop's numbers before it and counts the own
+  units of each variant after it (`Stock::Storemate::CountedReading`). What
+  the shop sold and StoreMate may not know comes from a log of the shop's
+  numbers (table `shop_quantities`), not from orders, so no further scope is
+  needed. The counts (table `storemate_counts`) are shown and part of no rule.
 
 Why no Shopify gem: `shopify_api` opens its own connections, which would be a
 second path to the network beside `Http::Client` (rule 6), and what is needed

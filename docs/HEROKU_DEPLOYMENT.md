@@ -165,7 +165,7 @@ In the Scheduler dashboard (section 7; there is no CLI for it):
 | `bin/rails suppliers:sync` | Every hour | :00 | The smallest | Reads what is new at the supplier; stage 1 takes it in. Needed. |
 | `bin/rails imports:automate` | Every hour | :30 | What step 4 showed | Stage 1 itself, and, where the owner released it, keeps the stock. Half an hour after the sync, so that it finds what the sync has just read. It scales images (step 4). Needed. |
 | `bin/rails daily:run` | Every hour | :30 | The smallest | The daily jobs, each once a business day from a time of the shop's day, summer and winter: from 03:30 it reads known listings again, those behind the stock first (sections 7 and 18); at 05:30 the shop's stock, by queries; at 06:30 it sends the daily report (section 15). The times follow `REPORT_TIME` in `BUSINESS_TIME_ZONE`. What an hour could not do, the next hour does. Beside these, at any hour: a listing behind the kept stock that answered "not found" is read again four hours later, at most ten such readings a day, so that a listing that is gone counts as gone eight to ten hours after its first answer and not on the third morning (`docs/SHOPIFY.md`, "A listing that was not found"). It writes nothing to the shop. Not needed for stage 1. |
-| `bin/rails storemate:read` | Every hour | :20 | The smallest | Reads StoreMate's units and keeps them, for the proposals at a take-over and the stock files once `STOREMATE_SOURCE` is `api`; it moves no stock. After StoreMate's own load of the shop's sales and before the entries of :30. Only with the settings of "Reading StoreMate over its API" below. Not needed for stage 1. |
+| `bin/rails storemate:read` | Every hour | :20 | The smallest | Reads StoreMate's units and keeps them, for the proposals at a take-over and the stock files once `STOREMATE_SOURCE` is `api`; reads the shop's numbers before, by queries, and counts the own units of each variant, which are only shown; it moves no stock. After StoreMate's own load of the shop's sales and before the entries of :30. Only with the settings of "Reading StoreMate over its API" below. Not needed for stage 1. |
 
 **Moving from the daily entries.** An app set up before the daily run has up
 to six daily entries: `suppliers:refresh_existing`, `suppliers:retry_failed`,
@@ -593,14 +593,16 @@ writes".
 The app reads StoreMate's units every hour and keeps them (#21;
 `docs/SHOPIFY.md`, "StoreMate over its API"). Once a person chose them, the
 proposals at a take-over and the stock files rest on them instead of the
-uploaded export. They move no stock. After the merge the reading is off, no
+uploaded export. The app also counts by them how many own units each variant
+has, and shows the number beside its own. They move no stock. After the merge the reading is off, no
 request is sent, and the export counts as before. Every step is the owner's.
 
 1. **Deploy.** The release phase runs the migration: new columns on
    `storemate_uploads` and `storemate_purchases`; every upload there is gets
    the source "upload", and no other value of a row changes. A second one
    gives `storemate_warehouses` and `inventory_files` new columns; every
-   decision about a warehouse stays.
+   decision about a warehouse stays. A third one makes two new, empty tables,
+   `shop_quantities` and `storemate_counts`, and touches no other.
    `heroku run bin/rails ops:check` has the section "StoreMate": "off".
 2. **Wait for StoreMate's side.** Its API has to be deployed first. Until
    then there is nothing to switch on.
@@ -620,7 +622,9 @@ request is sent, and the export counts as before. Every step is the owner's.
 5. **Switch it on**: `STOREMATE_READING` on the settings page, or `heroku
    config:set STOREMATE_READING=true`.
 6. **Once by hand**: `heroku run bin/rails storemate:read`. It prints how many
-   units of how many purchases were read, or why the answer was refused.
+   units of how many purchases were read, or why the answer was refused, and
+   how many variants were counted. A variant whose number in the shop
+   changed within about the last hour is counted by the next one.
    Compare the numbers with StoreMate.
 7. **The Scheduler entry**: `bin/rails storemate:read`, every hour at :20, the
    smallest dyno (step 5 above). The next day `ops:check` shows the last
@@ -631,6 +635,9 @@ request is sent, and the export counts as before. Every step is the owner's.
 9. **Use it**: on the page "Purchases", "Use this" beside "The app reads
    StoreMate itself". Compare the free units with the export's first. The same
    place leads back to the export.
+10. **Look at the comparison** for some days: the page "Purchases", "Show the
+   comparison". Every variant that differs is either something to correct in
+   StoreMate or a purchase nobody recorded in the app. Nothing follows from it.
 
 **What to watch first**: `stock.storemate_reading` in `heroku logs
 --process-type scheduler`, and there `R14` (memory quota exceeded) at the
@@ -638,6 +645,12 @@ first reading. On a Mac an answer of 20,000 units took the process to about
 260 to 320 MB of the 512 MB a small dyno has. The button "Read StoreMate
 again" does the same work in the web dyno, where the jobs run: watch for `R14`
 there after its first use.
+
+The task now asks the shop too, with the same queries as "Read the shop's
+stock", and `stock.storemate_counts` says what was counted. With
+`status: "shop_not_read"` the reading is kept and no count changed; the next
+hour makes it good. Two hours in a row are a reason to look at the shop's
+settings (`ops:check`).
 
 **A reading that waits**: one more than 20 % away from the one before it
 changes nothing until a person answers on the page "Purchases"; `ops:check`
@@ -666,7 +679,9 @@ that was left out. So **before** the code goes back, in this order:
    back first, run it at once.
 4. Then `heroku rollback`.
 
-The migrations may stay. The first cannot be rolled back while there is a row of a
+The migrations may stay. The one of the two new tables can be rolled back only
+after the code went back, because every number of the shop is written there;
+what was counted is gone then and is counted anew. The first cannot be rolled back while there is a row of a
 reading; the second while a reading waits, was left alone or was taken by a
 person, or while a warehouse has a decision by the name and one by the number.
 The database refuses it and changes nothing.

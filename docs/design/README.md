@@ -1065,7 +1065,8 @@ cost, a present state and what a person has to do stay in sight.
 | --- | --- |
 | Settings | A tile per group, with links to the groups above them. A row has the name, a plain sentence or two (`IN_SHORT`), the value and where it comes from; the description of `FeedSettings::Registry` is folded under it. The sentence is true of the code that reads the setting, and carries what a person has to heed ("Set it to 1 for the first live run"); the search finds it. An owner switch keeps its badge. |
 | One setting, its confirmation, the takeover | One tile, at most 46 rem wide. The button that writes an owner switch or takes values over is `btn-danger` and names what it writes. |
-| Purchases | The upload with its numbered `steps`, the numbers as a `label-strip`, the tables below. |
+| Purchases | The upload with its numbered `steps`, the numbers as a `label-strip`, the tables below. The comparison of the own units is a tile with one sentence of numbers and a link. |
+| Your own units compared | One tile with four tabs (different, in doubt, not counted, the same) and one table; each number has what it comes from in small below it. The first sentence says that it is only to look at. Links only. |
 | Scheduled runs | The four stages as the `ladder`, with the one in force; what the run does in `run_does`, which says first what holds its writes back and never that the run writes what it does not write now; what a run would do now in a card each (drafts, activations, stock, prices; all four stand two by two) as `run-figure` and `wait-list`, each a link to its products; the table of the runs. |
 | Supplier syncs | The panel "Catalogue walk", then the table of the syncs; one sync as `facts` with its errors as a `note`. |
 | Stock file | The numbered cards of #51; the steps in Shopify as `steps`. |

@@ -76,6 +76,45 @@ module Admin
       "#{units}: #{result}#{'; matched by its SKU, not by the shop\'s number' if holding.by_sku}"
     end
 
+    # --- the comparison (Stock::Storemate::Comparison) ---
+
+    COUNT_LISTS = { "different" => "Different", "doubt" => "In doubt", "not_counted" => "Not counted", "same" => "The same" }.freeze
+    # What makes StoreMate's number of a variant uncertain, and where it is put right.
+    COUNT_DOUBTS = {
+      "undecided" => "a unit is in a warehouse nobody decided about. Decide on the page “Purchases”",
+      "units_missing" => "StoreMate has fewer units than you bought. Enter the missing ones there",
+      "units_unassigned" => "a purchase of this product or SKU has no clear variant. Link it in StoreMate",
+      "sales_unassigned" => "units of this product were sold without a clear variant. Link those sales in StoreMate"
+    }.freeze
+    COUNT_WAITS = {
+      no_reading: "StoreMate has not been read yet",
+      sales_unknown: "StoreMate does not say until when it knows your sales",
+      kept_since: "StoreMate knew your sales only until before the app began to keep this stock. A later reading counts it",
+      no_number: "the app does not know what the shop had at the time until which StoreMate knew your sales. A later reading counts it",
+      not_counted_yet: "the last reading did not count it, because the shop's number was not read right before. The next one does"
+    }.freeze
+
+    # How the app comes to its number.
+    def storemate_count_by_app(row)
+      return "The shop's number was not read yet" if row.app.nil?
+
+      "#{row.bought} bought, #{row.sold} sold"
+    end
+
+    # How StoreMate's number comes about: its free units less what it may not know.
+    def storemate_count_by_storemate(row)
+      owed = row.free.negative? ? "#{-row.free} sold that you do not have" : "#{row.free} free"
+      row.sold_since.positive? ? "#{owed}, #{row.sold_since} sold in the shop that StoreMate may not know yet" : owed
+    end
+
+    # Why the number is not certain, or missing: sentences.
+    def storemate_count_remarks(row)
+      remarks = row.doubts.map { |doubt| COUNT_DOUBTS.fetch(doubt).upcase_first }
+      remarks << "In doubt the smaller number counts: #{[ row.before, 0 ].max} before, at most #{[ row.most, 0 ].max} by StoreMate when it was counted" if row.doubts.any?
+      remarks << (row.counted? ? "Not counted anew: #{COUNT_WAITS.fetch(row.waits)}" : COUNT_WAITS.fetch(row.waits).upcase_first) if row.waits
+      remarks
+    end
+
     # A number of the waiting reading beside the one in force: by how much it differs.
     def storemate_change(before, now)
       return "the same" if before == now

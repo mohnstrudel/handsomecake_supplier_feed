@@ -244,6 +244,8 @@ Rails.application.routes.draw do
       end
     end
     resource :storemate_source, only: :update
+    # The own units per variant, as the app counts them and as StoreMate says.
+    resources :storemate_counts, only: :index
     resources :connected_apps, only: %i[index new create edit update destroy] do
       member { post :revoke }
     end

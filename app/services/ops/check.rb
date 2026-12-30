@@ -654,6 +654,22 @@ module Ops
       end
       storemate_reading(on)
       storemate_source(on)
+      storemate_counts(on)
+    end
+
+    # The own units by the app and by StoreMate, compared: shown and used for
+    # nothing yet, so a difference is no fault. One that stands still is.
+    def storemate_counts(on)
+      label = "Own units by StoreMate"
+      found = Stock::Storemate::Comparison.new.numbers
+      return optional(label, "the import keeps the stock of no variant") if found["all"].zero?
+
+      last = found["counted_at"]
+      text = last ? "counted last #{at(last)}: of #{found['all']} variants the import keeps, #{found['different']} differ from what it counts itself, #{found['doubt']} are in doubt, #{found['not_counted']} have no count; only shown" : "none of the #{found['all']} variants the import keeps is counted yet"
+      return optional(label, text) unless on
+
+      late = last.nil? || @now - last > StoremateUpload::READING_OLD_AFTER
+      late ? missing(label, "#{text}; no reading of StoreMate counted them in the last #{duration(StoremateUpload::READING_OLD_AFTER)}", need: :health) : ok(label, text)
     end
 
     def storemate_source(on)

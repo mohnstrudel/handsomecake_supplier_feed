@@ -1,0 +1,55 @@
+<% content_for :title, "Your own units compared" %>
+<%# The own units of every variant the import keeps, as the app counts them and as StoreMate says (#21; docs/SHOPIFY.md, "What StoreMate says, variant by variant"). Every number is Stock::Storemate::Comparison's. Nothing here can be pressed that writes. %>
+<%= back_link "Purchases from StoreMate", admin_storemate_uploads_path %>
+<%= render layout: "admin/shared/page_header", locals: {
+      title: "Your own units compared",
+      note: "What the app counts, and what StoreMate says. Only to look at: your stock in the shop still follows what the app counts."
+    } do %><% end %>
+<p class="mt-1 text-sm text-muted">
+  <% if @numbers["counted_at"] %>Last counted <%= timestamp(@numbers["counted_at"]) %>.<% else %>Nothing is counted yet.<% end %>
+  <% if @known_until %>StoreMate knew your sales until <%= timestamp(@known_until) %>; what the shop sold since is taken off its number.<% end %>
+</p>
+
+<section class="card table-frame mt-5" id="counts">
+  <h2 class="card-title">The variants the app keeps</h2>
+  <nav class="tabs px-4 pb-3" aria-label="Lists">
+    <% Admin::StoremateHelper::COUNT_LISTS.each do |name, words| %>
+      <%= link_to query_address(list: name), class: "tab", aria: { current: ("true" if name == @list) } do %><%= words %> <span class="tab-count"><%= number_with_delimiter(@numbers.fetch(name)) %></span><% end %>
+    <% end %>
+  </nav>
+  <p class="px-4 pb-3 text-sm text-muted">
+    <% case @list
+       when "different" %>The widest apart first. Look in StoreMate which of the two is right, and correct it there, or record the missing purchase on the product's page.
+    <% when "doubt" %>StoreMate's number is not certain here. A doubt never raises it.
+    <% when "not_counted" %>StoreMate has no number for these yet.
+    <% when "same" %>Both say the same, and nothing is in doubt.
+    <% end %>
+  </p>
+  <% if @rows.empty? %>
+    <p class="border-t border-line px-4 py-6 text-center text-sm text-muted">Nothing here.</p>
+  <% else %>
+    <table class="table-tile table-stack table-top" role="table" aria-label="The variants the app keeps">
+      <thead role="rowgroup">
+        <tr role="row"><th role="columnheader" scope="col">Variant</th><th role="columnheader" scope="col">The app counts</th><th role="columnheader" scope="col">StoreMate says</th><th role="columnheader" scope="col">Remarks</th></tr>
+      </thead>
+      <tbody role="rowgroup">
+        <% @rows.each do |row| %>
+          <% link = row.variant.shop_product %>
+          <% path = prepared_product_path(link.prepared_product) %>
+          <% name = link.title.presence || row.variant.sku || row.variant.number %>
+          <% remarks = storemate_count_remarks(row) %>
+          <tr role="row">
+            <td role="cell">
+              <%= path ? link_to(name, "#{path}#shop", class: "font-medium underline") : tag.span(name, class: "font-medium") %>
+              <span class="block font-mono text-xs text-muted break-words"><%= row.variant.sku || row.variant.number %></span>
+            </td>
+            <td role="cell" class="cell-wide" data-label="The app counts"><span class="font-semibold tabular-nums"><%= row.app || "—" %></span> <span class="block whitespace-nowrap text-xs text-muted"><%= storemate_count_by_app(row) %></span></td>
+            <td role="cell" class="cell-wide" data-label="StoreMate says"><span class="font-semibold tabular-nums"><%= row.storemate || "—" %></span><% if row.counted? %> <span class="block text-xs text-muted"><%= storemate_count_by_storemate(row) %></span><% end %></td>
+            <td role="cell" class="cell-wide text-xs" data-label="Remarks"><% if remarks.any? %><span class="text-review-ink"><%= remarks.join(". ") %>.</span><% else %>—<% end %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  <% end %>
+</section>
+<%= render "admin/shared/pagination" if @pagination[:pages] > 1 %>

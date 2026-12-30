@@ -33,7 +33,7 @@ RSpec.describe TableStatistics do
   it "is refreshed in every file that fills a table in bulk" do
     filling = Rails.root.glob("app/**/*.rb").select { |path| path.read.include?("insert_all!(") }
 
-    expect(filling.size).to eq(5)
+    expect(filling.size).to eq(6)
     expect(filling.reject { |path| path.read.include?("TableStatistics.refresh!(") }).to be_empty
   end
 end

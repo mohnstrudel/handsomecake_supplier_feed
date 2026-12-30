@@ -48,6 +48,7 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
       expect(marked("sync_runs", "show")).to eq("Supplier syncs")
       expect(marked("import_runs")).to eq("Scheduled runs")
       expect(marked("storemate_uploads", "show")).to eq("Purchases")
+      expect(marked("storemate_counts", "index")).to eq("Purchases")
       expect(marked("shop_inventory", "show")).to eq("Stock sync")
       expect(marked("shop", "confirm")).to eq("Products")
       expect(marked("connected_apps", "edit")).to eq("Connected apps")

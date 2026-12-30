@@ -43,6 +43,12 @@ module Stock
       #                     sold without a variant or on another one
       DOUBTS = %i[old undecided units_missing units_unassigned sales_unassigned].freeze
 
+      # What a reading states of a variant, for the count of its own units
+      # (Counts): free_now, below 0 where more was sold than is there; the
+      # units in a warehouse nobody decided about; and every doubt but `old`,
+      # which says nothing of the units.
+      Stated = Data.define(:free, :undecided, :doubts)
+
       # What StoreMate says about one variant of the shop: every purchase
       # that names it, whatever its date.
       #
@@ -57,8 +63,9 @@ module Stock
       # its purchases StoreMate has no unit of. decided: whether every
       # warehouse has a decision, for an upload of all of it, for a reading of
       # the units of this variant. doubt: one of DOUBTS, nil for an upload.
+      # doubts: all of them but `old`.
       Holding = Data.define(:shop_variant, :title, :variant_title, :by_sku, :units, :free, :linked, :closed, :left_out, :undecided,
-                            :unlinked_sales, :sold_without_variant, :sold_elsewhere, :without_units, :decided, :doubt) do
+                            :unlinked_sales, :sold_without_variant, :sold_elsewhere, :without_units, :decided, :doubt, :doubts) do
         # Free and promised to nobody. Below 0: more was sold than is there.
         def free_now = free - unlinked_sales.to_i
 
@@ -117,6 +124,16 @@ module Stock
         return true if named_products.include?(shop_variant.shop_product.shopify_product_id)
 
         upload.api? && concerned?(shop_variant)
+      end
+
+      # The same for every variant of the shop, also one no purchase names: it
+      # has no unit then, and what was sold of it by its number is owed.
+      def stated(shop_variant)
+        found = self.for(shop_variant)
+        return Stated.new(free: found.free_now, undecided: found.undecided, doubts: found.doubts) if found
+
+        owed = elsewhere_of(shop_variant).select { |entry| entry["shopify_variant_id"] == shop_variant.shopify_variant_id }.sum { |entry| units_sold(entry) }
+        Stated.new(free: -owed, undecided: 0, doubts: not_told?(shop_variant) ? %i[units_unassigned] : [])
       end
 
       # Whether anything of it is counted: an upload only once every warehouse has a decision.
@@ -265,22 +282,25 @@ module Stock
         found = Holding.new(
           shop_variant: matches[latest].shop_variant, title: latest.title, variant_title: latest.variant_title, by_sku: rows.any? { |row| matches[row].by_sku },
           units: rows.sum(&:units_count), without_units: rows.count { |row| row.units_count.zero? },
-          decided: upload.api? ? tally.undecided.zero? : decided?, doubt: nil,
+          decided: upload.api? ? tally.undecided.zero? : decided?, doubt: nil, doubts: [],
           unlinked_sales: (rows.map { |row| [ row.storemate_product_id, row.storemate_variant_id ] }.uniq.sum { |product, variant| sold(product)[variant.to_s].to_i } if upload.sales_given),
           sold_without_variant: products.sum { |product| sold(product)[UnlinkedSales::NO_VARIANT].to_i },
           sold_elsewhere: products.sum { |product| sold(product).except(UnlinkedSales::NO_VARIANT).sum { |variant, count| matched_variants.include?(variant) ? 0 : count } },
           **tally.to_h
         )
-        upload.api? ? found.with(doubt: doubt(found, rows)) : found
+        return found unless upload.api?
+
+        doubts = doubts(found, rows)
+        found.with(doubts: doubts, doubt: upload.old? ? :old : doubts.first)
       end
 
-      def doubt(found, rows)
-        return :old if upload.old?
-        return :undecided unless found.decided
-        return :units_missing if rows.any?(&:units_missing?)
-        return :units_unassigned if concerned?(found.shop_variant)
-
-        :sales_unassigned if found.free_now.positive? && ((found.sold_without_variant + found.sold_elsewhere).positive? || elsewhere_of(found.shop_variant).any?)
+      def doubts(found, rows)
+        [
+          (:undecided unless found.decided),
+          (:units_missing if rows.any?(&:units_missing?)),
+          (:units_unassigned if concerned?(found.shop_variant)),
+          (:sales_unassigned if (found.free_now + found.undecided).positive? && ((found.sold_without_variant + found.sold_elsewhere).positive? || elsewhere_of(found.shop_variant).any?))
+        ].compact
       end
 
       # The purchases whose variant cannot be told and that may have a free
@@ -297,6 +317,8 @@ module Stock
       def named_products = @named_products ||= (list("no_variant").map { |entry| entry.purchase.shopify_product_id } + list("not_linked").map(&:shopify_product_id)).compact.to_set
 
       def sold(product) = upload.unlinked_sales.fetch(product.to_s, {})
+      # Of an entry of StoremateUpload#unlinked_sales_titles.
+      def units_sold(entry) = sold(entry["product"])[entry["variant"]&.to_s || UnlinkedSales::NO_VARIANT].to_i
       # Sales under another product or variant of StoreMate's that may be of this one.
       def elsewhere_of(variant) = elsewhere.of(variant_id: variant.shopify_variant_id, product_id: variant.shop_product.shopify_product_id, sku: variant.sku)
       def elsewhere
@@ -315,7 +337,7 @@ module Stock
           products = purchases.select { |purchase| matches[purchase].shop_variant }.to_set(&:storemate_product_id)
           found = holdings.values.flat_map { |holding| elsewhere_of(holding.shop_variant) }.to_set
           upload.unlinked_sales_titles.select { |entry| found.include?(entry) || (products.include?(entry["product"]) && !matched_variants.include?(entry["variant"].to_s)) }
-                .map { |entry| entry.merge("units" => sold(entry["product"])[entry["variant"]&.to_s || UnlinkedSales::NO_VARIANT].to_i) }.sort_by { |entry| [ entry["title"].to_s.downcase, entry["variant"].to_i ] }
+                .map { |entry| entry.merge("units" => units_sold(entry)) }.sort_by { |entry| [ entry["title"].to_s.downcase, entry["variant"].to_i ] }
         end
       end
 

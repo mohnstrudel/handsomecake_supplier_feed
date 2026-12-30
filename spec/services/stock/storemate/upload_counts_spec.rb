@@ -154,18 +154,19 @@ RSpec.describe "While the uploaded export counts, a reading of StoreMate's API c
     naming = ->(words) { sources.select { |path| path.read.lines.reject { |row| row.strip.start_with?("#") }.join.match?(words) }.map { |path| path.relative_path_from(Rails.root).to_s }.sort }
 
     expect(naming.call(/StoremateUpload\b(?!s)|StorematePurchase\b|storemate_(?:uploads|purchases)\b(?=["' ]*(?:WHERE|JOIN|SET))/)).to eq(%w[
-      app/controllers/admin/storemate_readings_controller.rb app/controllers/admin/storemate_sources_controller.rb app/controllers/admin/storemate_uploads_controller.rb app/models/storemate_purchase.rb
-      app/models/storemate_upload.rb app/models/storemate_warehouse.rb app/services/inventory_files/maker.rb app/services/ops/check.rb app/services/stock/storemate/figures.rb app/services/stock/storemate/holdings.rb
+      app/controllers/admin/storemate_counts_controller.rb app/controllers/admin/storemate_readings_controller.rb app/controllers/admin/storemate_sources_controller.rb app/controllers/admin/storemate_uploads_controller.rb app/models/storemate_purchase.rb
+      app/models/storemate_upload.rb app/models/storemate_warehouse.rb app/services/inventory_files/maker.rb app/services/ops/check.rb app/services/stock/storemate/comparison.rb app/services/stock/storemate/figures.rb app/services/stock/storemate/holdings.rb
       app/services/stock/storemate/intake.rb app/services/stock/storemate/reading.rb app/views/admin/storemate_readings/_last.html.erb app/views/admin/storemate_uploads/_list.html.erb
     ])
     # The one place that says which row is in force, and who asks it.
     expect(naming.call(/StoremateUpload\.in_force\b/)).to eq(%w[app/services/inventory_files/maker.rb app/services/stock/storemate/holdings.rb])
     expect(naming.call(/StoremateUpload\.current\b/)).to eq(%w[app/controllers/admin/storemate_uploads_controller.rb])
     expect(naming.call(/StoremateUpload\.(?:reading|readings|waiting|last_reading|last_good_at|left_alone)\b/)).to eq(%w[
-      app/controllers/admin/storemate_readings_controller.rb app/controllers/admin/storemate_sources_controller.rb app/controllers/admin/storemate_uploads_controller.rb app/models/storemate_warehouse.rb
-      app/services/ops/check.rb app/services/stock/storemate/reading.rb app/views/admin/storemate_readings/_last.html.erb
+      app/controllers/admin/storemate_counts_controller.rb app/controllers/admin/storemate_readings_controller.rb app/controllers/admin/storemate_sources_controller.rb app/controllers/admin/storemate_uploads_controller.rb app/models/storemate_warehouse.rb
+      app/services/ops/check.rb app/services/stock/storemate/comparison.rb app/services/stock/storemate/reading.rb app/views/admin/storemate_readings/_last.html.erb
     ])
-    expect(naming.call(/Storemate::Reading\b/)).to eq(%w[app/controllers/admin/storemate_readings_controller.rb app/jobs/storemate_reading_job.rb lib/tasks/storemate.rake])
+    expect(naming.call(/Storemate::Reading\b/)).to eq(%w[app/controllers/admin/storemate_readings_controller.rb])
+    expect(naming.call(/Storemate::CountedReading\b/)).to eq(%w[app/jobs/storemate_reading_job.rb lib/tasks/storemate.rake])
     expect(naming.call(/Storemate::Client\b|storemate_api_token\b/)).to eq(%w[app/helpers/admin/storemate_helper.rb app/lib/feed_settings.rb app/services/stock/storemate/client.rb])
   end
 end

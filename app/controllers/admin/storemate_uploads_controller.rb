@@ -19,6 +19,7 @@ module Admin
     def index
       @current, @preview, @kept, @waiting = [ StoremateUpload.current, StoremateUpload.preview, StoremateUpload.reading, StoremateUpload.waiting ].map { |upload| upload && Stock::Storemate::Figures.new(upload) }
       @last = StoremateUpload.last_reading
+      @counts = Stock::Storemate::Comparison.new(reading: @kept&.upload).numbers
       @asked = asked?
       @warehouses = StoremateWarehouse.by_name.order(:name)
       @earlier = paginate(StoremateUpload.where(state: %w[replaced discarded]).recent)
