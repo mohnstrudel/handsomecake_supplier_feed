@@ -94,7 +94,7 @@ module Admin
     # The line under the word, why it says so, or nil.
     def shop_why(outlook) = (outlook_why(outlook) if outlook)&.upcase_first
 
-    # Shop import's words for a prepared product, the first beside the mark:
+    # Products' words for a prepared product, the first beside the mark:
     # the shop's status, or what happens next with a product that is not in
     # the shop, in the supplier catalog's words, and why; "something open"
     # where its latest push left something open (Admin::ShopLinks.open_among);

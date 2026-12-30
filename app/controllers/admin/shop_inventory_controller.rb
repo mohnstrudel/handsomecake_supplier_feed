@@ -1,5 +1,5 @@
 module Admin
-  # The page "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's
+  # The page "Stock sync" (#51; docs/SHOPIFY.md, "The shop's
   # inventory"): every product of the shop with its variants and their
   # numbers at the stock location, as a reading a person started found them.
   #

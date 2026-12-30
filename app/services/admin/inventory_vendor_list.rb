@@ -2,8 +2,8 @@ module Admin
   # The list of the vendors' page (/admin/shop_inventory/vendors; #51, #162;
   # docs/SHOPIFY.md, "The older products and the supplier's catalogue"): the
   # vendors of the shop's older products (OlderProducts::Vendor) as a tab and
-  # a search leave them, 50 a page. It is handed the list of the page "Shop
-  # inventory" and counts nothing a second way. A value it does not know is
+  # a search leave them, 50 a page. It is handed the list of the page "Stock
+  # sync" and counts nothing a second way. A value it does not know is
   # ignored.
   class InventoryVendorList
     # The tabs, each with its words. "All" is every vendor.

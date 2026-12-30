@@ -50,7 +50,7 @@ RSpec.describe Admin::ShopLinks do
     end
   end
 
-  # The catalog's grid shows the placeholder for such a listing (#77, PR 3), as Shop import does for the prepared row.
+  # The catalog's grid shows the placeholder for such a listing (#77, PR 3), as Products does for the prepared row.
   it "says whether the import excluded the listing's prepared product, by its state or a person's hold" do
     excluded = listing.tap { |product| create(:prepared_product, supplier_product: product, state: "excluded") }
     ruled_out = listing.tap { |product| create(:prepared_product, supplier_product: product, state: "review", hold: "excluded") }
@@ -136,7 +136,7 @@ RSpec.describe Admin::ShopLinks do
     expect { narrowed.call("maybe") }.to raise_error(ArgumentError)
   end
 
-  # Shop import's column "Shop" (#77, PR 3): the same entries, by prepared product.
+  # Products' column "Shop" (#77, PR 3): the same entries, by prepared product.
   describe "for the prepared products of a page" do
     it "says what #for says of the same products' listings" do
       world = shop_in_every_state(now: now)

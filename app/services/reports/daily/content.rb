@@ -240,7 +240,7 @@ module Reports
       end
 
       def review
-        products = PreparedProduct.in_state("review").order(:id).select(:id, :review_reasons).to_a
+        products = PreparedProduct.on_tab("review").order(:id).select(:id, :review_reasons).to_a
         codes = products.to_h { |prepared| [ prepared.id, prepared.open_review_reasons.map { |reason| reason["code"] }.uniq ] }
         failed = ImportStep.where(status: "failed", prepared_product_id: PreparedProduct.in_state("failed").select(:id)).order(:prepared_product_id, :id)
                            .pluck(:prepared_product_id, :name, Arel.sql("import_steps.error ->> 'class'")).group_by(&:first)

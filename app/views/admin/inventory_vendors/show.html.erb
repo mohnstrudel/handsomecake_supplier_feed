@@ -1,5 +1,5 @@
-<% content_for :title, "Vendors · Shop inventory" %>
-<%# The vendors' page of "Shop inventory" (#51, #162; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): the vendors of the shop's older products,
+<% content_for :title, "Vendors · Stock sync" %>
+<%# The vendors' page of "Stock sync" (#51, #162; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): the vendors of the shop's older products,
     50 a page, each with what the catalogue shows of it, its products that are not clear with their units, and one word a person can say of it. One save for the
     page. Every row is an OlderProducts::Vendor (Admin::InventoryVendorList); the page reads the database only. What is preselected saves nothing. %>
 <% catalogue = @list.comparison.catalogue %>
@@ -7,12 +7,12 @@
       title: "Vendors",
       note: "The vendors of the shop's older products. Nearly all of them are studios whose figures come from this supplier. What you say of a vendor here counts for all its products at once; a decision you made on a single product comes first."
     } do %>
-  <%= link_to "Back to Shop inventory", admin_shop_inventory_path, class: "btn btn-secondary" %>
+  <%= link_to "Back to Stock sync", admin_shop_inventory_path, class: "btn btn-secondary" %>
 <% end %>
 
 <% if @list.reading.nil? %>
   <section class="card mt-5 px-4 py-6 text-sm text-ink" id="vendors">
-    <p>The shop's inventory was not read yet, so there is no vendor to show. Open <%= link_to "Shop inventory", admin_shop_inventory_path, class: "underline" %> and press “Read the shop's inventory” first.</p>
+    <p>The shop's inventory was not read yet, so there is no vendor to show. Open <%= link_to "Stock sync", admin_shop_inventory_path, class: "underline" %> and press “Read the shop's inventory” first.</p>
   </section>
 <% else %>
   <section class="card mt-5" id="vendor-words">

@@ -9,7 +9,7 @@ module InventoryFiles
   # so that what customers ordered stays covered and what can be sold
   # becomes the owner's units, or 0. From the database alone: the complete
   # reading of the shop with its comparison (handed in as the list of the
-  # page "Shop inventory") and the export of StoreMate in use. It writes
+  # page "Stock sync") and the export of StoreMate in use. It writes
   # nothing.
   #
   # #blockers says why no file can be made at all, #whole_blockers why the

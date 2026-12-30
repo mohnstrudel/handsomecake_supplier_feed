@@ -8,50 +8,31 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
   def link(html) = Nokogiri::HTML5.fragment(html).at_css("a")
 
   describe "the entries" do
-    it "are five, in their order" do
-      expect(helper.navigation_entries.map(&:label)).to eq([ "Dashboard", "Products", "Synchronisation", "Connected apps", "Settings" ])
-    end
+    # The owner, 2026-12-30 (#181): nothing that looks like a menu which folds.
+    it "are nine on one level, each with an icon of its own and its own page" do
+      entries = described_class::ENTRIES.map { |entry| [ entry.label, entry.icon, helper.public_send(entry.route) ] }
 
-    it "have the three views of the products and the three of the synchronisation under them" do
-      views = helper.navigation_entries.to_h { |entry| [ entry.label, entry.children.map(&:label) ] }
-
-      expect(views).to eq(
-        "Dashboard" => [], "Products" => [ "Shop import", "Supplier catalog", "Shop inventory" ], "Synchronisation" => [ "Supplier syncs", "Scheduled runs", "Purchases" ],
-        "Connected apps" => [], "Settings" => []
-      )
-    end
-
-    it "each have an icon the helper draws, and a view under an entry has none" do
-      described_class::ENTRIES.each do |entry|
-        expect(Admin::IconHelper::ICONS).to have_key(entry.icon), "#{entry.label} names the icon #{entry.icon.inspect}"
-        expect(entry.children.map(&:icon).compact).to be_empty
-      end
-    end
-
-    it "each lead to their own page" do
-      leads = described_class::ALL.map { |entry| [ entry.label, helper.public_send(entry.route) ] }
-
-      expect(leads).to eq(
+      expect(entries).to eq(
         [
-          [ "Dashboard", "/admin" ],
-          [ "Products", "/admin/imports" ], [ "Shop import", "/admin/imports" ], [ "Supplier catalog", "/admin/products" ],
-          [ "Shop inventory", "/admin/shop_inventory" ],
-          [ "Synchronisation", "/admin/sync_runs" ], [ "Supplier syncs", "/admin/sync_runs" ], [ "Scheduled runs", "/admin/import_runs" ],
-          [ "Purchases", "/admin/storemate_uploads" ],
-          [ "Connected apps", "/admin/connected_apps" ],
-          [ "Settings", "/admin/settings" ]
+          [ "Dashboard", "house", "/admin" ], [ "Products", "package", "/admin/imports" ], [ "Supplier catalog", "list", "/admin/products" ],
+          [ "Stock sync", "shopping-bag", "/admin/shop_inventory" ], [ "Supplier syncs", "refresh-cw", "/admin/sync_runs" ],
+          [ "Scheduled runs", "calendar", "/admin/import_runs" ], [ "Purchases", "truck", "/admin/storemate_uploads" ],
+          [ "Connected apps", "layout-grid", "/admin/connected_apps" ], [ "Settings", "settings", "/admin/settings" ]
         ]
       )
+      expect(Admin::IconHelper::ICONS.keys).to include(*entries.map(&:second))
+      expect(entries.map(&:second).uniq.size).to eq(9)
+      expect(entries.map(&:third).uniq.size).to eq(9)
     end
 
     it "draws each with the address it leads to" do
-      described_class::ALL.each do |entry|
+      described_class::ENTRIES.each do |entry|
         expect(link(helper.navigation_link(entry, nil))["href"]).to eq(helper.public_send(entry.route)), entry.label
       end
     end
 
     it "mark no page twice" do
-      marks = described_class::ALL.flat_map(&:marks)
+      marks = described_class::ENTRIES.flat_map(&:marks)
 
       expect(marks).to eq(marks.uniq)
     end
@@ -60,14 +41,14 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
   describe "#marked_entry" do
     it "marks the entry of a page" do
       expect(marked("dashboard", "show")).to eq("Dashboard")
-      expect(marked("imports")).to eq("Shop import")
-      expect(marked("franchises")).to eq("Shop import")
-      expect(marked("description_instructions", "show")).to eq("Shop import")
+      expect(marked("imports")).to eq("Products")
+      expect(marked("franchises")).to eq("Products")
+      expect(marked("description_instructions", "show")).to eq("Products")
       expect(marked("sync_runs")).to eq("Supplier syncs")
       expect(marked("sync_runs", "show")).to eq("Supplier syncs")
       expect(marked("import_runs")).to eq("Scheduled runs")
       expect(marked("storemate_uploads", "show")).to eq("Purchases")
-      expect(marked("shop_inventory", "show")).to eq("Shop inventory")
+      expect(marked("shop_inventory", "show")).to eq("Stock sync")
       expect(marked("shop", "confirm")).to eq("Products")
       expect(marked("connected_apps", "edit")).to eq("Connected apps")
       expect(marked("settings", "takeover")).to eq("Settings")
@@ -103,7 +84,7 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
     it "names entries of the rail only, each at most once" do
       named = described_class::BAR.flat_map(&:entries)
 
-      expect(named - described_class::ALL.map(&:label)).to be_empty
+      expect(named - described_class::ENTRIES.map(&:label)).to be_empty
       expect(named).to eq(named.uniq)
     end
 
@@ -124,38 +105,22 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
   end
 
   describe "#navigation_link" do
-    let(:products) { described_class::ENTRIES.find { |entry| entry.label == "Products" } }
-    let(:shop_import) { products.children.first }
+    let(:dashboard) { described_class::ENTRIES.first }
+    let(:shop_import) { described_class::ENTRIES.second }
 
     it "draws an entry with its icon and its name" do
-      entry = link(helper.navigation_link(products, nil))
+      entry = link(helper.navigation_link(shop_import, nil))
 
       expect(entry.to_h).to include("href" => "/admin/imports", "class" => "nav-item", "data-action" => "sidebar#close")
-      expect(entry.to_h.keys).not_to include("aria-current", "data-open")
+      expect(entry.to_h.keys).not_to include("aria-current")
       expect(entry.text).to eq("Products")
       expect(entry.css("svg").size).to eq(1)
       expect(entry.at_css("svg")["aria-hidden"]).to eq("true")
     end
 
     it "marks the page's own entry with aria-current, and no other" do
-      expect(link(helper.navigation_link(products, products))["aria-current"]).to eq("page")
-      expect(link(helper.navigation_link(products, shop_import)).to_h.keys).not_to include("aria-current")
-      expect(link(helper.navigation_link(shop_import, shop_import, child: true))["aria-current"]).to eq("page")
-    end
-
-    it "draws an entry whose view is marked as open, without the mark" do
-      entry = link(helper.navigation_link(products, shop_import))
-
-      expect(entry["data-open"]).to eq("true")
-      expect(entry["aria-current"]).to be_nil
-    end
-
-    it "draws a view under an entry without an icon" do
-      view = link(helper.navigation_link(shop_import, nil, child: true))
-
-      expect(view["class"]).to eq("nav-item nav-item-child")
-      expect(view.css("svg")).to be_empty
-      expect(view.text).to eq("Shop import")
+      expect(link(helper.navigation_link(shop_import, shop_import))["aria-current"]).to eq("page")
+      expect(link(helper.navigation_link(dashboard, shop_import)).to_h.keys).not_to include("aria-current")
     end
   end
 end

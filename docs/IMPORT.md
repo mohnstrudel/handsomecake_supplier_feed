@@ -367,7 +367,7 @@ included.
 | `character_unconfirmed` | identity | The model was not sure; the supplier's wording is used. |
 | `many_characters` | identity | More than three characters were recognised. |
 | `studio_missing` | identity | The listing names no studio. |
-| `successor_undecided` | successor | The new listing may be the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued, and the code does not join by itself: the detail names the product, how its listing is known, what the titles say and why (a title leaves a word the other lacks, the photos do not carry, a listing that was no pre-order lacks the same title and an agreeing photo, the model doubts or was not asked, two candidates, the switch is off, …; of a product taken in for its stock also what a person said against it on "Shop inventory", see "A product taken in for its stock"). A person joins the two or says they are different statues; it cannot be accepted. Until then the preparation ends at the step. |
+| `successor_undecided` | successor | The new listing may be the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued, and the code does not join by itself: the detail names the product, how its listing is known, what the titles say and why (a title leaves a word the other lacks, the photos do not carry, a listing that was no pre-order lacks the same title and an agreeing photo, the model doubts or was not asked, two candidates, the switch is off, …; of a product taken in for its stock also what a person said against it on "Stock sync", see "A product taken in for its stock"). A person joins the two or says they are different statues; it cannot be accepted. Until then the preparation ends at the step. |
 | `possible_duplicate` | identity | Another prepared product already has the SKU, and no theme tells the two apart: the same statue listed twice, or another statue of the character. A numbered SKU is proposed; accepting the reason says it is another statue. Also when the number that follows from a product of the shop a person said is another statue is passed over because another prepared product has it. |
 | `sku_not_unique` | identity | Two variants of the product would share a SKU. |
 | `sku_incomplete` | identity | A SKU cannot be built without studio and character, or for a variant whose edition is not known while other variants have one. |
@@ -1387,7 +1387,7 @@ into another shipping tier.
 
 ### Option words without an entry
 
-The page "Option words" (`/admin/option_words`, linked from Shop import; #99)
+The page "Option words" (`/admin/option_words`, linked from Products; #99)
 counts the words of the supplier's options that are no edition and no colour
 of the shop (owner, 2026-12-21: "Vielleicht können wir irgendwie mitzählen,
 wieviele solche neue Optionen auftauchen und dann die Shopwerte bei Bedarf
@@ -1825,7 +1825,7 @@ it was, the note says why, and the button
 is offered again. The lines it gives need a person's German and French words,
 and a release, like every other.
 
-*Shop import's filter "Letters not explained in the shop"*
+*Products' filter "Letters not explained in the shop"*
 (`letters=unexplained`, `Admin::UnexplainedLetters`, the one reader of the
 rows and of the tabs' numbers): products of the shop with a lettered variant
 whose description there does not say what every letter stands for, as far as
@@ -2696,7 +2696,7 @@ fingerprint is made of an approved photo only.
 
 A shop picture says nothing where the shop shows one alike of another
 product, or another prepared product has one. Until somebody pressed "Read
-the shop's pictures" on "Shop inventory" there are none; then only the title
+the shop's pictures" on "Stock sync" there are none; then only the title
 can carry. That button reads the pictures of the products taken in as well,
 also once their stock was taken over.
 
@@ -2710,7 +2710,7 @@ out: a pre-order that comes back is not lost because its versions are called
 
 **Joined by itself** only where everything above holds as for every product,
 and where no person's word speaks against it. That word is looked up on
-"Shop inventory" (`TakenIn#against`):
+"Stock sync" (`TakenIn#against`):
 
 | Reason on the row | What was said |
 | --- | --- |
@@ -2758,7 +2758,7 @@ The undo puts all of it back, also after a sale, a purchase, a refill, or a
 pair made again; the ledger stays. It is refused once the product was unlinked
 and taken in again with the new listing.
 
-**"Shop inventory" and the join.** Before a join the comparison says what it
+**"Stock sync" and the join.** Before a join the comparison says what it
 says, and it moves nothing. After it the listing the product follows leads:
 the product is "still listed" with that listing (`followed`), whatever the
 other cards say, while the catalogue shows it. A listing a person chose there
@@ -3527,7 +3527,7 @@ the next run (`drafts_waiting`).
 
 The two limits and the time are notes, not stops. The stop of an
 administrator is the button "Stop the scheduled run's writes" on `/admin/import_runs`
-and on the panel of the shop import page: read from the database before
+and on the panel of the page "Products": read from the database before
 every product, so that it also holds a run that is going, and in force
 until an administrator releases it. It only stops: releasing it gives back
 what the stage allows, never more. Who pressed it is kept in its row, never
@@ -3655,13 +3655,13 @@ cost a main product its place within the run's limit.
 run's order and counts each product it lets through as created: of four
 side products in line, one is "would be created" and three wait; a side
 product behind three main ones is "would be created" with them. The page of
-the scheduled runs, the filters of Shop import ("side product, its turn has
+the scheduled runs, the filters of Products ("side product, its turn has
 not come", "side product that waited 14 days, yours to decide") and the
 daily report read that. A product's page says the sentence beside "Main or
 side" where the run passes the product over, in a stage that creates
 drafts. The sentence says only what is so: which products were created
 since the last side one, which stand before it in line, and of an attempt
-without a known outcome that it is one. A row of Shop import names "main
+without a known outcome that it is one. A row of Products names "main
 product" or "side product" while the rule holds; the page "Franchises" says
 whether the run keeps the distance now, and that it creates nothing by
 itself, and why, where its stage creates no drafts, no shop is named for
@@ -3677,7 +3677,7 @@ products the walk calls `side_waited_out`;
 `Admin::ShopNumbers#side_waited_out`); and the franchises nobody sorted
 (`Admin::ShopNumbers#franchises_not_sorted`, the number the page
 "Franchises" says, `Admin::FranchiseList#unsorted`). The dashboard has a
-row "Side products that waited 14 days", which leads to Shop import's
+row "Side products that waited 14 days", which leads to Products'
 filter (it is opened by a link and is not among the filters to choose there,
 so `ops:check` names the dashboard's row), and a row "Franchises not
 sorted", which leads to the sorting. The daily report has the section "Side
@@ -3981,7 +3981,7 @@ failed, the product looks due once more; the next run reads the level
 first, sees the truth, and has nothing to send.
 
 **The stop.** The button "Stop the scheduled run's writes" on
-`/admin/import_runs` and on the panel of the shop import page stops the
+`/admin/import_runs` and on the panel of the page "Products" stops the
 drafts and the stock alike, at once, also in a run that is going; a write
 under way is finished.
 
@@ -4212,7 +4212,7 @@ never filled in.
 | Joined listings | Each join of a successor listing in the period and each undo, from the log of the product of the shop: the listing it reads now and the one it read before, whether the code joined by itself or a person did, and what it rested on (the same title, identical or similar photos with their numbers, the model's likelihood, a person's decision). Who decided is not part of it. | `import_decisions` (`join_successor`, `undo_join`) |
 | Numbers | Listings the app first saw in the period, and how many of these were older at the supplier (old at first sight, "What a run takes"; version 9, #114; a stored report of an earlier version shows the first number alone), with a link to the supplier catalog's filter "Older when first seen", which lists those of every period, the last seen first; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `first_picture_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
 | Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry; `Admin::StatusLine.stale_suppliers`, the reader of the dashboard's status line, so that the two cannot name different suppliers); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended; the daily run's jobs of the day that were not finished when the report was built (not finished yet, still running, failed, or stopped because the supplier refused), with an error's class; a supplier of which more than five listings behind the kept stock answered "not found" at once in the period, so that none was read again that day (version 10, #110; a stored report from before has no such line and renders without it). A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports`, `daily_job_runs` (`Daily::Status`), `suppliers.not_found_held_at` (`Stock::NotFoundCheck.held_in`) |
-| Review cases | The products in state `review` with their open reasons; those in state `failed` with the step that failed and its error's class. | `prepared_products`, `import_steps` |
+| Review cases | The products in state `review` with their open reasons, without those the shop has as active (#180); those in state `failed` with the step that failed and its error's class. | `prepared_products`, `import_steps` |
 | Missing metadata | From each product's latest push that creates or completes it, the problems that name something the shop lacks (an entry for the franchise, scale, edition, colour or warehouse location; the studio, the category, a metafield definition, a translation), by code; and how many products carry an assumed release date. Excluded products are left out. Then the option words the shop has no entry for whose fifth listing the import took in during the period, counted by the listings that count now. Nothing is stored about it: a word is named again where a listing left the count (excluded, joined, its options changed) and a later one makes it five again, and not named where an older listing comes back into the count. It comes with a link to the page "Option words" (version 12, #99; 5 is `Content::OPTION_WORD_LISTINGS`, as built; a stored report of version 11 or older has no such line and renders without it). | `shop_pushes.problems` (the codes of `Shopify::ProductPlan`), `prepared_products.notes`, `Admin::OptionWords` |
 | Waiting | Products waiting, by step and reason; products not prepared yet; ready products the shop does not have, with what their dry runs say, those that would be created and those blocked, with what blocks them; drafts the import created that a push read as a draft, with what a dry run of their activation found; paused products; open proposals of a successor listing, with both products, what the titles say (the same, they differ, a title does not name the character; not on a row the step has not weighed since #68), the photos' numbers, the model's answer and why the code did not join. | `import_steps`, `Admin::ShopNumbers`, `Admin::ShopLinks`, `shop_products`, `shop_pushes`, `successor_candidates` |
 | Instalment plan | Products of the shop whose latest push left the instalment plan open (its step planned, skipped or failed, or a note that a person has to do it), and products a maintenance run found still in the plan. | `shop_pushes`: the step `selling_plan`, the notes `selling_plan_by_hand`, `selling_plan_group_missing` and `still_in_instalment_plan` |
@@ -4221,7 +4221,7 @@ never filled in.
 | Scheduled drafts (version 5, #28) | The drafts the scheduled run created in the period, with the link to the shop's admin; those whose attempt did not end `done`, with the push's codes and the steps that did not go through (`unknown`: look in the shop); what stage 2 would create now, what waits for which reason, and the first the next run would take; the two limits and today's attempts; an administrator's stop in force; why the runs' writes ended. Shown in the stage `drafts`, and in another stage where something happened. A stored report of version 4 has no such section and renders without it. | `scheduled_drafts`, `Imports::Automation::DraftCheck`, `automation_stops`, `import_runs.write_stop` |
 | Scheduled stock (version 7, #30) | What the scheduled run wrote of the stock in the period (lowered, raised); the products whose latest attempt did not end `done`, with the push's codes (`unknown`: look at the product's stock in the shop); the products in doubt; what it would lower and raise now and what waits for which reason; the two limits and today's counted attempts; an administrator's stop in force; why the runs' stock writes ended. Shown while the stock is released, and otherwise where something happened or a product is in doubt. Beside the stock, and counted for nothing of it (version 14, #168): the products set to "Released in China", those that did not get there, those given up after three tries, how many would be set now, and why others wait; a stored report of version 13 or older has no such lines. A stored report of version 6 or older has no such section and renders without it. | `scheduled_maintenances`, `Imports::Automation::MaintenanceCheck`, `automation_stops`, `import_runs.stock_stop` |
 | Scheduled activations (version 8, #29) | The drafts the scheduled run activated in the period, with the link to the shop's admin; those whose attempt did not end `done`, with the push's codes (`unknown`: look in the shop whether it is active); the drafts whose waiting time ends before the next report, with their hour; what stage 3 would activate now, what waits for which reason, and the first the next run would take; the waiting time, the two limits and today's attempts; an administrator's stop in force; why the runs' activations ended. Shown in the stage `activate`, and in another stage where something happened. A stored report of version 7 or older has no such section and renders without it. | `scheduled_activations`, `Imports::Automation::ActivationCheck`, `automation_stops`, `import_runs.activate_stop` |
-| Side products (version 11, #121) | While a franchise is sorted as main: how many side products wait for their turn, with the rule (after 3 main products, or a day after the last side one); how many waited 14 days and are a person's to decide, with a link to Shop import's filter, and of these the ones whose 14 days ended in the period, named (at most 30, with how many more) with since when they waited. A product is named at most once: one that was paused or in review when its 14 days ended is in the number once it is back, and is never named; how many franchises nobody sorted, with a link to the page "Franchises". While no franchise is main: one sentence that the scheduled run does not space side products out and where to change that, no number of the franchises, and what waited out all the same. Where the stage creates drafts and the run still creates nothing (no shop named for its writes, an administrator's stop, no first day of new listings): that and why, in the words of the page "Franchises", who can change it and where, instead of who waits for a turn. Shown in a stage that creates drafts, and in another stage only where a product waited out, with that alone. The rule's numbers and why the run creates nothing (`resting`) are stored with the report. A stored report of version 10 or older has no such section and renders without it. | `Imports::Automation::DraftCheck` (`#summary`, `#waited`, `.resting`), `draft_waits`, `Admin::ShopNumbers` (`#main_franchise?`, `#franchises_not_sorted`) |
+| Side products (version 11, #121) | While a franchise is sorted as main: how many side products wait for their turn, with the rule (after 3 main products, or a day after the last side one); how many waited 14 days and are a person's to decide, with a link to Products' filter, and of these the ones whose 14 days ended in the period, named (at most 30, with how many more) with since when they waited. A product is named at most once: one that was paused or in review when its 14 days ended is in the number once it is back, and is never named; how many franchises nobody sorted, with a link to the page "Franchises". While no franchise is main: one sentence that the scheduled run does not space side products out and where to change that, no number of the franchises, and what waited out all the same. Where the stage creates drafts and the run still creates nothing (no shop named for its writes, an administrator's stop, no first day of new listings): that and why, in the words of the page "Franchises", who can change it and where, instead of who waits for a turn. Shown in a stage that creates drafts, and in another stage only where a product waited out, with that alone. The rule's numbers and why the run creates nothing (`resting`) are stored with the report. A stored report of version 10 or older has no such section and renders without it. | `Imports::Automation::DraftCheck` (`#summary`, `#waited`, `.resting`), `draft_waits`, `Admin::ShopNumbers` (`#main_franchise?`, `#franchises_not_sorted`) |
 | Settings (version 6, #76) | The owner switches changed in the period, newest first (at most 30, with how many more): the key and its label, saved, cleared or taken over from Heroku, when, and the values in effect before and after with their sources; a personal value (`SCRAPER_CONTACT`) as "changed", without values. Never who changed it. Then the saved values that are no longer accepted, so that their default holds. Shown where there is something. A stored report of version 5 or older has no such section and renders without it. | `setting_changes`, `FeedSettings::History` (the reader of the settings page) |
 
 Each product links to its page in the admin interface, at the host of the

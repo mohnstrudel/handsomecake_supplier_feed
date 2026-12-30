@@ -5,7 +5,7 @@
 #
 # A row per address. Rows are only added: a card that gets another picture
 # keeps the fingerprint of the one before. Written by the hourly portion
-# (Synchronization::CardPictures) alone, read by the page "Shop inventory".
+# (Synchronization::CardPictures) alone, read by the page "Stock sync".
 #
 # A row is written before its picture is asked for, with the failure
 # "Interrupted", so that a file that ends the process is not asked for again

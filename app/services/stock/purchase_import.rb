@@ -44,7 +44,7 @@ module Stock
       "failed" => "not recorded"
     }.freeze
 
-    STOREMATE_EXPORT = "This is StoreMate's export. Upload it under Synchronisation → Purchases: it is counted unit by unit there.".freeze
+    STOREMATE_EXPORT = %(This is StoreMate's export. Upload it under "Purchases": it is counted unit by unit there.).freeze
 
     def self.read(path) = new(File.read(path), format: File.extname(path).delete_prefix(".").downcase)
 

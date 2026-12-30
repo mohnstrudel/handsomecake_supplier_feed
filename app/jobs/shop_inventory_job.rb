@@ -1,5 +1,5 @@
 # Reads the shop's whole inventory on behalf of the button "Read the shop's
-# inventory" of the page "Shop inventory" (#51; docs/SHOPIFY.md, "The
+# inventory" of the page "Stock sync" (#51; docs/SHOPIFY.md, "The
 # shop's inventory"), and keeps it where it was complete.
 #
 # The job reads, never the request: Shopify::Inventory with a client built

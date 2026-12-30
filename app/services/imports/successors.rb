@@ -47,12 +47,12 @@ module Imports
       "comparison_doubts" => "the model's comparison does not carry a join (\"yes\", a likelihood of at least 90 and no difference are needed)",
       "title_differs" => "one title says a word the other lacks: a person decides, whatever the photos or the model say",
       "title_and_photo_needed" => "the former listing was no pre-order: a join by itself needs the same title and at least one identical or similar photo",
-      "shop_pictures_unread" => "no picture of the shop's product was read (on Shop inventory, press \"Read the shop's pictures\")",
+      "shop_pictures_unread" => "no picture of the shop's product was read (on Stock sync, press \"Read the shop's pictures\")",
       "not_asked" => "a model is not asked about a product taken in for its stock",
-      "chose_another" => "on Shop inventory a person chose another listing for the product while this one was shown",
-      "said_not_listed" => "on Shop inventory a person said that this listing is not the product",
-      "left_out" => "on Shop inventory a person left the product out",
-      "chosen_elsewhere" => "on Shop inventory a person chose the new listing for another product of the shop",
+      "chose_another" => "on Stock sync a person chose another listing for the product while this one was shown",
+      "said_not_listed" => "on Stock sync a person said that this listing is not the product",
+      "left_out" => "on Stock sync a person left the product out",
+      "chosen_elsewhere" => "on Stock sync a person chose the new listing for another product of the shop",
       "switch_off" => "the import does not join by itself (IMPORT_JOIN_SUCCESSORS is off)"
     }.freeze
 

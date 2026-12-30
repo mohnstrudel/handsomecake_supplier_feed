@@ -58,7 +58,7 @@ RSpec.describe "Admin description instructions", type: :request do
     ])
     expect(field_value(:rules)).to eq(built_in.rules)
     expect(form.css("textarea, input[type=number]").size).to eq(9)
-    expect(page.css("nav[aria-label='Main'] a[aria-current='page']").map(&:text)).to eq([ "Shop import" ])
+    expect(page.css("nav[aria-label='Main'] a[aria-current='page']").map(&:text)).to eq([ "Products" ])
     expect(page.at_css("#history").text.squish).to include("No text has been saved yet")
   end
 
@@ -91,7 +91,7 @@ RSpec.describe "Admin description instructions", type: :request do
     expect(page.at_css("#no-model-now")).to be_nil
   end
 
-  it "is reached from the shop import page" do
+  it "is reached from the page Products" do
     get admin_imports_path
 
     expect(page.at_css("a[href='#{admin_description_instructions_path}']").text.squish).to eq("Instructions for descriptions")

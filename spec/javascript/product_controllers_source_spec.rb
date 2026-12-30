@@ -51,7 +51,7 @@ RSpec.describe "The controllers of the product page" do
     expect(set).to eq(
       "context" => %w[hidden href], "tabs" => %w[aria-labelledby aria-pressed aria-selected data-compare data-tabs-ready hidden role tabindex], "viewer" => [],
       "changes" => %w[data-changed hidden], "autogrow" => %w[data-value], "copy" => %w[hidden], "menu" => %w[open],
-      # The mark of a form that was typed in, which its own reload looks for (#51: the filters of "Shop inventory" while a reading is under way).
+      # The mark of a form that was typed in, which its own reload looks for (#51: the filters of "Stock sync" while a reading is under way).
       # And the folds, as they were before its reload.
       "refresh" => %w[data-changed open]
     )
@@ -205,9 +205,9 @@ RSpec.describe "The controllers of the product page" do
 
   it "lets a form that no other controller watches mark itself, and nothing else" do
     expect(body("refresh", "changed(event)")).to eq('event.target.form?.setAttribute("data-changed", "")')
-    # The filter form of "Shop inventory" says so, and the page "Franchises" for the forms of its rows, while an entry is being
+    # The filter form of "Stock sync" says so, and the page "Franchises" for the forms of its rows, while an entry is being
     # created and the card reloads (#115): a category being chosen in another row must not be reset by the reload.
-    # The list of "Shop inventory" says so for the choices of its rows (#51): they are fields of the form "decisions", chosen and never
+    # The list of "Stock sync" says so for the choices of its rows (#51): they are fields of the form "decisions", chosen and never
     # typed, and a reading under way must not reload them away.
     views = Dir[Rails.root.join("app/views/admin/**/*.erb")].select { |path| File.read(path).include?("refresh#") }.sort
     expect(views.map { |path| Pathname(path).relative_path_from(Rails.root).to_s })

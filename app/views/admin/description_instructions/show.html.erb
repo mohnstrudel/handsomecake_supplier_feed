@@ -11,7 +11,7 @@
   copy_calls, translation_calls = @calls.values_at("product_copy", "translation")
 %>
 
-<%= back_link "Shop import", admin_imports_path %>
+<%= back_link "Products", admin_imports_path %>
 <%= render layout: "admin/shared/page_header", locals: { title: "Instructions for product descriptions", note: "What the AI is told when it writes a product's description: who the text is for, how it sounds, how long it is. Change it here; it holds for every description written from then on." } do %><% end %>
 
 <section class="card mt-5" id="in-use">

@@ -1,5 +1,5 @@
 module Admin
-  # The one save of a page of "Shop inventory" under one of the comparison's
+  # The one save of a page of "Stock sync" under one of the comparison's
   # tabs (#51; docs/SHOPIFY.md, "The older products and the supplier's
   # catalogue"): what a person chose for the products of that page (which
   # card a product is, that the supplier no longer lists it, that it is left

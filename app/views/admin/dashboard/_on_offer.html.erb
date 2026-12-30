@@ -25,6 +25,6 @@
   <p class="dash-foot">
     <% if read_at %>The shop's stock was read <%= timestamp(read_at) %>.<% else %>The shop's stock was never read, so this says nothing yet.<% end %>
     <% if entries.any? %><%= link_to entries.one? ? "Show it in the list" : "Show all #{number_with_delimiter(entries.size)} in the list", admin_imports_path(stock: Imports::Automation::MaintenanceCheck::TO_ZERO), class: "dash-link", id: "on-offer-list" %>.<% end %>
-    Only products whose stock the app keeps are here. Older products the supplier no longer lists are in <%= link_to "Shop inventory", admin_shop_inventory_path(tab: "no_longer_listed"), class: "dash-link" %>. Two kinds are in neither: a product with a known listing whose stock nobody took over, and an older one whose listing is still there but sold out.
+    Only products whose stock the app keeps are here. Older products the supplier no longer lists are in <%= link_to "Stock sync", admin_shop_inventory_path(tab: "no_longer_listed"), class: "dash-link" %>. Two kinds are in neither: a product with a known listing whose stock nobody took over, and an older one whose listing is still there but sold out.
   </p>
 </section>

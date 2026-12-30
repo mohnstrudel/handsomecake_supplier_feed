@@ -1,5 +1,5 @@
 # A stored reading of the shop's inventory (ShopInventoryReading), made
-# without a request: for the specs of the page "Shop inventory" and its list.
+# without a request: for the specs of the page "Stock sync" and its list.
 module InventoryHelpers
   # A variant as Shopify::Inventory reads it. level: [ available, on hand,
   # committed ], nil where the location does not stock it.

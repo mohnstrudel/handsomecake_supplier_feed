@@ -1,6 +1,6 @@
 import { Controller } from "@hotwired/stimulus"
 
-// The large view of a product of "Shop inventory" (#165): one modal
+// The large view of a product of "Stock sync" (#165): one modal
 // <dialog>, written by the server, with the product's pictures at one side
 // and the listings beside it at the other, one figure of each at a time. A
 // small picture opens it at itself; previous and next, or the arrow keys,

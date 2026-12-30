@@ -1,7 +1,7 @@
 <% content_for :title, "Option words" %>
 <%# The page "Option words" (#99; docs/IMPORT.md, "Option words without an entry"): the words of the supplier's options the shop has no entry for, with how many
     listings use each. Every number is Admin::OptionWords'; the page reads the database only and has nothing to press but links. %>
-<%= back_link "Shop import", admin_imports_path %>
+<%= back_link "Products", admin_imports_path %>
 <%= render layout: "admin/shared/page_header", locals: {
       title: "Option words",
       note: "Words the supplier uses for its versions that are no edition and no colour of the shop, and how many listings use each. A word that keeps coming up may be worth an edition."

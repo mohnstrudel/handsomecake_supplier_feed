@@ -248,7 +248,7 @@ RSpec.describe Admin::ShopOutlook do
       [ settled, waiting ]
     end
 
-    it "say the same: a filter lists exactly the rows with its word, in Shop import and in the supplier catalog" do
+    it "say the same: a filter lists exactly the rows with its word, in Products and in the supplier catalog" do
       settled, waiting = world
 
       while_creating_drafts(IMPORT_AUTOMATION_SINCE: "2026-01-01") do

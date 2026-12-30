@@ -1,4 +1,4 @@
-<%# The rail of every page: the logo, the entries of Admin::NavigationHelper with the views under them, and the
+<%# The rail of every page: the logo, the entries of Admin::NavigationHelper, and the
     profile. 1024 px and wider it is fixed to the left; below that it is a drawer that slides in over the page
     (data-drawer on <html>, set by sidebar_controller.js; `.rail` in components/frame.css). Without JavaScript the
     wide screen's rail is simply there, and the drawer does not open. -%>
@@ -15,14 +15,6 @@
       <% navigation_entries.each do |entry| %>
         <li>
           <%= navigation_link(entry, marked) %>
-          <% if entry.children.any? %>
-            <%# The views under an entry are always there (owner, #111). %>
-            <ul class="mb-1">
-              <% entry.children.each do |child| %>
-                <li><%= navigation_link(child, marked, child: true) %></li>
-              <% end %>
-            </ul>
-          <% end %>
         </li>
       <% end %>
     </ul>

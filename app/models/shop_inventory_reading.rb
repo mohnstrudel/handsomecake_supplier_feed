@@ -1,5 +1,5 @@
 # One reading of the shop's whole inventory, started by a person on the page
-# "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's inventory"). Its
+# "Stock sync" (#51; docs/SHOPIFY.md, "The shop's inventory"). Its
 # row is kept for good, with its counts and its outcome; its variants
 # (ShopInventoryItem) only while it is the complete one:
 #
@@ -12,7 +12,7 @@
 # A reading is complete or it is not kept: what it did not read would look
 # like "the shop has no such variant".
 #
-# What a reading stores is read by the page "Shop inventory" alone
+# What a reading stores is read by the page "Stock sync" alone
 # (Admin::InventoryList), which hands it to the comparison with the
 # supplier's catalogue and to the stock file (InventoryFiles). No push plan,
 # dry run, write, link or take-over reads it: who writes reads the shop

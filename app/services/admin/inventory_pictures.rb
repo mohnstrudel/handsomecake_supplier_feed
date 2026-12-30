@@ -1,5 +1,5 @@
 module Admin
-  # The panel "Pictures" of the page "Shop inventory" (#165; docs/SHOPIFY.md,
+  # The panel "Pictures" of the page "Stock sync" (#165; docs/SHOPIFY.md,
   # "The pictures of the comparison"): how many pictures of the shop's
   # compared products and of the supplier's listings were read, what could
   # not be read, and where a reading stands. From the database alone.

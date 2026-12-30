@@ -1,6 +1,6 @@
 import { Controller } from "@hotwired/stimulus"
 
-// The list "Needs clarification" of "Shop inventory" without the mouse
+// The list "Needs clarification" of "Stock sync" without the mouse
 // (#162). It does what a click on the page's own controls does and nothing
 // else: it moves the focus, ticks a radio button the server wrote (each
 // names its key, data-key), opens a fold, opens the large view, and clicks

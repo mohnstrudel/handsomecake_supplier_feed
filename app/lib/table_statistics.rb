@@ -2,7 +2,7 @@
 #
 # PostgreSQL refreshes them by itself, but up to minutes later. Until then
 # it takes the rows of a new reading, whose ID no statistic knows, for none
-# or one, and plans for that: the page "Shop inventory" took two minutes
+# or one, and plans for that: the page "Stock sync" took two minutes
 # instead of one second after a reading. Whoever replaces the rows of a table
 # in bulk calls this last in the same transaction, so that nobody ever
 # sees the new rows with the old statistics.

@@ -14,14 +14,14 @@ module Admin
       "asked" => "The hourly synchronisation reads these pages in portions.",
       "under_way" => "The app reads these products in the shop once more and links them. That takes a few minutes. There is nothing to do.",
       "taken_in" => "These are linked to their listings, and their stock is still the shop's. Next, take their stock over. " \
-                    "Until then they stay in the comparison on “Shop inventory”: when the supplier no longer lists one, it is in the stock file. " \
+                    "Until then they stay in the comparison on “Stock sync”: when the supplier no longer lists one, it is in the stock file. " \
                     "While its listing is only sold out, nothing lowers it before the take-over.",
       "not_possible" => "These cannot be taken in from here. Each says why and what you can do."
     }.freeze
     WHY_WORDS = {
       "may_be_new" => "The app cannot tell that this listing is an old one, so it would stand among the new products of the feed once its page is read. " \
                       "If that is all right, import the listing by its address on the page “Supplier catalog”. Then the product stands here again.",
-      "gone" => "The supplier's page of this listing is gone. Wait for the next complete reading of the catalogue, or say under “Shop inventory” that the supplier no longer lists it.",
+      "gone" => "The supplier's page of this listing is gone. Wait for the next complete reading of the catalogue, or say under “Stock sync” that the supplier no longer lists it.",
       "prepared" => "The app prepares this listing for the shop already. Open its page and link the product of the shop there.",
       "no_variants" => "The page of this listing names no variant, so there is nothing to compare."
     }.freeze
@@ -34,7 +34,7 @@ module Admin
       "listing_changed" => "Not taken in: the listing's variants, their options or their scales had changed. Look at the pairs again.",
       "shop_not_asked" => "Not taken in: the shop could not be read just then. Try again.",
       "busy" => "Not taken in: the app was working on this product just then. Try again.",
-      "not_possible" => "Not taken in: this product or one of its variants belongs to another product of the app already. Look under “Shop import”."
+      "not_possible" => "Not taken in: this product or one of its variants belongs to another product of the app already. Look under “Products”."
     }.freeze
     # Why a person's choices make no pairs (OlderProducts::TakeInRequests::BAD).
     BAD_CHOICES = {

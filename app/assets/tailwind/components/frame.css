@@ -104,7 +104,7 @@
 
   /*
    * 1024 px and wider: a petrol rail, 10 px from the window's edges, with
-   * every entry and the views under it. Below that the same element is a
+   * every entry on one level. Below that the same element is a
    * drawer that slides in over the page. Closed, the drawer is invisible as
    * well as moved out, so that nothing in it takes the focus; it becomes
    * visible at once when it opens and stays visible until it has slid out.
@@ -171,11 +171,6 @@
     outline-color: var(--color-primary);
   }
 
-  /* An entry whose view is the open page: bright, without the mark. */
-  .nav-item[data-open="true"] {
-    color: var(--color-white);
-  }
-
   /* The initials of the signed-in administrator. */
   .avatar {
     display: inline-flex;
@@ -235,14 +230,6 @@
       text-align: center;
     }
 
-    /* A view under an entry: a short line, no icon. */
-    .rail .nav-item-child {
-      padding: 0.3125rem 0.125rem 0.25rem;
-      border-radius: 0.5rem;
-      font-size: 0.90625rem;
-      letter-spacing: 0.02em;
-    }
-
     .rail-profile > .rail-panel {
       position: absolute;
       bottom: 0;
@@ -277,11 +264,6 @@
       font-size: 1.125rem;
       line-height: 1.25rem;
       text-align: start;
-    }
-
-    .rail .nav-item-child {
-      padding-inline-start: 2.875rem;
-      font-size: 1.0625rem;
     }
 
     .rail-list {
@@ -418,10 +400,6 @@
       width: 2.75rem;
       height: 2.75rem;
       margin-block: -0.625rem;
-    }
-
-    .rail .nav-item-child {
-      min-height: 2.75rem;
     }
   }
 

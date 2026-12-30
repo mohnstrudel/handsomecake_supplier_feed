@@ -283,7 +283,7 @@
     <p><%= turn %><% unless side["in_force"] %> <%= link_to "Open “Franchises”", report_sorting_url %><% end %></p>
   <% end %>
   <% if (waited = report_side_waited(side)) %>
-    <p><%= waited %> <%= link_to "Open these products in Shop import", report_waited_out_url %></p>
+    <p><%= waited %> <%= link_to "Open the list of these products", report_waited_out_url %></p>
     <% since = side.dig("waited_out", "since_last_report") %>
     <% if since && since["total"].to_i.positive? %>
       <p>New since the last report (<%= since["total"] %>):</p>

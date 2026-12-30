@@ -172,7 +172,7 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       expect(page.css("[data-spaced]").size).to eq(2)
     end
 
-    it "counts the side products that wait as their own tiles, each a link to its products in Shop import" do
+    it "counts the side products that wait as their own tiles, each a link to its products in Products" do
       franchise = create(:franchise, name: "Main Saga")
       Franchises::Directory.new.set_standing(franchise, "main", by: "owner@example.com")
       first, second, waited = Array.new(3) { pushed(status: "planned", action: "create", steps: planned) }
@@ -204,7 +204,7 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
     end
   end
 
-  describe "the panel of the shop import page" do
+  describe "the panel of the page Products" do
     it "shows the stage in force and the start date, or that it is off" do
       get admin_imports_path
       expect(page.at_css("#automation").text.squish).to include("Off IMPORT_AUTOMATION=off", "New listings: none, the start date is not set (IMPORT_AUTOMATION_SINCE)",

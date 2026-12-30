@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# What a row of Shop import says is open (owner, decision V; #77, PR 3), and
+# What a row of Products says is open (owner, decision V; #77, PR 3), and
 # the line of its status bar on the model work (decision T).
 RSpec.describe Admin::ImportsHelper, type: :helper do
   def entry(code, detail = nil, **extra) = { "code" => code, "detail" => detail, **extra.transform_keys(&:to_s) }.compact

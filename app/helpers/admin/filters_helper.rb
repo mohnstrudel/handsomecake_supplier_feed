@@ -50,7 +50,7 @@ module Admin
     # gets the search and "in the shop" (yes or no), which both lists know
     # alike (compatible of the reader), and nothing else.
     def list_switch(current, compatible)
-      lists = { imports: [ "Shop import", admin_imports_path(compatible) ], catalog: [ "Supplier catalog", admin_products_path(compatible) ] }
+      lists = { imports: [ "Products", admin_imports_path(compatible) ], catalog: [ "Supplier catalog", admin_products_path(compatible) ] }
       raise ArgumentError, "No list is named #{current.inspect}." unless lists.key?(current)
 
       tag.nav(class: "segmented", aria: { label: "Product lists" }) do

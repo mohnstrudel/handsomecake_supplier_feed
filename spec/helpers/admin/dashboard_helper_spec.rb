@@ -4,7 +4,7 @@ require "rails_helper"
 # "The dashboard"): the rows of "Waits for a person" (owner, decision Q), the
 # business day (decision J), the tile "Automation", what happens next to a
 # stock the supplier no longer covers, and a budget's bar; and the mode pill
-# (decisions H and M) and the entries (decision N) of Shop import's status
+# (decisions H and M) and the entries (decision N) of Products' status
 # line.
 RSpec.describe Admin::DashboardHelper, type: :helper do
   let(:now) { Time.utc(2026, 12, 18, 11, 0) }
@@ -186,7 +186,7 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
 
       expect(rows.map { |row| [ row.label, row.number, row.path ] }).to eq([
         [ "Failed preparations", 5, "/admin/imports?state=failed" ],
-        [ "Shop import reviews", 33, "/admin/imports?state=review" ],
+        [ "Products to review", 33, "/admin/imports?state=review" ],
         [ "Side products that waited 14 days", 8, "/admin/imports?draft=side_waited_out" ],
         [ "Successor listings to decide", 4, "/admin/imports?successor=proposed" ],
         [ "Franchises to confirm", 6, "/admin/franchises" ],
@@ -216,6 +216,8 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
     end
 
     it "names the days of the rule (Spacing::WAIT_LIMIT), not days of its own" do
+      # Loaded before: its LABELS keep the days they are read with, for every example after this one.
+      Imports::Automation::DraftCheck
       stub_const("Imports::Automation::Spacing::WAIT_LIMIT", 10.days)
       expect(helper.attention_rows(catalog, shop).map(&:label)).to include("Side products that waited 10 days")
     end
@@ -421,7 +423,7 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
     end
   end
 
-  # One wording of a limit of 0 for the dashboard's card and Shop import's line: "no budget", which is not a budget
+  # One wording of a limit of 0 for the dashboard's card and Products' line: "no budget", which is not a budget
   # that is used up. spec/requests/admin/dashboard_spec.rb and imports_spec.rb show it on the two pages.
   describe "#budget_stop" do
     def stop(day, month) = helper.budget_stop(day: { spent: BigDecimal(day[0]), limit: BigDecimal(day[1]) }, month: { spent: BigDecimal(month[0]), limit: BigDecimal(month[1]) })

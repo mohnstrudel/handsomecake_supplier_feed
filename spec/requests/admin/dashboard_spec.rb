@@ -181,7 +181,7 @@ RSpec.describe "Admin dashboard", type: :request do
 
       rows = attention_rows
       expect(rows.map(&:first)).to eq([
-        "Failed preparations", "Shop import reviews", "Successor listings to decide", "Franchises to confirm", "In the shop, something open",
+        "Failed preparations", "Products to review", "Successor listings to decide", "Franchises to confirm", "In the shop, something open",
         "Manual supplier checks", "Missing full price", "Missing images", "Details not read"
       ])
       expect(rows.map(&:last)).to eq([
@@ -190,7 +190,7 @@ RSpec.describe "Admin dashboard", type: :request do
       ])
       numbers = rows.to_h { |label, number, _| [ label, number ] }
       expect(numbers).to include(
-        "Failed preparations" => 1, "Shop import reviews" => 3, "Successor listings to decide" => 2, "Franchises to confirm" => 2,
+        "Failed preparations" => 1, "Products to review" => 3, "Successor listings to decide" => 2, "Franchises to confirm" => 2,
         "In the shop, something open" => 3, "Manual supplier checks" => 4, "Details not read" => 1
       )
       expect(numbers.values).to all(be_positive)
@@ -362,7 +362,7 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(at("on-offer-list").text).to eq("Show all 2 in the list")
       expect(at("on-offer-list")["href"]).to eq("/admin/imports?stock=to_zero")
       expect(section("on-offer").text.squish).to include("The shop's stock was read 2026-11-20 17:00 UTC.")
-      expect(section("on-offer").text.squish).to end_with("Only products whose stock the app keeps are here. Older products the supplier no longer lists are in Shop inventory. " \
+      expect(section("on-offer").text.squish).to end_with("Only products whose stock the app keeps are here. Older products the supplier no longer lists are in Stock sync. " \
                                                           "Two kinds are in neither: a product with a known listing whose stock nobody took over, and an older one whose listing is still there but sold out.")
       expect(listed("/admin/imports?stock=to_zero")).to eq(2)
       expect(page.css("main tbody").text).to include("Tide Warden", "Ember Knight")

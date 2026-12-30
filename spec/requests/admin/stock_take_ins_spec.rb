@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The page "Take in for the stock" of "Shop inventory" (#51): what it shows
+# The page "Take in for the stock" of "Stock sync" (#51): what it shows
 # of each product, what its two buttons save and start, and what they never
 # do. Against the stand-in shop and the recorded pages; every title is made up.
 RSpec.describe "Admin shop inventory: taking older products in for their stock", type: :request do
@@ -226,7 +226,7 @@ RSpec.describe "Admin shop inventory: taking older products in for their stock",
       @prepared = taken_in("messmer", supplier: supplier).sole
     end
 
-    it "stands in Shop import only under its hold, by the shop's title" do
+    it "stands in Products only under its hold, by the shop's title" do
       get admin_imports_path
       expect(main).not_to include("Mira")
       get admin_imports_path(hold: "stock_only")

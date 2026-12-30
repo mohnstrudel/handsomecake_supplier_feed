@@ -21,7 +21,7 @@ module Imports
     # A product taken in for its stock (hold "stock_only"; #170) has no
     # approved photo, and nobody reviewed its old listing's. In their place
     # stand the pictures the shop itself shows of the product, as the reading
-    # of "Shop inventory" stored them (shop_pictures, #165): a fingerprint
+    # of "Stock sync" stored them (shop_pictures, #165): a fingerprint
     # each and no file, so that they agree as similar photos and never as
     # identical ones. The new listing's side is as ever: approved photos.
     #

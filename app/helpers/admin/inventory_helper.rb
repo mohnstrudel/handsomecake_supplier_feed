@@ -1,5 +1,5 @@
 module Admin
-  # The words of the page "Shop inventory" (#51): a product's status in the
+  # The words of the page "Stock sync" (#51): a product's status in the
   # shop and what is said of a variant. A status is text; the tone only
   # supports it.
   module InventoryHelper

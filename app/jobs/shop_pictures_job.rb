@@ -1,5 +1,5 @@
 # Reads the pictures of the shop's compared products on behalf of the button
-# "Read the shop's pictures" of the page "Shop inventory" (#165;
+# "Read the shop's pictures" of the page "Stock sync" (#165;
 # docs/SHOPIFY.md, "The pictures of the comparison"): their addresses by
 # queries, with a client built to read, complete or nothing; then each small
 # rendition once from the shop's CDN, for its fingerprint (Images::SmallFile).
