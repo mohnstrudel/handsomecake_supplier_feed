@@ -302,6 +302,20 @@ module Reports
           [ stock["unfinished"], stock["in_doubt"], *stock["places"].to_h.values_at("written", "failed", "given_up") ].any? { |list| list && list["total"].to_i.positive? }
       end
 
+      # The same of the prices (version 16 on).
+      def report_scheduled_prices?(prices)
+        prices["on"] || prices["price_stops"].present? || prices["written"].to_i.positive? ||
+          [ prices["unfinished"], prices["in_doubt"] ].any? { |list| list && list["total"].to_i.positive? }
+      end
+
+      # What the scheduled run would write of the prices now, and why the others wait, in PriceCheck's words and order.
+      def report_prices_now(now)
+        check = Imports::Automation::PriceCheck
+        taken = check::KINDS.map { |kind| "#{check::LABELS.fetch(kind)}: #{now[kind].to_i}" }
+        waiting = now["by_reason"].to_h.sort_by { |code, _count| [ check::CODES.index(code) || check::CODES.size, code ] }.map { |code, count| "waiting, #{check::LABELS.fetch(code) { report_code(code) }}: #{count}" }
+        (taken + waiting).join("; ")
+      end
+
       # Whether the section of the scheduled activations says anything
       # (version 8 on): in the stage activate always, otherwise only where
       # something happened or a draft becomes due.
@@ -311,6 +325,7 @@ module Reports
       end
 
       def report_activation(item) = report_attempt(item, "look in the shop whether it is active").join("; ")
+      def report_price_attempt(item) = report_attempt(item, "look at the product's price in the shop").join("; ")
       def report_stock_attempt(item) = report_attempt(item, "look at the product's stock in the shop").join("; ")
 
       def report_not_found_held(item, zone)

@@ -23,6 +23,9 @@ module Admin
     # The stock has a switch of its own (IMPORT_AUTOMATION_STOCK).
     STOCK_DOES = "It also keeps the stock in the shop right by itself, for the products whose stock the import keeps.".freeze
 
+    # And so have the prices (IMPORT_AUTOMATION_PRICES), which need the stock's.
+    PRICES_DO = "It starts and ends your discounts by itself, and raises the prices that rose and writes the costs of products the import created.".freeze
+
     # What holds back the writes an owner released (Imports::Automation::Mode#held).
     HELD = {
       shop_not_named: "At the moment it writes nothing to the shop: no shop is released for its writes.",
@@ -32,6 +35,7 @@ module Admin
     # What the run would write by each release (Imports::Automation::Writer::RELEASES) if nothing held it back.
     WOULD = {
       draft: "create new products as drafts", stock: "keep the stock of the products whose stock the import keeps",
+      prices: "write your discounts, the prices that rose and the costs",
       activation: "activate its own drafts once they have waited, so that customers see them"
     }.freeze
 
@@ -54,7 +58,7 @@ module Admin
       return [ STAGE_DOES.fetch(mode.stage) ] if mode.off?
       return [ TRIES, COSTS, HELD.fetch(mode.held), "Otherwise it would #{mode.released.map { |kind| WOULD.fetch(kind) }.to_sentence}." ] if mode.held && mode.released.any?
 
-      [ STAGE_DOES.fetch(mode.stage), COSTS, (STOCK_DOES if mode.released.include?(:stock)) ].compact
+      [ STAGE_DOES.fetch(mode.stage), COSTS, (STOCK_DOES if mode.released.include?(:stock)), (PRICES_DO if mode.released.include?(:prices)) ].compact
     end
 
     # What a run counted, one count after the other with a dot between two:

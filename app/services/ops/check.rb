@@ -577,6 +577,7 @@ module Ops
       whole("STOCK_CHECK_BATCH_SIZE", FeedSettings.stock_check_batch_size, "1 to 500")
       whole("STOCK_CHECK_AFTER_HOURS", FeedSettings.stock_check_after_hours, "1 to 336", "h")
       scheduled_stock
+      scheduled_prices
     end
 
     # The stock, by itself (docs/IMPORT.md, "The stock, by itself", #30):
@@ -606,6 +607,32 @@ module Ops
 
       missing("Stock in doubt", "prepared #{doubts.size == 1 ? 'product' : 'products'} #{doubts.join(', ')}: a stock write of the scheduled run failed, did not read back " \
                                 "or has no outcome; a person runs \"Check stock and prices\" for each", need: :health)
+    end
+
+    # The prices, by themselves (docs/IMPORT.md, #30, part 2): the owner's
+    # switch, which needs the stock's, and what its attempts recorded. The
+    # shop, the stop and the limits are the stock's, said there.
+    def scheduled_prices
+      if FeedSettings.import_automation_keeps_prices?
+        ok("IMPORT_AUTOMATION_PRICES", "on: the scheduled run writes prices that rose, costs, a warehouse location a person set, and the discounts a person entered")
+      elsif FeedSettings.import_automation_prices?
+        missing("IMPORT_AUTOMATION_PRICES", "on, but #{FeedSettings.import_automation_stock? ? 'the stage is off' : 'IMPORT_AUTOMATION_STOCK is off'}: no price is written", need: :prices)
+      else optional("IMPORT_AUTOMATION_PRICES", "off#{origin('IMPORT_AUTOMATION_PRICES')}: the scheduled run writes no price and no discount")
+      end
+      today = ScheduledMaintenance.today(@now).of_prices
+      ok("Price writes today", "#{today.prices_counted.count} of #{FeedSettings.import_automation_stock_per_day} counted (#{today.count} attempted, ends of discounts included)")
+      check = Imports::Automation::PriceCheck
+      found = check.new(now: @now).summary
+      told = (check::KINDS.map { |kind| "#{found[kind]} #{check::LABELS.fetch(kind)}" } + found["waiting"].map { |code, count| "#{count} waiting: #{check::LABELS.fetch(code)}" }).join(", ")
+      ok("Prices due now", told)
+      doubts = ScheduledMaintenance.price_doubts_on(FeedSettings.business_day(@now))
+      if doubts >= Imports::Automation::Prices::DOUBTS_A_DAY
+        missing("Price doubts today", "#{doubts} failed, not known or not shown as written: no further price is written today", need: :health)
+      end
+      return if found["in_doubt"].empty?
+
+      missing("Prices in doubt", "prepared #{found['in_doubt'].size == 1 ? 'product' : 'products'} #{found['in_doubt'].join(', ')}: a price write of the scheduled run did not read back, " \
+                                 "or failed #{check::TRIES} times; a person runs \"Check stock and prices\" for each", need: :health)
     end
 
     # "Released in China" (#168): it runs under the stock's switch and holds back nothing of the stock.
@@ -838,7 +865,7 @@ module Ops
       blocking = lines.select { |line| line.mark == :missing && line.need == :stage_one }
       for_drafts = lines.select { |line| line.mark != :ok && line.need == :stage_two }
       for_stock = lines.select { |line| line.mark != :ok && line.need == :stock }
-      others = lines.select { |line| line.mark == :missing && %i[stage_one stage_two stock].exclude?(line.need) }
+      others = lines.select { |line| line.mark == :missing && %i[stage_one stage_two stock prices].exclude?(line.need) }
       stage = "Stage 1 (dry_run)"
       verdict = [
         if blocking.any? then Line.new(:missing, stage, "not ready. Missing: #{blocking.map(&:label).uniq.join(', ')}", :stage_one)
@@ -847,6 +874,7 @@ module Ops
         end,
         stage_two_verdict(blocking + for_drafts),
         stock_verdict(blocking + for_stock),
+        prices_verdict(blocking + for_stock),
         stage_three_verdict(blocking + for_drafts)
       ]
       verdict << Line.new(:missing, "Needs a look", "#{others.map(&:label).uniq.join(', ')} (not needed for stage 1)", :health) if others.any?
@@ -895,6 +923,24 @@ module Ops
                                          "#{FeedSettings.import_automation_stock_per_day} a business day, a cut to 0 not counted", nil)
       else Line.new(:ok, label, "off; ready to be switched on: the owner's word, then IMPORT_AUTOMATION_STOCK=true " \
                                 "(docs/HEROKU_DEPLOYMENT.md, \"Letting the scheduled run keep the stock\")", nil)
+      end
+    end
+
+    # The prices need what the stock by itself needs, and its switch. Not
+    # ready is a !! only where the switch is on.
+    def prices_verdict(open)
+      label = "Prices by themselves"
+      lacking = open.map(&:label).uniq
+      lacking << "IMPORT_AUTOMATION_STOCK=true" unless FeedSettings.import_automation_stock?
+      if lacking.any?
+        text = "not ready. Missing: #{lacking.join(', ')}"
+        return FeedSettings.import_automation_prices? ? Line.new(:missing, label, "#{text}: it writes no price", :prices) : Line.new(:optional, label, "off; #{text}", nil)
+      end
+      if FeedSettings.import_automation_keeps_prices?
+        Line.new(:ok, label, "on: it writes the prices, at most #{FeedSettings.import_automation_stock_per_run} products a run and #{FeedSettings.import_automation_stock_per_day} a business day, " \
+                             "counted apart from the stock, the end of a discount not counted", nil)
+      else
+        Line.new(:ok, label, "off; ready to be switched on: the owner's word, then IMPORT_AUTOMATION_PRICES=true (docs/HEROKU_DEPLOYMENT.md, \"Letting the scheduled run write the prices\")", nil)
       end
     end
 

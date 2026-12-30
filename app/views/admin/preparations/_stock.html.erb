@@ -245,7 +245,7 @@
               <% end %>
               <% if discount && !discount.ended? %>
                 <%= button_to "End the discount", discount_admin_product_shop_path(@product), method: :delete, params: { shop_variant: row.variant.id }, class: "btn btn-secondary btn-sm", disabled: shop.busy?,
-                      form: { data: { turbo_confirm: discount.written? ? "End the discount? The next confirmed run of keeping the stock and prices puts the regular price back." : "End the discount? No run wrote it: the shop has nothing of it." } } %>
+                      form: { data: { turbo_confirm: discount.written? ? "End the discount? #{Imports::Automation::Mode.current.writes.include?(:prices) ? 'A scheduled run' : 'The next confirmed run of keeping the stock and prices'} puts the regular price back." : "End the discount? No run wrote it: the shop has nothing of it." } } %>
               <% end %>
             </div>
           </li>

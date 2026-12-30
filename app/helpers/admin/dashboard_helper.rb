@@ -40,18 +40,23 @@ module Admin
       "activations_nothing" => [ :done, "active already", "active already" ],
       "stock_written" => [ :done, "stock write", "stock writes" ],
       "stock_nothing" => [ :done, "stock check without a change", "stock checks without a change" ],
+      "prices_written" => [ :done, "price write", "price writes" ],
+      "prices_nothing" => [ :done, "price check without a change", "price checks without a change" ],
       "places_written" => [ :done, "set to \"Released in China\"", "set to \"Released in China\"" ],
       "products_failed" => [ :wrong, "product not prepared because of an error", "products not prepared because of an error" ],
       "drafts_failed" => [ :wrong, "draft failed", "drafts failed" ],
       "drafts_incomplete" => [ :wrong, "draft incomplete", "drafts incomplete" ],
       "stock_failed" => [ :wrong, "stock write failed", "stock writes failed" ],
       "stock_incomplete" => [ :wrong, "stock write did not end as planned", "stock writes did not end as planned" ],
+      "prices_failed" => [ :wrong, "price write failed", "price writes failed" ],
+      "prices_incomplete" => [ :wrong, "price write did not end as planned", "price writes did not end as planned" ],
       "places_failed" => [ :wrong, "warehouse location not written", "warehouse locations not written" ],
       "activations_failed" => [ :wrong, "activation failed", "activations failed" ],
       "activations_incomplete" => [ :wrong, "activation did not end as planned", "activations did not end as planned" ],
       "dry_runs_blocked" => [ :held, "dry run", "dry runs" ],
       "drafts_blocked" => [ :held, "draft", "drafts" ],
       "stock_blocked" => [ :held, "stock write", "stock writes" ],
+      "prices_blocked" => [ :held, "price write", "price writes" ],
       "activations_blocked" => [ :held, "activation", "activations" ],
       "listings_waiting" => [ :waits, "new listing", "new listings" ],
       "products_waiting" => [ :waits, "product to prepare again", "products to prepare again" ],
@@ -59,12 +64,14 @@ module Admin
       "drafts_waiting" => [ :waits, "draft", "drafts" ],
       "drafts_spaced" => [ :waits, "side product until its turn", "side products until their turn" ],
       "stock_waiting" => [ :waits, "stock", "stocks" ],
+      "prices_waiting" => [ :waits, "price", "prices" ],
       "places_waiting" => [ :waits, "warehouse location", "warehouse locations" ],
       "activations_waiting" => [ :waits, "activation", "activations" ],
       "products_left" => [ :left, "product to prepare", "products to prepare" ],
       "dry_runs_left" => [ :left, "dry run", "dry runs" ],
       "drafts_left" => [ :left, "draft", "drafts" ],
       "stock_left" => [ :left, "stock", "stocks" ],
+      "prices_left" => [ :left, "price", "prices" ],
       "activations_left" => [ :left, "activation", "activations" ],
       "steps_run" => [ :silent ], "ai_requests" => [ :silent ], "listings_read" => [ :silent ], "places_read" => [ :silent ]
     }.freeze
@@ -74,8 +81,8 @@ module Admin
 
     # The limits of the day (Admin::AutomationNumbers) and the part of the
     # page of the scheduled runs that says how each is counted.
-    LIMIT_NAMES = { drafts: "Drafts", activations: "Activations", stock: "Stock writes" }.freeze
-    LIMIT_SECTIONS = { drafts: "stage-two", activations: "stage-three", stock: "scheduled-stock" }.freeze
+    LIMIT_NAMES = { drafts: "Drafts", activations: "Activations", stock: "Stock writes", prices: "Price writes" }.freeze
+    LIMIT_SECTIONS = { drafts: "stage-two", activations: "stage-three", stock: "scheduled-stock", prices: "scheduled-prices" }.freeze
     # How long a name in "Waits for a person" may be before it is cut.
     NAME = 32
     AT_THE_SUPPLIER = { sold_out: "Sold out", closed: "Listing closed" }.freeze
@@ -301,17 +308,18 @@ module Admin
       shown = case limit.kind
       when :drafts then !mode.off?
       when :activations then FeedSettings.import_automation_creates_drafts?
-      when :stock then !mode.off? || FeedSettings.import_automation_stock?
+      when :stock, :prices then !mode.off? || FeedSettings.import_automation_stock?
       end
       admin_import_runs_path(anchor: LIMIT_SECTIONS.fetch(limit.kind)) if shown
     end
 
     # Why a limit is not in use: the stage in force does not write this, or
-    # the stock's switch is off.
+    # the switch of the stock or the prices is off.
     def limit_unused(limit)
       return if limit.released?
 
-      limit.kind == :stock && !FeedSettings.import_automation_stock? ? "switched off" : "not at this stage"
+      on = { stock: FeedSettings.import_automation_stock?, prices: FeedSettings.import_automation_prices? && FeedSettings.import_automation_stock? }
+      on.fetch(limit.kind, true) ? "not at this stage" : "switched off"
     end
 
     private
@@ -396,8 +404,8 @@ module Admin
       elsif writes.include?(:activation) then "activates drafts"
       else "makes dry runs"
       end
-      others = (writes - %i[draft activation stock]).map { |kind| "writes: #{kind.to_s.humanize(capitalize: false)}" }
-      [ drafts, ("keeps the stock" if writes.include?(:stock)), *others ].compact
+      others = (writes - %i[draft activation stock prices]).map { |kind| "writes: #{kind.to_s.humanize(capitalize: false)}" }
+      [ drafts, ("keeps the stock" if writes.include?(:stock)), ("writes prices and discounts" if writes.include?(:prices)), *others ].compact
     end
 
     def sync_entry(entry)
@@ -455,13 +463,13 @@ module Admin
       else "Dry runs"
       end
       # A kind of write added to Writer::RELEASES later is named by its key until it is worded here.
-      others = (writes - %i[draft activation stock]).map { |kind| "Writes: #{kind.to_s.humanize(capitalize: false)}" }
-      [ drafts, ("Keeps the stock" if writes.include?(:stock)), *others ].compact.join(" · ")
+      others = (writes - %i[draft activation stock prices]).map { |kind| "Writes: #{kind.to_s.humanize(capitalize: false)}" }
+      [ drafts, ("Keeps the stock" if writes.include?(:stock)), ("Writes prices and discounts" if writes.include?(:prices)), *others ].compact.join(" · ")
     end
 
     def mode_title(mode)
       stage = if mode.unknown then "IMPORT_AUTOMATION is \"#{mode.unknown}\", which is no stage of this version: the scheduled run is off."
-      else "The stage of the scheduled run is #{mode.stage} (IMPORT_AUTOMATION)#{', and it keeps the stock (IMPORT_AUTOMATION_STOCK)' if mode.released.include?(:stock)}."
+      else "The stage of the scheduled run is #{mode.stage} (IMPORT_AUTOMATION)#{', and it keeps the stock (IMPORT_AUTOMATION_STOCK)' if mode.released.include?(:stock)}#{' and writes the prices (IMPORT_AUTOMATION_PRICES)' if mode.released.include?(:prices)}."
       end
       "#{stage} #{NOT_A_PERSON}"
     end

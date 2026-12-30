@@ -332,6 +332,26 @@
     <% if places.dig("now", "due").to_i.positive? || places.dig("now", "by_reason").present? %><p>Would be set to "Released in China" now: <%= places.dig("now", "due") %><%= "; waiting: #{report_place_reasons(places.dig('now', 'by_reason'))}" if places.dig("now", "by_reason").present? %>.</p><% end %>
   <% end %>
 <% end %>
+<% if (prices = @content["scheduled_prices"]) && report_scheduled_prices?(prices) %>
+  <h2>Prices by the scheduled run</h2>
+  <p><%= prices["on"] ? "On" : "Off" %>: at most <%= prices.dig("limits", "per_run") %> products a run and <%= prices.dig("limits", "per_day") %> a business day, counted apart from the stock, a discount that ends not counted; <%= prices["today"] %> counted today.</p>
+  <p>Written: <%= prices["written"] %>, <%= prices["discounts_ended"] %> of them ended a discount.</p>
+  <% if (stop = prices["stop"]) %>
+    <p><strong>Stopped by an administrator</strong> since <%= report_time(stop["since"], zone) %>: no price is written until the stop is released.</p>
+  <% end %>
+  <% if prices["price_stops"].present? %><p>The price writes ended: <%= report_counts(prices["price_stops"]) %>.</p><% end %>
+  <% [ [ "Not done", prices["unfinished"], true ], [ "Prices in doubt, a person runs \"Check stock and prices\"", prices["in_doubt"], false ] ].each do |label, list, attempt| %>
+    <% next if list.nil? || list["total"].to_i.zero? %>
+    <p><%= label %> (<%= list["total"] %>):</p>
+    <ul>
+      <% list["items"].each do |item| %>
+        <li><%= render "product", item: item, extra: (report_price_attempt(item) if attempt) %></li>
+      <% end %>
+    </ul>
+    <% if (more = report_more(list)) %><p><%= more %>.</p><% end %>
+  <% end %>
+  <% if (now = prices["now"]) %><p>Now: <%= report_prices_now(now) %>.</p><% end %>
+<% end %>
 <% if (activations = @content["scheduled_activations"]) && report_activations?(activations) %>
   <h2>Scheduled activations</h2>
   <p><%= activations["on"] ? "On" : "Off" %>: drafts the scheduled run created itself, once they are <%= activations["after_hours"] %> hours old; at most <%= activations.dig("limits", "per_run") %> a run and <%= activations.dig("limits", "per_day") %> a business day; <%= activations["today"] %> attempted today. A draft is kept back by pausing its product.</p>

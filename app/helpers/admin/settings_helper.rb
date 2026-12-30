@@ -6,7 +6,7 @@ module Admin
     # What a setting means for the owner, in a sentence or two. The exact
     # description, with every condition, is folded under it.
     IN_SHORT = {
-      "IMPORT_AUTOMATION" => "How much the hourly run does by itself: nothing; prepare products and try out what a push would do; also create drafts in the shop; or also activate its own drafts. Preparing uses AI where that is switched on, which costs money. The stock has a switch of its own, which works in every stage but off.",
+      "IMPORT_AUTOMATION" => "How much the hourly run does by itself: nothing; prepare products and try out what a push would do; also create drafts in the shop; or also activate its own drafts. Preparing uses AI where that is switched on, which costs money. The stock and the prices have switches of their own, which work in every stage but off.",
       "IMPORT_AUTOMATION_SHOP" => "The shop the hourly run may write to. Without it the run writes nothing to a shop.",
       "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "How many drafts one run may create at most. Set it to 1 for the first live run.",
       "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "How many drafts the runs of one day may create at most. Set it to 1 for the first live day.",
@@ -14,6 +14,7 @@ module Admin
       "IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN" => "How many of its own drafts one run may activate at most. Set it to 1 for the first live run.",
       "IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY" => "How many of their own drafts the runs of one day may activate at most. Set it to 1 for the first live day.",
       "IMPORT_AUTOMATION_STOCK" => "Whether the hourly run keeps the stock in the shop right by itself, for the products whose stock the import keeps. It changes no price and no discount.",
+      "IMPORT_AUTOMATION_PRICES" => "Whether the hourly run also starts and ends your discounts by itself, and, for products the import created and whose stock it keeps, writes prices that rose, costs and a warehouse location you set. It works only while the stock is switched on. A price you lowered by hand in Shopify is raised back when the run next writes that product's prices. Set the two limits of the stock writes to 1 for the first live run: they hold for the prices too, counted apart.",
       "IMPORT_AUTOMATION_STOCK_PER_RUN" => "For how many products one run may change the stock at most, those that go to 0 included. Set it to 1 for the first live run.",
       "IMPORT_AUTOMATION_STOCK_PER_DAY" => "For how many products the runs of one day may change the stock at most. A product that only goes to 0 does not count here, but the limit per run holds for it too. Set it to 1 for the first live day.",
       "IMPORT_AUTOMATION_MODEL_VARIANTS" => "Whether the run may create a product whose edition, colour or explanation of a letter came from AI. Off: you push such a product yourself.",

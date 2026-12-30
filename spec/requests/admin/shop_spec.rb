@@ -1570,6 +1570,37 @@ RSpec.describe "Admin shop section", type: :request do
         expect(shop.mutations).to be_empty
       end
 
+      # #30, part 2; owner, 2026-12-16: "an entered discount goes live at the next run and ends by itself".
+      it "says that a scheduled run writes it where the owner released the prices, and only then, and names a price in doubt" do
+        prepared = sold_in_shop
+        variant = ShopVariant.sole
+        released = { "IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_STOCK" => "true", "IMPORT_AUTOMATION_PRICES" => "true", "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP }
+        saved = lambda do |amount, **env|
+          with_env(released.merge(env.transform_keys(&:to_s))) { post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: amount } }
+          follow_redirect!
+          flash_text
+        end
+
+        expect(saved.call("50")).to eq("Discount saved. It is not in the shop yet. A scheduled run writes it by itself, usually within the hour.")
+        by_hand = "Discount saved. It is not in the shop yet. Press \"Check stock and prices (dry run)\"."
+        expect(saved.call("51", IMPORT_AUTOMATION_PRICES: "false")).to eq(by_hand)
+        expect(saved.call("52", IMPORT_AUTOMATION_STOCK: "false")).to eq(by_hand)
+        AutomationStop.stop!(by: "owner@example.com")
+        expect(saved.call("53")).to eq(by_hand)
+
+        expect(response.body).not_to include("prices-in-doubt")
+        run = ImportRun.create!(stage: "dry_run", status: "blocked", trigger: "cli", started_at: Time.current, finished_at: Time.current, batch_limit: 1)
+        push = lambda do |dry_run, **attributes|
+          prepared.shop_pushes.create!(dry_run: dry_run, action: "maintain", started_by: Imports::Automation::BY, finished_at: Time.current, **attributes)
+        end
+        ScheduledMaintenance.create!(prepared_product: prepared, import_run: run, preview: push.call(true, status: "planned"), shop_domain: ShopifyHelpers::SHOP, lowers: false, prices_only: true,
+                                     shop_push: push.call(false, status: "incomplete", problems: [ { "code" => "differs_after_write", "detail" => "x", "blocks" => false } ]),
+                                     started_at: Time.current, status: "incomplete", finished_at: Time.current)
+        get tab(prepared)
+        expect(Nokogiri::HTML5(response.body).at_css("#prices-in-doubt").text.squish).to start_with("A price in the shop may be wrong")
+        expect(response.body).not_to include("stock-in-doubt")
+      end
+
       it "is written by a confirmed run of keeping the stock and prices, and put back by another" do
         prepared = sold_in_shop
         variant = ShopVariant.sole

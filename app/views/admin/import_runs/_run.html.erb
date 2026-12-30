@@ -46,6 +46,11 @@
       <% else %>
         —
       <% end %>
+      <% if run.keeps_prices %>
+        <div class="mt-1" data-prices>Prices: <%= run_counts([ run_count(run, :prices_written, "written"), run_count(run, :prices_incomplete, "incomplete"), run_count(run, :prices_failed, "failed", :bad), run_count(run, :prices_blocked, "blocked") ]) %>
+          <%= run_counts([ run_count(run, :prices_nothing, "nothing"), run_count(run, :prices_left, "left"), run_count(run, :prices_waiting, "wait") ]) %></div>
+        <% if run.price_stop %><div class="mt-1"><%= badge run.price_stop, %w[write_failed write_differs doubts_today price_error].include?(run.price_stop) ? :bad : :warn %></div><% end %>
+      <% end %>
     </td>
     <td class="min-w-36 text-xs text-muted">
       <% if run.activates? %>

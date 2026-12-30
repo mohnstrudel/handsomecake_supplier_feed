@@ -602,6 +602,7 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(shown({ "IMPORT_AUTOMATION" => "drafts" }.merge(stock))).to eq("The scheduled run creates drafts and keeps the stock.")
       expect(shown("IMPORT_AUTOMATION" => "activate")).to eq("The scheduled run creates and activates drafts.")
       expect(shown({ "IMPORT_AUTOMATION" => "activate" }.merge(stock))).to eq("The scheduled run creates and activates drafts and keeps the stock.")
+      expect(shown({ "IMPORT_AUTOMATION" => "activate", "IMPORT_AUTOMATION_PRICES" => "true" }.merge(stock))).to eq("The scheduled run creates and activates drafts, keeps the stock, and writes prices and discounts.")
       expect(stage).to eq([ [ "Off", "ladder-below" ], [ "Dry runs", "ladder-below" ], [ "Drafts", "ladder-below" ], [ "Activate", "step" ] ])
       expect(note).to be_nil
     end
@@ -649,12 +650,17 @@ RSpec.describe "Admin dashboard", type: :request do
       with_environment(shop.merge(settings)) { get "/admin/import_runs" }
       links.each { |link| expect(at(link.split("#").last)).to be_present, "#{link} leads nowhere" }
       expect(at("stage-two").text.squish).to include("2 attempted today")
+
+      shown(settings.merge("IMPORT_AUTOMATION_PRICES" => "true"))
+      expect(text_of("limit-prices")).to eq("Price writes 0 of 30")
+      expect(at("limit-prices").at_css("a")["href"]).to eq("/admin/import_runs#scheduled-prices")
     end
 
     it "says of a limit that is not in use why" do
       shown("IMPORT_AUTOMATION" => "dry_run")
 
       expect(%w[drafts activations stock].map { |kind| at("limit-#{kind}").at_css("td").text.squish }).to eq([ "Drafts not at this stage", "Activations not at this stage", "Stock writes switched off" ])
+      expect(at("limit-prices").at_css("td").text.squish).to eq("Price writes switched off")
     end
 
     it "offers no way to change a stage, a stop or a switch: the dashboard's only forms queue a synchronisation" do

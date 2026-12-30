@@ -42,8 +42,8 @@
           <% end %>
           <% if FeedSettings.import_automation_keeps_stock? %>
             It keeps the stock by itself (IMPORT_AUTOMATION_STOCK): what the stock rule wants, at most <%= FeedSettings.import_automation_stock_per_run %> products a run and
-            <%= FeedSettings.import_automation_stock_per_day %> a business day, a cut to 0 not counted (<%= ScheduledMaintenance.today.of_stock.count %> attempted today); it sets goods that arrived from "In Production" to "Released in China", and writes no price, cost or discount.
-            <%= "IMPORT_AUTOMATION_SHOP does not name the configured shop: it writes no stock." unless FeedSettings.import_automation_shop_named? %>
+            <%= FeedSettings.import_automation_stock_per_day %> a business day, a cut to 0 not counted (<%= ScheduledMaintenance.today.of_stock.count %> attempted today); it sets goods that arrived from "In Production" to "Released in China", and <%= FeedSettings.import_automation_keeps_prices? ? "writes the prices after it (IMPORT_AUTOMATION_PRICES): the discounts a person entered, and for products the import created a price that rose, the cost and a warehouse location a person set, within the same limits, counted apart (#{ScheduledMaintenance.today.of_prices.count} attempted today)" : "writes no price, cost or discount" %>.
+            <%= "IMPORT_AUTOMATION_SHOP does not name the configured shop: it writes no stock and no price." unless FeedSettings.import_automation_shop_named? %>
           <% else %>
             It writes no stock<%= ": the stage is off" if FeedSettings.import_automation_stock? %> (IMPORT_AUTOMATION_STOCK<%= " is off" unless FeedSettings.import_automation_stock? %>).
           <% end %>
@@ -74,6 +74,9 @@
     <% end %>
     <% if last_run&.keeps_stock && !last_run.skipped? && !last_run.running? %>
       <div class="text-xs text-muted" id="last-run-stock">Stock: <%= last_run.number(:stock_written) %> written, <%= last_run.stock_writes - last_run.number(:stock_written) %> not<% if last_run.stock_stop %>, the stock writes ended: <%= last_run.stock_stop.tr("_", " ") %><% end %>.</div>
+    <% end %>
+    <% if last_run&.keeps_prices && !last_run.skipped? && !last_run.running? %>
+      <div class="text-xs text-muted" id="last-run-prices">Prices: <%= last_run.number(:prices_written) %> written, <%= last_run.price_writes - last_run.number(:prices_written) %> not<% if last_run.price_stop %>, the price writes ended: <%= last_run.price_stop.tr("_", " ") %><% end %>.</div>
     <% end %>
     <% if drafts_on || FeedSettings.import_automation_keeps_stock? || stop %><div class="mt-2"><%= render "admin/import_runs/stop", stop: stop %></div><% end %>
 

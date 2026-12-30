@@ -24,7 +24,7 @@ RSpec.describe Admin::AutomationNumbers do
     3.times { stock_write }
 
     with_environment("IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "2", "IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY" => "4", "IMPORT_AUTOMATION_STOCK_PER_DAY" => "30") do
-      expect(numbers.limits.map { |limit| [ limit.kind, limit.used, limit.limit, limit.used_up? ] }).to eq([ [ :drafts, 2, 2, true ], [ :activations, 1, 4, false ], [ :stock, 3, 30, false ] ])
+      expect(numbers.limits.map { |limit| [ limit.kind, limit.used, limit.limit, limit.used_up? ] }).to eq([ [ :drafts, 2, 2, true ], [ :activations, 1, 4, false ], [ :stock, 3, 30, false ], [ :prices, 0, 30, false ] ])
     end
   end
 
@@ -44,15 +44,25 @@ RSpec.describe Admin::AutomationNumbers do
   end
 
   it "says which limits are in force: those of what the stage and the switch release" do
-    released = lambda do |stage, stock|
-      with_environment("IMPORT_AUTOMATION" => stage, "IMPORT_AUTOMATION_STOCK" => stock) { described_class.new.limits.map(&:released?) }
+    released = lambda do |stage, stock, prices = "false"|
+      with_environment("IMPORT_AUTOMATION" => stage, "IMPORT_AUTOMATION_STOCK" => stock, "IMPORT_AUTOMATION_PRICES" => prices) { described_class.new.limits.map(&:released?) }
     end
 
-    expect(released.call("off", "true")).to eq([ false, false, false ])
-    expect(released.call("dry_run", "false")).to eq([ false, false, false ])
-    expect(released.call("dry_run", "true")).to eq([ false, false, true ])
-    expect(released.call("drafts", "false")).to eq([ true, false, false ])
-    expect(released.call("activate", "true")).to eq([ true, true, true ])
+    expect(released.call("off", "true")).to eq([ false, false, false, false ])
+    expect(released.call("dry_run", "false", "true")).to eq([ false, false, false, false ])
+    expect(released.call("dry_run", "true")).to eq([ false, false, true, false ])
+    expect(released.call("dry_run", "true", "true")).to eq([ false, false, true, true ])
+    expect(released.call("drafts", "false")).to eq([ true, false, false, false ])
+    expect(released.call("activate", "true")).to eq([ true, true, true, false ])
+  end
+
+  it "counts the prices apart from the stock, and leaves the end of a discount out of their limit" do
+    stock_write
+    attempt(ScheduledMaintenance, lowers: false, prices_only: true)
+    attempt(ScheduledMaintenance, lowers: false, prices_only: true, ends_discount: true)
+
+    expect([ numbers.stock.used, numbers.stock_attempts.count ]).to eq([ 1, 1 ])
+    expect([ numbers.prices.used, numbers.price_attempts.count ]).to eq([ 1, 2 ])
   end
 
   it "says that the stock writes of the day ended once as many as the rule takes were left in doubt" do

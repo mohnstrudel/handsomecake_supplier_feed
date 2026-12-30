@@ -212,11 +212,12 @@ module Admin
     end
 
     # A fixed amount off a variant's price (owner, 2026-12-10). Nothing is
-    # sent: a confirmed dry run of keeping the stock and prices writes it.
+    # sent: a confirmed dry run of keeping the stock and prices writes it, or
+    # the scheduled run where the owner released the prices (#30, part 2).
     def set_discount
       variant = shop_variant or return back(alert: OTHER_VARIANT)
       changed = decisions.set_discount(variant, amount: text_param(:amount).to_s, ends_on: text_param(:ends_on))
-      back notice: changed ? "Discount saved. It is not in the shop yet. #{PlainWords.write_stock}" : "Nothing was changed."
+      back notice: changed ? "Discount saved. It is not in the shop yet. #{by_itself || PlainWords.write_stock}" : "Nothing was changed."
     end
 
     def end_discount
@@ -225,10 +226,13 @@ module Admin
       return back(notice: "There is no discount to end.") unless changed
 
       ended = variant.discounts.last
-      back notice: ended.closed? ? "Discount ended. It was never in the shop." : "Discount ended. The shop still shows it. #{PlainWords.write_stock}"
+      back notice: ended.closed? ? "Discount ended. It was never in the shop." : "Discount ended. The shop still shows it. #{by_itself || PlainWords.write_stock}"
     end
 
     private
+
+    # Who writes a discount where the scheduled run writes the prices now.
+    def by_itself = ("A scheduled run writes it by itself, usually within the hour." if Imports::Automation::Mode.current.writes.include?(:prices))
 
     def set_product
       @product = Product.find(params[:product_id])

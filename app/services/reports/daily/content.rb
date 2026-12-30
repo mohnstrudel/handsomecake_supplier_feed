@@ -37,7 +37,8 @@ module Reports
       # 13: stock.counts.raised_elsewhere, the variants with more in the shop than the import last wrote; dropped, those not paired with their open listing any more; unanswered, those whose last write got no answer yet (#51).
       # 14: scheduled_stock.places, the products the scheduled run set to "Released in China" because their goods arrived (#168).
       # 15: "missing" on a new product's "shop", whose product the shop no longer had when it was last read (#171).
-      VERSION = 15
+      # 16: "scheduled_prices", the prices and discounts the scheduled run writes by itself (#30, part 2).
+      VERSION = 16
       # From how many listings on the report names an option word.
       OPTION_WORD_LISTINGS = 5
       # A draft that becomes due within this time after the report is named
@@ -131,6 +132,7 @@ module Reports
           "scheduled_drafts" => scheduled_drafts,
           "side_products" => side_products,
           "scheduled_stock" => scheduled_stock,
+          "scheduled_prices" => scheduled_prices,
           "scheduled_activations" => scheduled_activations,
           "settings" => settings
         }
@@ -330,7 +332,7 @@ module Reports
         linked = ShopProduct.select(:prepared_product_id)
         open = ShopPush.latest_of(ShopPush.where(action: Admin::ShopLinks::PUSHES, prepared_product_id: linked)).where(SELLING_PLAN_SQL)
                        .order("shop_pushes.prepared_product_id").pluck(:prepared_product_id, SELLING_PLAN_STATUS, SELLING_PLAN_SENTENCE, SELLING_PLAN_NOTES_FOUND)
-        still = ShopPush.latest_of(ShopPush.where(action: "maintain")).where(STILL_IN_PLAN_SQL)
+        still = ShopPush.latest_of(ShopPush.keeping_stock).where(STILL_IN_PLAN_SQL)
                         .order("shop_pushes.prepared_product_id").pluck(:prepared_product_id, STILL_IN_PLAN_DETAIL)
         {
           "open" => capped(open) do |id, status, sentence, notes|
@@ -552,7 +554,7 @@ module Reports
       # about the shop is asked.
       def scheduled_stock
         all = ScheduledMaintenance.where(finished_at: @period).includes(:shop_push, :preview).order(:finished_at, :id).to_a
-        attempts = all.reject(&:place_only?)
+        attempts = all.reject { |attempt| attempt.place_only? || attempt.prices_only? }
         done, unfinished = attempts.partition { |attempt| attempt.stock_status == "done" }
         check = Imports::Automation::MaintenanceCheck.new(now: @end)
         summary = check.summary
@@ -572,6 +574,33 @@ module Reports
           "stock_stops" => ImportRun.where(updated_at: @period).where.not(stock_stop: nil).group(:stock_stop).count.sort.to_h
         }
       end
+
+      # The prices the scheduled run writes by itself (IMPORT_AUTOMATION_PRICES,
+      # #30, part 2): what it wrote in the period and how many discounts
+      # ended with it, what did not end done, whose prices wait for a person,
+      # what it would write now and what waits, the limits (the stock's
+      # numbers, counted apart), a stop and why its price writes ended. Read
+      # from scheduled_maintenances and PriceCheck; nothing about the shop is asked.
+      def scheduled_prices
+        attempts = ScheduledMaintenance.of_prices.where(finished_at: @period).includes(:shop_push, :preview).order(:finished_at, :id).to_a
+        done, unfinished = attempts.partition { |attempt| attempt.status == "done" }
+        latest = unfinished.reverse.uniq(&:prepared_product_id)
+        summary = Imports::Automation::PriceCheck.new(now: @end).summary
+        stop = AutomationStop.active
+        {
+          "on" => FeedSettings.import_automation_keeps_prices?,
+          "written" => done.size, "discounts_ended" => done.count(&:ends_discount),
+          "unfinished" => capped(latest.map(&:prepared_product_id)) { |id| price_entry(latest.detect { |attempt| attempt.prepared_product_id == id }) },
+          "in_doubt" => capped(summary["in_doubt"]) { |id| named(id) },
+          "now" => summary.slice(*Imports::Automation::PriceCheck::KINDS).merge("by_reason" => summary["waiting"]),
+          "limits" => { "per_run" => FeedSettings.import_automation_stock_per_run, "per_day" => FeedSettings.import_automation_stock_per_day },
+          "today" => ScheduledMaintenance.today(@end).prices_counted.count,
+          "stop" => (stop && { "since" => time(stop.created_at) }),
+          "price_stops" => ImportRun.where(updated_at: @period).where.not(price_stop: nil).group(:price_stop).count.sort.to_h
+        }
+      end
+
+      def price_entry(attempt) = stock_entry(attempt).merge("status" => attempt.status)
 
       def scheduled_places(attempts, check)
         summary = Imports::Automation::PlaceCheck.new(now: @end, stock: check).summary
