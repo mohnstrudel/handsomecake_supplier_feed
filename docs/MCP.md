@@ -387,7 +387,7 @@ In a ChatGPT conversation with the connector enabled:
 3. "Call `list_product_changes` with limit 3." Expect three entries,
    `has_more: true` and a `next_cursor`. "Call it again with that cursor":
    expect the next three, none repeated.
-4. Under **Admin → Synchronisation** nothing new may have started, and
+4. Under **Supplier syncs** nothing new may have started, and
    **Connected apps** shows a fresh "last used".
 
 ### 5. Using it in a scheduled task

@@ -3528,7 +3528,7 @@ the next run (`drafts_waiting`).
 
 The two limits and the time are notes, not stops. The stop of an
 administrator is the button "Stop the scheduled run's writes" on `/admin/import_runs`
-and on the panel of the shop import page: read from the database before
+and on the panel of the page "Products": read from the database before
 every product, so that it also holds a run that is going, and in force
 until an administrator releases it. It only stops: releasing it gives back
 what the stage allows, never more. Who pressed it is kept in its row, never
@@ -3982,7 +3982,7 @@ failed, the product looks due once more; the next run reads the level
 first, sees the truth, and has nothing to send.
 
 **The stop.** The button "Stop the scheduled run's writes" on
-`/admin/import_runs` and on the panel of the shop import page stops the
+`/admin/import_runs` and on the panel of the page "Products" stops the
 drafts and the stock alike, at once, also in a run that is going; a write
 under way is finished.
 

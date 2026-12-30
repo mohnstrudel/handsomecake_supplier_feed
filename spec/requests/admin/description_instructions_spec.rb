@@ -91,7 +91,7 @@ RSpec.describe "Admin description instructions", type: :request do
     expect(page.at_css("#no-model-now")).to be_nil
   end
 
-  it "is reached from the shop import page" do
+  it "is reached from the page Products" do
     get admin_imports_path
 
     expect(page.at_css("a[href='#{admin_description_instructions_path}']").text.squish).to eq("Instructions for descriptions")
