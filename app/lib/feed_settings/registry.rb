@@ -65,7 +65,7 @@ module FeedSettings
       "IMPORT_AUTOMATION_STOCK" => lambda { |value|
         if value == "true"
           "The scheduled run writes the stock the stock rule wants for the variants the import keeps, in the shop IMPORT_AUTOMATION_SHOP names, " \
-            "within its limits, and sets \"In Production\" to \"Released in China\" for goods in stock at the supplier: no price, nothing else."
+            "within its limits, and sets \"In Production\" to \"Released in China\" for goods in stock at the supplier: no price (that is IMPORT_AUTOMATION_PRICES)."
         else
           "The scheduled run writes no stock: every stock write is a person's maintenance run."
         end
@@ -73,6 +73,15 @@ module FeedSettings
       "IMPORT_AUTOMATION_STOCK_PER_RUN" => ->(value) { "The scheduled run writes the stock of at most #{value || 10} products a run, counted by attempts; a cut to 0 comes first, then what else lowers." },
       "IMPORT_AUTOMATION_STOCK_PER_DAY" => lambda { |value|
         "The scheduled run writes the stock of at most #{value || 40} products a business day, counted by attempts; a product the rule only cuts to 0 is taken beyond it."
+      },
+      "IMPORT_AUTOMATION_PRICES" => lambda { |value|
+        if value == "true"
+          "The scheduled run also writes, in the shop IMPORT_AUTOMATION_SHOP names and while IMPORT_AUTOMATION_STOCK is on: the discounts you entered, which start, change and end by " \
+            "themselves; and for products the import created and whose stock it keeps, a price that rose, the cost and a warehouse location you set. A price you lowered by hand in " \
+            "Shopify is raised back when it next writes that product's prices."
+        else
+          "The scheduled run writes no price, cost or discount: they are a person's maintenance run."
+        end
       },
       "IMPORT_AUTOMATION_MODEL_VARIANTS" => lambda { |value|
         value == "true" ? "The stages that create drafts also create a product whose edition or colour a model named, or whose letters it explained from the photos." :
@@ -151,9 +160,9 @@ module FeedSettings
       define("IMPORT_AUTOMATION_SHOP", group: :releases, label: "Shop the scheduled run writes to", type: :shop_domain,
              reader: :import_automation_shop, owner: true, shop: true, production_only: true, description: <<~TEXT),
                The shop the scheduled run writes to: the drafts of the stages `drafts` and `activate`, the activations of the stage
-               `activate`, and the stock under `IMPORT_AUTOMATION_STOCK` (in every stage but `off`).
+               `activate`, and the stock under `IMPORT_AUTOMATION_STOCK` and the prices under `IMPORT_AUTOMATION_PRICES` (in every stage but `off`).
                The `<name>.myshopify.com` domain (in the environment a scheme, a slash and capitals are ignored), which must be
-               `SHOPIFY_SHOP_DOMAIN`. Not set, or another shop: no draft is created or activated and no stock is written, and the
+               `SHOPIFY_SHOP_DOMAIN`. Not set, or another shop: no draft is created or activated and no stock or price is written, and the
                run says so. The
                schedule's `CONFIRM`. An owner switch, set with the stage.
              TEXT
@@ -186,7 +195,7 @@ module FeedSettings
                Whether the scheduled run keeps the stock by itself (#30): maintenance runs of the stock, each on a dry run of
                the same run, for the products the database says the stock rule wants another number for than the shop last stated
                (`IMPORT.md`, "The stock, by itself"). With them it sets the warehouse location of goods that are in stock at the
-               supplier from "In Production" to "Released in China" (#168). It writes no price, cost or discount. It needs a stage
+               supplier from "In Production" to "Released in China" (#168). It writes no price, cost or discount (`IMPORT_AUTOMATION_PRICES`). It needs a stage
                that runs (`dry_run`, `drafts` or `activate`) and `IMPORT_AUTOMATION_SHOP` naming the configured shop; it is no stage. Only
                `true` switches it on. An owner switch, never set in code, a seed, a migration, CI or a development environment.
              TEXT
@@ -194,14 +203,26 @@ module FeedSettings
              reader: :import_automation_stock_per_run, owner: true, shop: true, description: <<~TEXT),
                Products whose stock one scheduled run writes at most, counted by attempts, not by successes; a cut to 0 comes
                first, then what else lowers. Products of which only the warehouse location is due come after them and are not
-               counted here: 10 a run at most, while its time allows. The first live run uses 1. There is no value for "no limit". An owner switch.
+               counted here: 10 a run at most, while its time allows. The writes of the prices (`IMPORT_AUTOMATION_PRICES`)
+               have the same limit, counted apart. The first live run uses 1. There is no value for "no limit". An owner switch.
              TEXT
       define("IMPORT_AUTOMATION_STOCK_PER_DAY", group: :releases, label: "Stock writes a day", type: :integer, default: "40", accepts: 1..500,
              reader: :import_automation_stock_per_day, owner: true, shop: true, description: <<~TEXT),
                Products a business day (`BUSINESS_TIME_ZONE`) whose stock the scheduled run writes, counted by attempts. A
                product the rule only cuts to 0 (every variant due goes to 0, none is raised) is not counted and is taken beyond
                it, within the run's limit; a cut to a number above 0 counts. Products of which only the warehouse
-               location is written are not counted. The first live day uses 1. An owner switch.
+               location is written are not counted. The writes of the prices (`IMPORT_AUTOMATION_PRICES`) have the same limit,
+               counted apart; one that ends a discount is not counted. The first live day uses 1. An owner switch.
+             TEXT
+      define("IMPORT_AUTOMATION_PRICES", group: :releases, label: "Prices by the scheduled run", type: :boolean, default: "false",
+             reader: :import_automation_prices?, owner: true, shop: true, production_only: true, description: <<~TEXT),
+               Whether the scheduled run writes the prices by itself (#30, part 2), after the stock and in runs of their own
+               (`IMPORT.md`, "The prices, by themselves"): the discounts a person entered, which start, change and end by
+               themselves; and for the products the import created and whose stock it keeps, a price that rose, the cost and a
+               warehouse location a person set. A price a person lowered in Shopify is raised back to the plan's when the run
+               next writes that product's prices. It needs `IMPORT_AUTOMATION_STOCK` and what that needs; alone it does
+               nothing. Its limits are `IMPORT_AUTOMATION_STOCK_PER_RUN` and `_PER_DAY`, counted apart from the stock. Only
+               `true` switches it on. An owner switch, never set in code, a seed, a migration, CI or a development environment.
              TEXT
       define("IMPORT_AUTOMATION_MODEL_VARIANTS", group: :releases, label: "Drafts with a model's variants", type: :boolean, default: "false",
              reader: :import_automation_model_variants?, owner: true, shop: true, production_only: true, description: <<~TEXT),

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -446,6 +446,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_120000) do
     t.bigint "stock_errors", default: [], null: false, array: true
     t.string "activate_stop"
     t.bigint "activation_errors", default: [], null: false, array: true
+    t.boolean "keeps_prices", default: false, null: false
+    t.string "price_stop"
     t.index ["started_at"], name: "index_import_runs_on_started_at"
     t.check_constraint "(status::text = 'running'::text) = (finished_at IS NULL)", name: "import_runs_finished_once_ended"
     t.check_constraint "batch_limit > 0 AND ai_cost_usd >= 0::numeric", name: "import_runs_numbers_valid"
@@ -1081,6 +1083,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_120000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.boolean "place_only", default: false, null: false
+    t.boolean "prices_only", default: false, null: false
+    t.boolean "ends_discount", default: false, null: false
     t.index ["import_run_id"], name: "index_scheduled_maintenances_on_import_run_id"
     t.index ["prepared_product_id"], name: "index_scheduled_maintenances_on_prepared_product_id"
     t.index ["prepared_product_id"], name: "index_scheduled_maintenances_one_open_a_product", unique: true, where: "(status IS NULL)"
@@ -1088,7 +1092,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_120000) do
     t.index ["shop_push_id"], name: "index_scheduled_maintenances_on_shop_push_id"
     t.index ["started_at"], name: "index_scheduled_maintenances_on_started_at"
     t.check_constraint "(status IS NULL) = (finished_at IS NULL)", name: "scheduled_maintenances_finished_with_an_outcome"
+    t.check_constraint "NOT ends_discount OR prices_only", name: "scheduled_maintenances_a_discount_is_a_price"
     t.check_constraint "NOT place_only OR NOT (lowers OR cuts_to_zero)", name: "scheduled_maintenances_place_only_writes_no_stock"
+    t.check_constraint "NOT prices_only OR NOT (lowers OR cuts_to_zero OR place_only)", name: "scheduled_maintenances_prices_only_writes_no_stock"
     t.check_constraint "status IS NULL OR (status::text = ANY (ARRAY['done'::character varying, 'incomplete'::character varying, 'failed'::character varying, 'blocked'::character varying, 'unknown'::character varying]::text[]))", name: "scheduled_maintenances_status_known"
   end
 
@@ -1235,8 +1241,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_120000) do
     t.datetime "warehouse_location_released_at"
     t.datetime "warehouse_location_tried_at"
     t.integer "warehouse_location_tries", default: 0, null: false
+    t.string "prices_seen"
+    t.datetime "prices_looked_at"
+    t.string "prices_looked_for"
     t.index ["prepared_product_id"], name: "index_shop_products_on_prepared_product_id", unique: true
     t.index ["shopify_product_id"], name: "index_shop_products_on_shopify_product_id", unique: true
+    t.check_constraint "(prices_looked_at IS NULL) = (prices_looked_for IS NULL)", name: "shop_products_prices_looked_for_something"
     t.check_constraint "origin::text = ANY (ARRAY['existing'::character varying, 'created'::character varying]::text[])", name: "shop_products_origin_known"
     t.check_constraint "shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "shop_products_id_is_a_product"
     t.check_constraint "warehouse_location IS NULL OR warehouse_location_read_at IS NOT NULL", name: "shop_products_warehouse_location_was_read"

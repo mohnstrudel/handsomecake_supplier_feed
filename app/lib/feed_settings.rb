@@ -429,10 +429,20 @@ module FeedSettings
   # stage runs. Off stays the one stage that does nothing (decision C of #30).
   def import_automation_keeps_stock? = import_automation_stock? && import_automation_stage != "off"
 
+  # Whether the owner released the prices to the scheduled run (#30, part 2,
+  # decisions B and E): a price that rose, the cost, a warehouse location a
+  # person set and the discounts a person entered (Imports::Automation::Prices).
+  # Only the exact value true, and an owner only, as for the stock.
+  def import_automation_prices? = raw("IMPORT_AUTOMATION_PRICES").to_s.strip.downcase == "true"
+
+  # Whether it writes them now: the switch is on, and it keeps the stock.
+  def import_automation_keeps_prices? = import_automation_prices? && import_automation_keeps_stock?
+
   # How many products the scheduled run writes the stock of at most, a run
   # and a business day (BUSINESS_TIME_ZONE), counted by attempts (owner,
   # 2026-12-16, #30, decision A): 10 and 40 unless set; the day's limit
-  # counts no product the rule only cuts to 0. The first live run uses 1 and 1
+  # counts no product the rule only cuts to 0. The writes of the prices have
+  # the same two limits, counted apart (#30, part 2). The first live run uses 1 and 1
   # (docs/HEROKU_DEPLOYMENT.md). There is no "no limit".
   def import_automation_stock_per_run = integer("IMPORT_AUTOMATION_STOCK_PER_RUN", 10).clamp(1, 50)
   def import_automation_stock_per_day = integer("IMPORT_AUTOMATION_STOCK_PER_DAY", 40).clamp(1, 500)
