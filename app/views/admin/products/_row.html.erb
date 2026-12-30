@@ -15,7 +15,7 @@
 <tr role="row">
   <td role="cell" data-cell="picture" class="cards:-order-2">
     <%# A listing whose prepared product the import excluded keeps its small picture, and the grid shows the placeholder
-        instead of enlarging it, as in Shop import. -%>
+        instead of enlarging it, as in Products. -%>
     <%= link_to path, data: { turbo_frame: "_top" }, tabindex: -1, class: "block" do %><%= render "admin/shared/thumbnail", url: product.thumbnail_url, large: !shop.excluded? %><% end %>
   </td>
   <td role="cell" data-cell="product">

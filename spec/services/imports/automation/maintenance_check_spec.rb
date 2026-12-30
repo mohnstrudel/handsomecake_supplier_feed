@@ -461,7 +461,7 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
 
   it "lets a write of the prices pass with the notes that leave one value alone, and with no other" do
     expect(Imports::Automation::PriceCheck::NOTES_THAT_PASS).to match_array(
-      %w[stock_left prices_wait price_kept cost_kept place_kept discount_variant_missing still_in_instalment_plan compare_at_in_shop discount_not_below_price discount_changed_in_shop]
+      %w[stock_left prices_wait price_kept cost_kept place_kept discount_variant_missing compare_at_in_shop discount_not_below_price discount_changed_in_shop]
     )
     expect(Imports::Automation::PriceCheck::NOTES_THAT_PASS - described_class::NOTES_THAT_PASS - described_class::NOTES_THAT_WAIT).to eq([])
   end

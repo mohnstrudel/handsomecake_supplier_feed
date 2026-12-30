@@ -382,12 +382,12 @@ In a ChatGPT conversation with the connector enabled:
    `last_successful_sync_at`.
 2. "Call `get_product` with id 3." Expect one product with title, variants with
    `full_price` / `deposit_price` as decimal strings and images in gallery
-   order. Compare with **Admin → Products → #3** or
+   order. Compare with **Supplier catalog → #3** or
    `GET /api/v1/products/3?view=full`: the values must be identical.
 3. "Call `list_product_changes` with limit 3." Expect three entries,
    `has_more: true` and a `next_cursor`. "Call it again with that cursor":
    expect the next three, none repeated.
-4. Under **Admin → Synchronisation** nothing new may have started, and
+4. Under **Supplier syncs** nothing new may have started, and
    **Connected apps** shows a fresh "last used".
 
 ### 5. Using it in a scheduled task

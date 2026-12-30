@@ -37,8 +37,9 @@ module Reports
       # 13: stock.counts.raised_elsewhere, the variants with more in the shop than the import last wrote; dropped, those not paired with their open listing any more; unanswered, those whose last write got no answer yet (#51).
       # 14: scheduled_stock.places, the products the scheduled run set to "Released in China" because their goods arrived (#168).
       # 15: "missing" on a new product's "shop", whose product the shop no longer had when it was last read (#171).
-      # 16: "scheduled_prices", the prices and discounts the scheduled run writes by itself (#30, part 2).
-      VERSION = 16
+      # 16: goods in stock are no longer listed under "instalment_plan" (#22).
+      # 17: "scheduled_prices", the prices and discounts the scheduled run writes by itself (#30, part 2).
+      VERSION = 17
       # From how many listings on the report names an option word.
       OPTION_WORD_LISTINGS = 5
       # A draft that becomes due within this time after the report is named
@@ -63,7 +64,6 @@ module Reports
       # the outcomes that leave it open, and the notes of a plan that say so.
       SELLING_PLAN_OPEN = %w[planned skipped failed].freeze
       SELLING_PLAN_NOTES = %w[selling_plan_by_hand selling_plan_group_missing].freeze
-      STILL_IN_PLAN = "still_in_instalment_plan".freeze
 
       # Steps that wait for another step say nothing a person can act on
       # (bin/rails imports:status leaves them out too).
@@ -73,7 +73,6 @@ module Reports
         SELLING_PLAN_OPEN.map { |status| %(shop_pushes.steps @> '[{"name": "selling_plan", "status": "#{status}"}]') } +
         SELLING_PLAN_NOTES.map { |code| %(shop_pushes.problems @> '[{"code": "#{code}"}]') }
       ).join(" OR ").freeze
-      STILL_IN_PLAN_SQL = %(shop_pushes.problems @> '[{"code": "#{STILL_IN_PLAN}"}]').freeze
       # Only the codes of a push's problems are read, or of those that block.
       PROBLEM_CODES = Arel.sql("jsonb_path_query_array(shop_pushes.problems, '$[*].code')")
       BLOCKER_CODES = Arel.sql("jsonb_path_query_array(shop_pushes.problems, '$[*] ? (@.blocks == true).code')")
@@ -90,9 +89,6 @@ module Reports
       SQL
       SELLING_PLAN_NOTES_FOUND = Arel.sql(<<~SQL.squish)
         jsonb_path_query_array(shop_pushes.problems, '$[*] ? (@.code == "selling_plan_by_hand" || @.code == "selling_plan_group_missing")')
-      SQL
-      STILL_IN_PLAN_DETAIL = Arel.sql(<<~SQL.squish)
-        jsonb_path_query_first(shop_pushes.problems, '$[*] ? (@.code == "still_in_instalment_plan").detail') #>> '{}'
       SQL
 
       def initialize(period_start:, period_end:)
@@ -242,7 +238,7 @@ module Reports
       end
 
       def review
-        products = PreparedProduct.in_state("review").order(:id).select(:id, :review_reasons).to_a
+        products = PreparedProduct.on_tab("review").order(:id).select(:id, :review_reasons).to_a
         codes = products.to_h { |prepared| [ prepared.id, prepared.open_review_reasons.map { |reason| reason["code"] }.uniq ] }
         failed = ImportStep.where(status: "failed", prepared_product_id: PreparedProduct.in_state("failed").select(:id)).order(:prepared_product_id, :id)
                            .pluck(:prepared_product_id, :name, Arel.sql("import_steps.error ->> 'class'")).group_by(&:first)
@@ -327,18 +323,16 @@ module Reports
       end
 
       # Filtered in SQL, as Admin::ShopLinks::SENDS is: of the latest pushes
-      # only the outcome and the sentence of one step, and two notes, are read.
+      # only the outcome and the sentence of one step, and two notes, are read. What was in stock and still in the
+      # plan was listed up to version 15: it stays there now (owner, 2026-12-30, #22).
       def instalment_plan
         linked = ShopProduct.select(:prepared_product_id)
         open = ShopPush.latest_of(ShopPush.where(action: Admin::ShopLinks::PUSHES, prepared_product_id: linked)).where(SELLING_PLAN_SQL)
                        .order("shop_pushes.prepared_product_id").pluck(:prepared_product_id, SELLING_PLAN_STATUS, SELLING_PLAN_SENTENCE, SELLING_PLAN_NOTES_FOUND)
-        still = ShopPush.latest_of(ShopPush.keeping_stock).where(STILL_IN_PLAN_SQL)
-                        .order("shop_pushes.prepared_product_id").pluck(:prepared_product_id, STILL_IN_PLAN_DETAIL)
         {
           "open" => capped(open) do |id, status, sentence, notes|
             named(id).merge("step" => status, "sentence" => text(sentence), "notes" => notes.map { |note| { "code" => note["code"], "detail" => text(note["detail"]) } })
-          end,
-          "still_in_it" => capped(still) { |id, detail| named(id).merge("detail" => text(detail)) }
+          end
         }
       end
 

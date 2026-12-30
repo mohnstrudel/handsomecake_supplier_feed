@@ -504,7 +504,7 @@ off after the merge. Every step is the owner's.
 2. **Enter the purchases** in the admin interface (or `bin/rails
    stock:purchases`), and take over the stock of the products the shop had
    that the import is to keep. Upload StoreMate's export before the
-   take-overs (Synchronisation → Purchases; `docs/SHOPIFY.md`, "StoreMate's
+   take-overs (the page "Purchases"; `docs/SHOPIFY.md`, "StoreMate's
    export"): each then proposes the free units. It records no purchase for
    the variants the import keeps already. Own units are what was bought less what was
    sold: with the switch on, a closed or gone listing goes to 0 within the
@@ -905,7 +905,7 @@ heroku run bin/rails "suppliers:catalogue[fnc]"           # where the walk of th
 heroku run bin/rails daily:run                            # the daily jobs that are due and open, as the Scheduler's call does
 ```
 
-Or use **Synchronisation → Sync now** in the admin interface (runs inside the
+Or use **Supplier syncs → Sync now** in the admin interface (runs inside the
 web dyno; prefer the commands above for long runs).
 
 ## 8. API authentication
@@ -1260,11 +1260,11 @@ each gets a proposal, or is joined where `IMPORT_JOIN_SUCCESSORS` is on and
 the title carries (with a picture, for a listing that was no pre-order) or
 three pictures do. To see proposals first, have the switch off at the deploy
 and read the first ones on the products' pages. Press "Read the shop's
-pictures" on "Shop inventory" once: from then on it also reads the pictures of
+pictures" on "Stock sync" once: from then on it also reads the pictures of
 the products whose stock was taken over, and without them only the title can
 carry. Deployed together with #165 (the class by the picture, below), press it
 once after the deploy for both. The pictures of these products then count on
-"Shop inventory" as well: another product with the same picture can move from
+"Stock sync" as well: another product with the same picture can move from
 "Still listed" to "Needs clarification".
 
 **After the deploy of #71.** A pause or an exclusion of either listing now
@@ -1400,8 +1400,8 @@ the catalogue.** The release phase runs one migration: three tables
 (`older_product_decisions`, `vendor_decisions`, `shop_product_sightings`),
 and one row in the last for every product of the shop's inventory as it was
 last read completely, with that reading's time. Nothing is to be set, there
-is no Scheduler entry, and nothing is written to the shop. The page "Shop
-inventory" then shows a panel "Older products and the supplier's catalogue"
+is no Scheduler entry, and nothing is written to the shop. The page "Stock
+sync" then shows a panel "Older products and the supplier's catalogue"
 and five further tabs ([`SHOPIFY.md`](SHOPIFY.md), "The older products and
 the supplier's catalogue").
 
@@ -1425,15 +1425,15 @@ runs one migration: three columns of `vendor_decisions` (`word`, `known_as`,
 on reading and writing the table while the release runs. Do not roll the code
 back past it once one of the two further words was said: the version before
 takes such a vendor for one nothing was said of. Nothing is to be set. The
-page "Shop inventory" gets the button "Vendors: say it once for all their
+page "Stock sync" gets the button "Vendors: say it once for all their
 products". After saving, look through "No longer listed" again before a stock
 file is made ([`SHOPIFY.md`](SHOPIFY.md), "One word per vendor").
 
 **After the deploy of #165, the pictures.** The release phase runs one
 migration: three empty tables (`shop_pictures`, `shop_picture_readings`,
 `card_pictures`). Nothing is to be set, there is no Scheduler entry, no access
-scope and no cost, and nothing is written to the shop. The page "Shop
-inventory" gets a panel "Pictures" ([`SHOPIFY.md`](SHOPIFY.md), "The pictures
+scope and no cost, and nothing is written to the shop. The page "Stock
+sync" gets a panel "Pictures" ([`SHOPIFY.md`](SHOPIFY.md), "The pictures
 of the comparison").
 
 * The supplier's side fills by itself: the hourly `suppliers:sync` entry reads
@@ -1478,7 +1478,7 @@ set, and nothing asks a model until a person starts it.
 * It needs model work on (`IMPORT_AI_ENABLED`), the API key, and the pictures of
   both sides (the panel "Pictures"). Read them first: a pair without pictures is
   not asked about.
-* On "Shop inventory", panel "Ask a model", press "See what a run would cost". The
+* On "Stock sync", panel "Ask a model", press "See what a run would cost". The
   page names the questions, the estimate, what is left of the USD 3 for all runs
   together, and what today's budget has left. The button there starts the one run.
 * It counts against the budgets of the day and the month. With a budget of USD 3 a
@@ -1501,7 +1501,7 @@ set, and nothing asks a model until a person starts it.
 migration: four empty tables (`inventory_files`, `inventory_file_rows`,
 `inventory_headers`, `inventory_confirmations`). Nothing is to be set, there is no Scheduler
 entry, no access scope, and the application writes nothing to the shop. The
-page "Shop inventory" gets a button "Stock file for “No longer listed”".
+page "Stock sync" gets a button "Stock file for “No longer listed”".
 
 The order of steps, all in the admin interface and in Shopify
 ([`SHOPIFY.md`](SHOPIFY.md), "The stock file"):
@@ -1529,7 +1529,7 @@ its undo needs this version, or the export of step 2.
 one migration: an empty table (`stock_take_ins`) and a fourth hold of a
 prepared product (`stock_only`). Nothing is to be set, there is no Scheduler
 entry, no access scope and no cost, and the application writes nothing to the
-shop. The page "Shop inventory" gets a button "Take in for the stock"
+shop. The page "Stock sync" gets a button "Take in for the stock"
 ([`SHOPIFY.md`](SHOPIFY.md), "Taken in for the stock"). It needs the classes
 (two complete walks) and a reading of the shop's inventory of that day.
 
@@ -1551,7 +1551,7 @@ now on, where the scheduled run keeps the stock (`IMPORT_AUTOMATION_STOCK`).
 
 * Export StoreMate's file the same day and take it into use, so that the page
   proposes the own units.
-* "Shop inventory", "Take in for the stock", "Take the stock over": "Read the
+* "Stock sync", "Take in for the stock", "Take the stock over": "Read the
   shop's numbers", then a few products first, and look at their pages after
   the next scheduled run.
 * The shop's numbers must have one writer: no other program may write the
@@ -1784,8 +1784,7 @@ issue #51) gives the owner's own units, otherwise 0, like one that sold
 out. Nothing to provide: the release phase runs the migration (one more
 reason in the ledger's check). After the deploy every variant the import
 keeps whose listing is closed or gone and that still has units on offer is
-due for the own units, otherwise 0: `bin/rails stock:status`, the page "Shop
-import" and the next daily report list them. **Enter the purchases first.**
+due for the own units, otherwise 0: `bin/rails stock:status`, the page "Products" and the next daily report list them. **Enter the purchases first.**
 Own units are what was bought (entered in the admin interface or read from
 the file) less what was sold; units in the warehouse that were never entered
 count as 0, and the shop would stop offering them. Without the switch

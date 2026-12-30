@@ -1,6 +1,6 @@
 # One reading of the pictures of the shop's compared products, started by a
-# person with the button "Read the shop's pictures" of the page "Shop
-# inventory" (#165; docs/SHOPIFY.md, "The pictures of the comparison"):
+# person with the button "Read the shop's pictures" of the page "Stock
+# sync" (#165; docs/SHOPIFY.md, "The pictures of the comparison"):
 #
 # * reading:  asked for; ShopPicturesJob works on it, slice by slice. At most one.
 # * complete: every picture was asked for, and what was not answered a few times.

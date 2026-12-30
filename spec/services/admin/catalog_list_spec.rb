@@ -231,13 +231,13 @@ RSpec.describe Admin::CatalogList do
     expect([ "1", "7", "90", "today", nil ].map { |days| list("days" => days).days_words }).to eq([ "Last day", "Last 7 days", "Last 90 days", "Today", nil ])
   end
 
-  it "says which filters are set, in a fixed order, and what Shop import takes over" do
+  it "says which filters are set, in a fixed order, and what Products takes over" do
     filtered = list("shop" => "yes", "flag" => "delisted", "q" => "messmer", "status" => "complete", "days" => "7", "studio" => " rocket ", "sort" => "title")
 
     expect(filtered.active).to eq("q" => "messmer", "studio" => "rocket", "days" => "7", "flag" => "delisted", "status" => "complete", "shop" => "yes")
     expect(filtered.compatible).to eq("q" => "messmer", "shop" => "yes")
     Admin::ImportList::COMPATIBLE_SHOP.each { |value| expect(list("shop" => value).compatible).to eq("shop" => value) }
-    # A state Shop import has no filter for is not handed over.
+    # A state Products has no filter for is not handed over.
     expect(list("shop" => "draft", "q" => "messmer").compatible).to eq("q" => "messmer")
     # A state with a tab has no chip, a rarer one has.
     expect([ list("shop" => "draft").active, list("shop" => "gone").active, list("shop" => "archived").active ]).to eq([ {}, {}, { "shop" => "archived" } ])

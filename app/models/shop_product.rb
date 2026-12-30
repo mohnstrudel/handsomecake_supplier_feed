@@ -48,6 +48,13 @@ class ShopProduct < ApplicationRecord
   scope :missing, -> { where("#{MISSING} IS TRUE") }
   scope :not_missing, -> { where("#{MISSING} IS NOT TRUE") }
 
+  # Published: active in the shop when a push last looked. From the database,
+  # as above.
+  ACTIVE = "(SELECT shop_pushes.product_status = 'ACTIVE' AND shop_pushes.shopify_product_id = shop_products.shopify_product_id FROM shop_pushes " \
+           "WHERE shop_pushes.prepared_product_id = shop_products.prepared_product_id AND #{ShopPush::LOOKED} ORDER BY shop_pushes.id DESC LIMIT 1)".freeze
+  scope :active, -> { where("#{ACTIVE} IS TRUE") }
+  def active? = self.class.active.exists?(id)
+
   # Whose stock the import keeps in the shop, and is not giving back.
   scope :stock_kept, -> { where(id: ShopVariant.managed.where(giving_back_since: nil).select(:shop_product_id)) }
 

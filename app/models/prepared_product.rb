@@ -84,6 +84,21 @@ class PreparedProduct < ApplicationRecord
   # preparation leaves out the products taken in for their stock alone.
   scope :prepared_for_shop, -> { where("prepared_products.hold IS DISTINCT FROM 'stock_only'") }
   scope :in_state, ->(state) { where(state: state) }
+  # In review although the shop sells it: once it is published there, what the
+  # review said no longer waits for a person (owner, 2026-12-30, #180). The
+  # state itself stays, and so does what follows from it.
+  PUBLISHED_IN_REVIEW = "(prepared_products.state = 'review' AND EXISTS (SELECT 1 FROM shop_products " \
+                        "WHERE shop_products.prepared_product_id = prepared_products.id AND #{ShopProduct::ACTIVE} IS TRUE))".freeze
+  # What the tab of a state lists: the products in it, in "review" without those.
+  scope :on_tab, ->(state) { state == "review" ? in_state(state).where("NOT #{PUBLISHED_IN_REVIEW}") : in_state(state) }
+
+  # { state => number on its tab } of a scope, and how many it has in all, in one query.
+  Tabs = Data.define(:counts, :total)
+  def self.tabs
+    rows = group(:state).pluck(:state, Arel.sql("COUNT(*)"), Arel.sql("COUNT(*) FILTER (WHERE NOT #{PUBLISHED_IN_REVIEW})"))
+    Tabs.new(counts: rows.to_h { |state, _, shown| [ state, shown ] }.reject { |_, shown| shown.zero? }, total: rows.sum { |_, all, _| all })
+  end
+
   # Either side of an open proposal of a successor listing.
   scope :successor_proposed, -> { where(id: SuccessorCandidate.open.select(:prepared_product_id)).or(where(id: SuccessorCandidate.open.select(:successor_id))) }
 

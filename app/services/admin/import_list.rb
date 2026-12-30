@@ -1,5 +1,5 @@
 module Admin
-  # The list of Shop import (/admin/imports) as its filters leave it: the
+  # The list of Products (/admin/imports) as its filters leave it: the
   # rows, the numbers on its status tabs and the filters that are set, from
   # one object, so that no filter is counted a second way. It reads the
   # database alone. A value it does not know is ignored, and so is an array
@@ -66,11 +66,13 @@ module Admin
     def first(count) = ordered.includes(:sources).limit(count).to_a
 
     # { state => count } of what every other filter that is set leaves: the
-    # number on a tab is what a click on it lists (owner, decision W).
+    # number on a tab is what a click on it lists (owner, decision W). "Review"
+    # leaves out what is active in the shop (PreparedProduct.on_tab, #180);
+    # "All" and its number have it.
     # Without a filter these are Admin::ShopNumbers#states. One query.
-    def state_counts = @state_counts ||= conditions(listed).group(:state).count
+    def state_counts = tabs.counts
 
-    def total = state_counts.values.sum
+    def total = tabs.total
 
     # { hold => count } of every prepared product, as the select of the hold
     # shows them.
@@ -112,6 +114,8 @@ module Admin
 
     private
 
+    def tabs = @tabs ||= conditions(listed).tabs
+
     # A product taken in for its stock alone (#51; docs/SHOPIFY.md, "Taken in
     # for the stock") is not prepared, and would stand among the products
     # that wait for it. The list has it where it is asked for: by its hold,
@@ -122,7 +126,7 @@ module Admin
     def listed = everything? ? PreparedProduct.all : PreparedProduct.prepared_for_shop
 
     def ordered
-      conditions(listed).then { |scope| @state ? scope.where(state: @state) : scope }.order(updated_at: :desc, id: :desc)
+      conditions(listed).then { |scope| @state ? scope.on_tab(@state) : scope }.order(updated_at: :desc, id: :desc)
     end
 
     def known(value, values) = (value if value.is_a?(String) && values.include?(value))

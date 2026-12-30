@@ -162,7 +162,7 @@ RSpec.describe Admin::UiHelper, type: :helper do
   # The parts every page is headed with (#111; docs/design/README.md, "Type" and "Tape").
   describe "the titles" do
     it "sets a page's name large, and a long one, as a supplier's title often is, smaller" do
-      expect(helper.page_title_class("Shop import")).to eq("page-title")
+      expect(helper.page_title_class("Products")).to eq("page-title")
       expect(helper.page_title_class("a" * 28)).to eq("page-title")
       expect(helper.page_title_class("a" * 29)).to eq("page-title page-title-long")
       expect(helper.page_title_class(nil)).to eq("page-title")

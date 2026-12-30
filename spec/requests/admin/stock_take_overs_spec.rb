@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The page "Take the stock over" of "Shop inventory" (#51): what it shows of
+# The page "Take the stock over" of "Stock sync" (#51): what it shows of
 # each variant, what its buttons record and start, what is left alone, and
 # that nothing is written to the shop. Every title and number is made up.
 RSpec.describe "Admin shop inventory: taking the stock of many products over", type: :request do

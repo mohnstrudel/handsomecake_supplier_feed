@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The statue comparison on the page "Shop inventory" (owner, 2026-12-29, on
+# The statue comparison on the page "Stock sync" (owner, 2026-12-29, on
 # #165; docs/AI.md, "The statue comparison"): the page that says what a run
 # costs and starts one, its stop, and what the lists say of the answers.
 # Titles, studios and pictures are made up; no model is asked.

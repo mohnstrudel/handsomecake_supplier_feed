@@ -1,5 +1,5 @@
 module Admin
-  # The page "Take the stock over" of "Shop inventory" (#51;
+  # The page "Take the stock over" of "Stock sync" (#51;
   # docs/SHOPIFY.md, "Taking over many"): the products that were taken in
   # and whose stock is still the shop's, 50 a page, and one button for the
   # ticked ones. The page is the confirmation: per variant it shows what the

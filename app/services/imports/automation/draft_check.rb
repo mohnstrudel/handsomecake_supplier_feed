@@ -167,7 +167,7 @@ module Imports
       # decide now: ready, not held, eligible, not in the shop, and the
       # product itself not marked as main. Exactly the products #verdicts
       # gives WAITED_OUT, as one query: the dashboard and the daily report
-      # count and name them through it, and Shop import's filter lists them.
+      # count and name them through it, and Products' filter lists them.
       def waited = offered.merge(self.class.waited_out(now))
 
       # Why the scheduled run does not create the product now, or nil.

@@ -103,7 +103,7 @@ RSpec.describe Admin::FiltersHelper, type: :helper do
       links = switch.css("a.segmented-item")
 
       expect(switch["aria-label"]).to eq("Product lists")
-      expect(links.map(&:text)).to eq([ "Shop import", "Supplier catalog" ])
+      expect(links.map(&:text)).to eq([ "Products", "Supplier catalog" ])
       expect(links.map { |link| link["aria-current"] }).to eq([ nil, "true" ])
       expect(links.map { |link| [ URI(link["href"]).path, query(link["href"]) ] }).to eq([
         [ "/admin/imports", { "q" => "reze", "shop" => "yes" } ], [ "/admin/products", { "q" => "reze", "shop" => "yes" } ]

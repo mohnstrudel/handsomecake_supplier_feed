@@ -172,7 +172,7 @@ RSpec.describe "The successor listing of a product taken in for its stock" do
       expect(fresh.reload.steps.find_by(name: "successor")).to have_attributes(status: "blocked", blocked_reason: "successor_busy")
     end
 
-    it "asks a person where somebody's word on \"Shop inventory\" is against it, and is due again once that is taken back" do
+    it "asks a person where somebody's word on \"Stock sync\" is against it, and is due again once that is taken back" do
       old = kept({ "mira" => 2 })
       close_listing(old)
       listing = returned

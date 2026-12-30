@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The large view of "Shop inventory" (#165), read as text, as
+# The large view of "Stock sync" (#165), read as text, as
 # spec/javascript/product_controllers_source_spec.rb says why.
 RSpec.describe "The controller of the pictures side by side" do
   let(:code) { Rails.root.join("app/javascript/controllers/compare_controller.js").read.gsub(%r{^\s*//.*$}, "") }

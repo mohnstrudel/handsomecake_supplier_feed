@@ -1,7 +1,7 @@
 module Shopify
   # Every variant of the shop with its product and its numbers at the stock
   # location (#51; docs/SHOPIFY.md, "The shop's inventory"): what the page
-  # "Shop inventory" shows of a reading a person started.
+  # "Stock sync" shows of a reading a person started.
   #
   #   found = Shopify::Inventory.new(client: client).call
   #   found.location_name   # => "Main Warehouse"

@@ -1,7 +1,7 @@
 module Admin
   # The words of the comparison of the shop's older products with the
   # supplier's catalogue (#51; docs/SHOPIFY.md, "The older products and the
-  # supplier's catalogue"), on the page "Shop inventory" and its vendors'
+  # supplier's catalogue"), on the page "Stock sync" and its vendors'
   # page. Every class and every reason is a sentence that says what it means
   # and what a person can do; the tone of a badge only supports it. What is
   # said here is worked out by OlderProducts::Classes: the helper decides

@@ -1,8 +1,8 @@
-<% content_for :title, "Shop import" %>
-<%# Shop import (#77, PR 3; #111; docs/design/README.md, "The lists"): the status line with its two folded parts, then
+<% content_for :title, "Products" %>
+<%# Products (#77, PR 3; #111; docs/design/README.md, "The lists"): the status line with its two folded parts, then
     the tools and the list. The form stands outside the list's frame, so that typing keeps the focus; the stylesheet
     (`list-page`) sets it beside the frame's tabs, or under them where a line has no room for both. %>
-<%= render "admin/shared/page_header", title: "Shop import",
+<%= render "admin/shared/page_header", title: "Products",
       note: "Products as the shop will offer them. Nothing on this list writes to the shop: a push is confirmed on a product's own page.",
       beside: list_switch(:imports, @list.compatible) do %>
   <%= link_to "Instructions for descriptions", admin_description_instructions_path, class: "btn btn-secondary",

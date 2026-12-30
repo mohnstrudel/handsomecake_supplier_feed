@@ -265,7 +265,7 @@ RSpec.describe DailyReportMailer do
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each { |body| expect(body).to match(/release date is assumed/).and(satisfy { |text| text.exclude?("option word") }) }
   end
 
-  # #121: the line that was there, in the words Shop import filters by.
+  # #121: the line that was there, in the words Products filters by.
   it "says in words why products wait for the scheduled run's drafts, a side product whose turn has not come among them" do
     report = with_env("IMPORT_AUTOMATION" => "drafts") { stored_report }
     waiting = { "would_create" => 2, "by_reason" => { "draft_would_lack" => 1, "side_waited_out" => 2, "side_distance" => 3, "a_code_of_later" => 1 }, "next" => { "items" => [], "total" => 0 } }
@@ -503,7 +503,7 @@ RSpec.describe DailyReportMailer do
         "#{unsorted} http://www.example.com/admin/franchises#sorting"
       )
       expect(html).to include(
-        "Side products #{waiting} #{waited} Open these products in Shop import New since the last report (2): Example Statue (ready): waiting since 29.11.2026 05:30 and 1 more. " \
+        "Side products #{waiting} #{waited} Open the list of these products New since the last report (2): Example Statue (ready): waiting since 29.11.2026 05:30 and 1 more. " \
         "#{unsorted} Open “Franchises”"
       )
     end
@@ -549,8 +549,8 @@ RSpec.describe DailyReportMailer do
       {
         "shop_not_named" => [ "no shop is named for its writes", "An owner names the shop on the page \"Settings\", under \"Shop the scheduled run writes to\".",
                               "Open “Settings”", "http://www.example.com/admin/settings/IMPORT_AUTOMATION_SHOP" ],
-        "stopped" => [ "an administrator stopped its writes", "An administrator can release the stop on the page \"Shop import\".",
-                       "Open “Shop import”", "http://www.example.com/admin/imports#automation" ],
+        "stopped" => [ "an administrator stopped its writes", "An administrator can release the stop on the page \"Products\".",
+                       "Open “Products”", "http://www.example.com/admin/imports#automation" ],
         "no_start_date" => [ "the first day of new listings is not set", "An owner sets the day on the page \"Settings\", under \"First day of new listings\".",
                              "Open “Settings”", "http://www.example.com/admin/settings/IMPORT_AUTOMATION_SINCE" ]
       }.each do |code, (why, advice, label, address)|
@@ -623,7 +623,7 @@ RSpec.describe DailyReportMailer do
     confirmed_save("SCRAPER_CONTACT", "contact@example.com", owner: owner)
     SettingChange.update_all(created_at: now - 1.hour)
     report = stored_report
-    expect(report.content["version"]).to eq(16)
+    expect(report.content["version"]).to eq(17)
     mail = mail_of(report).message
 
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|

@@ -30,8 +30,13 @@ module Shopify
     }.freeze
     # What blocks the plan of a product taken in for its stock alone (#51):
     # one problem of its own, in place of "on_hold" and "not_ready", because
-    # it is the only one a refill passes (Plan#refills?).
+    # a refill passes it (Plan#refills?).
     STOCK_ONLY = "stock_only".freeze
+    # What blocks the plan of a product in review that is active in the shop,
+    # in place of "not_ready": its review is open, and a refill passes it
+    # (owner, 2026-12-30, #182).
+    REVIEW_OPEN = "review_open".freeze
+    REFILL_PASSES = [ STOCK_ONLY, REVIEW_OPEN ].freeze
     # The prepared attribute of a variant and the name of its option in the shop.
     OPTIONS = { "edition" => "Edition", "scale" => "Scale", "color" => "Color" }.freeze
     OPTION_NAMES = {
@@ -87,11 +92,13 @@ module Shopify
       # says so, for the run (Maintenance) and for what the scheduled run
       # takes (MaintenanceCheck). A product taken in for its stock alone
       # follows the same stock rule as every other (owner, 2026-12-24, #51),
-      # so its hold does not keep a refill back; it still keeps back all else
-      # (#blocked?). Whatever else blocks a plan holds the refill too: the
+      # so its hold does not keep a refill back, and neither does an open review
+      # once the shop sells the product (owner, 2026-12-30, #182); both still
+      # keep back all else (#blocked?). Whatever else blocks a plan holds the refill too: the
       # shop's references missing or too old (they name the location), a
-      # pause, an exclusion, a join, a product that is not ready.
-      def refills? = blockers.all? { |problem| problem.code == STOCK_ONLY }
+      # pause, an exclusion, a join, a draft that is not ready, a step that
+      # failed or waits.
+      def refills? = blockers.all? { |problem| REFILL_PASSES.include?(problem.code) }
       def blockers = problems.select(&:blocks)
       def notes = problems.reject(&:blocks)
       def skus = variants.filter_map { |variant| variant["sku"] }
@@ -197,7 +204,8 @@ module Shopify
       return if @prepared.ready? && @prepared.eligibility == "eligible"
 
       reasons = (@prepared.exclusion_reasons + @prepared.open_review_reasons).map { |reason| reason["code"] }.uniq
-      blocker("not_ready", "The prepared product is in state \"#{@prepared.state}\"#{": #{reasons.join(', ')}" if reasons.any?}.")
+      published = @prepared.review? && @prepared.eligibility == "manual_review" && !@prepared.held? && @prepared.shop_product&.active?
+      blocker(published ? REVIEW_OPEN : "not_ready", "The prepared product is in state \"#{@prepared.state}\"#{": #{reasons.join(', ')}" if reasons.any?}.")
     end
 
     # A push reads them again before it builds its plan (owner, 2026-12-11):

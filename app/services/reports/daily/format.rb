@@ -53,8 +53,8 @@ module Reports
       # { "a_b" => 2 } as "a b 2, …", or the word for none.
       def report_counts(counts, none: "none") = counts.blank? ? none : counts.map { |name, count| "#{report_code(name)} #{count}" }.join(", ")
 
-      # Why products wait for the scheduled run's drafts, in the words Shop
-      # import filters by (DraftCheck::LABELS): "side product, its turn has
+      # Why products wait for the scheduled run's drafts, in the words Products
+      # filters by (DraftCheck::LABELS): "side product, its turn has
       # not come: 3; …", in the order the run asks them (the stored row keeps
       # none). A code without words here, of another version, stays a code
       # and comes last.
@@ -180,7 +180,7 @@ module Reports
       # same: who ends that, and the label and address of the page for it.
       REPORT_SIDE_RESTING = {
         "shop_not_named" => [ "An owner names the shop on the page \"Settings\", under \"Shop the scheduled run writes to\".", "Settings", "IMPORT_AUTOMATION_SHOP" ],
-        "stopped" => [ "An administrator can release the stop on the page \"Shop import\".", "Shop import", nil ],
+        "stopped" => [ "An administrator can release the stop on the page \"Products\".", "Products", nil ],
         "no_start_date" => [ "An owner sets the day on the page \"Settings\", under \"First day of new listings\".", "Settings", "IMPORT_AUTOMATION_SINCE" ]
       }.freeze
 
@@ -246,7 +246,7 @@ module Reports
           "Sort #{open == 1 ? 'it' : 'them'} on the page \"Franchises\"."
       end
 
-      # Shop import with the side products that waited out, and the sorting
+      # Products with the side products that waited out, and the sorting
       # of the page "Franchises"; links use the mailer's host (APP_HOST).
       def report_waited_out_url = admin_imports_url(draft: "side_waited_out")
       def report_option_words_url = admin_option_words_url
@@ -302,7 +302,7 @@ module Reports
           [ stock["unfinished"], stock["in_doubt"], *stock["places"].to_h.values_at("written", "failed", "given_up") ].any? { |list| list && list["total"].to_i.positive? }
       end
 
-      # The same of the prices (version 16 on).
+      # The same of the prices (version 17 on).
       def report_scheduled_prices?(prices)
         prices["on"] || prices["price_stops"].present? || prices["written"].to_i.positive? ||
           [ prices["unfinished"], prices["in_doubt"] ].any? { |list| list && list["total"].to_i.positive? }

@@ -4,7 +4,7 @@ module Admin
   # products the supplier no longer lists to their own free units, else 0.
   #
   # The pages read the database only (InventoryFiles::Plan, through the list
-  # of the page "Shop inventory"). An action makes a file, or keeps that a
+  # of the page "Stock sync"). An action makes a file, or keeps that a
   # person looked at something (InventoryFiles::Maker), and nothing else: no
   # request, no job, no push, no stock entry, nothing in the shop. The file
   # leaves the application as a download and in no other way.

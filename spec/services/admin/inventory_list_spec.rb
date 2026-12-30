@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The list of the page "Shop inventory" (#51): the shop's products as the
+# The list of the page "Stock sync" (#51): the shop's products as the
 # complete reading found them, the numbers of its tabs within the other
 # filters, and the reading's figures, from the database alone.
 RSpec.describe Admin::InventoryList do

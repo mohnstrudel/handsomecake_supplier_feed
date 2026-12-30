@@ -1,5 +1,5 @@
 module Admin
-  # The button "Read the shop's pictures" of the page "Shop inventory" (#165;
+  # The button "Read the shop's pictures" of the page "Stock sync" (#165;
   # docs/SHOPIFY.md, "The pictures of the comparison"): a row of
   # shop_picture_readings and ShopPicturesJob, which reads the addresses of
   # the compared products' pictures by queries and each small picture once.

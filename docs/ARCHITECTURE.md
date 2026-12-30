@@ -247,7 +247,7 @@ or by `Synchronization::ManualImport` for one address.
 
 **Who reads the cards.** The panel of the synchronisation page
 (`Admin::CatalogueWalks`), and the comparison of the shop's older products
-with the catalogue on the page "Shop inventory" (`OlderProducts::Catalogue`,
+with the catalogue on the page "Stock sync" (`OlderProducts::Catalogue`,
 #51; [`SHOPIFY.md`](SHOPIFY.md), "The older products and the supplier's
 catalogue"): by their titles, on the two walks of
 `CatalogWalk.absence_walks`, in the admin interface only. It reads the

@@ -63,7 +63,7 @@ module Imports
       # MaintenanceCheck::NOTES_THAT_PASS is. Each says one value was left
       # alone, which must not keep a discount of another variant from ending.
       # Do not add a code without the owner's word (AGENTS.md).
-      NOTES_THAT_PASS = (%w[stock_left prices_wait price_kept cost_kept place_kept discount_variant_missing still_in_instalment_plan] + Discounts::Policy::STOPS).freeze
+      NOTES_THAT_PASS = (%w[stock_left prices_wait price_kept cost_kept place_kept discount_variant_missing] + Discounts::Policy::STOPS).freeze
 
       # What the plan would write of a product the import created, as a
       # digest: the prices and costs of its active variants, and the

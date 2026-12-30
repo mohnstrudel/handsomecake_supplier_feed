@@ -97,7 +97,7 @@ are ignored.
 | Creating and maintaining products | `write_products`, `write_inventory`, `write_publications`, `write_translations`, `write_purchase_options` |
 | Optional: creating a studio entry the shop does not have (with a product), or the entry of a franchise a person confirmed ([A franchise's entry](#a-franchises-entry)) | `write_metaobjects` |
 | Keeping the stock: reading the levels and the webhook `inventory_levels/update`, writing stock, price, compare-at price and cost | `read_inventory`, `write_inventory`, `write_products` (all in the rows above) |
-| The page "Shop inventory": every variant with its product and its numbers at the stock location; the addresses of the older products' pictures | `read_products`, `read_inventory`, `read_locations` (all in the first row) |
+| The page "Stock sync": every variant with its product and its numbers at the stock location; the addresses of the older products' pictures | `read_products`, `read_inventory`, `read_locations` (all in the first row) |
 
 A write scope includes reading the same resource. The lists are
 `Shopify::Scopes`; the inspection compares them with what the shop granted and
@@ -604,6 +604,7 @@ person reads", under [In the admin interface](#in-the-admin-interface)):
 | --- | --- | --- |
 | `stock_only` | yes, all but the stock | The product was [taken in for its stock](#taken-in-for-the-stock) alone. Nothing else of it is created, completed, activated or priced; the stock rule applies in full, a refill included (owner, 2026-12-24; `ProductPlan::Plan#refills?`). |
 | `on_hold`, `not_ready` | yes | A person paused or excluded the product, or it is not in state `ready`. An excluded or unprepared product has no plan at all. |
+| `review_open` | yes, all but the stock | In place of `not_ready`: the product is in review and active in the shop when a push last looked. The stock rule applies in full, a refill included (owner, 2026-12-30, #182; `ProductPlan::Plan#refills?`); nothing else of it is written until the review is done. |
 | `references_missing`, `references_outdated` | yes | No reading of the shop's references is stored, or the last is more than 24 hours old, or was stored before a reading looked for Shopify's standard category. A push reads them again before its plan; these remain where that reading did not go through, and say why (see [Read again by a push](#read-again-by-a-push)). |
 | `product_category_missing` | yes | The last reading found no category in Shopify's taxonomy whose full name is exactly the standard category's, or several. The detail names the full name, the time of the reading and what was searched for. A new product is created with this category or not at all; where Shopify renamed it, the owner names the new full name (`Shopify::ProductPlan::STANDARD_CATEGORY`). It stops no product the shop has. |
 | `title_missing`, `description_missing`, `no_variant`, `sku_missing`, `price_missing`, `cost_missing`, `no_image` | yes | The prepared product lacks something. A variant from 1000 USD on has a cost per item once a person entered its shipping, where the price rules name none (owner, 2026-12-11): until then `cost_missing` says so and what to do ([`IMPORT.md`](IMPORT.md), "Prices"). |
@@ -671,8 +672,8 @@ answers with a first few.
 
 One run of a push makes one reading, and its plans share it. The next run
 makes its own, so a write never rests on the reading of its dry run. No reading
-is kept in a table or a cache, but for the shop's inventory as the page "Shop
-inventory" last read it, which that page alone reads (see
+is kept in a table or a cache, but for the shop's inventory as the page "Stock
+sync" last read it, which that page alone reads (see
 [The shop's inventory](#the-shops-inventory)).
 
 A reading is complete or an error (`Shopify::NotReadError`), never "the shop
@@ -868,7 +869,7 @@ person released ([`IMPORT.md`](IMPORT.md), "Products the shop has"):
   "versions", "variants" or "editions". Not: "Edition" in a specification
   cell, "A-grade paint", the letters of a size ("30 (A) x 20 (B)"), or a
   sentence that begins with "A". In doubt it names: nothing is added, the push
-  says why, and the product stays in the filter of Shop import.
+  says why, and the product stays in the filter of Products.
 * *Once per language and release*, by recorded facts
   (`prepared_products.version_lines_release`, "done"). A language counts from
   the moment its block is sent, also where the answer was lost, and once a
@@ -881,7 +882,7 @@ person released ([`IMPORT.md`](IMPORT.md), "Products the shop has"):
   the next one does not touch those texts, which the shop calls outdated, and
   names each with the lines a person adds in Shopify. The same column keeps what the
   last reading found ("found", for the panel) and which letters the shop's text
-  explained ("read", for the filter of Shop import, which outlives the release).
+  explained ("read", for the filter of Products, which outlives the release).
 * *Every language or none.* Shopify keeps the translations of a text that
   changed and marks them as outdated (`Translation.outdated`; a translation is
   registered against the digest of the text it is of). So right after the
@@ -1410,7 +1411,7 @@ the base of the prepared variant, whether add-ons are left or not. Such a varian
 primary listing where that is closed or gone: own units, otherwise 0. While
 that listing is open, or its last reading failed, what the supplier has of the
 variant is unknown and its stock stays. The product's page says so ("not
-paired with the supplier's listing any more"), and "Shop import",
+paired with the supplier's listing any more"), and "Products",
 `stock:status` and the daily report count these variants (`dropped`;
 `Stock::Supply::DROPPED`). A variant that stayed with an earlier listing when
 its product followed a successor listing follows that earlier listing instead,
@@ -1524,7 +1525,8 @@ With the rule for a closed listing (part 1 of #51) the cases are:
 
 After a join of a product whose listing was gone, the product is `excluded`
 until it was prepared again; the refill waits for that (`refill_waits`), as
-every refill waits for a plan nothing blocks. Usually the hourly
+a refill waits for whatever blocks the plan but the two exceptions under
+"Stock". Usually the hourly
 synchronisation knows the new listing days before the old one counts as
 gone, and the next scheduled run opens the proposal or joins once the old
 listing is closed. Until that run the closed listing is due for 0 already
@@ -1754,7 +1756,7 @@ Shopify answers before it runs a request; a bare HTTP 429 proves nothing).
 Without an answer nothing more is written for the variant until a reading of
 the shop, at least a minute later, settles it. A webhook does not: it may come
 late. Where a webhook's number is newer than the reading's, it stays, and the
-reading settles the write by it. "Shop import", `stock:status` and the daily
+reading settles the write by it. "Products", `stock:status` and the daily
 report count the variants whose last write is still open (`unanswered`).
 
 Whether anything arrived is read from the shop's own clock alone: the time the
@@ -1816,7 +1818,7 @@ is still the one before; it is not the one that counts.
 
 ### StoreMate's export
 
-The page "Purchases" (under "Synchronisation", `/admin/storemate_uploads`)
+The page "Purchases" (`/admin/storemate_uploads`)
 takes StoreMate's own purchases export
 ([#107](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/107)).
 It shows what the owner has, unit by unit, and proposes that number at
@@ -2018,7 +2020,7 @@ behind a product taken over that is on offer, then those at 0
 
 **What the app cannot see.** Sales are read from the shop's numbers. Where
 somebody else raises a number (a cancelled order, a person, another program),
-a sale behind it stays hidden. "Shop import" and the daily report count the
+a sale behind it stays hidden. "Products" and the daily report count the
 variants whose number is above what the app
 last wrote. A number a person types in Shopify looks like units that came back,
 and the app cannot tell the two apart. A number the app and
@@ -2096,7 +2098,9 @@ the run ends `incomplete` with `stock_changed_meanwhile`: the next run reads
 again. The idempotency key (one per run and inventory item, required by the
 API since 2026-04) makes a repeated request of the same run harmless.
 
-**A refill needs a fresh reading of the supplier** and a plan nothing blocks.
+**A refill needs a fresh reading of the supplier** and a plan nothing blocks,
+with two exceptions: the hold `stock_only` (#51), and the open review of a
+product this run reads as active in the shop (`review_open`, #182).
 Lowering the stock and offering the owner's own units need neither: the shop
 must not go on selling what the supplier no longer delivers, whatever else
 the prepared product waits for. A lowering for a listing that sold out,
@@ -2112,9 +2116,9 @@ which name the location the stock is kept at: a run that found them missing
 or too old and could not read them again writes nothing (see
 [Read again by a push](#read-again-by-a-push)).
 
-A pre-order whose goods are in stock now stays in Seal's instalment plan: the
-run says so (`still_in_instalment_plan`) and a person takes it out in Seal if
-it should not be. Nothing is sent to Seal.
+A pre-order whose goods are in stock now stays in Seal's instalment plan
+(owner, 2026-12-30, #22), and no run says anything about it. Nothing is sent
+to Seal, whose API has no call that takes one product out of a rule.
 
 A write from the admin interface rests on its dry run, like every write
 from there, and so does a write of the scheduled run, on a dry run of the
@@ -2140,7 +2144,7 @@ query of its own (`warehouse_location_not_shown`).
 | `successor_proposed` | no | The variant, the supplier's sentence, and that nothing is lowered or refilled until the proposal of a successor listing is decided. |
 | `price_kept` | no | The shop's price is above the plan's and stays (not noted for a variant with a discount). |
 | `compare_at_in_shop`, `discount_changed_in_shop`, `discount_not_below_price`, `discount_variant_missing` | no | See [Discounts](#discounts); nothing of that variant's price is written. |
-| `still_in_instalment_plan` | no | Goods in stock, and the product is still in the instalment plan. |
+| `review_open` | no | The product is active in the shop and its review is open (#182): the stock is kept, a refill included; no price or cost is written, and no discount is started or followed. |
 | `stock_changed_meanwhile` | no | A write was refused because the shop's number changed; the run is `incomplete`. |
 | `differs_after_write` | no | The shop does not show what the run wrote; the run is `incomplete`. |
 | `warehouse_location_changed_meanwhile` | no | The shop refused the warehouse location (`STALE_OBJECT`), because the value changed after it was read; nothing was written over it, and the run is `incomplete`. It says nothing of the stock. |
@@ -2350,8 +2354,7 @@ Two ways bring the shop's numbers in, and neither writes to the shop.
 **The reconciliation** (`Stock::Reconciliation`) reads the levels of every
 variant the import knows, at the location it keeps or would keep them at,
 and records them. `bin/rails stock:reconcile` runs it, and so does
-`StockReconciliationJob`, which "Read the shop's stock" on the page "Shop
-import" queues. The daily run runs it every morning, an hour before
+`StockReconciliationJob`, which "Read the shop's stock" on the page "Products" queues. The daily run runs it every morning, an hour before
 `REPORT_TIME` (its job `shop_stock`), in its own process and not as a job;
 without the shop's settings that job is `not_configured`, and without a
 reading of the shop's references it fails (it reads none itself: see "Not
@@ -2406,7 +2409,7 @@ exists yet.
 **What follows** is `Stock::Status`, from the database alone: per variant
 what the supplier says, bought, offered, sold, what the shop has and since
 when, the rule's number and why, and who keeps the stock. The section "Shop"
-shows it, `bin/rails stock:status` prints it, and the page "Shop import"
+shows it, `bin/rails stock:status` prints it, and the page "Products"
 counts the variants not at the rule's number and the products with a closed
 or gone listing that are still on offer: a managed variant whose listing is
 closed or gone and for which the shop does not state 0 (units on offer, or a
@@ -2420,7 +2423,7 @@ the scheduled run writes what `Stock::Status` shows as due, within the hour
 ### The shop's inventory
 
 The reconciliation above reads the variants the import knows. The page
-"Shop inventory" (`/admin/shop_inventory`, under "Products") shows all of
+"Stock sync" (`/admin/shop_inventory`) shows all of
 them: every product of the shop with its variants and what the stock
 location has of each, as the shop was last read
 ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51),
@@ -2559,7 +2562,7 @@ products at once, and its undo.
 
 The second pull request of the revised plan of
 [#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51)
-(section (a)). The page "Shop inventory" compares the shop's older products
+(section (a)). The page "Stock sync" compares the shop's older products
 with the cards of [the catalogue walk](ARCHITECTURE.md#the-catalogue-walk),
 and with the listings the hourly synchronisation met since, and gives each
 a class. The class "no longer listed" is what
@@ -3679,7 +3682,7 @@ no model is asked; the product is never `ready`, and no push creates,
 completes, activates or prices it. A discount is refused until the stock of its
 variant is taken over; then a person's discount is written as for every product
 the shop had ([Discounts](#discounts)). It is in no count and no list of the
-products being prepared; "Shop import" shows it under the hold "Taken in for
+products being prepared; "Products" shows it under the hold "Taken in for
 the stock only", and among those with a successor proposed (#170). A maintenance run does not pair further variants of it: one a
 person left to the shop stays there. "Release" makes it an ordinary prepared
 product, which costs model work; its page says so.
@@ -3695,7 +3698,7 @@ delivers. The hold keeps everything else of the product back, not the refill
 refill back holds this one too: the shop's entries not read or too old, a
 listing that could not be read just now, a successor listing proposed. A
 product that is released from this hold is an ordinary one: its refill then
-waits until it is `ready`.
+waits until it is `ready`, or in review and active in the shop.
 
 **Undoing it, before the take-over:** "Remove link" in the section "Shop" of
 its page. The product then stands in the comparison and on this page again.
@@ -3742,7 +3745,7 @@ is a small change.
 | A stock given back is never more than the shop had at the take-over, also where units came back meanwhile. | `Stock::Policy.put_back` |
 | A listing shown as closed whose last reading failed is unknown until it is read again (decision 7 of #51); gone is checked first. | `Stock::Supply#listing` |
 | A proposed successor holds a closed, a gone and a sold-out listing, after the own units (decision 1 of #51); a proposal for a listing that was no pre-order holds only with an identical or similar photo stored on the row (#68). | `Stock::Policy::HELD`, `SuccessorCandidate#holds_stock?` |
-| A product taken in for its stock is recognised in a new listing by the listing a person confirmed, the shop's title, the supplier's option words and the shop's own pictures; a letter, or a person's word on "Shop inventory" against it, makes it a person's case (#170). | `Imports::Successors::TakenIn` |
+| A product taken in for its stock is recognised in a new listing by the listing a person confirmed, the shop's title, the supplier's option words and the shop's own pictures; a letter, or a person's word on "Stock sync" against it, makes it a person's case (#170). | `Imports::Successors::TakenIn` |
 | The stock is written with the reason `correction`, without a reference document, and with one idempotency key per run and inventory item. | `Shopify::Maintenance` |
 | The receiver takes one topic, a delivery once (`X-Shopify-Webhook-Id`, not the event ID, which several subscriptions share) and no body over 16 KB; the secret falls back to the client secret. A number for a variant whose stock is still the shop's is taken only at the location the import would keep it at. The deliveries are kept, never cleaned up. | `Stock::Webhook` |
 | The reconciliation and the webhook's job are not retried: the next reading or delivery brings the number. | `StockReconciliationJob`, `StockWebhookJob` |
@@ -4165,16 +4168,16 @@ A push that creates a product and does not find it right afterwards says
 nothing of the kind: the shop may not show it yet.
 
 **What happens next with a product that is not in the shop** (#158;
-`Admin::ShopOutlook`), the same words in the supplier catalog, in Shop import
+`Admin::ShopOutlook`), the same words in the supplier catalog, in Products
 and on the product's page:
 
 | Word | When | The line under it |
 | --- | --- | --- |
 | Planned | It is ready, and the scheduled run creates it as a draft by itself, or what holds it ends without a person | nothing, or what it waits for: "No dry run yet", "Somebody is working on it", "Side product, its turn has not come", "Has to be prepared again" |
 | Ready, waits for you | It is ready, and the scheduled run does not create it by itself | why, with what stands in the way by name: "Maybe in the shop already", "Translation missing", "Scheduled run: its stage creates none", "Listed before the scheduled run's first day" |
-| In review | A person has to look at it | nothing: Shop import names the reason |
+| In review | A person has to look at it | nothing: Products names the reason |
 | Paused | A person paused it | nothing |
-| Excluded | The import or a person excluded it | why, in the supplier catalog; Shop import names it under "Open" |
+| Excluded | The import or a person excluded it | why, in the supplier catalog; Products names it under "Open" |
 | Joined | It went into another product of the shop | nothing |
 | In preparation | It is new, or a step of its preparation waits | nothing |
 | Failed | A step of its preparation failed | nothing |
@@ -4188,7 +4191,7 @@ changes the word. The words are read from the database. The number of
 queries does not grow with the rows of a page, but with how many ready
 products wait in line for the run.
 
-**Shop import** (`/admin/imports`) says the same of each prepared product in
+**Products** (`/admin/imports`) says the same of each prepared product in
 its column "Shop" (#77, PR 3): the shop's status when a push last read it
 ("Active", "Draft", "Archived", "Unlisted", "In shop, status not read"), that the shop no
 longer has it, or what happens
@@ -4221,7 +4224,7 @@ Further up on the page, the same reader gives (#77; `docs/design/README.md`,
 | Number | Where | What it counts | Leads to |
 | --- | --- | --- | --- |
 | ready, not in the shop (`ready_not_in_shop`) | the strip | `ready` and without a link (one the shop no longer has is not counted here); an excluded product is never `ready` | `/admin/imports?state=ready&shop=no` |
-| Prepared products to review (`review`) | the strip, "wait for you"; "Waits for a person", "Shop import reviews" | Prepared products in the state `review` | `/admin/imports?state=review` |
+| Prepared products to review (`review`) | the strip, "wait for you"; "Waits for a person", "Products to review" | Prepared products in the state `review` | `/admin/imports?state=review` |
 | Preparation failed (`failed`) | the strip; "Waits for a person" | Prepared products in the state `failed` | `/admin/imports?state=failed` |
 | Successor listings to decide (`successors_proposed`) | "Waits for a person" | Prepared products with an open proposal of a successor listing, on either side | `/admin/imports?successor=proposed` |
 | Franchises to confirm (`franchises_to_confirm`) | "Waits for a person" | Franchises a model proposed that no person confirmed | `/admin/franchises` |
@@ -4233,7 +4236,7 @@ Further up on the page, the same reader gives (#77; `docs/design/README.md`,
 | The shop's stock was read (`stock_read_at`) | the tile "Automation" | The time of the latest reading of the shop's stock levels the app recorded (`shop_variants.shop_read_at`); out of date after two days and a quarter of an hour (`Admin::StatusLine`) | no list |
 
 `review`, `failed`, `ready` and `excluded` come from one grouped query
-(`states`), which the page "Shop import" shows state by state.
+(`states`), which the page "Products" shows state by state.
 
 A number is counted with the filter of the list it leads to
 (`Admin::ShopLinks.prepared`), so that the two cannot differ. The latest push
@@ -4241,7 +4244,7 @@ and the status last read are those of this section: the push with the highest
 ID, dry runs included (`ShopPush.latest_of`), and the latest push that looked at
 the linked product (`ShopPush.latest_states`, `ShopPush#status_of`, `#missing?`).
 
-**The page "Shop import"** (`/admin/imports`) counts the ready products by
+**The page "Products"** (`/admin/imports`) counts the ready products by
 what their latest push says when it is a dry run of a push, a person's or the
 scheduled run's: would create the product, would complete it, blocked (with
 the dry runs that could not read the product), nothing to send. Each number
@@ -4279,6 +4282,7 @@ specs hold this table against the code), for a dry run of a push:
 | --- | --- | --- |
 | `on_hold` | Paused or excluded | A person paused this product. Press "Release". |
 | `not_ready` | Not ready yet | This product is not ready for the shop yet. Do what the page asks for first. |
+| `review_open` | Something is still open | Something about this product is still open, so no price of it is written and only its stock is kept. Do what the page asks for first. |
 | `stock_only` | Taken in for its stock only | This product was taken in for its stock only, so nothing else of it is written. There is nothing to do. |
 | `preparation_due` | Has to be prepared again | Something about the listing or the product changed, so it has to be prepared again first. Press "Prepare again". |
 | `no_variant` | No variant to sell | No variant of this product can be sold. Press "Re-fetch details" on the tab "Supplier data" to see whether the supplier has one again. When it is done, press "Prepare again". |
@@ -4480,7 +4484,7 @@ number becomes and that a sale in between stops it, and its button queues
 `ShopPushJob`, which writes a maintenance run and nothing else. The
 decisions about the stock (purchases, taking it over) and the discounts are
 decisions of `Imports::Decisions` like the others; a closed or gone listing
-needs none. The page "Shop import" counts the variants not at the rule's
+needs none. The page "Products" counts the variants not at the rule's
 number and the products with a closed or gone listing that are still on
 offer, and "Read the
 shop's stock" queues the reconciliation (`StockReconciliationJob`, queries
@@ -4815,11 +4819,6 @@ For the stock:
   "continue selling" and "track quantity", which a person changes in
   Shopify; and an upload of the file by the application, which stays out by
   rule.
-* **Taking a pre-order out of the instalment plan** when its goods are in
-  stock: the maintenance run says so (`still_in_instalment_plan`), a person
-  does it in Seal. The daily report lists these products, and those whose
-  latest push left the instalment plan to a person
-  ([`IMPORT.md`](IMPORT.md), "The daily report").
 * **Availability** beyond the stock (for example a product sold out for good
   set to unavailable). The daily report is built: it reads `shop_pushes`,
   whoever wrote, and asks the shop nothing.

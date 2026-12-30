@@ -1,4 +1,4 @@
-<% content_for :title, "Stock file · Shop inventory" %>
+<% content_for :title, "Stock file · Stock sync" %>
 <%# The page "Stock file" (#51; docs/SHOPIFY.md, "The stock file"): what the file is, what has to be in place, the try with one product, the whole file, what it cannot do,
     and the files made so far. Every number is InventoryFiles::Plan's; the page reads the database only, and its buttons make a file or keep that a person looked at something. %>
 <%
@@ -12,7 +12,7 @@
       title: "Stock file",
       note: "One file that corrects the stock of every product the supplier no longer lists. You download it here and import it in Shopify yourself; the app changes nothing in your shop."
     } do %>
-  <%= link_to "Back to Shop inventory", admin_shop_inventory_path, class: "btn btn-secondary" %>
+  <%= link_to "Back to Stock sync", admin_shop_inventory_path, class: "btn btn-secondary" %>
 <% end %>
 
 <section class="card mt-5" id="what">

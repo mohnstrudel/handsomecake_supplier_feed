@@ -1,5 +1,5 @@
 module Admin
-  # The statue comparison of the page "Shop inventory" (owner, 2026-12-29, on
+  # The statue comparison of the page "Stock sync" (owner, 2026-12-29, on
   # #165; docs/AI.md, "The statue comparison"): the page says how many
   # questions there are, what they may cost and what is left for all runs, and is the
   # confirmation. Its POST writes a row of model_comparison_runs and queues

@@ -1,6 +1,6 @@
 require_relative "shopify_helpers"
 
-# The pictures of the comparison on the page "Shop inventory" (#165), made
+# The pictures of the comparison on the page "Stock sync" (#165), made
 # up: addresses, files drawn in Ruby (ImageFixtures) and stored fingerprints.
 module PictureHelpers
   # The process ends in the middle, as at a restart: no error the application

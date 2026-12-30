@@ -546,14 +546,14 @@ RSpec.describe "Admin shop import", type: :request do
 
       get admin_imports_path(q: "reze", shop: "open", state: "ready")
 
-      expect(page.css("main h1").map(&:text)).to eq([ "Shop import" ])
+      expect(page.css("main h1").map(&:text)).to eq([ "Products" ])
       expect(page.at_css("header p").text).to eq("Products as the shop will offer them. Nothing on this list writes to the shop: a push is confirmed on a product's own page.")
       expect(page.css("header a.btn").map { |link| [ link.text, link["href"] ] }).to eq([
         [ "Instructions for descriptions", admin_description_instructions_path ], [ "Franchises (1 to confirm)", admin_franchises_path ],
         [ "Option words", admin_option_words_path ]
       ])
       expect(page.css("header nav.segmented a").map { |link| [ link.text, link["href"], link["aria-current"] ] }).to eq([
-        [ "Shop import", "/admin/imports?q=reze", "true" ], [ "Supplier catalog", "/admin/products?q=reze", nil ]
+        [ "Products", "/admin/imports?q=reze", "true" ], [ "Supplier catalog", "/admin/products?q=reze", nil ]
       ])
     end
 

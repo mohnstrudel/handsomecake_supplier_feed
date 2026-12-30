@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The page "Shop inventory" (#51, the revised plan's first pull request):
+# The page "Stock sync" (#51, the revised plan's first pull request):
 # a person asks for a reading of the shop's whole inventory, a job makes it
 # by queries, and the page shows the shop's products with their variants and
 # numbers. Nothing is written to the shop, and the page asks it nothing.
@@ -52,7 +52,7 @@ RSpec.describe "Admin shop inventory", type: :request do
     it "says that the shop was never read, and offers the one button" do
       open_page
 
-      expect(html.css("main h1").map(&:text)).to eq([ "Shop inventory" ])
+      expect(html.css("main h1").map(&:text)).to eq([ "Stock sync" ])
       expect(text("#reading")).to eq("The reading The shop's inventory was never read completely.")
       expect(button.text).to eq("Read the shop's inventory")
       expect(html.css("main form").size).to eq(1)

@@ -1,7 +1,7 @@
 module Ai
   module Tasks
     # The model's comparison of a product of the shop with one listing beside
-    # it on the page "Shop inventory" (owner, 2026-12-29, on #165;
+    # it on the page "Stock sync" (owner, 2026-12-29, on #165;
     # docs/AI.md, "The statue comparison"): one question for one pair, asked
     # in a run a person started and nowhere else (ModelComparisonJob).
     #

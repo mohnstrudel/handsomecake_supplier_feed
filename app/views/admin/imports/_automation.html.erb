@@ -1,6 +1,6 @@
 <%# locals: (last_run:, dry_runs:) -%>
 <%# The scheduled run (docs/IMPORT.md, "The scheduled run"): the stage an owner set (the settings page, else the app), and what the runs recorded. Nothing here starts a run or changes the stage.
-    Folded in Shop import's status line, whose mode pill says the stage in short; open while a stop is in force, so that a stop is never hidden. %>
+    Folded in Products' status line, whose mode pill says the stage in short; open while a stop is in force, so that a stop is never hidden. %>
 <%
   stage = FeedSettings.import_automation_stage
   unknown = FeedSettings.import_automation_unknown

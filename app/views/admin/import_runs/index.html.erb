@@ -3,7 +3,7 @@
     button that writes is the stop's. The words are Admin::RunsHelper's, the numbers Imports::Automation's. %>
 <% mode = Imports::Automation::Mode.current %>
 <%= render layout: "admin/shared/page_header", locals: { title: "Scheduled runs of the import", note: "What the app does by itself every hour, what it would do next, and what each run did." } do %>
-  <%= link_to "Shop import", admin_imports_path, class: "btn btn-secondary" %>
+  <%= link_to "Products", admin_imports_path, class: "btn btn-secondary" %>
 <% end %>
 
 <section class="card mt-5 p-4" id="stage" aria-labelledby="stage-title">

@@ -18,7 +18,7 @@
   <div class="space-y-3 px-4 pb-4 text-sm text-ink">
     <p id="progress"><span class="font-semibold tabular-nums"><%= number_with_delimiter(@plan.unplaced.size - open.size) %></span> of <%= number_with_delimiter(@plan.unplaced.size) %> looked at.
       <%= @all ? link_to("Show those still to look at", units_admin_shop_inventory_files_path, class: "underline") : link_to("Show all", units_admin_shop_inventory_files_path(show: "all"), class: "underline") %></p>
-    <p class="max-w-3xl">For each one, ask: is this a product of the shop? “Find it” searches the shop's inventory for its title. If it is one, link the purchase to it in StoreMate, export both files anew and upload them; or leave the product out on “Shop inventory”.</p>
+    <p class="max-w-3xl">For each one, ask: is this a product of the shop? “Find it” searches the shop's inventory for its title. If it is one, link the purchase to it in StoreMate, export both files anew and upload them; or leave the product out on “Stock sync”.</p>
     <%= form_with url: units_admin_shop_inventory_files_path, method: :get, class: "flex flex-wrap items-end gap-2" do %>
       <%= hidden_field_tag :show, "all", id: nil if @all %>
       <label class="field-label min-w-56 max-sm:w-full">Search (title or SKU)

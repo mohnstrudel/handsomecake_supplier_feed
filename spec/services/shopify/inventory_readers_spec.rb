@@ -1,7 +1,7 @@
 require "rails_helper"
 
-# What a reading of the shop's inventory stores is read by the page "Shop
-# inventory" alone (AGENTS.md, "Whether the shop has a product is asked of a
+# What a reading of the shop's inventory stores is read by the page "Stock
+# sync" alone (AGENTS.md, "Whether the shop has a product is asked of a
 # complete reading"; #51): no plan, dry run, write, link or take-over reads
 # it, and Shopify::ExistingProducts never does. Who writes reads the shop
 # itself. This spec finds every file of the application that names the

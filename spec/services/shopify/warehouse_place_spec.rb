@@ -130,19 +130,6 @@ RSpec.describe Shopify::WarehousePlace do
       end
     end
 
-    it "says that the product is still in the instalment plan, also of one taken in for its stock alone" do
-      goods_arrive(p)
-      p.update_columns(warehouse_location: nil)
-      group = { "id" => "gid://shopify/SellingPlanGroup/1", "name" => "Partial Payments", "appId" => "Seal" }
-      expect(codes(run)).not_to include("still_in_instalment_plan")
-
-      shop.join_group(link.shopify_product_id, group)
-
-      expect(codes(run)).to include("still_in_instalment_plan")
-      goods_on_order(p)
-      expect(codes(run)).not_to include("still_in_instalment_plan")
-    end
-
     it "needs both entries among the shop's" do
       goods_arrive(p)
       %w[in-production warehouse-china].each do |handle|

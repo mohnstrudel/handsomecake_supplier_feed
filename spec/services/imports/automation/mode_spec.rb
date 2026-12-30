@@ -82,7 +82,7 @@ RSpec.describe Imports::Automation::Mode do
     expect { mode(stage: "activate", stock: true) }.not_to change { [ AutomationStop.count, Setting.count, SettingChange.count ] }
 
     callers = Rails.root.glob("{app,lib}/**/*.{rb,rake}").select { |file| file.read.match?(/\bMode\.current\b/) }.map { |file| file.relative_path_from(Rails.root).to_s }
-    # The pill of the dashboard and of Shop import's status bar (#77, PR 3): admin pages that read, no run and no writer.
+    # The pill of the dashboard and of Products' status bar (#77, PR 3): admin pages that read, no run and no writer.
     # And the sentence of "Take the stock over" that says who writes (#51), and the one after a discount was saved (#30, part 2).
     expect(callers - [ "app/controllers/admin/dashboard_controller.rb", "app/controllers/admin/imports_controller.rb", "app/controllers/admin/shop_controller.rb", "app/helpers/admin/stock_take_overs_helper.rb" ]).to eq([])
   end

@@ -1,5 +1,5 @@
 module Admin
-  # The page "Take in for the stock" of "Shop inventory" (#51;
+  # The page "Take in for the stock" of "Stock sync" (#51;
   # docs/SHOPIFY.md, "Taken in for the stock"): the shop's older products the
   # supplier still lists, and the two things a person does for them, for the
   # ticked ones of a page: ask for the listings' pages, and take the products

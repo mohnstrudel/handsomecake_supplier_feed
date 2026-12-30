@@ -1,7 +1,7 @@
 require "rails_helper"
 
 # The pictures of the shop and of the supplier side by side on the page
-# "Shop inventory" (#165): the panel with its button, the marks in words,
+# "Stock sync" (#165): the panel with its button, the marks in words,
 # the large view, the order of "Needs clarification", and the words of the classes a picture gives.
 RSpec.describe "Admin shop inventory: the pictures", type: :request do
   let(:admin) { create(:admin_user, email: "anna@example.com", password: AdminHelpers::ADMIN_PASSWORD) }

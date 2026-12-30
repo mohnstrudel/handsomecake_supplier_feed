@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The list of Shop import as its filters leave it (#77, PR 3): the rows, the
+# The list of Products as its filters leave it (#77, PR 3): the rows, the
 # numbers on the tabs and the filters that are set come from one object, so
 # that a tab never counts what a click on it would not list.
 RSpec.describe Admin::ImportList do
@@ -152,6 +152,44 @@ RSpec.describe Admin::ImportList do
     expect(list.state_counts).to eq(Admin::ShopNumbers.new.states)
     expect(list.total).to eq(Admin::ShopNumbers.new.prepared)
     expect(list.hold_counts).to eq("paused" => 1)
+  end
+
+  # Owner, 2026-12-30 (#180): what the shop sells needs no review any more.
+  describe "the tab Review" do
+    # A product in review whose pushes read these statuses in the shop, the latest last.
+    def in_review(*statuses, gid: "gid://shopify/Product/#{9000 + PreparedProduct.count}")
+      create(:prepared_product, supplier_product: create(:product, :published), state: "review").tap do |prepared|
+        prepared.create_shop_product!(shopify_product_id: gid, origin: "created", linked_by: "owner@example.com") if statuses.any?
+        statuses.each do |status|
+          missing = { problems: [ { "code" => ShopPush::MISSING } ] } if status.nil?
+          prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: "owner@example.com", shopify_product_id: gid, product_status: status, **missing.to_h)
+        end
+      end
+    end
+
+    it "leaves out what is active in the shop when a push last looked, and nothing else; All has it" do
+      active = [ in_review("ACTIVE"), in_review("DRAFT", "ACTIVE") ]
+      waits = [ in_review, in_review("DRAFT"), in_review("ACTIVE", "ARCHIVED"), in_review("ACTIVE", nil) ]
+      # The push read another product than the one it is linked to now.
+      waits << in_review("ACTIVE").tap { |prepared| prepared.shop_product.update!(shopify_product_id: "gid://shopify/Product/8999") }
+      failed = create(:prepared_product, state: "failed")
+
+      expect(ids("state" => "review")).to match_array(waits.map(&:id))
+      expect(ids).to match_array((active + waits + [ failed ]).map(&:id))
+      expect(list.state_counts).to eq("review" => 5, "failed" => 1)
+      expect(list.total).to eq(8)
+      expect(list("shop" => "yes").state_counts).to eq("review" => 3)
+      expect(Admin::ShopNumbers.new).to have_attributes(review: 5, prepared: 8)
+      expect(Admin::AttentionNames.new.of(:review).map(&:id)).to all(be_in(waits.map(&:id)))
+      expect(active.map { |prepared| prepared.reload.state }).to eq(%w[review review])
+    end
+
+    it "keeps a product of another state on its tab, active or not" do
+      ready = in_review("ACTIVE").tap { |prepared| prepared.update!(state: "ready") }
+
+      expect(ids("state" => "ready")).to eq([ ready.id ])
+      expect(list.state_counts).to eq("ready" => 1)
+    end
   end
 
   it "takes an array, a hash, an unknown value and an empty search as absent" do

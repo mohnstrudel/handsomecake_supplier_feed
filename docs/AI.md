@@ -250,7 +250,7 @@ Two rules of `#daily`, which the chart of the dashboard draws:
 "Model cost"; [`design/README.md`](design/README.md), "The dashboard" and
 "The chart"): today and the month against their limits, whether model work
 is on and why not, and the estimated cost per day as a chart and as a table
-of the same numbers. The page "Shop import" only says in one line that
+of the same numbers. The page "Products" only says in one line that
 model work is off or a budget is used up, and links there. A product's own
 calls with their cost are on its tab "History" (`#ai-calls`), and their sum on
 the cell "Model cost" in the head of each of its tabs (`Admin::ProductHead#usage`,
@@ -847,8 +847,8 @@ photos do not carry.
 
 ### The statue comparison
 
-Whether an older product of the shop and a listing beside it on the page "Shop
-inventory" are the same statue
+Whether an older product of the shop and a listing beside it on the page "Stock
+sync" are the same statue
 ([`SHOPIFY.md`](SHOPIFY.md), "The class by the model"; owner, 2026-12-29, on
 #165). One question for one pair, asked in a run a person starts, and nowhere
 else. No step of the import and no scheduled run asks it.
@@ -881,8 +881,8 @@ where a side has none left, the question is not asked (`unavailable`).
 
 **A picture the review did not approve** is noted by its address
 (`held_back_pictures`) once the review recorded it, also where an error, a person's
-stop or the ceiling ends the work on the product before it is through. The pages "Shop
-inventory" and "Take in for the stock" do not show it: a tile with its status stands in its place. A product with such a
+stop or the ceiling ends the work on the product before it is through. The pages "Stock
+sync" and "Take in for the stock" do not show it: a tile with its status stands in its place. A product with such a
 picture in the shop has a line that says so, under every tab, and the filter
 "Content review" lists these products, so that a person looks at them in the shop.
 The code decides nothing by it.
@@ -1406,7 +1406,7 @@ reservation is at most about 1.9 cents. The answer is cached like every other.
 The instructions for the English description (`Ai::Prompts::ProductCopy`) are
 a frame with a wording in it (owner, 2026-12-10). A signed-in administrator
 words them on the page "Instructions for descriptions"
-(`/admin/description_instructions`, reached from "Shop import"), says whether
+(`/admin/description_instructions`, reached from "Products"), says whether
 the product's material is part of the data and whether the model is shown the
 product's photos, and chooses the model that writes the description and its
 translations; everything else about the question stays in the code.

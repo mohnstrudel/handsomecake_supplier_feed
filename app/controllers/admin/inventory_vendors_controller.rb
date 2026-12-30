@@ -1,5 +1,5 @@
 module Admin
-  # The vendors' page of "Shop inventory" (#51, #162; docs/SHOPIFY.md, "The
+  # The vendors' page of "Stock sync" (#51, #162; docs/SHOPIFY.md, "The
   # older products and the supplier's catalogue"): the vendors of the shop's
   # older products, each with one word a person can say of it: not this
   # supplier's, the supplier lists nothing of this studio, or which studio it

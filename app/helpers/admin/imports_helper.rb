@@ -42,7 +42,7 @@ module Admin
 
     def features_text(value) = Array(value).join("\n")
 
-    # The reason a row of Shop import shows (owner, decision V): its words, the
+    # The reason a row of Products shows (owner, decision V): its words, the
     # detail behind it, its tone, the section of the product's page that
     # settles it, and the words of the card's action. waits: a person is
     # asked for something (missing, to decide, failed, or a step that waits
@@ -142,7 +142,7 @@ module Admin
     # What a code is called: "SKU missing", "Edition, colour or scale missing" (PlainWords::Reasons).
     def reason_words(code) = PlainWords::Reasons.label(code)
 
-    # The line of Shop import's status bar on the model work (owner, decision
+    # The line of Products' status bar on the model work (owner, decision
     # T), as [words, tone], or nil while model work is on and both budgets
     # have room. Grey where the owner switched it off or set a budget of 0,
     # amber where a key is missing or a budget is used up.

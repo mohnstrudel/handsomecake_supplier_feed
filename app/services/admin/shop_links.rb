@@ -12,7 +12,7 @@ module Admin
     # source, as Imports::Intake.linked finds it.
     PREPARED = "(SELECT MIN(prepared_product_sources.prepared_product_id) FROM prepared_product_sources " \
                "WHERE prepared_product_sources.product_id = products.id)".freeze
-    # The import excluded that prepared product: by its state, or a person's hold (as a row of Shop import counts it,
+    # The import excluded that prepared product: by its state, or a person's hold (as a row of Products counts it,
     # PreparedProduct#excluded? or #ruled_out?). Read with the link, in the same query: a list then shows the listing's
     # picture small only (admin/shared/_thumbnail, large: false).
     EXCLUDED = "COALESCE(prepared_products.state = 'excluded' OR prepared_products.hold = 'excluded', false)".freeze

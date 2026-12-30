@@ -1,5 +1,5 @@
-# One run of the statue comparison, started by a person on the page "Shop
-# inventory" (#165; docs/AI.md, "The statue comparison"):
+# One run of the statue comparison, started by a person on the page "Stock
+# sync" (#165; docs/AI.md, "The statue comparison"):
 #
 # * asking:   asked for; ModelComparisonJob works on it, slice by slice. At most one.
 # * complete: every question there was has been asked, as far as it can be:
