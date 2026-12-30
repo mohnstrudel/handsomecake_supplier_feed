@@ -25,15 +25,15 @@ module Admin
       @not_prepared ||= Product.published.not_delisted.where.not(id: PreparedProductSource.select(:product_id)).count
     end
 
-    def prepared = states.values.sum
+    def prepared = tabs.total
     def ready = states.fetch("ready", 0)
     def excluded = states.fetch("excluded", 0)
-    # Prepared products a person has to look at, and those a step failed on.
+    # Prepared products a person has to look at, without those active in the shop (#180), and those a step failed on.
     def review = states.fetch("review", 0)
     def failed = states.fetch("failed", 0)
 
     # { "ready" => 5, "review" => 3, … }: one grouped query for every state.
-    def states = @states ||= PreparedProduct.prepared_for_shop.group(:state).count
+    def states = tabs.counts
 
     # Prepared products with an open successor proposal, on either side.
     def successors_proposed = @successors_proposed ||= PreparedProduct.successor_proposed.count
@@ -94,6 +94,8 @@ module Admin
     end
 
     private
+
+    def tabs = @tabs ||= PreparedProduct.prepared_for_shop.tabs
 
     def shop(filter) = (@shop ||= {})[filter] ||= ShopLinks.prepared(PreparedProduct.prepared_for_shop, filter).count
   end

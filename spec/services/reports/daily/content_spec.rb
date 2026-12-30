@@ -411,6 +411,15 @@ RSpec.describe Reports::Daily::Content do
   end
 
   describe "how things stand" do
+    it "leaves a product that is active in the shop out of the review cases (#180)" do
+      waits, active = Array.new(2) { prepare(state: "review", review_reasons: [ { "code" => "model_concerns" } ]) }
+      active.create_shop_product!(shopify_product_id: "gid://shopify/Product/9100", origin: "created", linked_by: "owner@example.com")
+      active.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: "owner@example.com", shopify_product_id: "gid://shopify/Product/9100", product_status: "ACTIVE")
+
+      expect(content["review"]).to include("count" => 1, "by_reason" => { "model_concerns" => 1 })
+      expect(content["review"]["products"]["items"].map { |item| item["id"] }).to eq([ waits.id ])
+    end
+
     it "lists the review cases with their open reasons, and the failed products with the step and the error's class" do
       first = prepare(state: "review", review_reasons: [ { "code" => "franchise_unknown" }, { "code" => "price_missing" } ])
       second = prepare(state: "review", review_reasons: [ { "code" => "franchise_unknown" }, { "code" => "copy_length", "acknowledged" => true } ])
