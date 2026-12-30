@@ -87,7 +87,7 @@ RSpec.describe Stock::PurchaseImport do
     export = storemate_csv([ storemate_row_for(regular, 1, units: storemate_units(free: 1)) ])
 
     [ export, "\uFEFF#{export}", storemate_csv([], col_sep: ";"), "#{export}\"#{StoremateHelpers::CANARIES[:sale]}\" x," ].each do |text|
-      expect { described_class.new(text) }.to raise_error(ArgumentError, "This is StoreMate's export. Upload it under Synchronisation → Purchases: it is counted unit by unit there.")
+      expect { described_class.new(text) }.to raise_error(ArgumentError, %(This is StoreMate's export. Upload it under "Purchases": it is counted unit by unit there.))
     end
   end
 

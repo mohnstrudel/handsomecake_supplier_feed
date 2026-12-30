@@ -87,7 +87,7 @@ RSpec.describe "The stylesheet", type: :request do
   it "holds the components and the state of the frame" do
     classes = %w[btn btn-primary btn-secondary btn-danger btn-ghost btn-sm card card-title field field-sm field-label page-title
                  flash flash-notice flash-alert skip-link label-text note tape btn-main btn-icon
-                 rail nav-item nav-item-child avatar phonebar phonebar-item rail-profile ground-item] + %w[success review error info ai neutral].map { |tone| "badge-#{tone}" }
+                 rail nav-item avatar phonebar phonebar-item rail-profile ground-item] + %w[success review error info ai neutral].map { |tone| "badge-#{tone}" }
 
     expect(classes.reject { |name| css.match?(/\.#{name}[\s,:{>]/) }).to be_empty
     # The rail is always the same: nothing collapses it (#111).

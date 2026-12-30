@@ -1812,7 +1812,7 @@ is still the one before; it is not the one that counts.
 
 ### StoreMate's export
 
-The page "Purchases" (under "Synchronisation", `/admin/storemate_uploads`)
+The page "Purchases" (`/admin/storemate_uploads`)
 takes StoreMate's own purchases export
 ([#107](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/107)).
 It shows what the owner has, unit by unit, and proposes that number at
@@ -2405,7 +2405,7 @@ the scheduled run writes what `Stock::Status` shows as due, within the hour
 ### The shop's inventory
 
 The reconciliation above reads the variants the import knows. The page
-"Shop inventory" (`/admin/shop_inventory`, under "Products") shows all of
+"Shop inventory" (`/admin/shop_inventory`) shows all of
 them: every product of the shop with its variants and what the stock
 location has of each, as the shop was last read
 ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51),

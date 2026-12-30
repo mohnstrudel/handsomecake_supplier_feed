@@ -13,8 +13,8 @@ RSpec.describe "The frame of the admin interface", type: :request do
   # The entries of the sidebar in their order, each with the address it leads to.
   LINKS = [
     [ "Dashboard", "/admin" ],
-    [ "Products", "/admin/imports" ], [ "Shop import", "/admin/imports" ], [ "Supplier catalog", "/admin/products" ], [ "Shop inventory", "/admin/shop_inventory" ],
-    [ "Synchronisation", "/admin/sync_runs" ], [ "Supplier syncs", "/admin/sync_runs" ], [ "Scheduled runs", "/admin/import_runs" ], [ "Purchases", "/admin/storemate_uploads" ],
+    [ "Shop import", "/admin/imports" ], [ "Supplier catalog", "/admin/products" ], [ "Shop inventory", "/admin/shop_inventory" ],
+    [ "Supplier syncs", "/admin/sync_runs" ], [ "Scheduled runs", "/admin/import_runs" ], [ "Purchases", "/admin/storemate_uploads" ],
     [ "Connected apps", "/admin/connected_apps" ],
     [ "Settings", "/admin/settings" ]
   ].freeze
@@ -37,10 +37,10 @@ RSpec.describe "The frame of the admin interface", type: :request do
     "admin/description_instructions#show" => "Shop import",
     "admin/products#index" => "Supplier catalog",
     "admin/products#new" => "Supplier catalog",
-    "admin/products#show" => "Products",
-    "admin/products#history" => "Products",
-    "admin/preparations#show" => "Products",
-    "admin/shop#confirm" => "Products",
+    "admin/products#show" => "Shop import",
+    "admin/products#history" => "Shop import",
+    "admin/preparations#show" => "Shop import",
+    "admin/shop#confirm" => "Shop import",
     "admin/shop_inventory#show" => "Shop inventory",
     "admin/inventory_vendors#show" => "Shop inventory",
     "admin/inventory_model#show" => "Shop inventory",
@@ -187,21 +187,21 @@ RSpec.describe "The frame of the admin interface", type: :request do
       end
     end
 
-    # The owner, #111: the rail is always the same, its views in sight on every page.
-    it "shows the views under every entry on every page, and has nothing that collapses" do
+    # The owner, #111 (the rail is always the same) and #181 (all on one level).
+    it "shows every entry with its icon on one level on every page, and has nothing that collapses" do
       addresses.each do |name, address|
         get address
-        views = sidebar.css("nav > ul > li").to_h { |entry| [ entry.at_css("a").text, entry.css("ul a").map(&:text) ] }
 
-        expect(views).to include("Products" => [ "Shop import", "Supplier catalog", "Shop inventory" ], "Synchronisation" => [ "Supplier syncs", "Scheduled runs", "Purchases" ]), name
-        expect(sidebar.css("nav [hidden], nav .hidden, [aria-pressed]:not([name='ground'])")).to be_empty, name
+        expect(sidebar.css("nav > ul > li > a").map(&:text)).to eq(ENTRIES), name
+        expect(sidebar.css("nav > ul > li > a > svg").size).to eq(ENTRIES.size), name
+        expect(sidebar.css("nav ul ul, nav [hidden], nav .hidden, [aria-pressed]:not([name='ground'])")).to be_empty, name
         expect(response.body).not_to include("Collapse"), name
       end
     end
 
     # Below 1024 px: the four pages used most and the menu, at the foot of the screen.
     it "has the bar of a narrow screen on every page, lit for the entry the page marks" do
-      lit = { "Dashboard" => "Dashboard", "Products" => "Products", "Shop import" => "Products", "Supplier catalog" => "Products", "Shop inventory" => "Products",
+      lit = { "Dashboard" => "Dashboard", "Shop import" => "Products", "Supplier catalog" => "Products", "Shop inventory" => "Products",
               "Supplier syncs" => "Runs", "Scheduled runs" => "Runs", "Purchases" => "Purchases" }
       addresses.each do |name, address|
         get address

@@ -503,7 +503,7 @@ off after the merge. Every step is the owner's.
 2. **Enter the purchases** in the admin interface (or `bin/rails
    stock:purchases`), and take over the stock of the products the shop had
    that the import is to keep. Upload StoreMate's export before the
-   take-overs (Synchronisation → Purchases; `docs/SHOPIFY.md`, "StoreMate's
+   take-overs (the page "Purchases"; `docs/SHOPIFY.md`, "StoreMate's
    export"): each then proposes the free units. It records no purchase for
    the variants the import keeps already. Own units are what was bought less what was
    sold: with the switch on, a closed or gone listing goes to 0 within the
@@ -859,7 +859,7 @@ heroku run bin/rails "suppliers:catalogue[fnc]"           # where the walk of th
 heroku run bin/rails daily:run                            # the daily jobs that are due and open, as the Scheduler's call does
 ```
 
-Or use **Synchronisation → Sync now** in the admin interface (runs inside the
+Or use **Supplier syncs → Sync now** in the admin interface (runs inside the
 web dyno; prefer the commands above for long runs).
 
 ## 8. API authentication
