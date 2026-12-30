@@ -1582,6 +1582,9 @@ RSpec.describe "Admin shop section", type: :request do
         end
 
         expect(saved.call("50")).to eq("Discount saved. It is not in the shop yet. A scheduled run writes it by itself, usually within the hour.")
+        expect(page_text).to include("Only a confirmed run of keeping the stock and prices writes it")
+        with_env(released) { get tab(prepared) }
+        expect(page_text).to include("A scheduled run writes it by itself, and puts the regular price back once it is over.")
         by_hand = "Discount saved. It is not in the shop yet. Press \"Check stock and prices (dry run)\"."
         expect(saved.call("51", IMPORT_AUTOMATION_PRICES: "false")).to eq(by_hand)
         expect(saved.call("52", IMPORT_AUTOMATION_STOCK: "false")).to eq(by_hand)

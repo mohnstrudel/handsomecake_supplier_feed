@@ -212,7 +212,8 @@
     <% day = shop.discount_day %>
     <div class="card" id="discounts">
       <h3 class="card-title px-5">Discounts</h3>
-      <p class="card-subtitle px-5">(a fixed amount off a variant's price: the shop shows the regular price crossed out. Only a confirmed run of keeping the stock and prices writes it, and puts the regular price back once it is over.)</p>
+      <% by_itself = Imports::Automation::Mode.current.writes.include?(:prices) %>
+      <p class="card-subtitle px-5">(a fixed amount off a variant's price: the shop shows the regular price crossed out. <%= by_itself ? "A scheduled run writes it by itself" : "Only a confirmed run of keeping the stock and prices writes it" %>, and puts the regular price back once it is over.)</p>
       <ul class="divide-y divide-line border-t border-line text-sm text-ink">
         <% shop.discount_rows.each do |row| %>
           <% discount = row.discount %>
@@ -245,7 +246,7 @@
               <% end %>
               <% if discount && !discount.ended? %>
                 <%= button_to "End the discount", discount_admin_product_shop_path(@product), method: :delete, params: { shop_variant: row.variant.id }, class: "btn btn-secondary btn-sm", disabled: shop.busy?,
-                      form: { data: { turbo_confirm: discount.written? ? "End the discount? #{Imports::Automation::Mode.current.writes.include?(:prices) ? 'A scheduled run' : 'The next confirmed run of keeping the stock and prices'} puts the regular price back." : "End the discount? No run wrote it: the shop has nothing of it." } } %>
+                      form: { data: { turbo_confirm: discount.written? ? "End the discount? #{by_itself ? 'A scheduled run' : 'The next confirmed run of keeping the stock and prices'} puts the regular price back." : "End the discount? No run wrote it: the shop has nothing of it." } } %>
               <% end %>
             </div>
           </li>
