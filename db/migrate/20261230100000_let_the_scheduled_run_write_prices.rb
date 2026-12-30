@@ -10,6 +10,10 @@
 # discounts or a warehouse location a person set, and no stock; ends_discount:
 # it ended a discount, and the business day's limit does not count it.
 #
+# discounts.sent, sent_at: the write of a discount that was sent and whose
+# answer is not known, recorded before it is sent (Discount#sent!), as
+# shop_variants.stock_sent is for the stock.
+#
 # import_runs.keeps_prices, price_stop: whether the run's work included the
 # prices, and why it ended.
 class LetTheScheduledRunWritePrices < ActiveRecord::Migration[8.1]
@@ -27,6 +31,12 @@ class LetTheScheduledRunWritePrices < ActiveRecord::Migration[8.1]
     end
     add_check_constraint :scheduled_maintenances, "NOT prices_only OR NOT (lowers OR cuts_to_zero OR place_only)", name: "scheduled_maintenances_prices_only_writes_no_stock"
     add_check_constraint :scheduled_maintenances, "NOT ends_discount OR prices_only", name: "scheduled_maintenances_a_discount_is_a_price"
+
+    change_table :discounts, bulk: true do |t|
+      t.jsonb :sent
+      t.datetime :sent_at
+    end
+    add_check_constraint :discounts, "(sent IS NULL) = (sent_at IS NULL) AND (sent IS NULL OR closed_at IS NULL)", name: "discounts_sent_is_open"
 
     change_table :import_runs, bulk: true do |t|
       t.boolean :keeps_prices, null: false, default: false

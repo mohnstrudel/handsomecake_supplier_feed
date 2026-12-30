@@ -85,11 +85,23 @@ RSpec.describe Discounts::Policy do
       expect(outcome(**as_written, amount: d("1520"), plan_price: d("1600"))).to eq([ "follow", nil, d("80"), d("1600") ])
     end
 
-    it "ends once it is not on: the recorded regular price back, the compare-at price removed" do
-      decision = decide(**as_written, on: false, plan_price: d("1600"))
-
-      expect([ decision.intent, decision.stop, decision.price, decision.compare_at ]).to eq([ "end", nil, d("1520"), nil ])
+    it "ends once it is not on: the higher of the recorded regular price and the plan's back, the compare-at price removed" do
+      { nil => "1520", d("1400") => "1520", d("1600") => "1600" }.each do |plan_price, back|
+        decision = decide(**as_written, on: false, plan_price: plan_price)
+        expect([ decision.intent, decision.stop, decision.regular, decision.price, decision.compare_at ]).to eq([ "end", nil, d(back), d(back), nil ])
+      end
+      decision = decide(**as_written, on: false)
       expect(decision.write?).to be(true)
+    end
+  end
+
+  describe "a write without an answer" do
+    def answer(price, compare_at) = described_class.answer({ "price" => "1470.0", "compare_at" => "1520.0", "from_price" => "1520.0", "from_compare_at" => nil }, shop_price: d(price), shop_compare_at: compare_at && d(compare_at))
+
+    it "arrived where the shop has exactly what was sent, did not where it has exactly what it had, and is a person's where it has anything else" do
+      expect(answer("1470.00", "1520")).to eq("arrived")
+      expect(answer("1520.00", nil)).to eq("not_arrived")
+      expect([ answer("1470", nil), answer("1520", "1520"), answer("1470", "1521"), answer("1469.99", "1520") ].uniq).to eq([ "unclear" ])
     end
   end
 

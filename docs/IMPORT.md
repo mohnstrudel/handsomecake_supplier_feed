@@ -4089,8 +4089,8 @@ read, asked or sent.
 | A discount a person entered: its start, a changed amount, a regular price that rose | linked, of either origin; not one taken in for its stock alone before that stock is taken over | A created product: while nothing blocks its plan. One the shop had: whatever its plan says. |
 | The end of a discount | the same | Always: after its last day, or once a person took it back. |
 | A price that rose | created by the import, its stock kept by it, ready | The plan's price is above the shop's. Also one a person lowered in Shopify, when the run next writes that product's prices: nothing tells the app that it was lowered, so that alone calls for no run. |
-| The cost | the same | It differs, and the shop has the one the import wrote last (`ShopPush.costs_sent_to`), or neither has one. Else `cost_kept`. |
-| The warehouse location | the same | A person set it on the product's page, and the shop has the one the import wrote last (`ShopPush.place_sent_to`). Else `place_kept`. "Released in China" for goods that arrived is the stock run's alone (above): a run of the prices never writes it, so it is never written twice. |
+| The cost | the same | It differs, and the shop has the one the import wrote last (`ShopPush.costs_sent_to`), or exactly one it sent after that without an answer, or neither has one. Else `cost_kept`. |
+| The warehouse location | the same | A person set it on the product's page, and the shop has the one the import wrote last, or exactly one it sent after that without an answer (`ShopPush.places_sent_to`). Else `place_kept`. "Released in China" for goods that arrived is the stock run's alone (above): a run of the prices never writes it, so it is never written twice. |
 
 `price_eur` never changes, a compare-at price the shop had is not replaced,
 and a price a person changed during a discount stays
@@ -4105,8 +4105,8 @@ stock in doubt.
 
 **What calls for a run** is `Imports::Automation::PriceCheck`, from the
 database alone: a discount that is over and still in the shop; a discount
-not written yet or with another amount than the one written
-(`Discount#run_due?`); and, for a created product, prepared values (prices,
+not written yet or with another amount than the one written, or
+whose last write got no answer (`Discount#run_due?`); and, for a created product, prepared values (prices,
 costs, a location a person set) other than those the run last compared with
 the shop (`shop_products.prices_seen`, a digest). The database does not
 know the shop's price, so the first runs after the switch-on look at every
@@ -4115,7 +4115,11 @@ nothing to write.
 
 **It cannot loop.** What a run looked at is recorded, whatever came of it
 (`prices_looked_at`, `prices_looked_for`). Values that were compared are
-not due again before they change. A look that could not settle what is due
+not due again before they change. They do not count as compared where the
+dry run left a price out that is still due: something blocks the plan, or a
+discount of the product stopped (`PriceCheck::NOT_COMPARED`). A price, a
+cost or a location of the shop that stays (`price_kept`, `cost_kept`,
+`place_kept`) is the outcome of the comparison and counts. A look that could not settle what is due
 (a price a person changed, a blocked plan) is not made again for the same
 reason before `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS`, or before a person
 pushed or decided something about the product.
@@ -4143,10 +4147,18 @@ them says that one value was left alone.
 **The gates** are the stock's, asked before each product
 (`import_runs.price_stop`, a note, `import.automation_prices_stopped`):
 `prices_not_released`, `shop_not_named`, `stopped_by_person`,
-`doubts_today`, `shop_stopped`. Where the stock's writes of the run ended
-for more than a limit, no price is written in it (`stock_ended`); a refusal
-of the supplier does not end them, because a run of the prices asks the
-supplier nothing.
+`doubts_today`, `shop_stopped`. A refusal of the supplier does not end
+them, because a run of the prices asks the supplier nothing.
+
+**After the stock's writes ended** for another reason, `stock_ended` is the
+stop. Where a doubt or an error of the stock ended them
+(`Run::STOCK_DOUBTS`: `write_failed`, `write_differs`, `write_blocked`,
+`doubts_today`, `stock_error`), the discounts that are over still end in
+that run, and nothing else of the prices is written (`values: :ends_alone`):
+the end of a discount is always written (owner, 2026-12-13; that it holds
+here is as built). The gates above and the time box hold for these ends
+too. After a person's stop, a release taken back, or a shop that refused or
+is not named, no price is written at all.
 
 **The limits** are the numbers of the stock, `IMPORT_AUTOMATION_STOCK_PER_RUN`
 and `IMPORT_AUTOMATION_STOCK_PER_DAY`, counted apart, by attempts
@@ -4159,16 +4171,21 @@ only: `price_run_limit`, `price_day_limit`.
 (`write_failed`, `write_differs`), the third of a business day those of the
 day. One that failed or has no known outcome is made anew by a later run,
 on what the shop says then: a price only goes up, and a discount is written
-only over the prices the run recorded. After three in a row the product
+only over the prices the run recorded or sent. What became of a discount
+whose write got no answer the next reading says
+([`SHOPIFY.md`](SHOPIFY.md), "Discounts"). After three in a row the product
 waits for a person; one the shop does not show waits at once. None of it
 says anything about the stock.
 
 **What a write cannot rule out.** Shopify takes a price without comparing
 it with the one that was read (a stock write has such a check): a price a
 person sets in the seconds between the reading and the write is written
-over, as in a person's run. And where the answer to the start of a discount
-is lost although the shop took it, the next run finds a crossed-out price
-it did not record and leaves it to a person (`compare_at_in_shop`).
+over, as in a person's run.
+
+**What a product's page says.** Beside a discount that is due, and after one
+was saved or ended, the page says who writes it: the scheduled run, or why
+that does not take it now (`PriceCheck#discount_refusal`, the check the run
+itself asks), or a person where the prices are not released.
 
 **What it shows.** The page of the scheduled runs ("What the scheduled run
 would write of the prices now", and a line per run), the mode pill and the
@@ -4330,7 +4347,7 @@ never filled in.
 | Model work | Images reviewed, by status; paid requests by purpose, and cache hits; the period's cost; what the business day before cost against the day's budget; the month's spending against its budget; why model work stops, if it does. | `image_reviews`, `ai_requests`, `Ai::Budget` (`#summary`, `#spent_on`), `Imports::Pipeline.ai_blocker` |
 | Scheduled drafts (version 5, #28) | The drafts the scheduled run created in the period, with the link to the shop's admin; those whose attempt did not end `done`, with the push's codes and the steps that did not go through (`unknown`: look in the shop); what stage 2 would create now, what waits for which reason, and the first the next run would take; the two limits and today's attempts; an administrator's stop in force; why the runs' writes ended. Shown in the stage `drafts`, and in another stage where something happened. A stored report of version 4 has no such section and renders without it. | `scheduled_drafts`, `Imports::Automation::DraftCheck`, `automation_stops`, `import_runs.write_stop` |
 | Scheduled stock (version 7, #30) | What the scheduled run wrote of the stock in the period (lowered, raised); the products whose latest attempt did not end `done`, with the push's codes (`unknown`: look at the product's stock in the shop); the products in doubt; what it would lower and raise now and what waits for which reason; the two limits and today's counted attempts; an administrator's stop in force; why the runs' stock writes ended. Shown while the stock is released, and otherwise where something happened or a product is in doubt. Beside the stock, and counted for nothing of it (version 14, #168): the products set to "Released in China", those that did not get there, those given up after three tries, how many would be set now, and why others wait; a stored report of version 13 or older has no such lines. A stored report of version 6 or older has no such section and renders without it. | `scheduled_maintenances`, `Imports::Automation::MaintenanceCheck`, `automation_stops`, `import_runs.stock_stop` |
-| Scheduled prices (version 17, #30, part 2) | What the scheduled run wrote of the prices in the period, and how many of these ended a discount; the products whose latest attempt did not end `done`, with the push's codes; the products whose prices are in doubt; what it would write now (discounts that end, that start or change, values to compare) and what waits for which reason; the two limits and today's counted attempts; an administrator's stop in force; why the runs' price writes ended. Shown while the prices are released, and otherwise where something happened or a product is in doubt. A stored report of version 15 or older has no such section and renders without it. | `scheduled_maintenances` (`prices_only`), `Imports::Automation::PriceCheck`, `automation_stops`, `import_runs.price_stop` |
+| Scheduled prices (version 17, #30, part 2) | What the scheduled run wrote of the prices in the period, and how many of these ended a discount; the products whose latest attempt did not end `done`, with the push's codes; the products whose prices are in doubt; what it would write now (discounts that end, that start or change, values to compare) and what waits for which reason; the two limits and today's counted attempts; an administrator's stop in force; why the runs' price writes ended; the warehouse locations a person set that it wrote, and those that did not get there. Shown while the prices are released, and otherwise where something happened or a product is in doubt. A stored report of version 16 or older has no such section and renders without it. | `scheduled_maintenances` (`prices_only`), `Imports::Automation::PriceCheck`, `automation_stops`, `import_runs.price_stop` |
 | Scheduled activations (version 8, #29) | The drafts the scheduled run activated in the period, with the link to the shop's admin; those whose attempt did not end `done`, with the push's codes (`unknown`: look in the shop whether it is active); the drafts whose waiting time ends before the next report, with their hour; what stage 3 would activate now, what waits for which reason, and the first the next run would take; the waiting time, the two limits and today's attempts; an administrator's stop in force; why the runs' activations ended. Shown in the stage `activate`, and in another stage where something happened. A stored report of version 7 or older has no such section and renders without it. | `scheduled_activations`, `Imports::Automation::ActivationCheck`, `automation_stops`, `import_runs.activate_stop` |
 | Side products (version 11, #121) | While a franchise is sorted as main: how many side products wait for their turn, with the rule (after 3 main products, or a day after the last side one); how many waited 14 days and are a person's to decide, with a link to Products' filter, and of these the ones whose 14 days ended in the period, named (at most 30, with how many more) with since when they waited. A product is named at most once: one that was paused or in review when its 14 days ended is in the number once it is back, and is never named; how many franchises nobody sorted, with a link to the page "Franchises". While no franchise is main: one sentence that the scheduled run does not space side products out and where to change that, no number of the franchises, and what waited out all the same. Where the stage creates drafts and the run still creates nothing (no shop named for its writes, an administrator's stop, no first day of new listings): that and why, in the words of the page "Franchises", who can change it and where, instead of who waits for a turn. Shown in a stage that creates drafts, and in another stage only where a product waited out, with that alone. The rule's numbers and why the run creates nothing (`resting`) are stored with the report. A stored report of version 10 or older has no such section and renders without it. | `Imports::Automation::DraftCheck` (`#summary`, `#waited`, `.resting`), `draft_waits`, `Admin::ShopNumbers` (`#main_franchise?`, `#franchises_not_sorted`) |
 | Settings (version 6, #76) | The owner switches changed in the period, newest first (at most 30, with how many more): the key and its label, saved, cleared or taken over from Heroku, when, and the values in effect before and after with their sources; a personal value (`SCRAPER_CONTACT`) as "changed", without values. Never who changed it. Then the saved values that are no longer accepted, so that their default holds. Shown where there is something. A stored report of version 5 or older has no such section and renders without it. | `setting_changes`, `FeedSettings::History` (the reader of the settings page) |

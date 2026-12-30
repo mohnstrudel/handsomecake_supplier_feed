@@ -1361,8 +1361,8 @@ RSpec.describe Shopify::Push do
     expect(writer.scan(/FeedSettings\.(\w+\??)/).flatten.uniq - %w[import_automation_shop]).to eq(
       %w[import_automation_creates_drafts? import_automation_keeps_stock? import_automation_keeps_prices? import_automation_activates?]
     )
-    # The prices are written by their own kind and by no other.
-    expect(writer.scan(/\bvalues:.*?(?=,)/)).to eq([ "values: kind == :prices ? Shopify::Maintenance::BY_ITSELF : false" ])
+    # The prices are written by their own kind and by no other, the ends of discounts alone too.
+    expect(writer.scan(/\bvalues:.*?(?=,)/)).to eq([ "values: kind == :prices ? (ends_alone ? Shopify::Maintenance::ENDS_ALONE : Shopify::Maintenance::BY_ITSELF) : false" ])
     expect(writer.scan(/\bmaintain:.*?\)/)).to eq([ "maintain: %i[stock prices].include?(kind)" ])
     expect(writer.scan(/\bactivate:.*?(?=,)/)).to eq([ "activate: kind == :activation" ])
     expect(writer).not_to match(/\breplace_own_skus:/)

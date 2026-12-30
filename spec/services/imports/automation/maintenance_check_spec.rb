@@ -451,7 +451,7 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
   # A note added later fails here until somebody decided about it.
   it "knows every note a maintenance run can make, each in exactly one list" do
     sources = %w[maintenance push].map { |name| File.read(Rails.root.join("app/services/shopify/#{name}.rb")) }
-    made = sources.flat_map { |source| source.scan(/\bnote\("(\w+)"/).flatten }.uniq + Discounts::Policy::STOPS
+    made = sources.flat_map { |source| source.scan(/\bnote\("(\w+)"/).flatten }.union(Discounts::Policy::STOPS)
     # And what a push says of the lines of the letters, which a maintenance run neither reads nor writes (#117).
     activation_only = %w[already_active channels_pending still_missing description_rewritten]
 

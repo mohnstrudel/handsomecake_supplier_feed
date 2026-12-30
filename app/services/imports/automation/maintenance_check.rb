@@ -97,7 +97,7 @@ module Imports
       # or that only a write makes. Each holds the
       # product back for a person.
       NOTES_THAT_WAIT = (%w[scopes_missing review_open price_kept discount_variant_missing stock_changed_meanwhile differs_after_write warehouse_location_not_shown warehouse_location_changed_meanwhile
-                           stock_left prices_wait cost_kept place_kept] + Discounts::Policy::STOPS).freeze
+                           stock_left prices_wait cost_kept place_kept discount_unanswered] + Discounts::Policy::STOPS).freeze
 
       # What a dry run of the scheduled run was blocked for, or noted, that
       # only a person lifts: such a product is not looked at again before

@@ -104,7 +104,7 @@ module Imports
         # The stock first: it must not wait behind the model work (#30).
         stock = keep_stock if FeedSettings.import_automation_keeps_stock?
         # The prices after it, in runs of their own (#30, part 2): nothing about a price holds the stock back.
-        prices = keep_prices(stock) if FeedSettings.import_automation_keeps_prices?
+        prices = keep_prices if FeedSettings.import_automation_keeps_prices?
         # The activations next (#29): a draft that waited goes before new work.
         activations = activate if activations?
         prepare unless @supplier_refused
@@ -156,17 +156,25 @@ module Imports
 
       # --- the prices ---------------------------------------------------------------
 
-      # Not after the stock's writes ended for more than a limit: whatever
-      # ended them (a stop, the shop, a doubt) ends these too. A refusal of
-      # the supplier does not: a run of the prices asks the supplier nothing.
-      def keep_prices(stock)
-        unless stock && [ nil, "supplier_refused" ].include?(stock.stop)
+      # After the stock's writes ended for a doubt or an error of their own
+      # (STOCK_DOUBTS), the discounts that are over still end, and nothing
+      # else of the prices is written: the end of a discount is always written
+      # (owner, 2026-12-13; that it holds here is as built). A stop by a
+      # person, a release taken back and a shop that refused end these writes
+      # too. A refusal of the supplier does not: a run of the prices asks the
+      # supplier nothing.
+      STOCK_DOUBTS = %w[write_failed write_differs write_blocked doubts_today stock_error].freeze
+
+      def keep_prices
+        stop = @run.stock_stop
+        full = [ nil, "supplier_refused" ].include?(stop)
+        prices = Prices.new(run: @run, dry_runs: dry_runs, now: @now, elapsed: -> { elapsed }, ends_alone: !full).call if full || STOCK_DOUBTS.include?(stop)
+        unless full
           @run.keeps_prices = true
-          @run.price_stop = "stock_ended"
+          @run.price_stop ||= "stock_ended"
           @run.save!
-          return
         end
-        Prices.new(run: @run, dry_runs: dry_runs, now: @now, elapsed: -> { elapsed }).call
+        prices
       rescue StandardError => e
         # Outside a product's work (Prices notes those): the run goes on. Its class alone: a message may carry data.
         @prices_broke_off = true

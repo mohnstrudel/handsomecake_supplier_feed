@@ -2274,14 +2274,35 @@ touched: the amount stands beside it.
 | never written, on | no compare-at price | The regular price is the higher of the plan's price and the shop's; for a product the shop had, the shop's price. An amount not below it: `discount_not_below_price`. Otherwise it **starts**: the price is the regular price less the amount, the compare-at price the regular price. |
 | written | a price or compare-at price other than the run wrote | nothing: `discount_changed_in_shop`, which names what the run wrote and what the shop has. Nothing is overwritten (owner). |
 | written, on | what the run wrote | The regular price is the higher of the plan's price and the recorded one; for a product the shop had, the recorded one. An amount not below it: `discount_not_below_price`. The same regular price and amount: nothing. Otherwise it **follows**: both are written again. |
-| written, not on | what the run wrote | It **ends**: the price is the recorded regular price, the compare-at price is removed. |
+| written, not on | what the run wrote | It **ends**: the price is the higher of the plan's price and the recorded regular price (for a product the shop had, or while something blocks the plan: the recorded one), the compare-at price is removed. |
 
 So the regular price of a product the import created rises as it does
 without a discount, never falls, and the same amount comes off it. The
 regular price of a product the shop had is the shop's price when the
 discount starts, recorded and put back when it ends, and nothing else of
 its price is ever written. A plan's price counts only for a product the
-import created whose plan has a row for the variant.
+import created whose plan nothing blocks and has a row for the variant.
+
+**A write without an answer** (as built). A request whose answer is lost
+says nothing of what the shop did with it. So what is about to be sent (the
+change, the regular price, the price and the compare-at price, with what
+the shop had before) is committed on the discount right before the request
+(`discounts.sent`, `sent_at`; `Discount#sent!`), as the stock's number is
+([A write without an answer](#a-write-without-an-answer)), by a person's run
+and by the scheduled one. An answer, a refusal included, clears it. Where
+none came, or the process died, the next reading of the shop says what
+became of it (`Discount#settle!`), a dry run's reading too, and whatever
+blocks the plan:
+
+| The shop has | Then |
+| --- | --- |
+| exactly what was sent | It arrived: it is recorded as written, and an end closes the discount. |
+| exactly what it had before | It did not arrive: it is made anew. Within the first minute (`Discount::SETTLES_AFTER`) it may still arrive: nothing is written (`discount_unanswered`). |
+| anything else | A person's: `discount_changed_in_shop`, which names what was sent and what was before. Once a person set one of the two in the shop, the run goes on. |
+
+Until then the discount is due, it is never `lapsed`, and "End the
+discount" keeps it open: nobody knows whether the shop has it. One a person
+entered again while its end had no answer starts anew once the end arrived.
 
 **While something blocks the plan** (owner, 2026-12-13: the end of a
 discount is always written; for a product the shop had, the plan plays no
@@ -2297,11 +2318,11 @@ day in Europe/Berlin (`Discount#state`, `#run_due?`):
 
 | State | Meaning | A run is due |
 | --- | --- | --- |
-| `waiting` | on, and no run wrote it yet | yes |
-| `in_shop` | on, and written | where its amount was changed since |
-| `over_in_shop` | over (its last day passed, or a person ended it) and still in the shop | yes |
-| `lapsed` | over before any run wrote it | no |
-| `closed` | out of the shop: a run put the regular price back, or a person ended it before anything was written | no |
+| `waiting` | on, and no run wrote it yet, as far as an answer says | yes |
+| `in_shop` | on, and written | where its amount was changed since, or its last write got no answer |
+| `over_in_shop` | over (its last day passed, or a person ended it) and still in the shop, or sent there without an answer | yes |
+| `lapsed` | over before any run wrote or sent it | no |
+| `closed` | out of the shop: a run put the regular price back, or a person ended it before anything was written or sent | no |
 
 **In the run.** The step stays `prices`, one `productVariantsBulkUpdate` per
 product. A variant whose discount starts, follows or ends carries `price`
@@ -2338,7 +2359,8 @@ until a person removed it there.
 | Code | Blocks | Meaning |
 | --- | --- | --- |
 | `compare_at_in_shop` | no | The shop has a compare-at price the import did not write: the discount does not start. |
-| `discount_changed_in_shop` | no | The shop's price or compare-at price is not what the run wrote: nothing of the variant's price is written. |
+| `discount_changed_in_shop` | no | The shop's price or compare-at price is not what the run wrote, or, after a write without an answer, neither what it sent nor what was before: nothing of the variant's price is written. |
+| `discount_unanswered` | no | The last write of the discount got no answer less than a minute ago and may still arrive: nothing of the variant's price is written. |
 | `discount_not_below_price` | no | The amount is not below the regular price: nothing of the variant's price is written. |
 | `discount_variant_missing` | no | The shop no longer has the variant the discount is for: nothing of it is written. |
 
@@ -4381,6 +4403,7 @@ specs hold this table against the code), for a dry run of a push:
 | `compare_at_in_shop` | A discount made by hand | dragon-studio-messmer already has a crossed-out price in the shop, so your discount does not start. Remove the crossed-out price in Shopify. Press "Check stock and prices (dry run)". If it finds something to write, press "Write the stock and prices…" and confirm. |
 | `discount_not_below_price` | Discount too large | The discount of dragon-studio-messmer is not smaller than its price, so it is not written. Enter a smaller amount under "Discounts". |
 | `discount_changed_in_shop` | Discount changed in the shop | Somebody changed the price or the crossed-out price of dragon-studio-messmer in the shop. The app does not overwrite that. Set them in Shopify to 1470.00 and 1520.00 (crossed out) again. Press "Check stock and prices (dry run)". If it finds something to write, press "Write the stock and prices…" and confirm. |
+| `discount_unanswered` | Discount without an answer | The shop did not answer when the app wrote the discount of dragon-studio-messmer. It may still arrive, so nothing of its price is written now. Wait a minute. Press "Check stock and prices (dry run)". If it finds something to write, press "Write the stock and prices…" and confirm. |
 | `still_in_instalment_plan` | Still in the instalment plan | The goods are in stock now, and the product is still in the instalment plan "Pre-order". If it should not be there any more, take it out in Seal. |
 | `stock_changed_meanwhile` | Stock changed meanwhile | The shop's stock of dragon-studio-malenia changed while the app was working (maybe a sale), so nothing was written. Press "Check stock and prices (dry run)". If it finds something to write, press "Write the stock and prices…" and confirm. |
 
