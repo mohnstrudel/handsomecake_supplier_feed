@@ -21,6 +21,7 @@
 #                                       and InventoryFiles::Maker
 #   48_220  ShopPicturesJob::Lock       one slice of the shop's pictures
 #   48_221  ModelComparisonJob::Lock  one slice of the statue comparison
+#   48_222  Stock::Storemate::ReadingLock  one reading of StoreMate's API
 #   7_607_601  FeedSettings::Save       waits; a lock of one number
 module AdvisoryLock
   # Yields true while the lock is held and false when another session holds

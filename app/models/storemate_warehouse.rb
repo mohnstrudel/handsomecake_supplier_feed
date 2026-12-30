@@ -22,9 +22,9 @@ class StoremateWarehouse < ApplicationRecord
   def self.decisions = pluck(:name, :counts).to_h
 
   # The names a decision can be about: those of the uploads that are kept,
-  # and those decided before.
+  # and those decided before; not those only a reading of the API has (#21).
   def self.known_names
-    pluck(:name) | StorematePurchase.joins("CROSS JOIN LATERAL jsonb_array_elements(units) AS entry").distinct.pluck(Arel.sql("entry->>'warehouse'"))
+    pluck(:name) | StorematePurchase.where(upload: StoremateUpload.uploaded).joins("CROSS JOIN LATERAL jsonb_array_elements(units) AS entry").distinct.pluck(Arel.sql("entry->>'warehouse'"))
   end
 
   # Saves what a person chose ({ name => "true" or "false" }). Returns the

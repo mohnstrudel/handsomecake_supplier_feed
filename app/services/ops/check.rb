@@ -76,6 +76,7 @@ module Ops
       section("Heroku Scheduler: the last run of each entry") { scheduler }
       section("Daily run (not needed for stage 1)") { daily_run }
       section("Stock") { stock }
+      section("StoreMate (not needed for stage 1)") { storemate }
       section("The webhook (not needed for stage 1)") { webhook }
       section("Jobs (not needed for stage 1)") { jobs }
       section("Mail (not needed for stage 1)") { mail }
@@ -633,6 +634,48 @@ module Ops
 
       missing("Prices in doubt", "prepared #{found['in_doubt'].size == 1 ? 'product' : 'products'} #{found['in_doubt'].join(', ')}: a price write of the scheduled run did not read back, " \
                                  "or failed #{check::TRIES} times; a person runs \"Check stock and prices\" for each", need: :health)
+    end
+
+    # StoreMate over its API (#21; docs/SHOPIFY.md, "StoreMate over its
+    # API"): whether it is read, when it was last asked and what came of it.
+    # The host is said to be set, never shown. The uploads a person confirms
+    # are not part of it: the page "Purchases" shows them.
+    def storemate
+      on = FeedSettings.storemate_reading?
+      if on then ok("STOREMATE_READING", "on#{origin('STOREMATE_READING')}: StoreMate's units are read and kept, and nothing uses them yet")
+      else optional("STOREMATE_READING", "off#{origin('STOREMATE_READING')}: StoreMate is not asked")
+      end
+      need = (:health if on)
+      presence("STOREMATE_API_TOKEN", absent: "not set: StoreMate is not asked", need: need)
+      if FeedSettings.storemate_api_host then ok("STOREMATE_API_HOST", "set#{origin('STOREMATE_API_HOST')}")
+      elsif set?("STOREMATE_API_HOST") then missing("STOREMATE_API_HOST", "set, but not a public host name: StoreMate is not asked", need: :health)
+      elsif on then missing("STOREMATE_API_HOST", "not set: StoreMate is not asked", need: :health)
+      else optional("STOREMATE_API_HOST", "not set: StoreMate is not asked")
+      end
+      storemate_reading(on)
+    end
+
+    def storemate_reading(on)
+      label = "Last reading of StoreMate"
+      last = StoremateUpload.last_reading
+      kept = StoremateUpload.reading
+      good = kept ? "the last good one #{at(kept.last_read_at)}, #{storemate_answer(kept)}" : "there is no good one yet"
+      if last.nil? then text = "none yet: bin/rails storemate:read makes one (the Scheduler entry, every hour at :20)"
+      elsif last.state == "refused" then text = "#{at(last.last_read_at)}, refused: #{last.refusal} #{good.upcase_first}"
+      else text = "#{at(last.last_read_at)}, #{storemate_answer(last)}"
+      end
+      return optional(label, text) unless on
+
+      old = kept && @now - kept.last_read_at > StoremateUpload::READING_OLD_AFTER
+      if last.nil? || last.state == "refused" then missing(label, text, need: :health)
+      elsif old then missing(label, "#{text}: longer ago than #{duration(StoremateUpload::READING_OLD_AFTER)}, so the Scheduler entry is missing or failing", need: :health)
+      else ok(label, text)
+      end
+    end
+
+    def storemate_answer(reading)
+      sales = reading.sales_known_until ? "sales known until #{reading.sales_known_until.utc.strftime('%Y-%m-%d %H:%M UTC')}" : "not stated until when sales are known"
+      "#{reading.summary['units']} units of #{reading.purchases_count} purchases, #{sales}, orders it could not load: #{reading.failed_sales_count}"
     end
 
     # "Released in China" (#168): it runs under the stock's switch and holds back nothing of the stock.

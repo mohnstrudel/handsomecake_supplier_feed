@@ -165,6 +165,7 @@ In the Scheduler dashboard (section 7; there is no CLI for it):
 | `bin/rails suppliers:sync` | Every hour | :00 | The smallest | Reads what is new at the supplier; stage 1 takes it in. Needed. |
 | `bin/rails imports:automate` | Every hour | :30 | What step 4 showed | Stage 1 itself, and, where the owner released it, keeps the stock. Half an hour after the sync, so that it finds what the sync has just read. It scales images (step 4). Needed. |
 | `bin/rails daily:run` | Every hour | :30 | The smallest | The daily jobs, each once a business day from a time of the shop's day, summer and winter: from 03:30 it reads known listings again, those behind the stock first (sections 7 and 18); at 05:30 the shop's stock, by queries; at 06:30 it sends the daily report (section 15). The times follow `REPORT_TIME` in `BUSINESS_TIME_ZONE`. What an hour could not do, the next hour does. Beside these, at any hour: a listing behind the kept stock that answered "not found" is read again four hours later, at most ten such readings a day, so that a listing that is gone counts as gone eight to ten hours after its first answer and not on the third morning (`docs/SHOPIFY.md`, "A listing that was not found"). It writes nothing to the shop. Not needed for stage 1. |
+| `bin/rails storemate:read` | Every hour | :20 | The smallest | Reads StoreMate's units and keeps them; nothing uses them yet. After StoreMate's own load of the shop's sales and before the entries of :30. Only with the settings of "Reading StoreMate over its API" below. Not needed for stage 1. |
 
 **Moving from the daily entries.** An app set up before the daily run has up
 to six daily entries: `suppliers:refresh_existing`, `suppliers:retry_failed`,
@@ -586,6 +587,59 @@ find nothing to write: that is no fault.
 product. A discount that is in the shop then stays there until a person's
 maintenance run ends it. At once: the button "Stop the scheduled run's
 writes".
+
+## Reading StoreMate over its API
+
+The app reads StoreMate's units every hour and keeps them (#21, part 1;
+`docs/SHOPIFY.md`, "StoreMate over its API"). Nothing uses them yet: no
+proposal, no stock file, no stock. After the merge the reading is off, and no
+request is sent. Every step is the owner's.
+
+1. **Deploy.** The release phase runs the migration: new columns on
+   `storemate_uploads` and `storemate_purchases`; every upload there is gets
+   the source "upload", and no other value of a row changes.
+   `heroku run bin/rails ops:check` has the section "StoreMate": "off".
+2. **Wait for StoreMate's side.** Its API has to be deployed first. Until
+   then there is nothing to switch on.
+3. **One token on both apps.** Make it once and set it on each, under the name
+   that app knows. A value goes into `heroku config:set` only, never into the
+   repository, a ticket or a chat.
+
+   ```bash
+   openssl rand -hex 32
+   heroku config:set STOREMATE_API_TOKEN=<the token> --app <this app>
+   ```
+
+   On StoreMate's app, its own documentation names the config var.
+4. **The host**: `STOREMATE_API_HOST` on the settings page (an owner switch,
+   with the password), or `heroku config:set STOREMATE_API_HOST=<host name>`.
+   The name alone, without `https://`.
+5. **Switch it on**: `STOREMATE_READING` on the settings page, or `heroku
+   config:set STOREMATE_READING=true`.
+6. **Once by hand**: `heroku run bin/rails storemate:read`. It prints how many
+   units of how many purchases were read, or why the answer was refused.
+   Compare the numbers with StoreMate.
+7. **The Scheduler entry**: `bin/rails storemate:read`, every hour at :20, the
+   smallest dyno (step 5 above). The next day `ops:check` shows the last
+   reading and marks one older than 3 hours.
+
+**What to watch first**: `stock.storemate_reading` in `heroku logs
+--process-type scheduler`, and there `R14` (memory quota exceeded) at the
+first reading. On a Mac an answer of 20,000 units took the process to about
+260 to 320 MB of the 512 MB a small dyno has.
+
+**A new token**: set it on StoreMate's app and on this one within the same
+hour. A reading in between is refused with "StoreMate refused the token", and
+the next one makes it good.
+
+**Switching it off**: `STOREMATE_READING` off on the settings page, or
+`heroku config:set STOREMATE_READING=false`. What was read stays, and nothing
+uses it. The Scheduler entry may stay: the task then says that it is off.
+
+**The way back to the version before**: that version uses no reading, since
+it asks for the states of an upload alone. The migration may stay. It cannot
+be rolled back while there is a row of a reading, a refused one included: the
+database refuses it and changes nothing.
 
 ## Switching on stage 3 of the scheduled run
 

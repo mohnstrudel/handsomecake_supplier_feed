@@ -107,6 +107,9 @@ module FeedSettings
         "Every request to Shopify uses the Admin API version #{value || FeedSettings::SHOPIFY_API_VERSION}; every document was checked against " \
           "#{FeedSettings::SHOPIFY_API_VERSION}."
       },
+      "STOREMATE_API_HOST" => lambda { |value|
+        value ? "StoreMate is asked at #{value}, and STOREMATE_API_TOKEN is sent there, while STOREMATE_READING is on." : "StoreMate is not asked."
+      },
       "SMTP_ADDRESS" => lambda { |value|
         value ? "Mail, with SMTP_USERNAME and SMTP_PASSWORD, goes to #{value}, from the next start of a process." : "No mail is sent, from the next start of a process."
       },
@@ -288,6 +291,12 @@ module FeedSettings
                Admin API version in the form `YYYY-MM` (a quarterly version). Anything else falls back to the default. The version
                is pinned: every document was checked against the default, and raising it is a change of its own (`SHOPIFY.md`).
                An owner switch.
+             TEXT
+      define("STOREMATE_API_HOST", group: :connections, label: "StoreMate's host", type: :public_host, reader: :storemate_api_host, owner: true,
+             description: <<~TEXT),
+               Host name of StoreMate, whose units the app reads over its API (`SHOPIFY.md`, "StoreMate over its API"): a name alone,
+               https on the usual port. Without it, or with anything that is not a public host name, StoreMate is not asked. An owner
+               switch: it decides which host receives `STOREMATE_API_TOKEN`.
              TEXT
       define("SMTP_ADDRESS", group: :connections, label: "SMTP server", type: :text, reader: :smtp_address, owner: true, read: :start,
              description: <<~TEXT),
@@ -477,6 +486,12 @@ module FeedSettings
                `stock:check_suppliers` reads a listing again once its last reading is older than this. The daily run takes 20
                hours where this is more, so that a listing read yesterday morning is read again this morning.
              TEXT
+      define("STOREMATE_READING", group: :import, label: "Reading of StoreMate", type: :boolean, default: "false",
+             reader: :storemate_reading?, description: <<~TEXT),
+               Whether `bin/rails storemate:read` asks StoreMate for its units (#21; `SHOPIFY.md`, "StoreMate over its API"). It keeps
+               the last good answer beside the uploaded exports and uses it for nothing yet: no proposal, no stock file, no stock.
+               Needs `STOREMATE_API_HOST` and `STOREMATE_API_TOKEN`. Only `true` switches it on; off, no request is sent.
+             TEXT
 
       # --- Model work ---------------------------------------------------------------------
       define("AI_VISION_MODEL", group: :ai, label: "Vision model", type: :model, default: "gpt-6-luna", reader: :ai_vision_model,
@@ -651,6 +666,10 @@ module FeedSettings
       secret("SEAL_API_TOKEN", label: "Seal token", description: <<~TEXT),
         Token of Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan. Without it nothing is sent to
         Seal. Sent in the `X-Seal-Token` header only.
+      TEXT
+      secret("STOREMATE_API_TOKEN", label: "StoreMate token", description: <<~TEXT),
+        Token of StoreMate's API, the same as the one set on StoreMate's app. Sent in the `Authorization` header to
+        `STOREMATE_API_HOST` only. Without it StoreMate is not asked.
       TEXT
       secret("SMTP_USERNAME", label: "SMTP user name", description: <<~TEXT),
         The SMTP login; at some providers an API token.

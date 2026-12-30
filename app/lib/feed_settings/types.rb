@@ -43,6 +43,7 @@ module FeedSettings
       hosts: "1 to #{LIST_MAX} host names, comma separated",
       redirect_hosts: "1 to #{LIST_MAX} host names with a dot, comma separated; no scheme, path, wildcard, IP address or `localhost`",
       origins: "1 to #{LIST_MAX} of `https://host` or `https://host:port`, comma separated",
+      public_host: "one host name with a dot; no scheme, path, port, IP address or `localhost`",
       shop_domain: "`<name>.myshopify.com`",
       api_version: "`YYYY-MM`, a quarterly version (`-01`, `-04`, `-07`, `-10`)"
     }.freeze
@@ -192,6 +193,12 @@ module FeedSettings
 
         accepted(hosts.uniq.join(", "))
       end
+    end
+
+    # STOREMATE_API_HOST: the one host a token is sent to.
+    def cast_public_host(_definition, text)
+      host = text.downcase
+      public_host?(host) ? accepted(host) : refused("is not a host name with a dot")
     end
 
     def cast_origins(_definition, text)
