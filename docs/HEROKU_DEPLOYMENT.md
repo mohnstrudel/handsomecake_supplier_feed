@@ -19,7 +19,8 @@ feed first saw since a start date and the prepared products whose steps are
 due again. Then it reads in dry runs what a push would do. It writes nothing
 to Seal, and nothing to the shop unless the owner also switched the stock on
 (`IMPORT_AUTOMATION_STOCK`, "Letting the scheduled run keep the stock"):
-then it keeps the stock, and nothing else (section 17, "The scheduled run";
+then it keeps the stock, and with `IMPORT_AUTOMATION_PRICES` the prices, and
+nothing else (section 17, "The scheduled run";
 `docs/IMPORT.md`, "The scheduled run").
 
 This is the checklist for switching it on, for an app that is deployed and
@@ -494,7 +495,7 @@ maintenance dry run it made minutes before
 where no stock is due, it sets goods that are in stock at the supplier from
 "In Production" to "Released in China" (#168; "Released in China, by
 itself"). It writes no price, cost or discount and no other warehouse
-location, and sends Seal nothing. The switch is
+location (the next section), and sends Seal nothing. The switch is
 off after the merge. Every step is the owner's.
 
 1. **Deploy**, then `heroku run bin/rails ops:check`. The verdict says
@@ -537,9 +538,54 @@ levels itself at its start, every hour.
 (it holds from the next product of a run that is going), or `heroku
 config:set IMPORT_AUTOMATION_STOCK=false`. At once, also for a run that is
 going: the button "Stop the scheduled run's writes", which stops the drafts,
-the activations and the stock alike. `heroku ps:stop` on the Scheduler's dyno stops the
+the activations, the stock and the prices alike. `heroku ps:stop` on the Scheduler's dyno stops the
 process itself: the push records what it sent, and the next run closes the
 attempt as `unknown`; the product waits for a person.
+
+## Letting the scheduled run write the prices
+
+Where the owner switches `IMPORT_AUTOMATION_PRICES` on (owner, 2026-12-16,
+#30, decisions B and E), a scheduled run that keeps the stock writes after
+it the discounts a person entered, which start, change and end by
+themselves, and, for the products the import created and whose stock it
+keeps, a price that rose, the cost and a warehouse location a person set
+([`IMPORT.md`](IMPORT.md), "The prices, by themselves"). The switch is off
+after the merge, and nothing about what is sent changes until it is on.
+Every step is the owner's.
+
+1. **Deploy.** The release phase runs the migration (new columns on three
+   tables, no value of a row changes). `heroku run bin/rails ops:check` says "Prices
+   by themselves: off; ready to be switched on" once the stock by itself is
+   on and ready, or what is missing.
+2. **Read "What the scheduled run would write of the prices now"** on
+   `/admin/import_runs`. The discounts named there go live, or end, in the
+   first runs. A price a person lowered by hand in Shopify is raised back
+   to the plan's: enter a discount instead where the price is to stay low.
+3. **Both stock limits at 1**: they hold for the prices too, counted apart.
+   On the settings page, or `heroku config:set
+   IMPORT_AUTOMATION_STOCK_PER_RUN=1 IMPORT_AUTOMATION_STOCK_PER_DAY=1`.
+4. **With the owner's word for that run**: `IMPORT_AUTOMATION_PRICES` set
+   to `true` on the settings page (with the password), or `heroku
+   config:set IMPORT_AUTOMATION_PRICES=true`, then, while no scheduled run
+   is going, `heroku run bin/rails imports:automate`. It prints the line
+   "Prices: written …".
+5. **Compare the product in Shopify** with the push's row (the product's
+   section "Shop").
+6. **Leave it at 1 and 1 for a day** and read the daily report's section
+   "Prices by the scheduled run". Then unset the two limits.
+
+The first runs look at every created product once, 10 a run, and mostly
+find nothing to write: that is no fault.
+
+**What to watch first**: `import.automation_prices`,
+`import.automation_prices_stopped`, `import.automation_prices_unknown` and
+`import.automation_price_error` in `heroku logs --process-type scheduler`.
+
+**Switching it off**: `IMPORT_AUTOMATION_PRICES` off on the settings page, or
+`heroku config:set IMPORT_AUTOMATION_PRICES=false`. It holds from the next
+product. A discount that is in the shop then stays there until a person's
+maintenance run ends it. At once: the button "Stop the scheduled run's
+writes".
 
 ## Switching on stage 3 of the scheduled run
 
@@ -1724,8 +1770,9 @@ with the owner's word for that run, or confirms in the admin interface, or
 that the scheduled run makes where the owner released the stock (see
 "Letting the scheduled run keep the stock"). A
 discount needs no setting: a person enters it in the section "Shop", and it
-reaches the shop, and leaves it after its last day, only with a person's run
-(`docs/SHOPIFY.md`, "Discounts").
+reaches the shop, and leaves it after its last day, with a person's run, or
+with the scheduled run's where the owner released the prices (see "Letting
+the scheduled run write the prices") (`docs/SHOPIFY.md`, "Discounts").
 
 ```bash
 heroku run bin/rails shopify:push MAINTAIN=yes      # DRY RUN of keeping the stock of every product the shop has
