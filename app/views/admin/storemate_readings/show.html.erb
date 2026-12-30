@@ -1,0 +1,35 @@
+<% title = "StoreMate, read #{calendar_day(FeedSettings.business_day(@upload.created_at))}" %>
+<% content_for :title, title %>
+<%# One reading of StoreMate's API (#21; docs/SHOPIFY.md, "StoreMate over its API"): what it says, which warehouses count, and its lists. Every number and list is Stock::Storemate::Holdings'. %>
+
+<%= back_link "Purchases from StoreMate", admin_storemate_uploads_path %>
+<%= render layout: "admin/shared/page_header", locals: { title: title, beside: storemate_state(@upload) } do %>
+  <% if @upload.waiting? %>
+    <%= button_to "Use this reading", use_admin_storemate_reading_path(@upload), class: "btn btn-primary" %>
+    <%= button_to "Leave it", leave_admin_storemate_reading_path(@upload), class: "btn btn-secondary" %>
+  <% end %>
+<% end %>
+<p class="mt-1 text-sm text-muted">First read <%= timestamp(@upload.created_at) %>, last read the same <%= timestamp(@upload.last_read_at) %><% if @upload.confirmed_at %>; <%= @upload.state == "left" ? "left alone" : "taken" %> by <%= @upload.confirmed_by %> <%= timestamp(@upload.confirmed_at) %><% end %>.</p>
+
+<section class="mt-5" id="figures" aria-label="What StoreMate says">
+  <% totals = @holdings&.totals %>
+  <dl class="label-strip">
+    <% [ [ "purchases", @upload.purchases_count ], [ "units", @upload.summary["units"] ], [ "linked to a sale", totals&.linked ], [ "left out without a sale", totals&.left_out ],
+         [ "in a warehouse without a decision", (totals.undecided if totals&.undecided&.positive?) ], [ "without a sale, counted", totals&.free ], [ "sold and not linked yet", @upload.summary["unlinked_sales"] ],
+         [ "free", @holdings&.figures&.left ] ].each do |label, value| %>
+      <% next if value.nil? %>
+      <div><dt class="first-letter:uppercase"><%= label %></dt><dd><%= number_with_delimiter(value) %></dd></div>
+    <% end %>
+  </dl>
+  <ul class="mt-3 space-y-1 text-sm text-muted">
+    <% if @holdings %><li><%= storemate_reading_limits(@upload) %></li><% else %><li>Its purchases are gone; its numbers stay.</li><% end %>
+    <% if @upload.newest_purchase_on %><li>Newest purchase: <%= calendar_day(@upload.newest_purchase_on) %>.</li><% end %>
+    <% if @upload.summary["missing_units"].to_i.positive? %><li><%= pluralize(number_with_delimiter(@upload.summary["missing_units"]), "unit") %> bought and not entered in StoreMate.</li><% end %>
+    <% if @upload.failed_sales_count.positive? %><li><%= pluralize(number_with_delimiter(@upload.failed_sales_count), "order") %> could not be loaded into StoreMate.</li><% end %>
+  </ul>
+</section>
+
+<% if @holdings %>
+  <%= render "admin/storemate_uploads/warehouses", holdings: @holdings %>
+  <%= render "admin/storemate_uploads/list", holdings: @holdings, list: @list, entries: @entries %>
+<% end %>

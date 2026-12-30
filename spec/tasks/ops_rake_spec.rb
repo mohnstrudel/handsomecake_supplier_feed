@@ -897,6 +897,29 @@ RSpec.describe "rake ops:check" do
         expect(line(check(api), label)).to match(/2026-12-30 12:20 UTC.*, refused: StoreMate answered HTTP 500\. The last good one 2026-12-30 11:20 UTC.*, 1 units of 1 purchases, not stated until when sales are known/)
       end
     end
+
+    it "says which source counts, what is wrong with it, and that a reading waits" do
+      chosen = api.merge("STOREMATE_SOURCE" => "api")
+      source = ->(env) { line(check(env), "STOREMATE_SOURCE") }
+      at = Time.utc(2026, 12, 30, 10, 20)
+      travel_to(at) do
+        expect(source.(api)).to match(/\Aok  STOREMATE_SOURCE\s+upload \(default\): proposals and stock files rest on the export a person uploaded\z/)
+        expect(source.(chosen)).to match(/\A!!  .*rest on the readings, and there is no good reading\z/)
+        read_storemate(api_answer)
+        expect(source.(chosen)).to match(/\Aok  .*api \(Heroku\): proposals and stock files rest on the last good reading\z/)
+        expect(source.(chosen.merge("STOREMATE_READING" => "false"))).to match(/\A!!  .*STOREMATE_READING is off/)
+        expect(line(check(chosen), "Waiting reading of StoreMate")).to be_nil
+      end
+      travel_to(at + 24.hours) { expect(source.(chosen)).to match(/\A!!  .*StoreMate knew the sales until 2026-12-30 10:15 UTC.*, longer than a day ago\z/) }
+      travel_to(at + 25.hours) do
+        read_storemate(api_answer(units: Array.new(3) { |index| api_unit(101 + index) }))
+        output = check(chosen)
+        expect(line(output, "Waiting reading of StoreMate")).to match(/\A!!  .*read 2026-12-31 11:20 UTC.*, far from the one before it: a person answers on the page "Purchases"\z/)
+        expect(verdict(output)).to include("Waiting reading of StoreMate", "STOREMATE_SOURCE")
+        # The one that waits was a good answer all the same.
+        expect(line(output, label)).to start_with("ok  ")
+      end
+    end
   end
 
   describe "the settings (#76)" do
@@ -910,7 +933,7 @@ RSpec.describe "rake ops:check" do
       expect(line(output, "IMPORT_AUTOMATION_LIMIT")).to match(/\Aok  IMPORT_AUTOMATION_LIMIT\s+20 \(Heroku\)\z/)
       expect(line(output, "STOCK_CHECK_AFTER_HOURS")).to match(/\Aok  STOCK_CHECK_AFTER_HOURS\s+\d+ h \(default\)\z/)
       expect(line(output, "APP_HOST")).to match(/\Aok  APP_HOST\s+feed\.example\.com \(page\)\z/)
-      expect(line(output, "Sources")).to match(/\Aok  Sources\s+2 saved on the settings page, 1 from Heroku, \d+ at their default \(of 89\)\z/)
+      expect(line(output, "Sources")).to match(/\Aok  Sources\s+2 saved on the settings page, 1 from Heroku, \d+ at their default \(of 90\)\z/)
       expect(line(output, "Overridden in Heroku")).to match(/\A--  Overridden in Heroku\s+APP_HOST, STOCK_CHECK_BATCH_SIZE: a value saved on the page holds; the config vars can be removed\z/)
       expect(line(output, "Read at the start")).to match(/\Aok  Read at the start\s+outside production the process settings come from the environment\z/)
     end

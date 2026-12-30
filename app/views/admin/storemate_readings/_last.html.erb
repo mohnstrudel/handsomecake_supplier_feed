@@ -1,0 +1,28 @@
+<%# locals: (kept:, last:, asked:) -%>
+<%# The last readings of StoreMate's API: when, until when StoreMate knew the sales, and what went wrong. kept: the Figures of the last good one, or nil; last: the last attempt. -%>
+<% reading = kept&.upload %>
+<%= tag.section class: "card mt-5", id: "reading", data: (asked ? { controller: "refresh", refresh_interval_value: 5000 } : {}) do %>
+  <h2 class="card-title">What the app reads in StoreMate</h2>
+  <div class="space-y-2 px-4 pb-4 text-sm text-ink">
+    <% if asked %><p class="note note-info" id="asked">The app reads StoreMate now. This page shows it once it is there.</p><% end %>
+    <% if last&.state == "refused" %>
+      <p class="note note-error" id="refused">The last try, <%= timestamp(last.last_read_at) %>, brought nothing: <%= last.refusal %><%= " The reading before it stays." if reading %></p>
+    <% end %>
+    <% if reading %>
+      <p>Last read <%= timestamp(reading.last_read_at) %>. <%= reading.known_until ? safe_join([ "StoreMate knew your sales until ", timestamp(reading.known_until), "." ]) : "StoreMate did not say until when it knows your sales." %></p>
+      <% if last.state == "left" %><p class="note note-review" id="left">StoreMate still says what <%= last.confirmed_by %> left alone <%= timestamp(last.confirmed_at) %>. The reading before it stays. Once that one is a day old, nothing is proposed from it and the app asks you again.</p><% end %>
+      <% if FeedSettings.storemate_reading? && StoremateUpload.last_good_at < StoremateUpload::READING_OLD_AFTER.ago %><p class="note note-review" id="late">There was no good reading for more than <%= StoremateUpload::READING_OLD_AFTER.in_hours.to_i %> hours. Press the button; if that does not help, tell whoever looks after the app.</p><% end %>
+      <% if (failed = storemate_failed_sales_text(reading)) %><p class="note note-review" id="failed-sales"><%= failed %></p><% end %>
+      <% if kept.undecided.positive? %><p class="note note-review" id="undecided"><%= pluralize(kept.undecided, "unit") %> without a sale <%= kept.undecided == 1 ? "is" : "are" %> in a warehouse nobody decided about: <%= kept.undecided_warehouses.map(&:name).to_sentence %>. Nothing is proposed for the <%= pluralize(kept.variants_held_up, "variant") %> with such a unit. <%= link_to "Decide", admin_storemate_reading_path(reading, anchor: "warehouses"), class: "underline" %></p><% end %>
+    <% elsif last.nil? %>
+      <p class="text-muted">StoreMate has not been read yet.</p>
+    <% end %>
+    <% unless storemate_readable? %>
+      <p class="text-muted" id="not-readable"><%= FeedSettings.storemate_reading? ? "The app has no access to StoreMate: its address or its key is missing." : "Reading StoreMate is switched off." %> Look at the page <%= link_to "Settings", admin_settings_path, class: "underline" %>.</p>
+    <% end %>
+    <div class="flex flex-wrap gap-2 pt-1">
+      <%= button_to "Read StoreMate again", admin_storemate_readings_path, class: "btn btn-secondary", disabled: asked || !storemate_readable? %>
+      <% if reading %><%= link_to "Show the units", admin_storemate_reading_path(reading), class: "btn btn-secondary" %><% end %>
+    </div>
+  </div>
+<% end %>

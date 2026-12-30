@@ -9,8 +9,8 @@ module InventoryFiles
   # so that what customers ordered stays covered and what can be sold
   # becomes the owner's units, or 0. From the database alone: the complete
   # reading of the shop with its comparison (handed in as the list of the
-  # page "Stock sync") and the export of StoreMate in use. It writes
-  # nothing.
+  # page "Stock sync") and what StoreMate says: the export in use, or the
+  # reading of its API where a person chose that. It writes nothing.
   #
   # #blockers says why no file can be made at all, #whole_blockers why the
   # whole one cannot. A variant that cannot be in the file is named with
@@ -54,7 +54,7 @@ module InventoryFiles
         (:no_upload unless upload),
         (:upload_old if upload&.old?(@now)),
         (:upload_partly if upload && @holdings.incomplete?),
-        (:warehouse_undecided if upload && !@holdings.decided?),
+        (:warehouse_undecided if upload && !@holdings.counted?),
         (:sales_not_confirmed if sales_unsure? && !looked_at?("sales")),
         (:no_header unless header),
         (:units_not_looked_at unless looked_at?("units"))
@@ -110,7 +110,8 @@ module InventoryFiles
     end
     # The file of the units sold and not linked yet has its header alone: it
     # names no time and says that nothing is open, as an old or empty one would.
-    def sales_unsure? = upload.present? && upload.sales_given && upload.sales_exported_at.nil?
+    # A reading of the API says how many entries it has.
+    def sales_unsure? = upload.present? && !upload.api? && upload.sales_given && upload.sales_exported_at.nil?
     def unreadable = @unreadable ||= reading ? @list.comparison.unreadable : []
 
     def shown(kind)
@@ -143,7 +144,7 @@ module InventoryFiles
       @shop_units ||= @holdings&.shop_units(variants, read_at: reading&.finished_at)
     end
 
-    # Nothing is worked out without a reading and an export: without the units every number would be a guess.
+    # Nothing is worked out without a reading and what StoreMate says: without the units every number would be a guess.
     def worked_out
       @worked_out ||= begin
         found = { rows: [], beside: [], right: [] }

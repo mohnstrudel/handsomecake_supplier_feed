@@ -118,7 +118,7 @@ it works.
 | `app/services/imports/standing.rb`, `Franchises::Directory#sort`, `Imports::Decisions#set_standing` | Main or side (#121): `Imports::Standing`, the one reader of whether a prepared product is a main or a side product and whose word that is (the product's, its franchise's, or nobody's: not sorted and no franchise count as side); the sorting of the page "Franchises" (`franchises.standing`, with who and when; one form for the whole table) and the exception per product (`prepared_products.standing`, a decision). |
 | `app/services/imports/automation/spacing.rb`, `app/models/draft_wait.rb` | The distance of side products in the scheduled run (#121): `Spacing` (whether a side product may go now: after 3 main products, or a day after the last side one; from the database alone), and since when a side product waits for its turn (table `draft_waits`, written by `Drafts` alone, never changed). `DraftCheck` asks the distance last (`side_distance`) and, second, whether a product waited out its 14 days and is a person's (`side_waited_out`); `DraftCheck#waited` is those products as one query, for the dashboard's row, the daily report's section "Side products" and the line of `ops:check`; `DraftCheck.resting` is why the run creates no product at all now, for the page "Franchises", that section and that line. |
 | `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, for a product the import created its price, cost and warehouse location, and "Released in China" for goods that arrived), `WarehousePlace` (that step's rule, the shop's two entries and the reading of the value for many products; with `Imports::GoodsArrived`, which says whose goods arrived, #168), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
-| `app/services/stock/`, `app/services/stock/storemate/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `storemate_upload.rb`, `storemate_purchase.rb`, `storemate_warehouse.rb`, `app/controllers/admin/storemate_uploads_controller.rb`, `storemate_warehouses_controller.rb`, `app/views/admin/storemate_uploads/`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb`, `lib/tasks/storemate.rake` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `NotFoundCheck` (a listing that was not found, read again once an answer counts), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`); StoreMate's purchases export as a person uploads it (`Storemate::Export`, `Units`, `UnlinkedSales`, `Table`, `Intake`, `Lock`: read in the request, kept without a customer's data; `Storemate::Holdings`: the free units per variant, for the page "Purchases" and the proposal at a take-over; tables `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`); StoreMate read over its API and kept, used by nothing yet (#21; `Storemate::Format`: the path and the field names, `Client`, `Answer`: the check of the whole answer, `Reading`, `ReadingLock`; the same tables, source `api`). |
+| `app/services/stock/`, `app/services/stock/storemate/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `storemate_upload.rb`, `storemate_purchase.rb`, `storemate_warehouse.rb`, `app/controllers/admin/storemate_uploads_controller.rb`, `storemate_warehouses_controller.rb`, `storemate_readings_controller.rb`, `storemate_sources_controller.rb`, `app/views/admin/storemate_uploads/`, `storemate_readings/`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb`, `storemate_reading_job.rb`, `lib/tasks/storemate.rake` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `NotFoundCheck` (a listing that was not found, read again once an answer counts), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`); StoreMate's purchases export as a person uploads it (`Storemate::Export`, `Units`, `UnlinkedSales`, `Table`, `Intake`, `Lock`: read in the request, kept without a customer's data; `Storemate::Holdings`: the free units per variant, for the page "Purchases" and the proposal at a take-over; tables `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`); StoreMate read over its API (#21; `Storemate::Format`: the path and the field names, `Client`, `Answer`: the check of the whole answer, `Reading`: what is kept, what waits for a person and their answer, `ReadingLock`; the same tables, source `api`); `StoremateUpload.in_force`: which of the two counts; `Storemate::Figures`: the numbers of one as a whole, by the database; `Storemate::SalesElsewhere`: open sales under another of StoreMate's products; `WarehouseDecisions`. |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); whether the shop has a studio before its entry is created (`StudioNames`: when two names may be one studio; `StudioCheck`: the shop's studios read anew for the scheduled run; `EntryReading`: every entry of a type, to the last page, which `Franchises::ShopEntry` reads through too; #159); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
 | `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb`, `app/services/shopify/auto_preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. `AutoPreview`: the dry run a person's POST queues without a click (#97). `app/services/shopify/push_and_activate.rb`: "Push & activate" (#97), the dry run, the push and the activation of one product as one request, run by `ShopPushJob` with its clients; when it is offered, its steps and how each ends. |
 | `app/services/shopify/inventory.rb`, `app/jobs/shop_inventory_job.rb`, `app/models/shop_inventory_reading.rb`, `shop_inventory_item.rb`, `app/models/concerns/option_values.rb`, `app/services/admin/inventory_list.rb`, `inventory_turn.rb`, `app/controllers/admin/shop_inventory_controller.rb`, `app/helpers/admin/inventory_helper.rb`, `app/views/admin/shop_inventory/` | The page "Stock sync" (#51; docs/SHOPIFY.md, "The shop's inventory"): `Shopify::Inventory` (every variant of the shop with its product, whether it sells without stock, and its numbers at the stock location: queries only, complete or an error), `ShopInventoryJob` (the reading a person's button queues, with a client built to read; it keeps a complete reading and nothing of another), tables `shop_inventory_readings` (one row a reading, kept) and `shop_inventory_items` (the variants of the complete one, replaced by the next), `Admin::InventoryList` (the one reader of the variants and of the reading the page shows: the rows, the tabs' numbers, the figures), `Admin::InventoryTurn` (the comparison worked out one at a time in a process; docs/SHOPIFY.md, "One comparison at a time"), `OptionValues` (a variant's options as a text, there and in the stock file), and the page, whose controller asks the readings' table itself only for the reading under way and the last that was not kept. Nothing here writes to the shop, and nothing else reads what a reading stores; the list hands it to the comparison and to the stock file, the next two rows. |
@@ -2659,7 +2659,8 @@ Read `docs/SHOPIFY.md` first.
   unavailable, `On hand (current)` the reading's, a row only where they
   differ. `InventoryFiles::Maker` checks every condition when the file is
   made, under locks and from one reading, and again at the download. As
-  built: a reading and an export of StoreMate of at most 24 hours; a
+  built: a reading and an export of StoreMate, or a reading of its API, of
+  at most 24 hours; a
   variant whose units are in doubt is left out with its reason and keeps
   its number; every unit that names no product of the shop is looked at by a
   person, page by page, before any file; the columns have the names of the
@@ -2675,8 +2676,9 @@ Read `docs/SHOPIFY.md` first.
   * a class "no longer listed" from fewer than two complete walks, from a
     model or from a score; a vendor marked by code;
   * a 0 for a variant whose units are not known: no export, one that is
-    old, half loaded or has a warehouse without a decision gives no file,
-    and a doubt of `Stock::Storemate::ShopUnits::DOUBTS` no row;
+    old, half loaded or has a warehouse without a decision gives no file
+    (a reading of the API with one leaves the variants with a unit in it
+    out), and a doubt of `Stock::Storemate::ShopUnits::DOUBTS` no row;
   * a unit of the owner's from an export older than the reading, or without
     the file of sold and not linked units, or with one that has its header
     alone and no person's word for that upload;
@@ -2767,8 +2769,8 @@ Read `docs/SHOPIFY.md` first.
   stock back"). The page takes over up to 50 ticked products taken in for
   their stock, each by `Imports::Decisions#take_over_stock`, on the shop's
   numbers of the last 30 minutes; it writes nothing to the shop. The units
-  StoreMate's export has free are a proposal a person can change; where the
-  export cannot tell, or is older than a day, there is none. A row that is
+  StoreMate has free, by its export or its API, are a proposal a person can
+  change; where it cannot tell, or is older than a day, there is none. A row that is
   not what the page showed is left alone and named. `give_stock_back` undoes
   what the import changed and nothing else: what the shop had at the
   take-over less what was sold since, never more than it had, written by a
@@ -2806,8 +2808,8 @@ Read `docs/SHOPIFY.md` first.
   (#107; docs/SHOPIFY.md, "StoreMate's export"). A unit is free where no
   sale is linked to it and its warehouse counts; the warehouse for goods
   sent to customers and "Waiting for Payment" do not (owner, 2026-12-22).
-  Whether a warehouse counts is a person's saved decision per name
-  (`storemate_warehouses`). The file is read in the request that uploads it
+  Whether a warehouse counts is a person's saved decision per name, for a
+  reading of the API per number of StoreMate's (`storemate_warehouses`). The file is read in the request that uploads it
   and is gone with it; kept are the purchase, the variant, the titles, the
   date, the order reference, the amount and per warehouse the units with
   and without a sale. For a product the shop had, the free units less the
@@ -2829,25 +2831,44 @@ Read `docs/SHOPIFY.md` first.
     request from an upload or its confirmation;
   * an upload on a schedule. StoreMate is read by itself over its API only
     (the next rule).
-* **StoreMate is read over its API and kept, and nothing uses it yet**
-  (#21, part 1; docs/SHOPIFY.md, "StoreMate over its API"). The owner asked
+* **StoreMate is read over its API, and a person chooses whether that or the
+  upload counts** (#21; docs/SHOPIFY.md, "StoreMate over its API"). The owner asked
   on 2026-12-30 for the API in place of the CSV file, and said that with it
   the goods are kept only in StoreMate; the rest of this rule is as built.
-  `bin/rails storemate:read`, which Heroku Scheduler starts, may ask
-  StoreMate once a run for the full list of its units
+  `bin/rails storemate:read`, which Heroku Scheduler starts, and the job of
+  the button "Read StoreMate again" may ask StoreMate once a run for the full list of its units
   (`Stock::Storemate::Client`: one GET, tried once more after a failure on
   the way, one host, the token in the
   `Authorization` header, no redirect), where `STOREMATE_READING` is on and
   the host and the token are set. It checks the whole answer
   (`Stock::Storemate::Answer`) and writes `storemate_uploads` and
-  `storemate_purchases`, in rows with the source `api`, and nothing else. A
+  `storemate_purchases`, in rows with the source `api`, and the warehouse
+  decisions it takes over by the exact name, and nothing else. A
   wrong answer is refused as a whole, and the last good reading stays with
-  its rows. Until part 2 of #21 the reading has no effect: whatever rests on
-  StoreMate's units rests on the export a person confirmed. Do not add
-  * a proposal, a take-over, a stock file, a page, a purchase, a stock
-    entry, a push, a job or a run that reads a reading, or a state an upload
-    and a reading share (`StoremateUpload::STATES`, and the constraint in
-    the database), before the part of #21 that says so;
+  its rows. One whose units or free units are more than 20 % away from the
+  kept one (`Figures#far_from?`) waits for a person, and the kept one stays in
+  force. `StoremateUpload.in_force` alone says what counts, by
+  `STOREMATE_SOURCE`, the upload by default: the proposals and the stock
+  files rest on it. A variant whose number is not sure has a doubt
+  (`Holdings::DOUBTS`, `ShopUnits::DOUBTS`) and no proposal and no row. Do
+  not add
+  * a purchase, a stock entry, a take-over, a push, a run or a number of the
+    stock rule that comes from a reading, before the part of #21 that says so;
+  * a second reader of which row counts, one source that stands in for the
+    other where it is missing or old, or a state an upload and a reading
+    share (`StoremateUpload::STATES`, and the constraint in the database);
+  * a reading that waits and is taken by time, by the next one that says the
+    same or by code; a limit of 20 % as a setting; or rows deleted that a
+    stock file or the log of a take-over names;
+  * a warehouse preselected as counting that is left out by its name, or an
+    open sale said to be another variant's by its title
+    (`Storemate::SalesElsewhere`);
+  * a guess where a doubt is, a proposal from a reading that does not say
+    until when StoreMate knows the sales, or its time of reading in place of
+    that;
+  * a warehouse of a reading decided by a likeness of its name, a decision
+    taken over where two have the name, or one that a rename ends;
+  * a page that loads every purchase for its totals (`Figures` adds them up);
   * a field of the answer that is not in `Stock::Storemate::Format` to a
     table, a log, an error or a message, nor the value of one that is
     wrong; a customer, an order, a price or a link to the format;
@@ -2856,12 +2877,12 @@ Read `docs/SHOPIFY.md` first.
     count in `meta` says another number;
   * a path or a field name of StoreMate's API outside `Format`;
   * another request to StoreMate than that one, more tries, another host, a redirect that is
-    followed, a request that changes something there, or a reading from a
-    page, a webhook or another task;
+    followed, a request that changes something there, or a reading inside a
+    request, from a webhook, another job or another task, or a retried job;
   * a refused or a missing reading that deletes the last good one, or that
     reads as "no units";
   * readings kept without a bound (`StoremateUpload::READINGS_KEPT`), or
-    the rows of more than the last good one;
+    the rows of more than the last good one and the one that waits;
   * the switch, the host or the token in code, a seed, CI, a development
     environment, a migration or a default of the registry (specs set them
     against the stand-in only).

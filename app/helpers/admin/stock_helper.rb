@@ -157,7 +157,12 @@ module Admin
       "no_units" => "No units", "unreadable" => "Not readable"
     }.freeze
 
-    def storemate_state(upload) = badge(*STOREMATE_STATES.fetch(upload.state))
+    def storemate_state(upload)
+      return badge(*StoremateHelper::READING_STATES.fetch(upload.state)) if upload.api?
+      return badge("confirmed, not used now", :neutral) if upload.in_use? && FeedSettings.storemate_api_counts?
+
+      badge(*STOREMATE_STATES.fetch(upload.state))
+    end
 
     # What does not enter a variant's numbers and a person may want to know:
     # sales of the product on no variant or on another one, purchases without a unit.
@@ -165,15 +170,18 @@ module Admin
       [
         ("#{holding.closed} linked to a cancelled or refunded sale" if holding.closed.positive?),
         ("#{pluralize(holding.sold_without_variant, 'unit')} of this product sold without a variant" if holding.sold_without_variant.positive?),
-        ("#{pluralize(holding.sold_elsewhere, 'unit')} of this product sold on variants without a purchase here" if holding.sold_elsewhere.positive?),
+        ("#{pluralize(holding.sold_elsewhere, 'unit')} of this product sold on a variant the app cannot match" if holding.sold_elsewhere.positive?),
         ("#{pluralize(holding.without_units, 'purchase')} without a unit" if holding.without_units.positive?),
-        ("matched by SKU" if holding.by_sku)
+        ("matched by SKU" if holding.by_sku),
+        (StoremateHelper::DOUBTS_IN_SHORT.fetch(holding.doubt) if holding.doubt)
       ].compact
     end
 
     # What an upload cannot know, in sentences: the sales since it was made,
     # and the rows that did not read, which may name any variant or SKU.
     def storemate_limits(upload)
+      return storemate_reading_limits(upload) if upload.api?
+
       since = "#{upload.old? ? 'Its figures are more than a day old: sales' : 'Sales'} since #{calendar_day(FeedSettings.business_day(upload.as_of))} are not in it."
       unreadable = "#{pluralize(number_with_delimiter(upload.unreadable_count), 'row')} could not be read and may name this variant or its SKU." if upload.unreadable_count.positive?
       [ since, unreadable ].compact.join(" ")
@@ -181,8 +189,11 @@ module Admin
 
     # At "Take the stock over": where the proposed number comes from, and
     # what the export cannot know. export: the Holdings of the upload in use;
-    # holding: what they say about the variant, nil where no purchase names it.
-    def take_over_export_text(holding, export)
+    # holding: what they say about the variant, nil where no purchase names it;
+    # variant: the shop's.
+    def take_over_export_text(holding, export, variant)
+      return storemate_reading_text(holding, export, variant) if export.upload.api?
+
       "StoreMate's export of #{calendar_day(export.upload.day)}: #{take_over_export_result(holding, export)}. #{storemate_limits(export.upload)}"
     end
 
@@ -203,7 +214,8 @@ module Admin
     # Sales the export cannot tell the variant of: never subtracted by the import (#107, FD).
     def take_over_export_warning(holding)
       sold = holding&.sold_without_variant.to_i
-      return unless sold.positive?
+      # A reading of the API proposes nothing then and has said why.
+      return unless sold.positive? && holding.doubt.nil?
 
       "#{pluralize(sold, 'unit')} of this product #{sold == 1 ? 'is' : 'are'} sold without a variant in StoreMate: #{sold == 1 ? 'it may be one' : 'they may be some'} of these."
     end

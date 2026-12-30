@@ -12,9 +12,22 @@ module Admin
       "not_told" => "StoreMate's export names this product, but the app cannot tell for which variant. Look in StoreMate and enter your own units."
     }.freeze
 
+    # The same where the app reads StoreMate itself (#21).
+    API_BASIS_WORDS = {
+      "none_bought" => "StoreMate names no purchase of this variant, so 0 is proposed.",
+      "no_export" => "StoreMate has not been read yet, so nothing is proposed. Press “Read StoreMate again” on the page “Purchases”, or enter your own units.",
+      "old_export" => "What the app knows from StoreMate is more than a day old, or StoreMate does not say until when it knows your sales, so nothing is proposed. Look on the page “Purchases”, or enter your own units.",
+      "undecided" => "A unit of this variant is in a warehouse nobody decided about, so nothing is proposed. Decide on the page “Purchases”, or enter your own units.",
+      "no_units" => "StoreMate has fewer units of this variant than you bought, so nothing is proposed. Look in StoreMate and enter your own units.",
+      "not_told" => "StoreMate names this product or its SKU in a purchase, but the app cannot tell for which variant. Look in StoreMate and enter your own units.",
+      "sold_unplaced" => "Units of this product were sold in StoreMate without a variant, or on a variant the app cannot match, so nothing is proposed. Link those sales in StoreMate, or enter your own units."
+    }.freeze
+
     # Where a line's proposed number comes from.
     def take_over_basis_text(line, export)
-      line.basis == "export" ? take_over_export_text(line.holding, export) : BASIS_WORDS.fetch(line.basis)
+      return take_over_export_text(line.holding, export, line.variant) if line.basis == "export"
+
+      (FeedSettings.storemate_api_counts? ? API_BASIS_WORDS : BASIS_WORDS).fetch(line.basis)
     end
 
     # What the stock rule makes of the shop's number with 0 units of the owner's own.

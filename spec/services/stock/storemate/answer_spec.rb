@@ -204,12 +204,15 @@ RSpec.describe Stock::Storemate::Answer do
       read_storemate(api_answer(units: units, without_units: lacking, sales: [ api_sale(product_id: 40, variant_id: 60), api_sale(variant_id: nil, quantity: 2), api_sale(variant_id: 77) ])).reading
     end
 
+    def plain(holding) = holding.with(decided: nil, doubt: nil)
+
     def holdings(upload)
       found = Stock::Storemate::Holdings.new(upload)
-      lists = Stock::Storemate::Holdings::LISTS.index_with do |name|
-        found.list(name).map { |entry| entry.is_a?(Stock::Storemate::Holdings::Unmatched) ? [ entry.purchase.storemate_purchase_id, entry.reason ] : (entry.try(:storemate_purchase_id) || entry) }
+      # What a reading says differently on purpose: api_counts_spec.rb.
+      lists = Stock::Storemate::Holdings::LISTS.without("no_units", "unreadable").index_with do |name|
+        found.list(name).map { |entry| entry.is_a?(Stock::Storemate::Holdings::Holding) ? plain(entry) : entry.is_a?(Stock::Storemate::Holdings::Unmatched) ? [ entry.purchase.storemate_purchase_id, entry.reason ] : (entry.try(:storemate_purchase_id) || entry) }
       end
-      [ found.for(regular), found.for(deluxe), lists, found.counts, found.totals, found.warehouses, found.unlinked_sales, found.incomplete? ]
+      [ *[ regular, deluxe ].map { |variant| plain(found.for(variant)) }, lists, found.totals, found.warehouses.map { |warehouse| warehouse.with(number: nil, before: nil) }, found.unlinked_sales, found.incomplete? ]
     end
 
     it "gives the same Holdings for the same purchases, whole and by the row" do

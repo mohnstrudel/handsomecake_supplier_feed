@@ -14,4 +14,7 @@ class StorematePurchase < ApplicationRecord
   belongs_to :upload, class_name: "StoremateUpload", foreign_key: :storemate_upload_id, inverse_of: :purchases
 
   def readonly? = persisted?
+
+  # StoreMate has fewer units than were bought.
+  def units_missing? = amount > units_count
 end

@@ -18,7 +18,7 @@
   <div class="space-y-3 px-4 pb-4 text-sm text-ink">
     <p id="progress"><span class="font-semibold tabular-nums"><%= number_with_delimiter(@plan.unplaced.size - open.size) %></span> of <%= number_with_delimiter(@plan.unplaced.size) %> looked at.
       <%= @all ? link_to("Show those still to look at", units_admin_shop_inventory_files_path, class: "underline") : link_to("Show all", units_admin_shop_inventory_files_path(show: "all"), class: "underline") %></p>
-    <p class="max-w-3xl">For each one, ask: is this a product of the shop? “Find it” searches the shop's inventory for its title. If it is one, link the purchase to it in StoreMate, export both files anew and upload them; or leave the product out on “Stock sync”.</p>
+    <p class="max-w-3xl">For each one, ask: is this a product of the shop? “Find it” searches the shop's inventory for its title. If it is one, link the purchase to it in StoreMate<%= storemate_api? ? "; the next reading takes it in" : ", export both files anew and upload them" %>; or leave the product out on “Stock sync”.</p>
     <%= form_with url: units_admin_shop_inventory_files_path, method: :get, class: "flex flex-wrap items-end gap-2" do %>
       <%= hidden_field_tag :show, "all", id: nil if @all %>
       <label class="field-label min-w-56 max-sm:w-full">Search (title or SKU)
@@ -32,7 +32,7 @@
         <% @entries.each do |entry| %>
           <li class="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2" data-entry="<%= entry.id %>">
             <span class="w-28 shrink-0 font-semibold tabular-nums"><%= entry.free ? pluralize(number_with_delimiter(entry.free), "free unit") : (entry.read? ? "no units" : "not known") %></span>
-            <span class="min-w-0 flex-1 basis-60 break-words"><% if entry.read? %><%= entry.title || "A purchase without a title" %><% if entry.sku %> <span class="font-mono text-xs text-muted"><%= entry.sku %></span><% end %><% unless entry.free %> <span class="block text-xs text-muted">StoreMate has a purchase and no units for it.</span><% end %>
+            <span class="min-w-0 flex-1 basis-60 break-words"><% if entry.read? %><%= entry.title || "A purchase without a title" %><% if entry.sku %> <span class="font-mono text-xs text-muted"><%= entry.sku %></span><% end %><% unless entry.free %> <span class="block text-xs text-muted">StoreMate has a purchase and no units for it.</span><% end %><% if entry.partly %> <span class="block text-xs text-muted" data-partly>Not all units of this purchase are entered in StoreMate, so there may be more.</span><% end %>
               <% else %><%= entry.line ? "Line #{entry.line} of the export" : "A further line of the export" %> could not be read<% end %></span>
             <% if entry.read? && entry.title %><%= link_to "Find it", admin_shop_inventory_path(q: entry.title), class: "btn btn-ghost btn-sm", target: "_blank", rel: "noopener", "aria-label": "Find it: #{entry.title} (opens a new tab)" %><% end %>
             <% if @all && todo.exclude?(entry.id) %><%= badge("looked at", :good) %><% end %>

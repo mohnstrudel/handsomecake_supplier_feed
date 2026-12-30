@@ -165,7 +165,7 @@ In the Scheduler dashboard (section 7; there is no CLI for it):
 | `bin/rails suppliers:sync` | Every hour | :00 | The smallest | Reads what is new at the supplier; stage 1 takes it in. Needed. |
 | `bin/rails imports:automate` | Every hour | :30 | What step 4 showed | Stage 1 itself, and, where the owner released it, keeps the stock. Half an hour after the sync, so that it finds what the sync has just read. It scales images (step 4). Needed. |
 | `bin/rails daily:run` | Every hour | :30 | The smallest | The daily jobs, each once a business day from a time of the shop's day, summer and winter: from 03:30 it reads known listings again, those behind the stock first (sections 7 and 18); at 05:30 the shop's stock, by queries; at 06:30 it sends the daily report (section 15). The times follow `REPORT_TIME` in `BUSINESS_TIME_ZONE`. What an hour could not do, the next hour does. Beside these, at any hour: a listing behind the kept stock that answered "not found" is read again four hours later, at most ten such readings a day, so that a listing that is gone counts as gone eight to ten hours after its first answer and not on the third morning (`docs/SHOPIFY.md`, "A listing that was not found"). It writes nothing to the shop. Not needed for stage 1. |
-| `bin/rails storemate:read` | Every hour | :20 | The smallest | Reads StoreMate's units and keeps them; nothing uses them yet. After StoreMate's own load of the shop's sales and before the entries of :30. Only with the settings of "Reading StoreMate over its API" below. Not needed for stage 1. |
+| `bin/rails storemate:read` | Every hour | :20 | The smallest | Reads StoreMate's units and keeps them, for the proposals at a take-over and the stock files once `STOREMATE_SOURCE` is `api`; it moves no stock. After StoreMate's own load of the shop's sales and before the entries of :30. Only with the settings of "Reading StoreMate over its API" below. Not needed for stage 1. |
 
 **Moving from the daily entries.** An app set up before the daily run has up
 to six daily entries: `suppliers:refresh_existing`, `suppliers:retry_failed`,
@@ -590,14 +590,17 @@ writes".
 
 ## Reading StoreMate over its API
 
-The app reads StoreMate's units every hour and keeps them (#21, part 1;
-`docs/SHOPIFY.md`, "StoreMate over its API"). Nothing uses them yet: no
-proposal, no stock file, no stock. After the merge the reading is off, and no
-request is sent. Every step is the owner's.
+The app reads StoreMate's units every hour and keeps them (#21;
+`docs/SHOPIFY.md`, "StoreMate over its API"). Once a person chose them, the
+proposals at a take-over and the stock files rest on them instead of the
+uploaded export. They move no stock. After the merge the reading is off, no
+request is sent, and the export counts as before. Every step is the owner's.
 
 1. **Deploy.** The release phase runs the migration: new columns on
    `storemate_uploads` and `storemate_purchases`; every upload there is gets
-   the source "upload", and no other value of a row changes.
+   the source "upload", and no other value of a row changes. A second one
+   gives `storemate_warehouses` and `inventory_files` new columns; every
+   decision about a warehouse stays.
    `heroku run bin/rails ops:check` has the section "StoreMate": "off".
 2. **Wait for StoreMate's side.** Its API has to be deployed first. Until
    then there is nothing to switch on.
@@ -622,24 +625,51 @@ request is sent. Every step is the owner's.
 7. **The Scheduler entry**: `bin/rails storemate:read`, every hour at :20, the
    smallest dyno (step 5 above). The next day `ops:check` shows the last
    reading and marks one older than 3 hours.
+8. **The warehouses**: on the page "Purchases", "Show the units". Decisions
+   made for the uploads are taken over by the exact name; look at them, and
+   decide about the others.
+9. **Use it**: on the page "Purchases", "Use this" beside "The app reads
+   StoreMate itself". Compare the free units with the export's first. The same
+   place leads back to the export.
 
 **What to watch first**: `stock.storemate_reading` in `heroku logs
 --process-type scheduler`, and there `R14` (memory quota exceeded) at the
 first reading. On a Mac an answer of 20,000 units took the process to about
-260 to 320 MB of the 512 MB a small dyno has.
+260 to 320 MB of the 512 MB a small dyno has. The button "Read StoreMate
+again" does the same work in the web dyno, where the jobs run: watch for `R14`
+there after its first use.
+
+**A reading that waits**: one more than 20 % away from the one before it
+changes nothing until a person answers on the page "Purchases"; `ops:check`
+names it. Unanswered, the one in force is a day old at some point, and nothing
+is proposed any more.
 
 **A new token**: set it on StoreMate's app and on this one within the same
 hour. A reading in between is refused with "StoreMate refused the token", and
 the next one makes it good.
 
 **Switching it off**: `STOREMATE_READING` off on the settings page, or
-`heroku config:set STOREMATE_READING=false`. What was read stays, and nothing
-uses it. The Scheduler entry may stay: the task then says that it is off.
+`heroku config:set STOREMATE_READING=false`. What was read stays; where it is
+in use, it is too old after a day. Choose the export on the page "Purchases"
+before. The Scheduler entry may stay: the task then says that it is off.
 
 **The way back to the version before**: that version uses no reading, since
-it asks for the states of an upload alone. The migration may stay. It cannot
-be rolled back while there is a row of a reading, a refused one included: the
-database refuses it and changes nothing.
+it asks for the states of an upload alone. But it takes the decisions made by
+StoreMate's number for decisions by the name, and may then count a warehouse
+that was left out. So **before** the code goes back, in this order:
+
+1. Choose the export on the page "Purchases".
+2. Switch `STOREMATE_READING` off: a reading would make the decisions again.
+3. `heroku run bin/rails runner
+   'StoremateWarehouse.where.not(warehouse_id: nil).delete_all'`. The decisions
+   by the name stay. The command works in both versions: where the code went
+   back first, run it at once.
+4. Then `heroku rollback`.
+
+The migrations may stay. The first cannot be rolled back while there is a row of a
+reading; the second while a reading waits, was left alone or was taken by a
+person, or while a warehouse has a decision by the name and one by the number.
+The database refuses it and changes nothing.
 
 ## Switching on stage 3 of the scheduled run
 
@@ -1567,7 +1597,8 @@ The order of steps, all in the admin interface and in Shopify
    "Stock file".
 3. "Read the shop's inventory", then StoreMate's two files, exported anew,
    on the page "Purchases", in this order and on the same day. Then the units
-   without a product, page by page.
+   without a product, page by page. Where the app reads StoreMate itself,
+   "Read StoreMate again" takes the place of the two files, here and below.
 4. The file with one product, its import in Shopify, "Read the shop's
    inventory", and the file's page.
 5. A look through "No longer listed", StoreMate's two files exported anew

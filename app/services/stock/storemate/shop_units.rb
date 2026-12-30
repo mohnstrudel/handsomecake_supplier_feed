@@ -3,7 +3,7 @@ module Stock
     # The owner's free units per variant of the shop, for every variant of a
     # complete reading of the shop, those the import does not know included
     # (#51; docs/SHOPIFY.md, "The stock file"). Holdings hands it the
-    # purchases of the export and how units are counted
+    # purchases of StoreMate and how units are counted
     # (Holdings#shop_units); it reads nothing itself.
     #
     # Where a person states the units at a take-over, the file for Shopify's
@@ -12,23 +12,31 @@ module Stock
     #
     #   units_unassigned    a purchase of the product, or with its SKU, whose
     #                       units may be free and whose variant is not sure
-    #   units_missing       a purchase of the variant StoreMate has no unit of
+    #   warehouse_undecided a unit of it is in a warehouse nobody decided about
+    #                       (a reading of the API; an upload is stopped as a
+    #                       whole then)
+    #   units_missing       a purchase of the variant StoreMate has no unit of,
+    #                       or, for a reading of the API, fewer than were bought
     #   sales_not_known     it has free units, and the file of the units sold
     #                       and not linked yet was not uploaded
     #   sales_unassigned    it has free units, and units of the product were
-    #                       sold without a variant, or on one no purchase names
-    #   export_before       it has free units, and the export is older than the
-    #                       reading: a unit sold in between would count twice
+    #                       sold without a variant, on one no purchase names, or
+    #                       under another of StoreMate's products (SalesElsewhere)
+    #   export_before       it has free units, and what StoreMate says is older
+    #                       than the reading of the shop: a unit sold in
+    #                       between would count twice
     #
-    # A variant no purchase names has 0 free units: that is what the export
+    # A variant no purchase names has 0 free units: that is what StoreMate
     # says. What names no product of the shop at all is #unplaced, which a
     # person has to look at first.
     class ShopUnits
-      DOUBTS = %i[units_unassigned units_missing sales_not_known sales_unassigned export_before].freeze
+      DOUBTS = %i[units_unassigned warehouse_undecided units_missing sales_not_known sales_unassigned export_before].freeze
 
       Units = Data.define(:free, :doubt)
       # A purchase, or a row of the export that could not be read, that may be any product's. free: nil where that is not known.
-      Unplaced = Data.define(:id, :title, :sku, :free, :line) do
+      # partly: StoreMate has some of its units and not all of them, so there may be more than free says. Not part of what a person confirms.
+      Unplaced = Data.define(:id, :title, :sku, :free, :line, :partly) do
+        def initialize(partly: false, **) = super
         def read? = id.start_with?("purchase")
       end
 
@@ -46,7 +54,7 @@ module Stock
       def of(variant_id) = units[variant_id] || NONE
 
       def unplaced
-        @unplaced ||= nowhere.map { |purchase| Unplaced.new(id: "purchase #{purchase.storemate_purchase_id}", title: purchase.title, sku: purchase.sku, free: (free(purchase) if purchase.units_count.positive?), line: purchase.line) } +
+        @unplaced ||= nowhere.map { |purchase| Unplaced.new(id: "purchase #{purchase.storemate_purchase_id}", title: purchase.title, sku: purchase.sku, free: (free(purchase) unless purchase.units_count.zero?), line: purchase.line, partly: missing?(purchase) && purchase.units_count.positive?) } +
                       unreadable
       end
 
@@ -60,24 +68,29 @@ module Stock
 
       def units
         @units ||= begin
-          placed.group_by { |_, id| id }.transform_values { |pairs| units_of(pairs.map(&:first)) }.merge(doubtful.index_with { Units.new(free: nil, doubt: :units_unassigned) })
+          placed.group_by { |_, id| id }.transform_values { |pairs| units_of(pairs.map(&:first), pairs.first.last) }.merge(doubtful.index_with { Units.new(free: nil, doubt: :units_unassigned) })
         end
       end
 
-      def units_of(rows)
+      def units_of(rows, id)
+        counted = @tally.call(rows)
+        return Units.new(free: nil, doubt: :warehouse_undecided) if @upload.api? && counted.undecided.positive?
         return Units.new(free: nil, doubt: :units_missing) if rows.any? { |row| missing?(row) }
 
         sold = rows.map { |row| [ row.storemate_product_id, row.storemate_variant_id ] }.uniq.sum { |product, variant| sold(product)[variant.to_s].to_i }
-        free = [ @tally.call(rows).free - sold, 0 ].max
-        doubt = doubt_of(rows) if free.positive?
+        free = [ counted.free - sold, 0 ].max
+        doubt = doubt_of(rows, id) if free.positive?
         Units.new(free: (free unless doubt), doubt: doubt)
       end
 
-      def doubt_of(rows)
+      def doubt_of(rows, id)
         return :sales_not_known unless @upload.sales_given
         return :sales_unassigned if rows.map(&:storemate_product_id).uniq.any? { |product| sold(product).sum { |variant, count| storemate_variants.include?(variant) ? 0 : count }.positive? }
 
-        :export_before if @read_at && @upload.as_of < @read_at
+        variant = by_id.fetch(id)
+        return :sales_unassigned if elsewhere.of(variant_id: id, product_id: variant.product_id, sku: variant.sku).any?
+
+        :export_before if @read_at && (@upload.as_of.nil? || @upload.as_of < @read_at)
       end
 
       # --- which variant a purchase belongs to ---
@@ -91,7 +104,7 @@ module Stock
       def doubtful = not_placed.flat_map { |purchase| concerned(purchase) }.uniq
       def nowhere = @nowhere ||= not_placed.select { |purchase| concerned(purchase).empty? }
 
-      def missing?(purchase) = purchase.units_count.zero? && purchase.amount.positive?
+      def missing?(purchase) = purchase.units_missing? && (@upload.api? || purchase.units_count.zero?)
       def matters?(purchase) = missing?(purchase) || free(purchase).positive?
       # Units without a sale, those in a warehouse nobody decided about included.
       def free(purchase) = @tally.call([ purchase ]).then { |tally| tally.free + tally.undecided }
@@ -129,6 +142,8 @@ module Stock
       end
 
       def storemate_variants = @storemate_variants ||= placed.to_set { |purchase, _| purchase.storemate_variant_id.to_s }
+      # placed is by purchase: a sale names StoreMate's product and variant.
+      def elsewhere = @elsewhere ||= SalesElsewhere.new(upload: @upload, purchases: @purchases, placed: placed.to_h { |purchase, id| [ [ purchase.storemate_product_id, purchase.storemate_variant_id ], id ] })
       def sold(product) = @upload.unlinked_sales.fetch(product.to_s, {})
     end
   end

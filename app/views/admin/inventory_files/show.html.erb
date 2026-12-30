@@ -20,12 +20,12 @@
   <h2 class="card-title">What it says</h2>
   <div class="max-w-3xl space-y-2 px-4 pb-4 text-sm text-ink">
     <p><%= pluralize(number_with_delimiter(file.rows_count), "row") %> for the location “<%= file.location_name %>”, made <%= timestamp(file.created_at) %>
-      from the shop as it was read <%= timestamp(file.reading.finished_at) %><% if file.storemate_upload %> and the StoreMate export of <%= timestamp(file.storemate_upload.as_of) %><% end %>.</p>
+      from the shop as it was read <%= timestamp(file.reading.finished_at) %><% if file.storemate_upload %> and <%= file.storemate_upload.api? ? "StoreMate, which knew the sales until" : "the StoreMate export of" %> <%= timestamp(file.units_known_until || file.storemate_upload.known_until) %><% end %>.</p>
     <% if file.reverse? %>
       <p>It puts back the numbers from before <%= link_to "file #{file.reverse_of_id}", admin_shop_inventory_file_path(file.reverse_of), class: "underline" %>. After its import these products can be bought again as they could before.</p>
       <% if file.beside.any? %><p>Not in it: <%= file.beside.map { |reason, count| "#{pluralize(count, 'row')}, because #{Admin::InventoryFilesHelper::LEFT_WORDS.fetch(reason.to_sym)}" }.join("; ") %>.</p><% end %>
     <% elsif file.beside.any? %>
-      <p>Not in it: <%= file.beside.map { |reason, count| "#{pluralize(number_with_delimiter(count), 'variant')} (#{inventory_reason(Admin::InventoryFilesHelper::BESIDE_WORDS.fetch(reason.to_sym).first)})" }.join("; ") %>. <%= link_to "What to do about them", admin_shop_inventory_files_path(anchor: "beside"), class: "underline" %></p>
+      <p>Not in it: <%= file.beside.map { |reason, count| "#{pluralize(number_with_delimiter(count), 'variant')} (#{inventory_reason(inventory_beside_text(reason.to_sym).first)})" }.join("; ") %>. <%= link_to "What to do about them", admin_shop_inventory_files_path(anchor: "beside"), class: "underline" %></p>
     <% end %>
     <% if file.postponed.positive? %><p class="note note-review">Shopify takes files of at most 15 MB. <%= pluralize(number_with_delimiter(file.postponed), "product") %> did not fit: import this file, read the shop again, and make another file for the rest.</p><% end %>
   </div>

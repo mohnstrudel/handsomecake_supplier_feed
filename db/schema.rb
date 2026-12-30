@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_110000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -537,6 +537,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_110000) do
     t.jsonb "others_changed", default: [], null: false
     t.string "others_confirmed_by"
     t.datetime "others_confirmed_at"
+    t.datetime "units_known_until"
     t.index ["reverse_of_id"], name: "index_inventory_files_on_reverse_of_id"
     t.check_constraint "(checked_at IS NULL) = (checked_reading_id IS NULL) AND (checked_at IS NULL) = (others_changed_count IS NULL)", name: "inventory_files_checked_has_its_result"
     t.check_constraint "(kind::text = 'reverse'::text) = (reverse_of_id IS NOT NULL)", name: "inventory_files_reverse_names_its_file"
@@ -1622,12 +1623,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_110000) do
     t.jsonb "unlinked_sales_titles", default: [], null: false
     t.index ["state"], name: "index_storemate_uploads_one_preview_one_in_use", unique: true, where: "((state)::text = ANY ((ARRAY['read'::character varying, 'in_use'::character varying])::text[]))"
     t.index ["state"], name: "index_storemate_uploads_one_reading_kept", unique: true, where: "((state)::text = 'kept'::text)"
+    t.index ["state"], name: "index_storemate_uploads_one_reading_waits", unique: true, where: "((state)::text = 'waiting'::text)"
     t.check_constraint "(confirmed_at IS NULL) = (confirmed_by IS NULL)", name: "storemate_uploads_confirmed_says_who"
-    t.check_constraint "(state::text <> ALL (ARRAY['kept'::character varying, 'passed'::character varying]::text[])) OR generated_at IS NOT NULL AND failed_sales_count IS NOT NULL AND failed_sales_count >= 0 AND digest IS NOT NULL", name: "storemate_uploads_reading_has_its_answer"
+    t.check_constraint "(state::text <> ALL (ARRAY['kept'::character varying, 'waiting'::character varying, 'passed'::character varying, 'left'::character varying]::text[])) OR generated_at IS NOT NULL AND failed_sales_count IS NOT NULL AND failed_sales_count >= 0 AND digest IS NOT NULL", name: "storemate_uploads_reading_has_its_answer"
     t.check_constraint "(state::text = 'refused'::text) = (refusal IS NOT NULL)", name: "storemate_uploads_refused_says_why"
-    t.check_constraint "(state::text = ANY (ARRAY['in_use'::character varying, 'replaced'::character varying]::text[])) = (confirmed_at IS NOT NULL)", name: "storemate_uploads_in_use_was_confirmed"
     t.check_constraint "source::text <> 'api'::text OR last_read_at IS NOT NULL", name: "storemate_uploads_reading_has_its_time"
-    t.check_constraint "source::text = 'upload'::text AND (state::text = ANY (ARRAY['read'::character varying, 'in_use'::character varying, 'replaced'::character varying, 'discarded'::character varying]::text[])) OR source::text = 'api'::text AND (state::text = ANY (ARRAY['kept'::character varying, 'passed'::character varying, 'refused'::character varying]::text[]))", name: "storemate_uploads_state_known"
+    t.check_constraint "source::text = 'api'::text OR (state::text = ANY (ARRAY['in_use'::character varying, 'replaced'::character varying]::text[])) = (confirmed_at IS NOT NULL)", name: "storemate_uploads_in_use_was_confirmed"
+    t.check_constraint "source::text = 'upload'::text AND (state::text = ANY (ARRAY['read'::character varying, 'in_use'::character varying, 'replaced'::character varying, 'discarded'::character varying]::text[])) OR source::text = 'api'::text AND (state::text = ANY (ARRAY['kept'::character varying, 'waiting'::character varying, 'passed'::character varying, 'left'::character varying, 'refused'::character varying]::text[]))", name: "storemate_uploads_state_known"
+    t.check_constraint "state::text <> 'left'::text OR confirmed_at IS NOT NULL", name: "storemate_uploads_left_says_who"
   end
 
   create_table "storemate_warehouses", force: :cascade do |t|
@@ -1636,7 +1639,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_110000) do
     t.string "decided_by", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.index ["name"], name: "index_storemate_warehouses_on_name", unique: true
+    t.bigint "warehouse_id"
+    t.boolean "taken_over", default: false, null: false
+    t.index ["name"], name: "index_storemate_warehouses_on_name", unique: true, where: "(warehouse_id IS NULL)"
+    t.index ["warehouse_id"], name: "index_storemate_warehouses_on_warehouse_id", unique: true
+    t.check_constraint "NOT taken_over OR warehouse_id IS NOT NULL", name: "storemate_warehouses_taken_over_for_a_number"
   end
 
   create_table "successor_candidates", force: :cascade do |t|

@@ -22,7 +22,8 @@
     <p class="text-muted">A wrong take-over can be undone on the product's page, in the section “Shop”: “Give the stock back”.</p>
     <% if (capacity = take_over_capacity_text(@listings, coming)) %><p class="note note-review" id="capacity"><%= capacity %></p><% end %>
     <% if @take_overs.export %>
-      <p id="export"><%= "StoreMate's export of #{calendar_day(@take_overs.export.upload.day)} is in use." %> <%= storemate_limits(@take_overs.export.upload) %></p>
+      <p id="export"><%= @take_overs.export.upload.api? ? "The proposals come from what the app read in StoreMate." : "StoreMate's export of #{calendar_day(@take_overs.export.upload.day)} is in use." %> <%= storemate_limits(@take_overs.export.upload) %></p>
+      <% if (failed = storemate_failed_sales_text(@take_overs.export.upload)) %><p class="note note-review" id="failed-sales"><%= failed %></p><% end %>
     <% end %>
     <% if counts.fetch("to_read").positive? %>
       <p class="note note-info" id="numbers"><% if @reading %>The app reads the shop's numbers now. This page shows them once they are there.<% else %><%= pluralize(counts.fetch("to_read"), "product") %> cannot be ticked yet: the app needs the shop's numbers of the last <%= Shopify::Preview::MAX_AGE.in_minutes.to_i %> minutes. Press “Read the shop's numbers”. If a product still cannot be ticked then, the shop keeps no stock of one of its variants at this location.<% end %></p>

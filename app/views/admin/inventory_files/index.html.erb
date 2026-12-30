@@ -35,7 +35,7 @@
     <% checks = {
          "The shop, read today" => [ plan.blockers & %i[no_reading reading_old reading_partly], (safe_join([ "Read ", timestamp(reading.finished_at), ", at the location “#{reading.location_name}”." ]) if reading) ],
          "The supplier's catalogue, read twice" => [ plan.blockers & %i[no_basis], ("#{pluralize(number_with_delimiter(plan.no_longer_listed.size), 'product')} #{plan.no_longer_listed.size == 1 ? 'is' : 'are'} “No longer listed”." if reading) ],
-         "Your units, from StoreMate" => [ plan.blockers & %i[no_upload upload_old upload_partly warehouse_undecided sales_not_confirmed], (safe_join([ "Export of ", timestamp(upload.as_of), upload.sales_given ? ", with the second file." : ". The second file with the open sales is missing, so variants you have free units of are not in the file." ]) if upload) ],
+         "Your units, from StoreMate" => [ plan.blockers & %i[no_upload upload_old upload_partly warehouse_undecided sales_not_confirmed], (safe_join(upload.api? ? [ "Read by the app. StoreMate knew your sales until ", timestamp(upload.known_until), "." ] : [ "Export of ", timestamp(upload.as_of), upload.sales_given ? ", with the second file." : ". The second file with the open sales is missing, so variants you have free units of are not in the file." ]) if upload) ],
          "Your shop's columns, pasted" => [ plan.blockers & %i[no_header], ("The file uses the names of your own export." if plan.header) ],
          "Units without a product, looked at" => [ plan.blockers & %i[units_not_looked_at], (if upload && reading then plan.unplaced.empty? ? "Every free unit belongs to a product of the shop." : "#{pluralize(plan.unplaced.size, 'entry')} looked at." end) ]
        } %>
@@ -46,7 +46,8 @@
       </li>
     <% end %>
   </ul>
-  <p class="px-4 pb-4 text-sm text-muted">Order matters: first <%= link_to "read the shop's inventory", admin_shop_inventory_path, class: "underline" %>, then export both files anew in StoreMate and upload them on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %>. Before you export, check that StoreMate already shows your latest orders: a unit just sold would otherwise count as free. <%= Admin::InventoryFilesHelper::SECOND_FILE %></p>
+  <% if (failed = storemate_failed_sales_text(upload)) %><p class="note note-review mx-4 mb-3" id="failed-sales"><%= failed %></p><% end %>
+  <p class="px-4 pb-4 text-sm text-muted">Order matters: first <%= link_to "read the shop's inventory", admin_shop_inventory_path, class: "underline" %>, then <% if storemate_api? %>press “Read StoreMate again” on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %>. Before that, check that StoreMate already shows your latest orders: only a reading whose sales are newer than the shop's numbers gives a variant with free units its number.<% else %>export both files anew in StoreMate and upload them on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %>. Before you export, check that StoreMate already shows your latest orders: a unit just sold would otherwise count as free. <%= Admin::InventoryFilesHelper::SECOND_FILE %><% end %></p>
 </section>
 
 <%= render "admin/inventory_files/columns", header: plan.header %>
@@ -78,7 +79,7 @@
     <% if !ready %>
       <p class="text-muted">A product can be chosen here once everything under 1 is in place.</p>
     <% elsif plan.products.empty? %>
-      <p class="text-muted"><%= Admin::InventoryFilesHelper::REFUSALS.fetch(:nothing_to_set) %></p>
+      <p class="text-muted"><%= inventory_refusal_text(:nothing_to_set) %></p>
     <% else %>
       <%= form_with url: admin_shop_inventory_files_path, method: :get, class: "flex flex-wrap items-end gap-2", id: "find" do %>
         <label class="field-label min-w-56 max-sm:w-full">Find a product (title or SKU)
@@ -120,14 +121,14 @@
     <% if plan.whole_blockers.any? %>
       <p>It is not offered yet:</p>
       <ul class="list-disc space-y-1 pl-5" id="whole-blockers">
-        <% plan.whole_blockers.map { |code| Admin::InventoryFilesHelper::REFUSALS.fetch(code) }.uniq.each do |sentence| %><li><%= sentence %></li><% end %>
+        <% plan.whole_blockers.map { |code| inventory_refusal_text(code) }.uniq.each do |sentence| %><li><%= sentence %></li><% end %>
       </ul>
     <% elsif plan.rows.empty? %>
-      <p class="text-muted"><%= Admin::InventoryFilesHelper::REFUSALS.fetch(:nothing_to_set) %></p>
+      <p class="text-muted"><%= inventory_refusal_text(:nothing_to_set) %></p>
     <% else %>
       <p class="max-w-3xl"><%= pluralize(number_with_delimiter(plan.rows.size), "variant") %> of <%= pluralize(number_with_delimiter(plan.products.size), "product") %>. Making the file changes nothing yet: you can look through every row before you download it. Import it soon after, best within the hour.</p>
       <% if (late = plan.left_out[:export_before]) %>
-        <p class="note note-review" id="export-first"><%= pluralize(number_with_delimiter(late.size), "variant") %> with free units of your own would be left out, because the StoreMate export is older than the reading of the shop. First export both files anew in StoreMate and upload them on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %>, then make the file.</p>
+        <p class="note note-review" id="export-first"><%= pluralize(number_with_delimiter(late.size), "variant") %> with free units of your own would be left out, because <% if storemate_api? %>StoreMate's sales are older than the reading of the shop. First press “Read StoreMate again”<% else %>the StoreMate export is older than the reading of the shop. First export both files anew in StoreMate and upload them<% end %> on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %>, then make the file.</p>
       <% end %>
       <%= button_to "Make the whole file", admin_shop_inventory_files_path, params: { kind: "whole" }, class: "btn btn-primary" %>
     <% end %>

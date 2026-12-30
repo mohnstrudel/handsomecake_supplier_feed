@@ -118,7 +118,7 @@ RSpec.describe Stock::Storemate::Holdings do
     it "lists each with its units, those without a sale and its decision, and has another basis once one changes" do
       result = holdings(storemate_row(1, units: storemate_units(free: 1, linked: 1, others: { sent => [ 1, 3 ], "New shelf" => [ 1, 0 ] })))
 
-      expect(result.warehouses.map(&:to_h)).to eq(
+      expect(result.warehouses.map { |warehouse| warehouse.to_h.except(:number, :before) }).to eq(
         [ { name: sent, units: 4, without_sale: 1, counts: false }, { name: "Shelf N", units: 2, without_sale: 1, counts: true }, { name: "New shelf", units: 1, without_sale: 1, counts: nil } ]
       )
       decide_warehouses("New shelf" => true)

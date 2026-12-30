@@ -14,7 +14,7 @@ module OlderProducts
     # location the stock is kept at. to_read: at least one was not.
     STAGES = %w[ready to_read].freeze
 
-    # row: a Stock::Status::Row. holding: what StoreMate's export says, or
+    # row: a Stock::Status::Row. holding: what StoreMate says, or
     # nil. proposal: the owner's own units to start from, or nil where the
     # page cannot propose a number. basis: why (BASES).
     Line = Data.define(:row, :holding, :proposal, :basis) do
@@ -35,12 +35,16 @@ module OlderProducts
       end
     end
 
-    # export: the proposal is the export's. none_bought: a decided export of
-    # today names no purchase of the variant: 0. The others propose nothing:
-    # no export in use, one older than a day, one with a warehouse nobody
-    # decided about, one with purchases of the variant without a unit, and
-    # one that names the product with a variant that cannot be told.
-    BASES = %w[export none_bought no_export old_export undecided no_units not_told].freeze
+    # export: the proposal is StoreMate's. none_bought: StoreMate, as of
+    # today, names no purchase of the variant: 0. The others propose nothing:
+    # no export in use or no reading there, one older than a day, a warehouse
+    # nobody decided about (for a reading of the API only where a unit of the
+    # variant is in it), purchases of the variant without a unit (for a
+    # reading also with too few), the product named with a variant that
+    # cannot be told, and, for a reading, units of it sold on no variant.
+    BASES = %w[export none_bought no_export old_export undecided no_units not_told sold_unplaced].freeze
+    # What a reading's doubt about a variant is here (Stock::Storemate::Holdings::DOUBTS).
+    DOUBTS = { old: "old_export", undecided: "undecided", units_missing: "no_units", units_unassigned: "not_told", sales_unassigned: "sold_unplaced" }.freeze
 
     Row = Data.define(:link, :lines, :stage) do
       def id = link.shopify_product_id
@@ -87,7 +91,7 @@ module OlderProducts
 
     # { shop_products.id => its rows of Stock::Status }
     def status
-      @status ||= Stock::Status.rows(ShopVariant.where(shop_product: ShopProduct.awaiting_take_over), now: @now).group_by { |row| row.variant.shop_product_id }
+      @status ||= Stock::Status.rows(ShopVariant.where(shop_product: ShopProduct.awaiting_take_over).includes(:shop_product), now: @now).group_by { |row| row.variant.shop_product_id }
     end
 
     def row(link)
@@ -107,23 +111,19 @@ module OlderProducts
 
     def line(link, found)
       holding = export&.for(found.variant)
-      basis = basis(link, holding)
+      basis = basis(found.variant, holding)
       proposal = { "export" => holding&.proposal, "none_bought" => 0 }[basis]
       Line.new(row: found, holding: holding, proposal: proposal, basis: basis)
     end
 
-    def basis(link, holding)
+    def basis(variant, holding)
       return "no_export" if export.nil?
-      return "undecided" unless export.decided?
+      return "undecided" unless export.counted?
       return "old_export" if export.upload.old?
+      return DOUBTS.fetch(holding.doubt) if holding&.doubt
       return holding.units.zero? ? "no_units" : "export" if holding
 
-      not_told.include?(link.shopify_product_id) ? "not_told" : "none_bought"
-    end
-
-    # The products of the shop the export names with a variant it cannot tell.
-    def not_told
-      @not_told ||= (export.list("no_variant").map { |entry| entry.purchase.shopify_product_id } + export.list("not_linked").map(&:shopify_product_id)).compact.to_set
+      export.not_told?(variant) ? "not_told" : "none_bought"
     end
   end
 end

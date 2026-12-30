@@ -7,8 +7,8 @@ module InventoryFiles
   # job, no request. The file is a row here until a person downloads it.
   #
   # Every condition is checked when the file is made, not when a page is
-  # shown, and all of it under one reading: the reading and the export are
-  # held while the file is worked out, and so are the decisions about the
+  # shown, and all of it under one reading: the reading and what
+  # StoreMate says are held while the file is worked out, and so are the decisions about the
   # older products. #text checks everything once more when the file is
   # downloaded: a file whose rows would be others by now is not given out.
   class Maker
@@ -118,15 +118,15 @@ module InventoryFiles
       end
     end
 
-    # The next reading takes the variants of this one away, and the next export its purchases: neither while the file is worked out.
+    # The next reading takes the variants of this one away, and the next export or reading of StoreMate its purchases: neither while the file is worked out.
     def hold(list)
       refuse!([ :reading_replaced ]) if list.reading && !list.reading.lock!("FOR SHARE").complete?
       list
     end
 
     def held_holdings
-      upload = StoremateUpload.current or return
-      refuse!([ :upload_partly ]) unless upload.lock!("FOR SHARE").in_use?
+      upload = StoremateUpload.in_force or return
+      refuse!([ :upload_partly ]) unless upload.lock!("FOR SHARE").stands?
       Stock::Storemate::Holdings.new(upload)
     end
 
@@ -138,7 +138,7 @@ module InventoryFiles
       inside = rows.to_set(&:shopify_variant_id)
       others = list.variants.reject { |variant| inside.include?(variant.variant_id) }.to_h { |variant| [ variant.variant_id[/\d+\z/], variant.on_hand ] }
       file = InventoryFile.create!(
-        kind: kind, made_by: @by, shop_domain: reading.shop_domain, format: Csv::FORMAT, reading: reading, header: plan.header, storemate_upload: upload, reverse_of: reverse_of,
+        kind: kind, made_by: @by, shop_domain: reading.shop_domain, format: Csv::FORMAT, reading: reading, header: plan.header, storemate_upload: upload, units_known_until: upload&.known_until, reverse_of: reverse_of,
         location_id: reading.location_id, location_name: reading.location_name, rows_count: rows.size, beside: beside, postponed: postponed, others: others
       )
       rows.each_slice(500) { |slice| InventoryFileRow.insert_all!(slice.map { |row| row.to_h.merge(inventory_file_id: file.id) }) }

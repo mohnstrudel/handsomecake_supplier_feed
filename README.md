@@ -28,7 +28,7 @@ through a push a person confirmed, a draft becomes visible through an
 activation a person confirmed (or, in the scheduled run's stage `activate`,
 the run's own once it has waited), and the stock of the shop's products is kept by
 the owner's rule in a maintenance run a person confirmed, with the purchases a
-person records, the units StoreMate's uploaded export proposes when a person
+person records, the units StoreMate (its uploaded export, or its API) proposes when a person
 takes a product's stock over, and the numbers the shop reports through its
 webhooks (once the owner has entered the subscription); the same run writes the discounts a person
 enters. A scheduled run (`bin/rails
@@ -406,8 +406,8 @@ repository deploys nothing by itself.
 
 ## Not built yet
 
-The rest of the import engine: availability beyond the stock, any use of what is read from StoreMate over its API (#21; purchases are a person's entries until
-then; its export can be uploaded, and proposes units at a take-over), and every other write to the shop by itself: the completion of a
+The rest of the import engine: availability beyond the stock, StoreMate's units as what the stock rule counts (#21; purchases are a person's entries until
+then; StoreMate's units, uploaded or read over its API, are proposed at a take-over), and every other write to the shop by itself: the completion of a
 product. The preparation of products exists with its admin
 views (`docs/IMPORT.md`) and uses the model work (`docs/AI.md`); the
 scheduled run prepares and makes dry runs once the owner set its stage. In
