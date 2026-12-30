@@ -96,6 +96,18 @@ RSpec.describe Imports::Automation::Prices do
       expect(writes).to eq([])
       expect(run.price_stop).to eq("prices_not_released")
     end
+
+    it "asks again between the dry run and the write whether an administrator stopped it and whether the shop is named" do
+      p = product
+      raise_price(p, 100)
+      stop = nil
+      shop.on("ProductState") { stop ||= AutomationStop.stop!(by: "owner@example.com") }
+      expect(automate(at(10)).price_stop).to eq("stopped_by_person")
+      stop.release!(by: "owner@example.com")
+      shop.on("ProductState") { ENV["IMPORT_AUTOMATION_SHOP"] = "other.myshopify.com" }
+      expect(automate(at(11)).price_stop).to eq("shop_not_named")
+      expect([ writes, attempts.count ]).to eq([ [], 0 ])
+    end
   end
 
   describe "the values of a product the import created" do
@@ -200,6 +212,11 @@ RSpec.describe Imports::Automation::Prices do
       expect(place_of(q)).to eq(WarehousePlaceHelpers::GERMANY)
       expect(counts(run)).to eq([ 1, 0, 0, 0, 1, 0, 0 ])
       expect(runs_of(q).sole.notes.map { |note| note["code"] }).to include("place_kept")
+
+      # And set back on the page: over the one this run wrote.
+      person_says(p, "In Production")
+      automate(at(11))
+      expect(place_of(p)).to eq(WarehousePlaceHelpers::IN_PRODUCTION)
     end
 
     it "is not written where nobody set it: what the listing says of the place is the stock run's (#168), once" do
@@ -215,6 +232,15 @@ RSpec.describe Imports::Automation::Prices do
       expect(place_of(p)).to eq(WarehousePlaceHelpers::RELEASED)
       expect(place_writes.size).to eq(1)
       expect(attempts.sole.shop_push.steps.map { |step| step["name"] }).to eq([ "prices" ])
+    end
+
+    it "is not written where the preparation read it and nobody set it, whatever the shop has" do
+      p = product
+      p.update_columns(warehouse_location: "Warehouse China")
+      raise_price(p, 100)
+      automate(at(10))
+      expect(place_of(p)).to eq(WarehousePlaceHelpers::IN_PRODUCTION)
+      expect(writes).to eq([ "UpdateVariants" ])
     end
 
     it "leaves \"Released in China\" to the stock run also where a person set it, so that it is never written twice" do
