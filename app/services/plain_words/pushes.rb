@@ -514,10 +514,16 @@ module PlainWords
     def discount_lost(details)
       sent = details.first.match(/sent the price (?<price>\S+) and (?:the compare-at price (?<regular>[\d.]+)|no compare-at price), got no answer/)
       say("The shop did not answer when the app wrote the discount of #{skus(details)}, and now it has other prices. The app does not overwrite them.",
-          "#{sent && details.one? ? lost_prices(sent) : "Set them in Shopify as the app sent them."} #{PlainWords.write_stock}")
+          "#{sent && details.one? ? lost_prices(sent, details.first) : "Set them in Shopify as the app sent them."} #{PlainWords.write_stock}")
     end
 
-    def lost_prices(sent) = sent[:regular] ? "Set them in Shopify to #{sent[:price]} and #{sent[:regular]} (crossed out)." : "Set the price in Shopify to #{sent[:price]} and take the crossed-out one out."
+    # Of a start also the price from before: a person may not want the discount any more.
+    def lost_prices(sent, detail)
+      return "Set the price in Shopify to #{sent[:price]} and take the crossed-out one out." unless sent[:regular]
+
+      before = detail[/what it had before \(([\d.]+) and no compare-at price\)/, 1]
+      "Set them in Shopify to #{sent[:price]} and #{sent[:regular]} (crossed out)#{", or, without the discount, to #{before} and no crossed-out price" if before}."
+    end
 
     def lines_by_hand = say("The draft in the shop lacks the lines of the letters you released, and a push cannot add them now.", "The other sentence about the lines says why. Do that, or take the release back under \"What the letters stand for\".")
 

@@ -217,7 +217,13 @@ module Admin
     def set_discount
       variant = shop_variant or return back(alert: OTHER_VARIANT)
       changed = decisions.set_discount(variant, amount: text_param(:amount).to_s, ends_on: text_param(:ends_on))
-      back notice: changed ? "Discount saved. It is not in the shop yet. #{who_writes(variant)}" : "Nothing was changed."
+      return back(notice: "Nothing was changed.") unless changed
+
+      discount = variant.discounts.not_closed.last
+      # Another last day, or the written amount again, is nothing to write.
+      return back(notice: "Discount saved. Nothing changes in the shop now.") unless discount.run_due?(FeedSettings.business_day)
+
+      back notice: "Discount saved. #{discount.written? ? 'The shop still has the discount from before.' : 'It is not in the shop yet.'} #{who_writes(variant)}"
     end
 
     def end_discount

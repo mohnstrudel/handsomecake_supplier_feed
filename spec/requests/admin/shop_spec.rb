@@ -1570,6 +1570,21 @@ RSpec.describe "Admin shop section", type: :request do
         expect(shop.mutations).to be_empty
       end
 
+      it "says of a discount the shop has whether a change is still to be written" do
+        prepared = sold_in_shop
+        variant = ShopVariant.sole
+        discount = variant.discounts.create!(amount_eur: BigDecimal("50"), entered_by: "owner@example.com", regular_price_eur: BigDecimal("500"), sale_price_eur: BigDecimal("450"), written_at: 1.day.ago, written_run_id: SecureRandom.uuid)
+        saved = lambda do |**values|
+          post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: "50" }.merge(values)
+          follow_redirect!
+          flash_text
+        end
+
+        expect(saved.call(ends_on: (FeedSettings.business_day + 5).iso8601)).to eq("Discount saved. Nothing changes in the shop now.")
+        expect(saved.call(amount: "60")).to eq("Discount saved. The shop still has the discount from before. Press \"Check stock and prices (dry run)\".")
+        expect(discount.reload.amount_eur).to eq(60)
+      end
+
       # #30, part 2; owner, 2026-12-16: "an entered discount goes live at the next run and ends by itself".
       it "says that a scheduled run writes it where the owner released the prices, and only then, and names a price in doubt" do
         prepared = sold_in_shop
