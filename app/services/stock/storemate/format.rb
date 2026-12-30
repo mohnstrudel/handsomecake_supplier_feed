@@ -37,8 +37,9 @@ module Stock
       UNLINKED_SALES = List.new(name: "unlinked_sales", count: "unlinked_sales_count", fields: fields(
         **VARIANT, **TITLES, shop_variant: [ "shopify_variant_id", :shop_variant ], quantity: [ "quantity", :quantity ]
       ))
+      # StoreMate may leave out whether the variant is deactivated here (as its first version does).
       WITHOUT_UNITS = List.new(name: "purchases_without_units", count: "purchases_without_units_count", fields: fields(
-        purchase: [ "purchase_id", :id ], date: [ "purchase_date", :day ], **VARIANT, **TITLES, **IN_SHOP, deactivated: [ "variant_deactivated", :flag ], quantity: [ "quantity", :quantity ]
+        purchase: [ "purchase_id", :id ], date: [ "purchase_date", :day ], **VARIANT, **TITLES, **IN_SHOP, deactivated: [ "variant_deactivated", :flag_or_none, :optional ], quantity: [ "quantity", :quantity ]
       ))
       LISTS = [ UNITS, UNLINKED_SALES, WITHOUT_UNITS ].freeze
 
@@ -55,6 +56,7 @@ module Stock
         def count(value) = value.is_a?(Integer) && COUNTS.cover?(value) ? value : WRONG
         def quantity(value) = value == 0 ? WRONG : count(value)
         def flag(value) = [ true, false ].include?(value) ? value : WRONG
+        def flag_or_none(value) = value.nil? ? nil : flag(value)
         # The text squished, nil for none. PostgreSQL takes no NUL.
         def text(value)
           return nil if value.nil?

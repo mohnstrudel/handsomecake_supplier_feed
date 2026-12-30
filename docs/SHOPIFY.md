@@ -1992,6 +1992,11 @@ A field the format does not have is not kept, not logged and not named,
 and neither is a value of a wrong field: the sentence of a refusal has the
 list, the number of the entry and the name of the field.
 
+One field may be left out, as the first version of the endpoint does: whether
+the variant is deactivated (`variant_deactivated`), in `purchases_without_units`
+alone. What the units of the purchase say holds then. Without a unit the
+variant is taken for an active one, so that it has a doubt and no number.
+
 **The states of a reading.** `kept` is the last good one, and there is one.
 `waiting` is one far from it that a person has to answer; there is one at
 most. These two have their purchases. `passed` is one a newer one took the
