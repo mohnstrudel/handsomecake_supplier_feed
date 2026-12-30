@@ -127,8 +127,10 @@ module Synchronization
       existing = @product.images.index_by(&:image_key)
       keep = @data.images.map(&:key)
       existing.each { |key, record| record.destroy! unless keep.include?(key) }
-      # Clear the flag first: the "one primary image per product" index is checked per statement.
-      @product.images.where(primary: true).update_all(primary: false)
+      # The flag goes off first where another image gets it: the "one primary image per product" index is checked per
+      # statement. An image that keeps it is left alone: the records were read before this statement, still say it is
+      # set, and would not write it again (#177).
+      @product.images.where(primary: true).where.not(image_key: @data.images.find(&:primary)&.key).update_all(primary: false)
 
       @data.images.each do |image|
         record = existing[image.key] || @product.images.build(image_key: image.key)

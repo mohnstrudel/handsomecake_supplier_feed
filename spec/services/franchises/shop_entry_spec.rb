@@ -420,6 +420,14 @@ RSpec.describe Franchises::ShopEntry do
       expect(now.shopify_metaobject_id).to be_nil
     end
 
+    # Another process renamed it: nothing cleared the query cache of this job (#178).
+    it "sees the new name also with the query cache on" do
+      during_the_reading { ActiveRecord::Base.connection.raw_connection.exec("UPDATE franchises SET name = 'Sakamoto Days Remix' WHERE id = #{franchise.id}") }
+
+      expect(ActiveRecord::Base.cache { give_entry }).to have_attributes(status: "blocked", shopify_metaobject_id: nil)
+      expect(shop.mutations).to be_empty
+    end
+
     it "sends nothing for a franchise that was merged into another, given an entry or is no longer confirmed by then" do
       other = create(:franchise, name: "Hitman Stories", status: "confirmed")
       { -> { Franchise.where(id: franchise.id).update_all(shopify_metaobject_id: "gid://shopify/Metaobject/9") } => "\"Sakamoto Days\" has its entry in the shop already. Nothing was sent.",

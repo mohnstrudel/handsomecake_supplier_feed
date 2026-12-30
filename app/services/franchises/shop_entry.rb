@@ -113,9 +113,10 @@ module Franchises
     # The franchise as the database has it now, with its spellings, and a
     # sentence where it is no longer what the person confirmed: gone (a
     # merge removes the row), not confirmed, with an entry, or called
-    # something else than the button named.
+    # something else than the button named. Past the query cache, which is on
+    # in a job and would repeat what was read before the shop was (#178).
     def as_it_stands(id, name)
-      franchise = Franchise.includes(:aliases).find_by(id: id)
+      franchise = Franchise.uncached { Franchise.includes(:aliases).find_by(id: id) }
       changed =
         if franchise.nil? then "\"#{name}\" is no longer in the list of franchises: it was merged into another one. #{NOTHING_SENT}"
         elsif !franchise.confirmed? then "\"#{franchise.name}\" is not confirmed. #{NOTHING_SENT}"
