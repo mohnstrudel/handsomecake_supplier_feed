@@ -204,7 +204,7 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
     end
   end
 
-  describe "the panel of the shop import page" do
+  describe "the panel of the page Products" do
     it "shows the stage in force and the start date, or that it is off" do
       get admin_imports_path
       expect(page.at_css("#automation").text.squish).to include("Off IMPORT_AUTOMATION=off", "New listings: none, the start date is not set (IMPORT_AUTOMATION_SINCE)",

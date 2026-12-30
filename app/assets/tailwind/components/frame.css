@@ -104,7 +104,7 @@
 
   /*
    * 1024 px and wider: a petrol rail, 10 px from the window's edges, with
-   * every entry and the views under it. Below that the same element is a
+   * every entry on one level. Below that the same element is a
    * drawer that slides in over the page. Closed, the drawer is invisible as
    * well as moved out, so that nothing in it takes the focus; it becomes
    * visible at once when it opens and stays visible until it has slid out.

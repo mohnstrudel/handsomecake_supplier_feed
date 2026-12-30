@@ -196,8 +196,8 @@ module Admin
     # ones are left (their "Confirm" sorts them): no distance is kept then.
     def sorting_idle?(shop) = !shop.main_franchise? && shop.franchises?
 
-    # Where a budget stands, decided once for the dashboard's card and Products
-    # 's line: :none for a limit of 0, :used_up from the limit on,
+    # Where a budget stands, decided once for the dashboard's card and the line
+    # of Products: :none for a limit of 0, :used_up from the limit on,
     # :open below it.
     def budget_state(spent, limit)
       raise ArgumentError, "Money is a BigDecimal, never a Float." if [ spent, limit ].any?(Float)
