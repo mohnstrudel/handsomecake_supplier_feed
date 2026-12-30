@@ -530,7 +530,7 @@ RSpec.describe Reports::Daily::Content do
       expect(items.first["title"]).to eq(old.title)
     end
 
-    it "lists the products whose instalment plan is open, and those still in it, with the sentences stored" do
+    it "lists the products whose instalment plan is open, with the sentences stored, and not those in stock and still in it (#22)" do
       skipped = link(prepare(title: "Skipped"), 7101)
       push(skipped, status: "planned", action: "complete", steps: [
         { "name" => "selling_plan", "status" => "skipped", "errors" => [ { "message" => "Seal is not configured (SEAL_API_TOKEN): \"Pre-order\" has to be assigned by hand." } ] }
@@ -547,9 +547,6 @@ RSpec.describe Reports::Daily::Content do
       push(unlinked, status: "planned", steps: [ { "name" => "selling_plan", "status" => "planned" } ])
       still = link(prepare(title: "Still"), 7105)
       push(still, status: "planned", action: "maintain", problems: [ note("still_in_instalment_plan", "The goods are in stock now.") ])
-      out = link(prepare(title: "Out"), 7106)
-      push(out, status: "planned", action: "maintain", problems: [ note("still_in_instalment_plan") ], at: now - 2.hours)
-      push(out, status: "done", action: "maintain", dry_run: false)
 
       plan = content["instalment_plan"]
 
@@ -558,7 +555,7 @@ RSpec.describe Reports::Daily::Content do
         { "title" => "Planned", "step" => "planned", "sentence" => nil, "notes" => [] },
         { "title" => "By hand", "step" => nil, "sentence" => nil, "notes" => [ { "code" => "selling_plan_by_hand", "detail" => "\"Pre-order\" belongs to another app." } ] }
       ])
-      expect(plan["still_in_it"]["items"].map { |item| item.slice("title", "detail") }).to eq([ { "title" => "Still", "detail" => "The goods are in stock now." } ])
+      expect(plan.keys).to eq([ "open" ])
       expect(plan.to_json).not_to include("rule")
     end
 
@@ -883,7 +880,7 @@ RSpec.describe Reports::Daily::Content do
     report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
 
     expect(report.slice("version", "day", "period", "time_zone")).to eq(
-      "version" => 15, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+      "version" => 16, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
     )
     expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
   end

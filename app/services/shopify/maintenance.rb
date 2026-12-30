@@ -36,8 +36,9 @@ module Shopify
   # through the synchronisation, and a listing that cannot be read gets no
   # refill. A refill also needs a plan nothing blocks, but for the hold
   # "stock_only" of a product taken in for its stock alone (owner,
-  # 2026-12-24, #51; ProductPlan::Plan#refills?): that hold keeps everything
-  # else of the product back, and nothing here writes it. Lowering and the
+  # 2026-12-24, #51), and for the open review of a product that is active in
+  # the shop (owner, 2026-12-30, #182; ProductPlan::Plan#refills?): both keep
+  # everything else of the product back, and nothing here writes it. Lowering and the
   # owner's own units need neither: the import is the authority for the
   # stock (owner, 2026-12-08). A lowering for a listing that sold out, closed
   # or is gone rests on the last reading, and reads nothing (owner,
@@ -83,6 +84,7 @@ module Shopify
     # (metafieldsSet with a compareDigest, API version 2026-10): nothing of the call is saved.
     PLACE_STALE = "STALE_OBJECT".freeze
     # What a run that keeps the stock alone (values: false) says it left.
+    REVIEW_OPEN = "The product's review is open: its stock is kept, a refill included. No price or cost is written, and no discount is started or followed.".freeze
     VALUES_LEFT = "This run keeps the stock, and sets the warehouse location to \"Released in China\" where goods in production arrived: price, cost and discounts are left as they are; " \
                   "a person's maintenance run writes them.".freeze
     # The namespace of the idempotency keys of stock writes: one key per run and inventory item.
@@ -134,7 +136,11 @@ module Shopify
       return refuse_alone("shop_product_missing", "The shop no longer has #{link.shopify_product_id}: nothing is written, and nothing is created again.") if state.nil?
 
       ready, refills = !plan.blocked?, plan.refills?
+      # The plan knows the status an earlier push read; this run has just read it.
+      review = plan.blockers.any? { |problem| problem.code == ProductPlan::REVIEW_OPEN }
+      refills &&= state.status == ProductState::ACTIVE if review
       note("plan_blocked", plan_blocked(plan, link)) unless refills
+      note("review_open", REVIEW_OPEN) if @values && refills && link.created? && review
       pairs = plan.variants.any? ? Completion.call(plan, state, references: references).variants : {}
       # Taken in for its stock alone (#51): a person said which variant is which, and one they left to the shop stays there.
       Stock::Mapping.from_reading!(@prepared, plan, state, pairs) if pairs.any? && !@prepared.stock_only?
@@ -142,7 +148,6 @@ module Shopify
       intents = stock_intents(link.reload, location, refills) + (@values ? value_intents(link, plan, state, pairs, ready) : [])
       intents += place_intents(link, plan, state, ready)
       note("values_left", VALUES_LEFT) unless @values
-      instalment_note(state, intents)
       unless @write
         intents.each { |intent| step(intent.name, "planned", operation: Document.name(intent.document), variables: intent.variables, about: intent.about) }
         return finish("planned", nil)
@@ -474,15 +479,6 @@ module Shopify
         end
         EventLog.info("shopify.discount", prepared_product: @prepared.id, shop_variant: discount.shop_variant.shopify_variant_id, change: DISCOUNTS_DONE.fetch(decision.intent))
       end
-    end
-
-    # A pre-order that is in stock now stays in Seal's group: a person takes it out there.
-    # A product taken in for its stock alone has no prepared place: the step says it.
-    def instalment_note(state, intents)
-      arrived = @prepared.warehouse_location == Imports::WarehouseLocation::WAREHOUSE_CHINA || intents.any? { |intent| intent.about["rule"] == WarehousePlace::GOODS_ARRIVED }
-      return unless arrived && state.selling_plan_groups.any?
-
-      note("still_in_instalment_plan", "The goods are in stock now, and the shop's product is still in #{state.selling_plan_groups.map { |group| "\"#{group['name']}\"" }.join(', ')}: a person takes it out in Seal if it should not be.")
     end
 
     # --- reading back ---------------------------------------------------------------

@@ -10,7 +10,7 @@ module PlainWords
   class Pushes
     LABELS = {
       # In the way, on this page.
-      "on_hold" => "Paused or excluded", "not_ready" => "Not ready yet", "stock_only" => "Taken in for its stock only", "preparation_due" => "Has to be prepared again", "no_variant" => "No variant to sell",
+      "on_hold" => "Paused or excluded", "not_ready" => "Not ready yet", "review_open" => "Something is still open", "stock_only" => "Taken in for its stock only", "preparation_due" => "Has to be prepared again", "no_variant" => "No variant to sell",
       "sku_missing" => "SKU missing", "price_missing" => "Price missing", "cost_missing" => "Cost missing", "option_value_missing" => "Edition, colour or scale missing",
       "variants_indistinct" => "Variants look the same", "stock_undecided" => "Starting stock not known", "title_missing" => "Title missing", "description_changed_in_shop" => "Description changed in the shop",
       "lines_no_longer_released" => "Lines no longer released",
@@ -112,6 +112,8 @@ module PlainWords
 
     # From the product as it is now: the dry run may be older than what holds it.
     def not_ready(_) = @c.not_ready.then { |now| now.todo ? now : say(now.says, "Press #{@c.again}") }
+    # Active in the shop and in review (#182): only the stock goes on.
+    def review_open(_) = say("Something about this product is still open, so no price of it is written and only its stock is kept.", @c.not_ready.todo || "Press #{@c.again}")
     def preparation_due(_) = say("Something about the listing or the product changed, so it has to be prepared again first.", "#{@c.prepare.upcase_first}.")
     def no_variant(_) = say("No variant of this product can be sold.", "Press #{FETCH} to see whether the supplier has one again. When it is done, #{@c.prepare}.")
     def sku_missing(details) = say("#{variants(details)} no SKU.", "Enter it under #{VARIANTS}.")
@@ -486,6 +488,7 @@ module PlainWords
       say("Somebody changed the price or the crossed-out price of #{skus(details)} in the shop. The app does not overwrite that.", "#{todo} #{PlainWords.write_stock}")
     end
 
+    # Made by the runs before 2026-12-30: goods in stock stay in the plan now (owner, #22).
     def still_in_instalment_plan(details)
       names = details.first[/still in (.+?): a person/, 1]
       say("The goods are in stock now, and the product is still in the instalment plan#{" #{names}" if names}.", "If it should not be there any more, take it out in Seal.")

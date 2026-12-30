@@ -89,13 +89,13 @@ module Imports
       # being written. Do not add a code without the owner's word (AGENTS.md).
       NOTES_THAT_PASS = %w[
         plan_blocked stock_not_taken_over stock_not_recorded stock_location_changed stock_item_missing stock_not_at_location
-        refill_waits supplier_unknown successor_proposed still_in_instalment_plan values_left
+        refill_waits supplier_unknown successor_proposed values_left
       ].freeze
       # Every other note a maintenance run can make: a write would be refused
       # (scopes_missing), or a note a run of the stock alone cannot make (the
       # price and discount notes) or that only a write makes. Each holds the
       # product back for a person.
-      NOTES_THAT_WAIT = (%w[scopes_missing price_kept discount_variant_missing stock_changed_meanwhile differs_after_write warehouse_location_not_shown warehouse_location_changed_meanwhile] + Discounts::Policy::STOPS).freeze
+      NOTES_THAT_WAIT = (%w[scopes_missing review_open price_kept discount_variant_missing stock_changed_meanwhile differs_after_write warehouse_location_not_shown warehouse_location_changed_meanwhile] + Discounts::Policy::STOPS).freeze
 
       # What a dry run of the scheduled run was blocked for, or noted, that
       # only a person lifts: such a product is not looked at again before
