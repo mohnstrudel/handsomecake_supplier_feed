@@ -179,7 +179,8 @@ module Imports
         {
           # The settings once, not once a product.
           today: ScheduledAttempt.business_day(FeedSettings.business_day(now)), again_from: now - FeedSettings.import_automation_dry_run_after_hours.hours,
-          prepared: PreparedProduct.where(id: ids).index_by(&:id),
+          # Without the texts and the analysis: after the switch-on every created product is due, and the page reads them all.
+          prepared: PreparedProduct.where(id: ids).select(:id, :state, :hold, :eligibility, :run_requested_at).index_by(&:id),
           requests: ShopPushRequest.where(prepared_product_id: ids, finished_at: nil).group_by(&:prepared_product_id),
           latest: ShopPush.latest_of(pushes).select(:id, :prepared_product_id, :started_by, :created_at).index_by(&:prepared_product_id),
           acted: persons.group(:prepared_product_id).maximum(:created_at).merge(ImportDecision.where(prepared_product_id: ids).group(:prepared_product_id).maximum(:created_at)) { |_, *times| times.max },

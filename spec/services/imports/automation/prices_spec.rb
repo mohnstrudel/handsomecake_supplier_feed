@@ -504,5 +504,10 @@ RSpec.describe Imports::Automation::Prices do
     product(1, seen: false)
     product(2, seen: false)
     expect(count.call).to eq(one)
+
+    # And none of the texts of the products it counts.
+    read = []
+    ActiveSupport::Notifications.subscribed(->(*, payload) { read << payload[:sql] }, "sql.active_record") { check(at(10)).summary }
+    expect(read.grep(/"prepared_products"\.\*/)).to eq([])
   end
 end
