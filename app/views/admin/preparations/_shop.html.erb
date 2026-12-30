@@ -204,6 +204,13 @@
             Press "Check stock and prices (dry run)". Until then the scheduled run leaves this stock alone.
           </p>
         <% end %>
+        <%# The same of a write of its prices (#30, part 2). %>
+        <% if link && Imports::Automation::PriceCheck.new.in_doubt?(shop.prepared) %>
+          <p class="note note-error" id="prices-in-doubt">
+            A price in the shop may be wrong: the scheduled run tried to change it, and the app cannot tell whether that worked.
+            Press "Check stock and prices (dry run)". Until then the scheduled run leaves these prices alone.
+          </p>
+        <% end %>
 
         <details class="disclosure">
           <summary><%= icon "chevron-right" %>What the dry runs do</summary>

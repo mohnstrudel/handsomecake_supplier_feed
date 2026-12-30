@@ -791,6 +791,177 @@ RSpec.describe Shopify::Push, "maintaining a product" do
       expect(push.steps).to eq([])
     end
 
+    # A request whose answer never came says nothing of what the shop did
+    # with it: the next readings do.
+    describe "without an answer" do
+      let(:today) { FeedSettings.business_day }
+
+      # The shop takes the write and the answer is lost, or it never arrives.
+      def lose(arrives:) = arrives ? shop.on("UpdateVariants") { raise Faraday::TimeoutError, "execution expired" } : shop.respond("UpdateVariants") { raise Faraday::TimeoutError, "execution expired" }
+
+      def lost_write(prepared, arrives:)
+        lose(arrives: arrives)
+        maintained(prepared).last.tap { shop.on("UpdateVariants") { } && shop.respond("UpdateVariants") }
+      end
+
+      def take_back(prepared) = Imports::Decisions.new(prepared, by: by).end_discount(variant)
+      def discount = variant.discounts.order(:id).last
+
+      it "adopts a start the shop took, and ends it like every other" do
+        prepared = created_product
+        regular = regular_of(prepared)
+        discount!(prepared, 50, ends_on: today)
+
+        push = lost_write(prepared, arrives: true)
+
+        expect(push.status).to eq("failed")
+        expect(node).to include("price" => money(regular - 50), "compareAtPrice" => money(regular))
+        expect(discount).to have_attributes(written_at: nil, unanswered?: true, sent_at: be_present)
+        expect(discount.sent).to include("change" => "start", "run_id" => push.run_id)
+        # Over before anything settled it: a run's to settle, never "over before a run wrote it".
+        expect([ discount.state(today), discount.state(today + 1), discount.run_due?(today + 1) ]).to eq([ "waiting", "over_in_shop", true ])
+
+        discount.update_columns(ends_on: today - 1)
+        maintained(prepared).each { |run| expect(codes(run)).not_to include("compare_at_in_shop", "discount_changed_in_shop") }
+
+        expect(node).to include("price" => money(regular), "compareAtPrice" => nil)
+        expect(discount).to have_attributes(closed?: true, closed_run_id: be_present, written_run_id: push.run_id, sent: nil, sent_at: nil)
+      end
+
+      it "stays open where a person ends it before a run settled it, and the shop gets its price back" do
+        prepared = created_product
+        regular = regular_of(prepared)
+        discount!(prepared, 50)
+        lost_write(prepared, arrives: true)
+
+        take_back(prepared)
+
+        expect(discount).to have_attributes(closed?: false, ended?: true)
+        maintained(prepared)
+        expect(node).to include("price" => money(regular), "compareAtPrice" => nil)
+        expect(discount).to be_closed
+      end
+
+      it "writes it anew where the shop still has what it had, but not while the request may still arrive" do
+        prepared = created_product
+        discount!(prepared, 50)
+        lost_write(prepared, arrives: false)
+
+        early = maintain(prepared)
+        expect([ codes(early), early.steps ]).to eq([ [ "discount_unanswered" ], [] ])
+        expect(discount).to be_unanswered
+
+        travel 61.seconds do
+          expect(maintained(prepared).last.status).to eq("done")
+          expect(node["compareAtPrice"]).to be_present
+          expect(discount).to have_attributes(written_at: be_present, sent: nil)
+        end
+      end
+
+      it "closes one a person ended and that never arrived, without a write" do
+        prepared = created_product
+        discount!(prepared, 50)
+        lost_write(prepared, arrives: false)
+        take_back(prepared)
+        expect(discount).not_to be_closed
+
+        travel 61.seconds do
+          expect(maintain(prepared).steps).to eq([])
+          expect(discount).to have_attributes(closed?: true, closed_run_id: nil, written_at: nil)
+        end
+      end
+
+      it "adopts a change the shop took, and an end, which closes it" do
+        prepared = created_product
+        regular = regular_of(prepared)
+        discount!(prepared, 50)
+        maintained(prepared)
+        discount!(prepared, 70)
+        lost_write(prepared, arrives: true)
+
+        expect(maintain(prepared)).to have_attributes(steps: [], problems: [])
+        expect(discount).to have_attributes(sale_price_eur: regular - 70, unanswered?: false)
+
+        take_back(prepared)
+        ended = lost_write(prepared, arrives: true)
+        expect(discount).to have_attributes(closed?: false, unanswered?: true)
+        expect(maintain(prepared)).to have_attributes(steps: [], problems: [])
+        expect(discount).to have_attributes(closed?: true, closed_run_id: ended.run_id)
+        expect(node).to include("price" => money(regular), "compareAtPrice" => nil)
+      end
+
+      it "starts anew where a person entered it again while its end was without an answer" do
+        prepared = created_product
+        regular = regular_of(prepared)
+        discount!(prepared, 50)
+        maintained(prepared)
+        take_back(prepared)
+        lost_write(prepared, arrives: true)
+        discount!(prepared, 60)
+
+        expect(maintained(prepared).last.status).to eq("done")
+        expect(node).to include("price" => money(regular - 60), "compareAtPrice" => money(regular))
+        expect(discount).to have_attributes(closed?: false, sale_price_eur: regular - 60)
+      end
+
+      it "is a person's case where the shop has something else, says what was sent and what was before, and goes on once one of them is back" do
+        prepared = created_product
+        regular = regular_of(prepared)
+        discount!(prepared, 50)
+        lost_write(prepared, arrives: true)
+        node["price"] = "1.00"
+
+        travel 61.seconds do
+          push = maintain(prepared)
+          expect(push.steps).to eq([])
+          expect(push.problems.sole).to include("code" => "discount_changed_in_shop",
+            "detail" => a_string_including("sent the price #{money(regular - 50)} and the compare-at price #{money(regular)}, got no answer, and the shop has 1.00", "had before (#{money(regular)} and no compare-at price)"))
+          expect(discount).to be_unanswered
+          node["price"] = money(regular - 50)
+          expect(maintain(prepared).problems).to eq([])
+          expect(discount).to be_written
+        end
+      end
+
+      it "is known too where the process stopped during the write" do
+        prepared = created_product
+        discount!(prepared, 50)
+        preview = maintain(prepared)
+        shop.on("UpdateVariants") { raise SignalException, "TERM" }
+        expect { maintain(prepared, write: true, confirms: preview) }.to raise_error(SignalException)
+
+        expect(discount).to be_unanswered
+        shop.on("UpdateVariants") { }
+        maintain(prepared)
+        expect(discount).to be_written
+      end
+
+      it "is settled while something blocks the plan" do
+        prepared = created_product
+        discount!(prepared, 50)
+        lost_write(prepared, arrives: true)
+        prepared.reload.update_columns(state: "review")
+        maintain(prepared)
+        expect(discount).to be_written
+      end
+    end
+
+    it "ends at the plan's price where that rose meanwhile and nothing blocks the plan, and at the recorded one while something does" do
+      prepared = created_product
+      regular = regular_of(prepared)
+      discount!(prepared, 50)
+      maintained(prepared)
+      prepared.variants.sole.update_columns(price_eur: regular + 100)
+      Imports::Decisions.new(prepared, by: by).end_discount(variant)
+
+      prepared.reload.update_columns(state: "review")
+      expect(prices(maintain(prepared))["variables"]["variants"].sole).to include("price" => money(regular), "compareAtPrice" => nil)
+      prepared.update_columns(state: "ready")
+      expect(maintained(prepared).last.status).to eq("done")
+
+      expect(node).to include("price" => money(regular + 100), "compareAtPrice" => nil)
+    end
+
     describe "what the shop answers" do
       it "is a refusal: the run failed, and nothing is recorded on the discount" do
         prepared = created_product
@@ -800,7 +971,7 @@ RSpec.describe Shopify::Push, "maintaining a product" do
         _, push = maintained(prepared)
 
         expect(push.status).to eq("failed")
-        expect(variant.discounts.sole).to have_attributes(written_at: nil, regular_price_eur: nil, sale_price_eur: nil, written_run_id: nil)
+        expect(variant.discounts.sole).to have_attributes(written_at: nil, regular_price_eur: nil, sale_price_eur: nil, written_run_id: nil, sent: nil, sent_at: nil)
       end
 
       it "is read back: what the shop does not show makes the run incomplete, and the next run stops for it" do

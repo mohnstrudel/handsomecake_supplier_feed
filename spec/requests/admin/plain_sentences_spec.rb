@@ -174,8 +174,8 @@ RSpec.describe "Admin plain sentences", type: :request do
 
     MATCHES = %w[sku_in_shop title_in_shop similar_in_shop similar_beside_link].freeze
     ACTIVATION = %w[nothing_to_activate not_created_by_import not_a_draft draft_incomplete draft_differs images_not_ready].freeze
-    STOCK = %w[plan_blocked values_left stock_not_taken_over stock_location_changed stock_item_missing stock_not_at_location refill_waits successor_proposed supplier_unknown price_kept
-               discount_variant_missing compare_at_in_shop discount_not_below_price discount_changed_in_shop still_in_instalment_plan stock_changed_meanwhile warehouse_location_changed_meanwhile stock_not_recorded
+    STOCK = %w[plan_blocked values_left stock_left prices_wait cost_kept place_kept stock_not_taken_over stock_location_changed stock_item_missing stock_not_at_location refill_waits successor_proposed supplier_unknown price_kept
+               discount_variant_missing compare_at_in_shop discount_not_below_price discount_changed_in_shop discount_unanswered still_in_instalment_plan stock_changed_meanwhile warehouse_location_changed_meanwhile stock_not_recorded
                nothing_to_maintain variant_not_in_shop differs_after_write shop_product_missing].freeze
 
     it "sends to what is on the page for a product that is not in the shop" do

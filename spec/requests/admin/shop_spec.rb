@@ -1570,6 +1570,93 @@ RSpec.describe "Admin shop section", type: :request do
         expect(shop.mutations).to be_empty
       end
 
+      it "says of a discount the shop has whether a change is still to be written" do
+        prepared = sold_in_shop
+        variant = ShopVariant.sole
+        discount = variant.discounts.create!(amount_eur: BigDecimal("50"), entered_by: "owner@example.com", regular_price_eur: BigDecimal("500"), sale_price_eur: BigDecimal("450"), written_at: 1.day.ago, written_run_id: SecureRandom.uuid)
+        saved = lambda do |**values|
+          post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: "50" }.merge(values)
+          follow_redirect!
+          flash_text
+        end
+
+        expect(saved.call(ends_on: (FeedSettings.business_day + 5).iso8601)).to eq("Discount saved. Nothing changes in the shop now.")
+        expect(saved.call(amount: "60")).to eq("Discount saved. The shop still has the discount from before. Press \"Check stock and prices (dry run)\".")
+        expect(discount.reload.amount_eur).to eq(60)
+      end
+
+      # #30, part 2; owner, 2026-12-16: "an entered discount goes live at the next run and ends by itself".
+      it "says that a scheduled run writes it where the owner released the prices, and only then, and names a price in doubt" do
+        prepared = sold_in_shop
+        variant = ShopVariant.sole
+        released = { "IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_STOCK" => "true", "IMPORT_AUTOMATION_PRICES" => "true", "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP }
+        saved = lambda do |amount, **env|
+          with_env(released.merge(env.transform_keys(&:to_s))) { post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: amount } }
+          follow_redirect!
+          flash_text
+        end
+
+        # The person's push of a moment ago holds the run back first.
+        expect(saved.call("49")).to eq("Discount saved. It is not in the shop yet. A scheduled run writes it by itself, usually within the hour after the last push or check a person made of this product.")
+        prepared.shop_pushes.update_all(created_at: 1.hour.ago)
+        expect(saved.call("50")).to eq("Discount saved. It is not in the shop yet. A scheduled run writes it by itself, usually within the hour.")
+        expect(page_text).to include("Only a confirmed run of keeping the stock and prices writes it")
+        with_env(released) { get tab(prepared) }
+        expect(page_text).to include("A scheduled run or a confirmed run of keeping the stock and prices writes it, and puts the regular price back once it is over.", "A scheduled run writes it by itself, usually within the hour.")
+        by_hand = "Discount saved. It is not in the shop yet. Press \"Check stock and prices (dry run)\"."
+        expect(saved.call("51", IMPORT_AUTOMATION_PRICES: "false")).to eq(by_hand)
+        expect(saved.call("52", IMPORT_AUTOMATION_STOCK: "false")).to eq(by_hand)
+        AutomationStop.stop!(by: "owner@example.com")
+        expect(saved.call("53")).to eq(by_hand)
+
+        expect(response.body).not_to include("prices-in-doubt")
+        run = ImportRun.create!(stage: "dry_run", status: "blocked", trigger: "cli", started_at: Time.current, finished_at: Time.current, batch_limit: 1)
+        push = lambda do |dry_run, **attributes|
+          prepared.shop_pushes.create!(dry_run: dry_run, action: "maintain", started_by: Imports::Automation::BY, finished_at: Time.current, **attributes)
+        end
+        ScheduledMaintenance.create!(prepared_product: prepared, import_run: run, preview: push.call(true, status: "planned"), shop_domain: ShopifyHelpers::SHOP, lowers: false, prices_only: true,
+                                     shop_push: push.call(false, status: "incomplete", problems: [ { "code" => "differs_after_write", "detail" => "x", "blocks" => false } ]),
+                                     started_at: Time.current, status: "incomplete", finished_at: Time.current)
+        get tab(prepared)
+        expect(Nokogiri::HTML5(response.body).at_css("#prices-in-doubt").text.squish).to start_with("A price in the shop may be wrong")
+        expect(response.body).not_to include("stock-in-doubt")
+      end
+
+      it "says what holds the scheduled run back, after a discount was saved or ended and beside it, and keeps one without an answer open" do
+        prepared = sold_in_shop
+        prepared.shop_pushes.update_all(created_at: 1.hour.ago)
+        variant = ShopVariant.sole
+        released = { "IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_STOCK" => "true", "IMPORT_AUTOMATION_PRICES" => "true", "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP }
+        save_discount = lambda do |amount|
+          post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: amount }
+          follow_redirect!
+          flash_text
+        end
+        with_env(released) do
+          # Something in the way that only the whole plan says.
+          prepared.update_columns(title: nil)
+          expect(save_discount.call("50")).to include("It is not in the shop yet. The scheduled run does not write it now.")
+          expect(discount_row(variant)).to include("The scheduled run does not write it now.")
+          prepared.update_columns(title: "Elden Ring - Messmer")
+
+          Imports::Decisions.new(prepared.reload, by: "owner@example.com").pause("Waiting.")
+          waits = "The scheduled run does not write it now. The product is not ready, or it is held: no discount starts or changes until it is."
+          expect(save_discount.call("51")).to eq("Discount saved. It is not in the shop yet. #{waits}")
+          expect(discount_row(variant)).to include(waits)
+
+          # One a run sent, without an answer: its end is written whatever holds the product.
+          variant.discounts.sole.update_columns(sent_at: 2.minutes.ago, sent: { "change" => "start", "run_id" => SecureRandom.uuid, "regular" => "100.0", "price" => "49.0", "compare_at" => "100.0", "from_price" => "100.0", "from_compare_at" => nil })
+          get tab(prepared)
+          expect(discount_row(variant)).to include("The shop did not answer the last write of this discount.")
+          expect(end_button(prepared, variant)["data-turbo-confirm"]).to include("puts the regular price back")
+          delete shop_path(prepared, "discount"), params: { shop_variant: variant.id }
+          follow_redirect!
+          expect(flash_text).to eq("Discount ended. The shop did not answer its last write and may show it. A scheduled run writes it by itself, usually within the hour.")
+          expect(variant.discounts.sole).not_to be_closed
+          expect(discount_row(variant)).to include("over, may still be in the shop")
+        end
+      end
+
       it "is written by a confirmed run of keeping the stock and prices, and put back by another" do
         prepared = sold_in_shop
         variant = ShopVariant.sole

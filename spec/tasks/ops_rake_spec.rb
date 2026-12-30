@@ -362,6 +362,43 @@ RSpec.describe "rake ops:check" do
     end
   end
 
+  # The prices, by themselves (#30, part 2): off by default, and nothing without the stock's switch.
+  describe "the prices by themselves" do
+    let(:supplier) { create(:fnc_supplier) }
+
+    it "are off, ready to be switched on, on, or not ready, and name the products in doubt" do
+      seed_ai_prices
+      scheduled_runs(supplier)
+      stock = stage_one.merge("IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "IMPORT_AUTOMATION_STOCK" => "true")
+
+      output = check(stage_one)
+      expect(line(output, "IMPORT_AUTOMATION_PRICES")).to match(/\A--  IMPORT_AUTOMATION_PRICES\s+off \(default\): the scheduled run writes no price and no discount\z/)
+      expect(line(output, "Prices by themselves")).to match(/\A--  Prices by themselves\s+off; not ready\. Missing: .*IMPORT_AUTOMATION_STOCK=true\z/)
+      expect(line(check(stock), "Prices by themselves")).to match(/\Aok  Prices by themselves\s+off; ready to be switched on: the owner's word, then IMPORT_AUTOMATION_PRICES=true/)
+
+      output = check(stage_one.merge("IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "IMPORT_AUTOMATION_PRICES" => "true"))
+      expect(line(output, "IMPORT_AUTOMATION_PRICES")).to match(/\A!!  IMPORT_AUTOMATION_PRICES\s+on, but IMPORT_AUTOMATION_STOCK is off: no price is written\z/)
+      expect(line(output, "Prices by themselves")).to match(/\A!!  .*it writes no price\z/)
+
+      prepared = stocked_product(origin: "created", managed: true)
+      push = lambda do |dry_run, **attributes|
+        prepared.shop_pushes.create!(dry_run: dry_run, action: "maintain", started_by: Imports::Automation::BY, finished_at: 20.minutes.ago, created_at: 20.minutes.ago, **attributes)
+      end
+      ScheduledMaintenance.create!(prepared_product: prepared, import_run: ImportRun.last, preview: push.call(true, status: "planned"), shop_domain: ShopifyHelpers::SHOP, lowers: false, prices_only: true,
+                                   shop_push: push.call(false, status: "incomplete", problems: [ { "code" => "differs_after_write", "detail" => "x", "blocks" => false } ]),
+                                   started_at: 20.minutes.ago, status: "incomplete", finished_at: 15.minutes.ago)
+
+      output = check(stock.merge("IMPORT_AUTOMATION_PRICES" => "true"))
+      expect(line(output, "IMPORT_AUTOMATION_PRICES")).to match(/\Aok  IMPORT_AUTOMATION_PRICES\s+on: the scheduled run writes prices that rose/)
+      expect(line(output, "Prices by themselves")).to match(/\Aok  Prices by themselves\s+on: it writes the prices, at most 10 products a run and 40 a business day, counted apart from the stock, the end of a discount not counted\z/)
+      expect(line(output, "Price writes today")).to match(/1 of 40 counted \(1 attempted, ends of discounts included\)\z/)
+      expect(line(output, "Prices in doubt")).to match(/\A!!  Prices in doubt\s+prepared product #{prepared.id}: a price write/)
+      # And nothing of the stock.
+      expect(line(output, "Stock writes today")).to match(/0 of 40 counted \(0 attempted/)
+      expect(output).not_to include("Stock in doubt")
+    end
+  end
+
   describe "the Scheduler entries" do
     let(:supplier) { create(:fnc_supplier) }
 
@@ -817,7 +854,7 @@ RSpec.describe "rake ops:check" do
       expect(line(output, "IMPORT_AUTOMATION_LIMIT")).to match(/\Aok  IMPORT_AUTOMATION_LIMIT\s+20 \(Heroku\)\z/)
       expect(line(output, "STOCK_CHECK_AFTER_HOURS")).to match(/\Aok  STOCK_CHECK_AFTER_HOURS\s+\d+ h \(default\)\z/)
       expect(line(output, "APP_HOST")).to match(/\Aok  APP_HOST\s+feed\.example\.com \(page\)\z/)
-      expect(line(output, "Sources")).to match(/\Aok  Sources\s+2 saved on the settings page, 1 from Heroku, \d+ at their default \(of 86\)\z/)
+      expect(line(output, "Sources")).to match(/\Aok  Sources\s+2 saved on the settings page, 1 from Heroku, \d+ at their default \(of 87\)\z/)
       expect(line(output, "Overridden in Heroku")).to match(/\A--  Overridden in Heroku\s+APP_HOST, STOCK_CHECK_BATCH_SIZE: a value saved on the page holds; the config vars can be removed\z/)
       expect(line(output, "Read at the start")).to match(/\Aok  Read at the start\s+outside production the process settings come from the environment\z/)
     end

@@ -46,6 +46,55 @@ RSpec.describe Imports::Automation::Writer do
     expect(Seal::Client).not_to have_received(:new).with(hash_including(:allow_writes))
   end
 
+  # The prices (#30, part 2): a kind of its own, under its own switch and the stock's.
+  describe "the prices" do
+    def due_prices
+      prepared = kept_product(0, supplier: supplier)
+      prepared.active_variants.sole.then { |variant| variant.update_columns(price_eur: variant.price_eur + 100) }
+      shop.sell(sku_of(0), 2)
+      preview = with_env(stock_released) do
+        Shopify::Push.new(by: Imports::Automation::BY, maintain: true, values: :by_itself, supplier_reader: ->(_ids) { [] }).call(prepared.reload)
+      end
+      expect(preview).to have_attributes(dry_run: true, status: "planned", action: "maintain", prices_alone?: true)
+      [ prepared.reload, preview ]
+    end
+
+    it "writes the prices and no stock where both switches say true, with a Seal client that cannot write" do
+      prepared, preview = due_prices
+      spy_on_clients
+      push = with_env(stock_released.merge("IMPORT_AUTOMATION_PRICES" => "true")) { writer.prices(prepared, preview) }
+
+      expect(push).to have_attributes(dry_run: false, status: "done", prices_alone?: true)
+      expect(shop.mutations.map(&:first)).to eq(%w[UpdateVariants])
+      expect(Shopify::Client).to have_received(:new).with(allow_mutations: true).once
+      expect(Seal::Client).not_to have_received(:new).with(hash_including(:allow_writes))
+    end
+
+    [ {}, { "IMPORT_AUTOMATION_PRICES" => "yes" }, { "IMPORT_AUTOMATION_PRICES" => "true", "IMPORT_AUTOMATION_STOCK" => "false" }, { "IMPORT_AUTOMATION_PRICES" => "true", "IMPORT_AUTOMATION" => "off" },
+      { "IMPORT_AUTOMATION_PRICES" => "true", "IMPORT_AUTOMATION_SHOP" => "other.myshopify.com" } ].each do |env|
+      it "builds no writing client and sends nothing with #{env.inspect}" do
+        prepared, preview = due_prices
+        spy_on_clients
+        push = with_env(stock_released.merge(env)) { writer.prices(prepared, preview) }
+
+        expect(push.status).to eq("blocked")
+        expect(shop.mutations).to be_empty
+        expect(Shopify::Client).not_to have_received(:new)
+      end
+    end
+
+    it "writes nothing where the shop is not what the dry run showed, and nothing on a dry run of the stock" do
+      prepared, preview = due_prices
+      prepared.active_variants.sole.then { |variant| variant.update_columns(price_eur: variant.price_eur + 1) }
+      released = stock_released.merge("IMPORT_AUTOMATION_PRICES" => "true")
+      expect(with_env(released) { writer.prices(prepared.reload, preview) }).to have_attributes(status: "blocked", problems: include(a_hash_including("code" => "preview_outdated")))
+
+      stock = with_env(released) { Shopify::Push.new(by: Imports::Automation::BY, maintain: true, values: false, supplier_reader: ->(_ids) { [] }).call(prepared.reload) }
+      expect(with_env(released) { writer.prices(prepared.reload, stock) }.status).to eq("blocked")
+      expect(shop.mutations).to be_empty
+    end
+  end
+
   [ nil, "false", "yes", "1", "on" ].each do |value|
     it "builds no writing client and sends nothing where IMPORT_AUTOMATION_STOCK is #{value.inspect}" do
       prepared, preview = due_with_dry_run

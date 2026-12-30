@@ -8,10 +8,11 @@ module Discounts
   # recorded, nil where no run wrote it yet. shop_price, shop_compare_at:
   # what the shop has now (a compare-at price of nil: none). plan_price:
   # the plan's price, given only for a product the import created whose
-  # plan has a row for the variant.
+  # plan nothing blocks and has a row for the variant.
   #
   # The regular price of a product the import created follows the plan
-  # upward and never falls, and the same amount comes off it. That of a
+  # upward and never falls, and the same amount comes off it; where the plan
+  # rose meanwhile, the end puts the plan's price in place. That of a
   # product the shop had is the shop's price when the discount starts; the
   # run records it and puts it back. What the run did not write is never
   # overwritten, and a compare-at price the shop had is not replaced: the
@@ -39,13 +40,25 @@ module Discounts
 
       return first(amount, on, shop_price, shop_compare_at, plan_price) if written_regular.nil?
       return stopped(on ? "follow" : "end", "discount_changed_in_shop", written_regular) unless shop_price == written_sale && shop_compare_at == written_regular
-      return Decision.new(intent: "end", stop: nil, regular: written_regular, price: written_regular, compare_at: nil) unless on
 
       regular = [ plan_price, written_regular ].compact.max
+      return Decision.new(intent: "end", stop: nil, regular: regular, price: regular, compare_at: nil) unless on
       return stopped("follow", "discount_not_below_price", regular) if amount >= regular
       return none if regular == written_regular && regular - amount == written_sale
 
       sale("follow", regular, amount)
+    end
+
+    # What the shop's prices say of a write whose answer was lost
+    # (Discount#sent): "arrived" where they are exactly what was sent,
+    # "not_arrived" where they are exactly what the shop had before, and
+    # "unclear" for anything else.
+    def answer(sent, shop_price:, shop_compare_at:)
+      has = decimals!(shop_price, shop_compare_at)
+      amounts = ->(*keys) { sent.values_at(*keys).map { |amount| amount && BigDecimal(amount) } }
+      return "arrived" if has == amounts.call("price", "compare_at")
+
+      has == amounts.call("from_price", "from_compare_at") ? "not_arrived" : "unclear"
     end
 
     # A discount no run wrote yet.

@@ -195,18 +195,22 @@ module Imports
       # The caller holds the product's lock and has checked that nobody is at
       # it. Returns the ShopPush, or nil where none was made.
       def maintenance_for(prepared, reading:)
-        return nil if @stop || !ready?
-
-        push = Shopify::Push.new(by: BY, client: @watch, seal: @seal, now: @now, maintain: true, values: false,
-                                 supplier_reader: reading ? method(:read_for_refill) : Writer::NO_LISTING,
-                                 may_read_references: -> { NO_REFERENCE_READING }).call(prepared)
-        # What failed of the list of the shop's products alone does not end the stock.
-        stop_at(@watch.error) if @watch.error
-        products_read(push)
-        push
-      rescue Imports::Busy
-        nil
+        maintenance(prepared, values: false, reader: reading ? method(:read_for_refill) : Writer::NO_LISTING)
       end
+
+      # A dry run of the prices, the cost, the discounts and a warehouse
+      # location a person set, which leaves the stock and asks the supplier
+      # nothing: what a write of the prices of this run rests on (Prices).
+      # ends_alone: it ends discounts and does nothing else. The
+      # caller holds the product's lock and has checked that nobody is at it.
+      # Returns the ShopPush, or nil where none was made.
+      def prices_for(prepared, ends_alone: false)
+        maintenance(prepared, values: ends_alone ? Shopify::Maintenance::ENDS_ALONE : Shopify::Maintenance::BY_ITSELF, reader: Writer::NO_LISTING)
+      end
+
+      # Whether a dry run of this run did not read the shop's products
+      # completely: what needs a plan waits for the next run.
+      def shop_unread? = products_unread?
 
       # An activation dry run (Shopify::Push with activate), the dry run an
       # activation of this run rests on (Activations): it reads the shop's
@@ -274,6 +278,20 @@ module Imports
       end
 
       private
+
+      # A maintenance dry run, with what it is told of the values.
+      def maintenance(prepared, values:, reader:)
+        return nil if @stop || !ready?
+
+        push = Shopify::Push.new(by: BY, client: @watch, seal: @seal, now: @now, maintain: true, values: values, supplier_reader: reader,
+                                 may_read_references: -> { NO_REFERENCE_READING }).call(prepared)
+        # What failed of the list of the shop's products alone does not end the stock, nor the end of a discount.
+        stop_at(@watch.error) if @watch.error
+        products_read(push)
+        push
+      rescue Imports::Busy
+        nil
+      end
 
       # The side products among them that the run passed over for the
       # distance and that are not in the shop: they have a wait, and count

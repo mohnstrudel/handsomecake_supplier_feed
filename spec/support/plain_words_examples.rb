@@ -147,6 +147,10 @@ module PlainWordsExamples
     "channels_pending" => [ "The product is active. 1 of its 2 sales channels do not show it as published yet: Point of Sale." ],
     "plan_blocked" => [ "Something blocks the plan (shop_not_read): there is no refill, no price or cost is written, and no discount is started or followed. Lowering, the owner's own units, the end of a discount and \"Released in China\" for goods that arrived are. The shop's products were not read completely: the shop counts 2, and 1 were read. Whether the shop has another product like this one is not known: nothing is created, completed or activated until it was read." ],
     "values_left" => [ Shopify::Maintenance::VALUES_LEFT ],
+    "stock_left" => [ Shopify::Maintenance::STOCK_LEFT_DETAIL ],
+    "prices_wait" => [ "Something blocks the plan (not_ready): no price, cost or warehouse location is written, and no discount is started or followed. The end of a discount is." ],
+    "cost_kept" => [ "dragon-studio-messmer: the shop's cost 77.00 is not the one the import wrote last, and stays; the plan's is 111.11." ],
+    "place_kept" => [ "The shop's warehouse location (\"Warehouse Germany\") is not the one the import wrote last, and stays; this page has \"Released in China\"." ],
     "stock_not_taken_over" => [ "The shop had this product: its stock is the shop's until a person takes it over." ],
     "stock_location_changed" => [ "dragon-studio-messmer: the import keeps its stock at gid://shopify/Location/99, and the shop's location is gid://shopify/Location/11 now: nothing is written." ],
     "stock_item_missing" => [ "dragon-studio-messmer: the shop no longer knows the variant's inventory item: nothing is written." ],
@@ -159,6 +163,7 @@ module PlainWordsExamples
     "compare_at_in_shop" => [ "dragon-studio-messmer: the shop has the compare-at price 650.00 (a discount made by hand?): the discount of 55.00 does not start, and nothing of the variant's price is written, until it is removed in the shop." ],
     "discount_not_below_price" => [ "dragon-studio-messmer: the discount of 600.00 is not below the regular price 600.00: nothing of the variant's price is written." ],
     "discount_changed_in_shop" => [ "dragon-studio-messmer: the run wrote the price 1470.00 and the compare-at price 1520.00, and the shop has 1470.00 and 9999.00: nothing is overwritten. Set the two in the shop as the run wrote them, and the run goes on." ],
+    "discount_unanswered" => [ "dragon-studio-messmer: the shop did not answer the last write of the discount, and it may still arrive: nothing of the variant's price is written. Check again in a minute." ],
     "still_in_instalment_plan" => [ "The goods are in stock now, and the shop's product is still in \"Pre-order\": a person takes it out in Seal if it should not be." ],
     "stock_changed_meanwhile" => [ "dragon-studio-malenia: the shop's number changed after it was read (a sale?), and nothing was written. Check again." ]
   }.freeze

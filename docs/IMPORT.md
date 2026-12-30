@@ -18,7 +18,8 @@ its stage (see "The scheduled run"). Its stock is kept afterwards by the
 owner's rule, in a maintenance run, written in the same two places as a
 push, and by the scheduled run where the owner switched that on
 (`IMPORT_AUTOMATION_STOCK`, in every stage but `off`; "The
-stock, by itself") ([`SHOPIFY.md`](SHOPIFY.md), "Stock"). A mail once a day says what the
+stock, by itself"), and so are its prices (`IMPORT_AUTOMATION_PRICES`; "The
+prices, by themselves") ([`SHOPIFY.md`](SHOPIFY.md), "Stock"). A mail once a day says what the
 import did and what waits for a person (see "The daily report"). A
 pre-order that returns in stock under a new URL, and a listing in stock the
 supplier replaces with a new one, joins the product of the shop it was (see
@@ -4072,6 +4073,128 @@ are `import.automation_stock` as for the stock,
 `import.automation_place_failed` and `import.automation_place_error` (the
 error's class).
 
+### The prices, by themselves
+
+Where the owner switched it on (`IMPORT_AUTOMATION_PRICES`, which needs
+`IMPORT_AUTOMATION_STOCK`; owner, 2026-12-16, #30, decisions B and E), a
+run writes the prices after the stock, through
+`Imports::Automation::Prices`: "an entered discount goes live at the next
+run and ends by itself", and "a price lowered by hand in Shopify is raised
+back to the plan's price, as a person's maintenance run does today". The
+rest of this section is as built. With the switch off nothing of it is
+read, asked or sent.
+
+| What | Of which products | When |
+| --- | --- | --- |
+| A discount a person entered: its start, a changed amount, a regular price that rose | linked, of either origin; not one taken in for its stock alone before that stock is taken over | A created product: while nothing blocks its plan. One the shop had: whatever its plan says. |
+| The end of a discount | the same | Always: after its last day, or once a person took it back. |
+| A price that rose | created by the import, its stock kept by it, ready | The plan's price is above the shop's. Also one a person lowered in Shopify, when the run next writes that product's prices: nothing tells the app that it was lowered, so that alone calls for no run. |
+| The cost | the same | It differs, and the shop has the one the import wrote last (`ShopPush.costs_sent_to`), or exactly one it sent after that without an answer, or neither has one. Else `cost_kept`. |
+| The warehouse location | the same | A person set it on the product's page, and the shop has the one the import wrote last, or exactly one it sent after that without an answer (`ShopPush.places_sent_to`). Else `place_kept`. "Released in China" for goods that arrived is the stock run's alone (above): a run of the prices never writes it, so it is never written twice. |
+
+`price_eur` never changes, a compare-at price the shop had is not replaced,
+and a price a person changed during a discount stays
+([`SHOPIFY.md`](SHOPIFY.md), "Discounts").
+
+**Runs of their own.** Each write is a maintenance run that leaves the
+stock (`Shopify::Push` with `maintain` and `values: :by_itself`; the note
+`stock_left`), on a dry run the run made minutes before. The runs of the
+stock send what they sent before. So a price the shop refuses, or a note
+that waits for a person, never holds a cut to 0 back and never leaves the
+stock in doubt.
+
+**What calls for a run** is `Imports::Automation::PriceCheck`, from the
+database alone: a discount that is over and still in the shop; a discount
+not written yet or with another amount than the one written, or
+whose last write got no answer (`Discount#run_due?`); and, for a created product, prepared values (prices,
+costs, a location a person set) other than those the run last compared with
+the shop (`shop_products.prices_seen`, a digest). The database does not
+know the shop's price, so the first runs after the switch-on look at every
+such product once, `Prices::LOOKS_A_RUN` (10) a run, and mostly find
+nothing to write.
+
+**It cannot loop.** What a run looked at is recorded, whatever came of it
+(`prices_looked_at`, `prices_looked_for`). Values that were compared are
+not due again before they change. They do not count as compared where the
+dry run left a price out that is still due: something blocks the plan, or a
+discount of the product stopped (`PriceCheck::NOT_COMPARED`). A price, a
+cost or a location of the shop that stays (`price_kept`, `cost_kept`,
+`place_kept`) is the outcome of the comparison and counts. A look that could not settle what is due
+(a price a person changed, a blocked plan) is not made again for the same
+reason before `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS`, or before a person
+pushed or decided something about the product.
+
+**The order**: discounts that end, then those that start or change, then
+the values; within each the product looked at longest ago, then by ID.
+
+**A product that waits** (the first that holds):
+
+| Code | It waits because |
+| --- | --- |
+| `person_at` | A person is at it, as for the stock. |
+| `prices_in_doubt` | The shop did not show what a run wrote, or three writes in a row failed, and no maintenance run of a person came after it ("Check stock and prices", a dry run included). |
+| `restless` | The run set out to write its prices six times this business day. |
+| `plan_blocked` | Something blocks the plan of a created product: no price, no start. The end of a discount does not wait for it. |
+| `looked_at` | The run looked for the same reason, as above. |
+
+**The write** rests on its own dry run, as for the stock: of this run, at
+most ten minutes old, `planned`, with the steps `prices` and
+`warehouse_location` and no other, and with no note but
+`PriceCheck::NOTES_THAT_PASS` (`stock_left`, `prices_wait`, `price_kept`,
+`cost_kept`, `place_kept`, `discount_variant_missing`, and the three stops of a discount). Each of
+them says that one value was left alone.
+
+**The gates** are the stock's, asked before each product
+(`import_runs.price_stop`, a note, `import.automation_prices_stopped`):
+`prices_not_released`, `shop_not_named`, `stopped_by_person`,
+`doubts_today`, `shop_stopped`. A refusal of the supplier does not end
+them, because a run of the prices asks the supplier nothing.
+
+**After the stock's writes ended** for another reason, `stock_ended` is the
+stop. Where a doubt or an error of the stock ended them
+(`Run::STOCK_DOUBTS`: `write_failed`, `write_differs`, `write_blocked`,
+`doubts_today`, `stock_error`), the discounts that are over still end in
+that run, and nothing else of the prices is written (`values: :ends_alone`):
+the end of a discount is always written (owner, 2026-12-13; that it holds
+here is as built). The gates above and the time box hold for these ends
+too. After a person's stop, a release taken back, or a shop that refused or
+is not named, no price is written at all.
+
+**The limits** are the numbers of the stock, `IMPORT_AUTOMATION_STOCK_PER_RUN`
+and `IMPORT_AUTOMATION_STOCK_PER_DAY`, counted apart, by attempts
+(`scheduled_maintenances.prices_only`): a price takes no place of the
+stock. A write that ends a discount (`ends_discount`) is not counted for
+the day and not held back by it; the limit of a run holds for it too. Notes
+only: `price_run_limit`, `price_day_limit`.
+
+**A write that goes wrong** ends the price writes of the run
+(`write_failed`, `write_differs`), the third of a business day those of the
+day. One that failed or has no known outcome is made anew by a later run,
+on what the shop says then: a price only goes up, and a discount is written
+only over the prices the run recorded or sent. What became of a discount
+whose write got no answer the next reading says
+([`SHOPIFY.md`](SHOPIFY.md), "Discounts"). After three in a row the product
+waits for a person; one the shop does not show waits at once. None of it
+says anything about the stock.
+
+**What a write cannot rule out.** Shopify takes a price without comparing
+it with the one that was read (a stock write has such a check): a price a
+person sets in the seconds between the reading and the write is written
+over, as in a person's run.
+
+**What a product's page says.** Beside a discount that is due, and after one
+was saved or ended, the page says who writes it: the scheduled run, or why
+that does not take it now (`PriceCheck#discount_refusal`, the check the run
+itself asks), or a person where the prices are not released.
+
+**What it shows.** The page of the scheduled runs ("What the scheduled run
+would write of the prices now", and a line per run), the mode pill and the
+day's limits on the dashboard, the section "Shop" of a product whose prices
+are in doubt, `ops:check`, the daily report, and the line "Prices" of the
+task. The events are `import.automation_prices`,
+`import.automation_prices_stopped`, `import.automation_prices_unknown`,
+`import.automation_price_error` and `import.automation_prices_failed`.
+
 ### The record
 
 Every run that took its lock, and every run that was skipped, is a row of
@@ -4141,16 +4264,18 @@ why it waits, or what its attempt came to.
 ### What it never does
 
 Write to the shop or to Seal, but for the drafts of the stages `drafts` and
-`activate`, the activations of the stage `activate` and the stock under
-`IMPORT_AUTOMATION_STOCK`; in the drafts, complete a product, activate one,
+`activate`, the activations of the stage `activate`, the stock under
+`IMPORT_AUTOMATION_STOCK` and the prices under `IMPORT_AUTOMATION_PRICES`;
+in the drafts, complete a product, activate one,
 keep the stock, write a price or a discount, replace
 a SKU, create an entry of the shop other than the studio of the product it
 creates, attempt a product twice, or try a write again; push in the stage `dry_run`; activate outside the stage `activate`,
 or a product that is not a draft the run created itself; archive a product
 or set one back to a draft; in an activation, send anything but the status;
 keep the stock without
-its switch; write a price, a cost, a discount or a warehouse location other
-than "Released in China" in place of "In Production"; keep
+its switch; without `IMPORT_AUTOMATION_PRICES`, write a price, a cost, a
+discount or a warehouse location other than "Released in China" in place of
+"In Production"; lower a price but by a discount a person entered; keep
 the stock of a variant the import does not keep; ask a model
 without `IMPORT_AI_ENABLED` or beyond a budget; work on a held product or
 one a person is at; join a successor listing while `IMPORT_JOIN_SUCCESSORS`
@@ -4222,6 +4347,7 @@ never filled in.
 | Model work | Images reviewed, by status; paid requests by purpose, and cache hits; the period's cost; what the business day before cost against the day's budget; the month's spending against its budget; why model work stops, if it does. | `image_reviews`, `ai_requests`, `Ai::Budget` (`#summary`, `#spent_on`), `Imports::Pipeline.ai_blocker` |
 | Scheduled drafts (version 5, #28) | The drafts the scheduled run created in the period, with the link to the shop's admin; those whose attempt did not end `done`, with the push's codes and the steps that did not go through (`unknown`: look in the shop); what stage 2 would create now, what waits for which reason, and the first the next run would take; the two limits and today's attempts; an administrator's stop in force; why the runs' writes ended. Shown in the stage `drafts`, and in another stage where something happened. A stored report of version 4 has no such section and renders without it. | `scheduled_drafts`, `Imports::Automation::DraftCheck`, `automation_stops`, `import_runs.write_stop` |
 | Scheduled stock (version 7, #30) | What the scheduled run wrote of the stock in the period (lowered, raised); the products whose latest attempt did not end `done`, with the push's codes (`unknown`: look at the product's stock in the shop); the products in doubt; what it would lower and raise now and what waits for which reason; the two limits and today's counted attempts; an administrator's stop in force; why the runs' stock writes ended. Shown while the stock is released, and otherwise where something happened or a product is in doubt. Beside the stock, and counted for nothing of it (version 14, #168): the products set to "Released in China", those that did not get there, those given up after three tries, how many would be set now, and why others wait; a stored report of version 13 or older has no such lines. A stored report of version 6 or older has no such section and renders without it. | `scheduled_maintenances`, `Imports::Automation::MaintenanceCheck`, `automation_stops`, `import_runs.stock_stop` |
+| Scheduled prices (version 17, #30, part 2) | What the scheduled run wrote of the prices in the period, and how many of these ended a discount; the products whose latest attempt did not end `done`, with the push's codes; the products whose prices are in doubt; what it would write now (discounts that end, that start or change, values to compare) and what waits for which reason; the two limits and today's counted attempts; an administrator's stop in force; why the runs' price writes ended; the warehouse locations a person set that it wrote, and those that did not get there. Shown while the prices are released, and otherwise where something happened or a product is in doubt. A stored report of version 16 or older has no such section and renders without it. | `scheduled_maintenances` (`prices_only`), `Imports::Automation::PriceCheck`, `automation_stops`, `import_runs.price_stop` |
 | Scheduled activations (version 8, #29) | The drafts the scheduled run activated in the period, with the link to the shop's admin; those whose attempt did not end `done`, with the push's codes (`unknown`: look in the shop whether it is active); the drafts whose waiting time ends before the next report, with their hour; what stage 3 would activate now, what waits for which reason, and the first the next run would take; the waiting time, the two limits and today's attempts; an administrator's stop in force; why the runs' activations ended. Shown in the stage `activate`, and in another stage where something happened. A stored report of version 7 or older has no such section and renders without it. | `scheduled_activations`, `Imports::Automation::ActivationCheck`, `automation_stops`, `import_runs.activate_stop` |
 | Side products (version 11, #121) | While a franchise is sorted as main: how many side products wait for their turn, with the rule (after 3 main products, or a day after the last side one); how many waited 14 days and are a person's to decide, with a link to Products' filter, and of these the ones whose 14 days ended in the period, named (at most 30, with how many more) with since when they waited. A product is named at most once: one that was paused or in review when its 14 days ended is in the number once it is back, and is never named; how many franchises nobody sorted, with a link to the page "Franchises". While no franchise is main: one sentence that the scheduled run does not space side products out and where to change that, no number of the franchises, and what waited out all the same. Where the stage creates drafts and the run still creates nothing (no shop named for its writes, an administrator's stop, no first day of new listings): that and why, in the words of the page "Franchises", who can change it and where, instead of who waits for a turn. Shown in a stage that creates drafts, and in another stage only where a product waited out, with that alone. The rule's numbers and why the run creates nothing (`resting`) are stored with the report. A stored report of version 10 or older has no such section and renders without it. | `Imports::Automation::DraftCheck` (`#summary`, `#waited`, `.resting`), `draft_waits`, `Admin::ShopNumbers` (`#main_franchise?`, `#franchises_not_sorted`) |
 | Settings (version 6, #76) | The owner switches changed in the period, newest first (at most 30, with how many more): the key and its label, saved, cleared or taken over from Heroku, when, and the values in effect before and after with their sources; a personal value (`SCRAPER_CONTACT`) as "changed", without values. Never who changed it. Then the saved values that are no longer accepted, so that their default holds. Shown where there is something. A stored report of version 5 or older has no such section and renders without it. | `setting_changes`, `FeedSettings::History` (the reader of the settings page) |
@@ -4376,11 +4502,12 @@ scheduled run"), which does nothing until the owner set its stage.
 | `IMPORT_AUTOMATION` | `off` | The stage of the scheduled run: `off`, `dry_run`, `drafts` (creates drafts) or `activate` (creates drafts and activates the run's own; #29). Any other value counts as `off`. Set by an owner only, on the settings page or on the app. |
 | `IMPORT_AUTOMATION_SHOP` | not set | The shop the stages `drafts` and `activate` and the stock write to: its `<name>.myshopify.com` domain, which must be the configured one. Not set, or another: no draft, no activation and no stock. Set by an owner only, on the settings page or on the app. |
 | `IMPORT_AUTOMATION_STOCK` | `false` | Whether the scheduled run keeps the stock by itself, in every stage but `off` (#30). Only `true` switches it on. Set by an owner only, on the settings page or on the app. |
+| `IMPORT_AUTOMATION_PRICES` | `false` | Whether the scheduled run writes the prices by itself, while it keeps the stock (#30, part 2). Only `true` switches it on. Set by an owner only, on the settings page or on the app. |
 | `IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS` | `48` | Hours between the creation of a draft and its earliest activation by the stage `activate` (1 to 336; there is no 0). Set by an owner only. |
 | `IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN` | `3` | Drafts a scheduled run sets out to activate at most, counted by attempts (1 to 20). Set by an owner only. |
 | `IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY` | `10` | Activations a business day, counted by attempts (1 to 100). Set by an owner only. |
-| `IMPORT_AUTOMATION_STOCK_PER_RUN` | `10` | Products whose stock a scheduled run writes at most, counted by attempts (1 to 50). |
-| `IMPORT_AUTOMATION_STOCK_PER_DAY` | `40` | Products a business day, counted by attempts; a product the rule only cuts to 0 is not counted and not held back, every other is (1 to 500). |
+| `IMPORT_AUTOMATION_STOCK_PER_RUN` | `10` | Products whose stock a scheduled run writes at most, counted by attempts (1 to 50). The same number holds for the prices, counted apart. |
+| `IMPORT_AUTOMATION_STOCK_PER_DAY` | `40` | Products a business day, counted by attempts; a product the rule only cuts to 0 is not counted and not held back, every other is (1 to 500). The same number holds for the prices, counted apart, the end of a discount not counted. |
 | `IMPORT_AUTOMATION_DRAFTS_PER_RUN` | `3` | Drafts a scheduled run creates at most, counted by attempts (1 to 20). |
 | `IMPORT_AUTOMATION_DRAFTS_PER_DAY` | `10` | Drafts a business day, counted by attempts (1 to 100). |
 | `IMPORT_AUTOMATION_MODEL_VARIANTS` | `false` | Whether the stages that create drafts create a product whose edition or colour a model named, or for which it read from the photos what a letter stands for. Off: it waits for a person. Set by an owner only, on the settings page or on the app. |
@@ -4436,7 +4563,7 @@ in the code and has tests; a different decision is a small change.
 | D: the stage `drafts` creates and does nothing else; a draft it left unfinished, and a product the shop has, are a person's push (owner, 2026-12-15). | `Imports::Automation::DraftCheck` (`in_shop`, `attempted`) |
 | E: a studio the shop lacks is created by the scheduled run with its product, and no other kind of entry (owner, 2026-12-27, #159; until then it waited for a person: owner, 2026-12-15). As built, a studio of nearly the same name in the shop makes the product wait. | `Imports::Automation::DraftCheck::NOTES_THAT_PASS` (`studio_to_create`), `studio_alike`, `Shopify::StudioNames`, `Shopify::StudioCheck` |
 | #30 A: the scheduled run keeps the stock once the owner switches `IMPORT_AUTOMATION_STOCK` on; 10 a run and 40 a business day, counted by attempts; a cut is not counted against the day; the first live run uses 1 and 1 (owner, 2026-12-16). | `FeedSettings.import_automation_stock_per_run`, `…_per_day`, `Imports::Automation::Maintenances#gate_code` |
-| #30 B: part 1 keeps the stock alone (`values: false`); prices, cost, warehouse location and discounts follow under a switch of their own (owner, 2026-12-16). | `Imports::Automation::Writer` |
+| #30 B: part 1 keeps the stock alone (`values: false`); prices, cost, warehouse location and discounts are part 2, under a switch of their own, `IMPORT_AUTOMATION_PRICES` (owner, 2026-12-16). As built: in runs apart from the stock's, a cost and a location only over what the import wrote, the stock's limits counted apart. | `Imports::Automation::Writer`, `Imports::Automation::Prices` |
 | #168: "IN STOCK" at FNC becomes "Released in China" with us at once (owner, 2026-12-29); for this one value it replaces "the stock alone" of #30 B and the decision of 2026-12-10 that only products the import created get a warehouse location. As built: only from "In Production", for products created or taken over, after the stock, once per arrival. | `Shopify::WarehousePlace`, `Imports::GoodsArrived`, `Imports::Automation::PlaceCheck` |
 | #30 C: the stock runs in every stage but `off` (owner, 2026-12-16). | `FeedSettings.import_automation_keeps_stock?` |
 | #30 D: a failed or unknown write is written again only where a later reading shows the number it started from; otherwise the product waits for a person (`stock_in_doubt`); the third in a business day, a write the shop did not show as written counted too, ends the day's stock writes (owner, 2026-12-16). | `Imports::Automation::MaintenanceCheck#in_doubt?`, `Maintenances::DOUBTS_A_DAY` |
@@ -4458,7 +4585,7 @@ in the code and has tests; a different decision is a small change.
 | #101, as built: a model's Regular, Deluxe or Exclusive no photo bore out waits until a person sets that value. | `Imports::VariantProposal#unproven`, `#refused` |
 | #101, as built: a bare letter beside editions written out waits for a person, unless its variant holds it. | `Imports::VariantProposal#bare_beside_named` |
 | #101, as built: versions not told apart get no letter while a photo waits for a person's decision. | `Imports::Steps::ProposeVariantValues#unseen_photos?` |
-| #30 E: an entered discount goes live at the next run and ends by itself, and a price lowered by hand is raised back to the plan's: part 2, not built (owner, 2026-12-16). | — |
+| #30 E: an entered discount goes live at the next run and ends by itself, and a price lowered by hand is raised back to the plan's (owner, 2026-12-16). As built: when the run next writes that product's prices. | `Imports::Automation::Prices`, `Imports::Automation::PriceCheck` |
 
 ## Known limits
 
@@ -4567,14 +4694,13 @@ in the code and has tests; a different decision is a small change.
 
 Availability of a product after it was written beyond its stock, splitting
 listings and joining any two listings (#25, #24; a successor listing is
-joined, see "A successor listing"), and anything that runs a completion or
-a full maintenance run on a schedule: the scheduled run prepares and makes
+joined, see "A successor listing"), and anything that runs a completion on
+a schedule: the scheduled run prepares and makes
 dry runs (stage `dry_run`), creates new products as drafts (stages
 `drafts` and `activate`, #28), activates the drafts it created (stage
 `activate`, #29), and keeps the stock where the owner switched that on
-(#30, part 1), with "Released in China" for goods that arrived (#168).
-Prices, costs, any other warehouse location and discounts on a
-schedule (#30, part 2) are a later ticket, the owner's to release.
+(#30, part 1), with "Released in China" for goods that arrived (#168), and
+the prices where the owner switched those on too (#30, part 2).
 
 The connection to the shop exists ([`SHOPIFY.md`](SHOPIFY.md)):
 `bin/rails shopify:references` reads what a product refers to (and takes the

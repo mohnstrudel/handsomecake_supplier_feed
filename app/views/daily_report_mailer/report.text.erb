@@ -328,6 +328,30 @@ Would be set to "Released in China" now: <%= places.dig("now", "due") %><%= "; w
 <% end %>
 <% end %>
 <% end %>
+<% if (prices = @content["scheduled_prices"]) && report_scheduled_prices?(prices) %>
+
+PRICES BY THE SCHEDULED RUN
+<%= prices["on"] ? "On" : "Off" %>: at most <%= prices.dig("limits", "per_run") %> products a run and <%= prices.dig("limits", "per_day") %> a business day, counted apart from the stock, a discount that ends not counted; <%= prices["today"] %> counted today.
+Written: <%= prices["written"] %>, <%= prices["discounts_ended"] %> of them ended a discount.
+<% if (stop = prices["stop"]) %>
+Stopped by an administrator since <%= report_time(stop["since"], zone) %>: no price is written until the stop is released.
+<% end %>
+<% if prices["price_stops"].present? %>
+The price writes ended: <%= report_counts(prices["price_stops"]) %>.
+<% end %>
+<% report_price_lists(prices).each do |label, list, attempt| %>
+<%= label %> (<%= list["total"] %>):
+<% list["items"].each do |item| %>
+* <%= attempt ? report_line(item, report_price_attempt(item)) : report_line(item) %>
+<% end %>
+<% if (more = report_more(list)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% if (now = prices["now"]) %>
+Now: <%= report_prices_now(now) %>.
+<% end %>
+<% end %>
 <% if (activations = @content["scheduled_activations"]) && report_activations?(activations) %>
 
 SCHEDULED ACTIVATIONS

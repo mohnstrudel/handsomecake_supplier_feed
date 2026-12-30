@@ -65,6 +65,24 @@ module Imports
       "stock_error" => "the stock work broke off with an error"
     }.freeze
 
+    # Why the run's writes of the prices (IMPORT_AUTOMATION_PRICES, Prices,
+    # #30, part 2) ended. The limits and the time end them too, and are
+    # notes only. stock_ended: the stock's writes ended before them. After a
+    # doubt or an error of the stock the discounts that are over still end
+    # (Run::STOCK_DOUBTS), and nothing else of the prices is written.
+    PRICE_STOPS = {
+      "prices_not_released" => "the prices are not released (IMPORT_AUTOMATION_PRICES or IMPORT_AUTOMATION_STOCK is off, or the stage is off)",
+      "shop_not_named" => "IMPORT_AUTOMATION_SHOP does not name the configured shop",
+      "stopped_by_person" => "an administrator stopped the writes of the scheduled run",
+      "doubts_today" => "three writes of prices of this business day failed, their outcome is not known, or the shop does not show them: a person looks first",
+      "stock_ended" => "the stock's writes of the run ended before them: at most discounts that are over were ended",
+      "shop_stopped" => "the shop stopped the run's readings",
+      "write_blocked" => "a write of prices was blocked",
+      "write_differs" => "the shop does not show the prices a run wrote",
+      "write_failed" => "a write of prices failed",
+      "price_error" => "the work on the prices broke off with an error"
+    }.freeze
+
     # Why the run's activations (the stage activate, Activations, #29)
     # ended. The limits and the time end them too, and are notes only.
     # activation_error is an error of the activations as a whole

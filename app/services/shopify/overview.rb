@@ -244,7 +244,7 @@ module Shopify
         open = Discount.not_closed.where(shop_variant_id: variants.map(&:id)).index_by(&:shop_variant_id)
         variants.map do |variant|
           discount = open[variant.id]
-          regular = discount&.written? ? discount.regular_price_eur : (variant.prepared_variant.price_eur if link&.created?)
+          regular = discount&.known_regular || (variant.prepared_variant.price_eur if link&.created?)
           DiscountRow.new(variant: variant, discount: discount, regular: regular)
         end
       end

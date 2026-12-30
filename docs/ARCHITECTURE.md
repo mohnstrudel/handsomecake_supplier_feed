@@ -18,7 +18,9 @@ owner set its stage (`IMPORT_AUTOMATION`); in the stages `drafts` and
 it activates the drafts it created once they have waited (#29), and where
 the owner switched the stock on (`IMPORT_AUTOMATION_STOCK`, in every stage
 but `off`) it keeps
-the stock of the variants the import keeps. Nothing else writes to the shop
+the stock of the variants the import keeps, and, where the owner switched
+those on too (`IMPORT_AUTOMATION_PRICES`), writes their prices and the
+discounts a person entered. Nothing else writes to the shop
 by itself. What reaches the shop, and how its stock is kept, is under
 [Shop connection](#shop-connection). This document describes
 what exists. (The diagram leaves out the shop: its receiver of webhooks,
@@ -766,7 +768,9 @@ the supplier replaced with a new one).
   own kind (`Shopify::Push` with `maintain`, `Shopify::Maintenance`), written
   in the task, in `ShopPushJob` and, where the owner switched it on
   (`IMPORT_AUTOMATION_STOCK`, in every stage but `off`), by the
-  scheduled run (`Imports::Automation::Maintenances`, the stock and "Released in China",
+  scheduled run (`Imports::Automation::Maintenances`, the stock and "Released in China";
+  `Imports::Automation::Prices`, the prices and discounts alone under
+  `IMPORT_AUTOMATION_PRICES`;
   through `Imports::Automation::Writer`, the third place that writes, which
   also creates its drafts and activates them). `Stock::Policy` is the owner's rule
   as a function of numbers; `shop_variants` says which variant of the shop a

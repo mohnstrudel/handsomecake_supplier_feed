@@ -66,6 +66,11 @@ namespace :imports do
         puts format("Released in China: set %d, failed %d, waiting %d; warehouse locations read %d.", *numbers.call(:places_written, :places_failed, :places_waiting, :places_read))
         puts "The stock writes ended: #{Imports::Automation::STOCK_STOPS.fetch(run.stock_stop, run.stock_stop)} (#{run.stock_stop})." if run.stock_stop
       end
+      if run.keeps_prices
+        puts format("Prices: written %d, incomplete %d, failed %d, blocked %d; nothing to send %d, left %d, waiting %d.",
+                    *numbers.call(:prices_written, :prices_incomplete, :prices_failed, :prices_blocked, :prices_nothing, :prices_left, :prices_waiting))
+        puts "The price writes ended: #{Imports::Automation::PRICE_STOPS.fetch(run.price_stop, run.price_stop)} (#{run.price_stop})." if run.price_stop
+      end
       if run.activates?
         puts format("Activations: done %d, incomplete %d, failed %d, blocked %d; nothing to send %d, left %d, waiting %d.",
                     *numbers.call(:activations_done, :activations_incomplete, :activations_failed, :activations_blocked, :activations_nothing, :activations_left,

@@ -67,6 +67,15 @@ class ImportRun < ApplicationRecord
   #                    goods arrived, and writes of it that failed, have no
   #                    outcome or that the shop does not show
   # places_waiting:    products whose goods arrived that it did not reach or left
+  # prices_written, prices_incomplete, prices_failed, prices_blocked:
+  #                    the writes of prices, cost, discounts and warehouse
+  #                    locations a person set (IMPORT_AUTOMATION_PRICES, #30,
+  #                    part 2), by what the write came to
+  # prices_nothing:    products it compared with the shop and found right
+  # prices_left:       products it left: another process held them, or their
+  #                    dry run was blocked or not one a write may rest on
+  # prices_waiting:    products due that it did not reach (the limits, the
+  #                    time, a stop) or that wait (PriceCheck)
   # activations_done, activations_incomplete, activations_failed, activations_blocked:
   #                    the drafts it set out to activate (stage activate,
   #                    #29), by what the write came to
@@ -83,11 +92,13 @@ class ImportRun < ApplicationRecord
     drafts_created drafts_incomplete drafts_failed drafts_blocked drafts_left drafts_waiting drafts_spaced
     stock_written stock_incomplete stock_failed stock_blocked stock_nothing stock_left stock_waiting
     places_read places_written places_failed places_waiting
+    prices_written prices_incomplete prices_failed prices_blocked prices_nothing prices_left prices_waiting
     activations_done activations_incomplete activations_failed activations_blocked activations_nothing activations_left activations_waiting
   ].freeze
   DRY_RUNS = %w[dry_runs_create dry_runs_complete dry_runs_blocked dry_runs_nothing].freeze
   DRAFTS = %w[drafts_created drafts_incomplete drafts_failed drafts_blocked].freeze
   STOCK = %w[stock_written stock_incomplete stock_failed stock_blocked].freeze
+  PRICES = %w[prices_written prices_incomplete prices_failed prices_blocked].freeze
   ACTIVATIONS = %w[activations_done activations_incomplete activations_failed activations_blocked].freeze
 
   validates :stage, inclusion: { in: STAGES }
@@ -125,6 +136,8 @@ class ImportRun < ApplicationRecord
   def drafts = DRAFTS.sum { |name| number(name) }
   # The stock writes it set out to make, whatever came of them.
   def stock_writes = STOCK.sum { |name| number(name) }
+  # The writes of prices it set out to make, whatever came of them.
+  def price_writes = PRICES.sum { |name| number(name) }
   # The activations it set out to make, whatever came of them.
   def activations = ACTIVATIONS.sum { |name| number(name) }
   def duration = finished_at && (finished_at - started_at)

@@ -21,11 +21,35 @@ module Admin
     def discount_state_text(discount, day)
       state = discount.state(day)
       text, tone = DISCOUNT_STATES.fetch(state)
+      text = "over, may still be in the shop" if state == "over_in_shop" && discount.unanswered?
       since = case state
       when "in_shop" then timestamp(discount.written_at)
       when "over_in_shop" then discount.over_from&.iso8601
       end
       safe_join([ badge(text, tone), (tag.span(safe_join([ "since", since ], " "), class: "text-xs text-muted") if since) ].compact, " ")
+    end
+
+    # Who writes a discount that is due: the scheduled run, where the owner
+    # released the prices and its own check would take it now, else why it
+    # does not, else a person.
+    def discount_writer(prepared, discount)
+      return PlainWords.write_stock unless discount && discounts_by_itself?
+
+      refusal = Imports::Automation::PriceCheck.new.discount_refusal(prepared, discount)
+      return "A scheduled run writes it by itself, usually within the hour." unless refusal
+      return "A scheduled run writes it by itself, usually within the hour after the last push or check a person made of this product." if refusal.code == "person_at"
+
+      "The scheduled run does not write it now. #{refusal.detail}"
+    end
+
+    # Whether the scheduled run writes prices now, whatever a product says.
+    def discounts_by_itself? = Imports::Automation::Mode.current.writes.include?(:prices)
+
+    # What a person confirms before a discount is ended.
+    def end_discount_text(discount)
+      return "End the discount? No run wrote it: the shop has nothing of it." unless discount.written? || discount.unanswered?
+
+      "End the discount? #{discounts_by_itself? ? 'A scheduled run, or a confirmed run of keeping the stock and prices,' : 'The next confirmed run of keeping the stock and prices'} puts the regular price back."
     end
 
     def stock_rule_text(row)

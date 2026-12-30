@@ -27,6 +27,7 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
       "dry_run, nothing released, stopped" => [ { stage: "dry_run", held: :stopped }, "Preview only · No Shopify writes", "badge-info" ],
       "it writes the stock" => [ { stage: "dry_run", released: %i[stock] }, "Dry runs · Keeps the stock", "badge-accent" ],
       "it writes drafts" => [ { stage: "drafts", released: %i[draft] }, "Creates drafts", "badge-accent" ],
+      "it writes the stock and the prices" => [ { stage: "dry_run", released: %i[stock prices] }, "Dry runs · Keeps the stock · Writes prices and discounts", "badge-accent" ],
       "it writes drafts and the stock" => [ { stage: "drafts", released: %i[draft stock] }, "Creates drafts · Keeps the stock", "badge-accent" ],
       "it writes drafts and activations" => [ { stage: "activate", released: %i[draft activation] }, "Creates and activates drafts", "badge-accent" ],
       "it writes drafts, activations and the stock" => [ { stage: "activate", released: %i[draft stock activation] }, "Creates and activates drafts · Keeps the stock", "badge-accent" ],

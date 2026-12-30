@@ -27,10 +27,12 @@
 </section>
 
 <% if @stage_two || @stage_three || @stock %>
-  <div class="mt-5 grid items-start gap-5 md:grid-cols-2 xl:grid-cols-[repeat(auto-fit,minmax(20rem,1fr))]">
+  <%# Four cards stand two by two: three beside each other would leave the fourth alone. %>
+  <div class="mt-5 grid items-start gap-5 md:grid-cols-2<%= " xl:grid-cols-[repeat(auto-fit,minmax(20rem,1fr))]" unless [ @stage_two, @stage_three, @stock, @prices ].all? %>">
     <% if @stage_two %><%= render "admin/import_runs/would_create", summary: @stage_two, today: @attempts_today %><% end %>
     <% if @stage_three %><%= render "admin/import_runs/would_activate", summary: @stage_three, today: @activations_today, products: @activation_products %><% end %>
     <% if @stock %><%= render "admin/import_runs/would_stock", summary: @stock, doubts: @stock_doubts, today: @stock_today, places: @places, given_up: @places_given_up %><% end %>
+    <% if @prices %><%= render "admin/import_runs/would_prices", summary: @prices, doubts: @price_doubts, numbers: @numbers %><% end %>
   </div>
 <% end %>
 
@@ -50,7 +52,7 @@
     <p class="mt-1 max-w-4xl">
       <span class="font-medium">Prepared:</span> new = new listings taken in (still waiting); again = products prepared again (still waiting); skipped = someone is working on them, a person or another process; steps = steps of the preparation it ran.
       <span class="font-medium">Dry runs:</span> what a push would do: create a product, complete one, blocked, nothing to send.
-      <span class="font-medium">Drafts, stock, activations:</span> what the run wrote. Incomplete: the shop does not show everything that was sent. Left: someone was working on the product, or it was not eligible any more. Wait: a later run takes them, and a stock write whose outcome is in doubt waits for you.
+      <span class="font-medium">Drafts, stock, prices, activations:</span> what the run wrote. Incomplete: the shop does not show everything that was sent. Left: someone was working on the product, or it was not eligible any more. Wait: a later run takes them, and a stock or price write whose outcome is in doubt waits for you.
     </p>
   </details>
 <% end %>
@@ -67,7 +69,7 @@
             <th scope="col">Model</th>
             <th scope="col" title="Would create, would complete, blocked, nothing to send; left to a person, waiting; the supplier's listings read again for a starting stock">Dry runs</th>
             <th scope="col" title="Created, incomplete, failed, blocked; left to a person, waiting; why the writes ended">Drafts</th>
-            <th scope="col" title="Written, incomplete, failed, blocked; nothing to send, left, waiting; why the stock writes ended">Stock</th>
+            <th scope="col" title="Written, incomplete, failed, blocked; nothing to send, left, waiting; why the stock writes ended; and the same of the prices">Stock and prices</th>
             <th scope="col" title="Activated, incomplete, failed, blocked; nothing to send, left, waiting; why the activations ended">Activations</th>
             <th scope="col">What it said</th>
           </tr>

@@ -93,9 +93,11 @@ module Imports
       ].freeze
       # Every other note a maintenance run can make: a write would be refused
       # (scopes_missing), or a note a run of the stock alone cannot make (the
-      # price and discount notes) or that only a write makes. Each holds the
+      # price and discount notes, and those of a run of the prices, PriceCheck)
+      # or that only a write makes. Each holds the
       # product back for a person.
-      NOTES_THAT_WAIT = (%w[scopes_missing review_open price_kept discount_variant_missing stock_changed_meanwhile differs_after_write warehouse_location_not_shown warehouse_location_changed_meanwhile] + Discounts::Policy::STOPS).freeze
+      NOTES_THAT_WAIT = (%w[scopes_missing review_open price_kept discount_variant_missing stock_changed_meanwhile differs_after_write warehouse_location_not_shown warehouse_location_changed_meanwhile
+                           stock_left prices_wait cost_kept place_kept discount_unanswered] + Discounts::Policy::STOPS).freeze
 
       # What a dry run of the scheduled run was blocked for, or noted, that
       # only a person lifts: such a product is not looked at again before
@@ -276,7 +278,7 @@ module Imports
       end
 
       # When the scheduled run last looked at each of these products' stock.
-      def looked_at_times(ids) = ShopPush.where(prepared_product_id: ids, started_by: BY, action: "maintain").group(:prepared_product_id).maximum(:created_at)
+      def looked_at_times(ids) = ShopPush.keeping_stock.where(prepared_product_id: ids, started_by: BY).group(:prepared_product_id).maximum(:created_at)
 
       # The places of the products the rule lowers, each the first it can
       # have: without its refills, which the run may refuse (#taken).
@@ -323,7 +325,7 @@ module Imports
       # than IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS and with nothing after it
       # from a person, had nothing to send for a reason only a person lifts.
       def looked_at?(prepared, item)
-        latest = prepared.shop_pushes.where(started_by: BY, action: Shopify::Maintenance::MAINTAIN, dry_run: true).order(:id).last
+        latest = prepared.shop_pushes.keeping_stock.where(started_by: BY, dry_run: true).order(:id).last
         return false if latest.nil? || latest.created_at < now - FeedSettings.import_automation_dry_run_after_hours.hours || Shopify::Preview.sends?(latest)
         return false if prepared.shop_pushes.where("id > ?", latest.id).where.not(started_by: BY).exists?
         return false if prepared.decisions.where("created_at >= ?", latest.created_at).exists?

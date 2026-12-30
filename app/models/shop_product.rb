@@ -8,6 +8,9 @@
 # what is due. The other three say what it does by itself: released_at, when
 # the shop was last seen with "Released in China"; tried_at and tries, the
 # scheduled run's writes of it since the goods arrived.
+#
+# prices_seen, prices_looked_at and prices_looked_for say what the scheduled
+# run last looked at of the prices (#30, part 2; #prices_looked!).
 class ShopProduct < ApplicationRecord
   # existing: the shop had the product when the import met it.
   # created:  the import created it.
@@ -100,6 +103,13 @@ class ShopProduct < ApplicationRecord
     before = { warehouse_location_tried_at: warehouse_location_tried_at, warehouse_location_tries: warehouse_location_tries }
     update!(warehouse_location_tried_at: now, warehouse_location_tries: tries)
     before
+  end
+
+  # The scheduled run looked at the prices (Imports::Automation::Prices): what
+  # was due then, and, where it could compare them with the shop, the prepared
+  # values it saw (Imports::Automation::PriceCheck::WANTED).
+  def prices_looked!(signature, seen: nil, now: Time.current)
+    update!({ prices_looked_at: now, prices_looked_for: signature, prices_seen: seen }.compact)
   end
 
   def number = shopify_product_id[/\d+\z/]

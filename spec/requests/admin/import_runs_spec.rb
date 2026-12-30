@@ -321,10 +321,35 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       expect(unread.shop_product.warehouse_location_read_at).to be_nil
     end
 
+    # #30, part 2.
+    it "shows what would be written of the prices, why it is not, and a product in doubt, and what a run did of them" do
+      due = kept("c-1")
+      doubtful = kept("c-2")
+      [ due, doubtful ].each { |prepared| prepared.update_columns(state: "ready", eligibility: "eligible") }
+      push = ->(dry_run, **attributes) { doubtful.shop_pushes.create!(dry_run: dry_run, action: "maintain", started_by: Imports::Automation::BY, finished_at: now, **attributes) }
+      attempt_run = run("blocked", keeps_stock: true, keeps_prices: true, price_stop: "write_differs", counts: ImportRun::COUNTS.index_with(0).merge("prices_written" => 5, "prices_incomplete" => 1))
+      ScheduledMaintenance.create!(prepared_product: doubtful, import_run: attempt_run, preview: push.call(true, status: "planned"), shop_domain: ShopifyHelpers::SHOP, lowers: false, prices_only: true,
+                                   shop_push: push.call(false, status: "incomplete", problems: [ { "code" => "differs_after_write", "detail" => "x", "blocks" => false } ]),
+                                   started_at: now - 10.minutes, status: "incomplete", finished_at: now - 10.minutes)
+      released = { "IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_STOCK" => "true", "IMPORT_AUTOMATION_PRICES" => "true", "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP }
+      section = ->(**settings) { with_env(released.merge(settings.transform_keys(&:to_s))) { get admin_import_runs_path } && page.at_css("#scheduled-prices").text.squish }
+
+      expect(section.call).to include("To be compared with the shop 1", "Waits: the price in the shop may be wrong 1", "1 attempted today", "Its price writes are released for your shop.")
+      expect(page.at_css("#price-doubts").text.squish).to include("A price in the shop may be wrong", doubtful.id.to_s)
+      expect(page.at_css("[data-prices]").text.squish).to include("Prices:", "5 written", "1 incomplete")
+      expect(rows.first).to include("write differs")
+      expect(section.call(IMPORT_AUTOMATION_PRICES: "false")).to include("its switch is off. The numbers show what it would start with.")
+      expect(section.call(IMPORT_AUTOMATION_STOCK: "false")).to include("The prices are switched on, but the stock is not: no price is written.")
+      expect(section.call(IMPORT_AUTOMATION_SHOP: "other.myshopify.com")).to include("No price is written: no shop is released")
+      AutomationStop.stop!(by: "owner@example.com")
+      expect(section.call).to include("No price is written: an administrator stopped the run's writes.")
+    end
+
     it "is not shown while the stage and the switch are off" do
       get admin_import_runs_path
 
       expect(page.at_css("#scheduled-stock")).to be_nil
+      expect(page.at_css("#scheduled-prices")).to be_nil
     end
   end
 
@@ -388,7 +413,7 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       expect(panel).to include("Prepares, makes dry runs, creates drafts and activates them", "It activates the drafts it created itself once they are 48 hours old",
                                "a draft is kept back by pausing its product")
       expect(page.at_css("#last-run-activations").text.squish).to include("Activations: 2 activated, 1 not, the activations ended: write failed.")
-      expect(page.at_css("#automation-stop").text.squish).to include("Stops the scheduled run's drafts, its activations and its stock writes")
+      expect(page.at_css("#automation-stop").text.squish).to include("Stops the scheduled run's drafts, its activations and its stock and price writes")
       with_env("IMPORT_AUTOMATION" => "drafts") { get admin_imports_path }
       expect(page.at_css("#automation").text.squish).to include("It activates nothing.")
     end

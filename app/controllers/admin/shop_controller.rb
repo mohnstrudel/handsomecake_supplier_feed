@@ -212,11 +212,18 @@ module Admin
     end
 
     # A fixed amount off a variant's price (owner, 2026-12-10). Nothing is
-    # sent: a confirmed dry run of keeping the stock and prices writes it.
+    # sent: a confirmed dry run of keeping the stock and prices writes it, or
+    # the scheduled run where the owner released the prices (#30, part 2).
     def set_discount
       variant = shop_variant or return back(alert: OTHER_VARIANT)
       changed = decisions.set_discount(variant, amount: text_param(:amount).to_s, ends_on: text_param(:ends_on))
-      back notice: changed ? "Discount saved. It is not in the shop yet. #{PlainWords.write_stock}" : "Nothing was changed."
+      return back(notice: "Nothing was changed.") unless changed
+
+      discount = variant.discounts.not_closed.last
+      # Another last day, or the written amount again, is nothing to write.
+      return back(notice: "Discount saved. Nothing changes in the shop now.") unless discount.run_due?(FeedSettings.business_day)
+
+      back notice: "Discount saved. #{discount.written? ? 'The shop still has the discount from before.' : 'It is not in the shop yet.'} #{who_writes(variant)}"
     end
 
     def end_discount
@@ -225,10 +232,13 @@ module Admin
       return back(notice: "There is no discount to end.") unless changed
 
       ended = variant.discounts.last
-      back notice: ended.closed? ? "Discount ended. It was never in the shop." : "Discount ended. The shop still shows it. #{PlainWords.write_stock}"
+      back notice: ended.closed? ? "Discount ended. It was never in the shop." : "Discount ended. #{ended.unanswered? ? 'The shop did not answer its last write and may show it.' : 'The shop still shows it.'} #{who_writes(variant)}"
     end
 
     private
+
+    # Who writes the variant's discount now, by what decides it (Admin::StockHelper#discount_writer).
+    def who_writes(variant) = helpers.discount_writer(@prepared.reload, variant.discounts.not_closed.last)
 
     def set_product
       @product = Product.find(params[:product_id])

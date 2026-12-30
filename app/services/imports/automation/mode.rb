@@ -2,7 +2,7 @@ module Imports
   module Automation
     # What the scheduled run may write now, for a page to word (the
     # dashboard's mode pill). It reads what the writers read, in their order
-    # (Drafts, Activations and Maintenances check the release, then the
+    # (Drafts, Activations, Maintenances and Prices check the release, then the
     # shop's name, then an administrator's stop), and the releases through
     # Writer::RELEASES itself, so that a kind of write added later cannot be
     # missing here. It decides nothing: nothing in a run or a writer calls
@@ -11,7 +11,7 @@ module Imports
     #
     # stage:    the stage in effect ("off" for a value that is no stage)
     # unknown:  that value, cut, where IMPORT_AUTOMATION is not a stage
-    # released: the kinds of write the owner released (:draft, :stock, :activation)
+    # released: the kinds of write the owner released (:draft, :stock, :prices, :activation)
     # held:     why none of them is written now (:shop_not_named, :stopped), or nil
     Mode = Data.define(:stage, :unknown, :released, :held) do
       def self.current

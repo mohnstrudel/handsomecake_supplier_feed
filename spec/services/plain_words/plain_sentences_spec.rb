@@ -29,6 +29,15 @@ RSpec.describe PlainWords do
     expect(PlainWordsExamples::PUSHES.keys).to eq(PlainWords::Pushes::LABELS.keys)
   end
 
+  it "tells what to set where a discount got no answer, and that a run after a stock write in doubt only ended discounts" do
+    said = ->(code, detail) { PlainWords::Pushes.call([ { "code" => code, "detail" => detail } ], prepared: nil).first.sentences.map(&:to_s).join(" ") }
+    lost = "sku-1: the run sent the price 1470.00 and %s, got no answer, and the shop has 1.00 and no compare-at price, which is neither that nor what it had before (1520.00 and no compare-at price): nothing is overwritten."
+
+    expect(said.call("discount_changed_in_shop", format(lost, "the compare-at price 1520.00"))).to include("The shop did not answer when the app wrote the discount of sku-1", "Set them in Shopify to 1470.00 and 1520.00 (crossed out), or, without the discount, to 1520.00 and no crossed-out price.")
+    expect(said.call("discount_changed_in_shop", format(lost, "no compare-at price"))).to include("Set the price in Shopify to 1470.00 and take the crossed-out one out.")
+    expect(said.call("prices_wait", Shopify::Maintenance::ENDS_ALONE_DETAIL)).to include("it only ended the discounts that are over").and(satisfy { |text| text.exclude?("in the way") })
+  end
+
   it "is written down in the docs as the page says it where pushes are switched on" do
     { PlainWords::Reasons => "IMPORT.md", PlainWords::Pushes => "SHOPIFY.md" }.each do |reader, file|
       written = Rails.root.join("docs", file).read[/^### What a person reads$.*?(?=^##)/m].lines(chomp: true).select { |line| line.start_with?("| `") }
