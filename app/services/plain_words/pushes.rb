@@ -45,7 +45,8 @@ module PlainWords
       "still_missing" => "Still missing in the shop", "differs_after_write" => "Different in the shop",
       "warehouse_location_changed_meanwhile" => "Warehouse location changed meanwhile", "warehouse_location_not_shown" => "Warehouse location not seen in the shop", "stock_not_recorded" => "Stock not kept by the app",
       "already_active" => "Active already", "channels_pending" => "Not visible everywhere yet",
-      "plan_blocked" => "Only a part can be written", "values_left" => "Prices and discounts left alone", "stock_not_taken_over" => "Stock not taken over",
+      "plan_blocked" => "Only a part can be written", "values_left" => "Prices and discounts left alone", "stock_left" => "Stock left alone",
+      "prices_wait" => "Prices wait", "cost_kept" => "Cost kept", "place_kept" => "Warehouse location kept", "stock_not_taken_over" => "Stock not taken over",
       "stock_location_changed" => "The stock's location changed", "stock_item_missing" => "Variant unknown in the shop", "stock_not_at_location" => "No stock at the location",
       "refill_waits" => "Refill waits", "successor_proposed" => "Stock waits for your decision", "supplier_unknown" => "The supplier's stock is not known",
       "price_kept" => "Price kept", "discount_variant_missing" => "Discount for a missing variant", "compare_at_in_shop" => "A discount made by hand",
@@ -453,6 +454,10 @@ module PlainWords
       say("Something is in the way of this product, so nothing is refilled. The app still lowers the stock where it has to.", settle_first)
     end
     def values_left(_) = say("This run looks after the stock, and sets \"In Production\" to \"Released in China\" once the goods are in stock. Price, cost and discounts stay as they are.")
+    def stock_left(_) = say("This run looks after the prices: your discounts, a price that rose, the cost and a warehouse location you set. The stock has a run of its own.")
+    def prices_wait(_) = say("Something is in the way of this product, so no price is raised and no discount starts. A discount that is over still ends.", settle_first)
+    def cost_kept(details) = say("The cost of #{skus(details)} in the shop is not the one the app wrote last, so the scheduled run leaves it.", "To write the one from here, do it yourself. #{PlainWords.write_stock}")
+    def place_kept(_) = say("The warehouse location in the shop is not the one the app wrote last, so the scheduled run leaves it.", "To write the one from here, do it yourself. #{PlainWords.write_stock}")
     # The form is there once the app knows which variant of the shop is which.
     def stock_not_taken_over(_)
       ready = @c.prepared&.shop_product&.shop_variants&.any?

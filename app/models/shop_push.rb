@@ -39,6 +39,12 @@ class ShopPush < ApplicationRecord
            "AND shop_pushes.problems @> '[{\"code\": \"#{MISSING}\"}]'))".freeze
   scope :looked, -> { where(LOOKED) }
 
+  # The maintenance runs but those of the prices alone (Shopify::Maintenance::BY_ITSELF),
+  # which say of themselves that they left the stock.
+  KEEPING_STOCK = "shop_pushes.action = 'maintain' AND NOT shop_pushes.problems @> '[{\"code\": \"#{Shopify::Maintenance::STOCK_LEFT}\"}]'".freeze
+  scope :keeping_stock, -> { where(KEEPING_STOCK) }
+  def prices_alone? = maintenance? && problems.any? { |problem| problem["code"] == Shopify::Maintenance::STOCK_LEFT }
+
   STATUSES.each { |name| define_method(:"#{name}?") { status == name } }
 
   # A push that was refused before it began (ShopPreviewJob, ShopPushJob):
@@ -119,6 +125,41 @@ class ShopPush < ApplicationRecord
   def self.skus_sent_to(shop_product_id)
     written.where(shopify_product_id: shop_product_id).order(:id).flat_map(&:skus_sent).uniq
   end
+
+  # The cost the import wrote last for each variant of a product it created,
+  # by the shop's variant: { variant ID => "312.50" }, from the steps the shop
+  # accepted. What the creating call sent is known by the SKU it gave the
+  # variant (ShopVariant#sku). A person's pushes count too: what the app
+  # wrote is the import's.
+  def self.costs_sent_to(link)
+    ids = link.shop_variants.filter_map { |variant| [ variant.sku.downcase, variant.shopify_variant_id ] if variant.sku.present? }.to_h
+    accepted_steps_for(link).each_with_object({}) do |step, costs|
+      case step["operation"]
+      when "CreateProduct"
+        Array(step.dig("variables", "input", "variants")).each { |sent| (id = ids[sent["sku"].to_s.downcase]) && costs[id] = sent.dig("inventoryItem", "cost") }
+      when "UpdateVariants"
+        Array(step.dig("variables", "variants")).each { |sent| costs[sent["id"]] = sent["inventoryItem"]["cost"] if sent["inventoryItem"]&.key?("cost") }
+      end
+    end
+  end
+
+  # The warehouse location the import wrote last for the product, by the ID
+  # of the shop's entry; nil where it never wrote one.
+  def self.place_sent_to(link)
+    sent = accepted_steps_for(link).flat_map do |step|
+      case step["operation"]
+      when "CreateProduct" then Array(step.dig("variables", "input", "metafields"))
+      when "SetMetafields" then Array(step.dig("variables", "metafields"))
+      else []
+      end
+    end
+    sent.select { |field| field["key"] == Shopify::WarehousePlace::KEY && field["namespace"] == Shopify::References::NAMESPACE }.last&.fetch("value", nil)
+  end
+
+  def self.accepted_steps_for(link)
+    written.where(shopify_product_id: link.shopify_product_id).order(:id).pluck(:steps).flat_map { |steps| steps.select { |step| step["status"] == "ok" } }
+  end
+  private_class_method :accepted_steps_for
 
   # The variants of the shop this push set a SKU on, after their creation
   # (Stock::Mapping): a step the shop accepted, in a write.

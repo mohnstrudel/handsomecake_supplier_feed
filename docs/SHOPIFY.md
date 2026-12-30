@@ -37,9 +37,12 @@ activates the drafts it created itself, once they have waited and are what
 was planned, each on an activation dry run it made itself
 ([`IMPORT.md`](IMPORT.md), "The activations"). Where the owner switched
 `IMPORT_AUTOMATION_STOCK` on, it keeps the stock in every stage but `off`
-(#30), and sets goods that arrived to "Released in China" (#168).
+(#30), and sets goods that arrived to "Released in China" (#168); where he
+switched `IMPORT_AUTOMATION_PRICES` on as well, it writes the prices, the
+costs, a warehouse location a person set and the discounts a person entered
+([`IMPORT.md`](IMPORT.md), "The prices, by themselves").
 **What does not exist yet**: anything else that writes by itself (a
-completion, a price, a cost, another warehouse location, a discount), and the rest listed under
+completion), and the rest listed under
 [Not built yet](#not-built-yet). The client refuses a mutation unless it
 was built to write, which four places do (see [Reading only](#reading-only)):
 the fourth creates the entry of a franchise a person confirmed
@@ -1023,7 +1026,7 @@ Decided by the owner on 2026-12-10:
 | The stock of a product the shop had is written only after a person took it over and stated the owner's own units per variant. | `Imports::Decisions#take_over_stock`, the section "Shop" (see [Taking the stock over](#taking-the-stock-over)). |
 | A closed pre-order or a listing that is gone keeps its stock and gets no refill, until a person says it is sold out or the supplier shows it again. | Replaced by the decision of 2026-12-11, confirmed on 2026-12-13 (below): such a listing is like one that sold out. The person's word and its decisions are gone; `import_decisions` keeps the words given. |
 | Price (upward only), cost (both ways) and warehouse location are kept only for products the import created. | The maintenance run (`prices`, `warehouse_location`). A discount a person entered is the one way a price is lowered, for both origins (see [Discounts](#discounts)). Since the owner's decision of 2026-12-29 (#168) one value of the warehouse location is written for a product whose stock a person took over too: "Released in China" in place of "In Production" (see [Released in China](#released-in-china)). |
-| Nothing runs by itself; the maintenance run is written only by the task and `ShopPushJob`, with their confirmations (the scheduled run never maintains). | Replaced for the stock by the owner's decision of 2026-12-16 (#30): where he switched `IMPORT_AUTOMATION_STOCK` on, the scheduled run keeps the stock by itself (`Imports::Automation::Maintenances`; [`IMPORT.md`](IMPORT.md), "The stock, by itself"), and since #168 (owner, 2026-12-29) it sets goods that arrived to "Released in China". Prices, cost, any other warehouse location and discounts still only by the task and `ShopPushJob`; no entry in `config/recurring.yml`. |
+| Nothing runs by itself; the maintenance run is written only by the task and `ShopPushJob`, with their confirmations (the scheduled run never maintains). | Replaced for the stock by the owner's decision of 2026-12-16 (#30): where he switched `IMPORT_AUTOMATION_STOCK` on, the scheduled run keeps the stock by itself (`Imports::Automation::Maintenances`; [`IMPORT.md`](IMPORT.md), "The stock, by itself"), and since #168 (owner, 2026-12-29) it sets goods that arrived to "Released in China". Prices, cost, a warehouse location a person set and discounts too, where he switched `IMPORT_AUTOMATION_PRICES` on (#30, decisions B and E; `Imports::Automation::Prices`); without it only by the task and `ShopPushJob`; no entry in `config/recurring.yml`. |
 | The owner enters the webhook subscription himself; the app registers none. | The receiver `POST /webhooks/shopify` (see [What the shop has](#what-the-shop-has)). |
 | No StoreMate connector now: a person keeps the purchases up (admin interface, file import) until StoreMate is connected. | Table `purchases`, `bin/rails stock:purchases` (see [Purchases](#purchases)). |
 | A discount on a product's price is made in this application, not by hand in the shop; the shop's discount codes and automatic discounts are not meant and stay untouched. | A fixed amount off a variant's price, entered in the section "Shop" (`Imports::Decisions#set_discount`, table `discounts`) and written by the maintenance run (`Discounts::Policy`, the step `prices`), for both origins; see [Discounts](#discounts). No discount scope and no discount mutation. Not run against the live shop yet; the questions still open, with the defaults built, are under [Decisions that are open](#decisions-that-are-open). A price a person lowered in the shop without a discount is still raised to the plan's again by a maintenance run of a product the import created (the dry run shows it before anyone confirms). |
@@ -1071,7 +1074,8 @@ to write: one product at a time, resting on a dry run a person confirmed
 (see [Pushing from the admin interface](#pushing-from-the-admin-interface)).
 The third and last is the scheduled run (`Imports::Automation::Writer`, for
 its drafts in the stages `drafts` and `activate`, #28; its stock alone under
-`IMPORT_AUTOMATION_STOCK`, #30; and its activations in the stage
+`IMPORT_AUTOMATION_STOCK`, its prices alone under
+`IMPORT_AUTOMATION_PRICES`, #30; and its activations in the stage
 `activate`, #29): who is the scheduled run, which product
 the one whose dry run the run has just made, which shop
 `IMPORT_AUTOMATION_SHOP`, which the owner sets on the settings page or on the
@@ -2063,7 +2067,11 @@ the action `maintain` in `shop_pushes`, a dry run unless it was told to
 write, written by the task, by `ShopPushJob`, and by the scheduled run where
 the owner released the stock; that run is told to leave the values
 (`values: false`): no `prices` step, no `warehouse_location` step but
-["Released in China"](#released-in-china), and the note `values_left`. Read back. It creates
+["Released in China"](#released-in-china), and the note `values_left`.
+Where the owner released the prices, the scheduled run makes further runs of
+its own for them (`values: :by_itself`): no `stock` step and no reading of
+the levels, and the note `stock_left` ([`IMPORT.md`](IMPORT.md), "The
+prices, by themselves"). Read back. It creates
 nothing and completes nothing. A run maintains or activates or replaces SKUs,
 never two of these.
 
@@ -2137,7 +2145,11 @@ query of its own (`warehouse_location_not_shown`).
 | `differs_after_write` | no | The shop does not show what the run wrote; the run is `incomplete`. |
 | `warehouse_location_changed_meanwhile` | no | The shop refused the warehouse location (`STALE_OBJECT`), because the value changed after it was read; nothing was written over it, and the run is `incomplete`. It says nothing of the stock. |
 | `warehouse_location_not_shown` | no | The shop accepted the warehouse location and does not show it, or it could not be read; the run is `incomplete`. It says nothing of the stock. |
-| `values_left` | no | A run that leaves the values (the scheduled run's, `values: false`): price, cost and discounts are left as they are, and so is every warehouse location but "In Production" for goods that arrived; a person's maintenance run writes them. |
+| `values_left` | no | A run that leaves the values (the scheduled run's, `values: false`): price, cost and discounts are left as they are, and so is every warehouse location but "In Production" for goods that arrived; a person's maintenance run writes them, or the scheduled run's run of the prices. |
+| `stock_left` | no | A run of the prices alone (the scheduled run's, `values: :by_itself`): the stock is left as it is. Every such run says so, whatever stopped it: its rows are told apart by it (`ShopPush.keeping_stock`). |
+| `prices_wait` | no | A run of the prices of a product the import created whose plan something blocks: no price, cost or warehouse location is written and no discount starts or follows; the end of a discount is written. |
+| `cost_kept` | no | A run of the prices: the shop's cost is not the one the import wrote last, and stays. A person's maintenance run writes the plan's. |
+| `place_kept` | no | A run of the prices: the shop's warehouse location is not the one the import wrote last, and stays. A person's maintenance run writes the one on the product's page. |
 | `scopes_missing` | yes (a write) | The shop has not granted `read_inventory`, `write_inventory` or `write_products`. |
 
 ### Released in China
@@ -2306,10 +2318,13 @@ keeps what the run wrote, and the next run stops at
 changed or ended after the dry run, or one whose last day passed since,
 changes what would be sent: the write sends nothing (`preview_outdated`).
 
-**Nothing writes a discount by itself**, also not when its last day has
-passed: its start and its end wait for a maintenance run a person confirms
-in the admin interface or starts with `shopify:push MAINTAIN=yes`, which
-needs no option for it. There is no task that enters a discount.
+**Who writes it.** A maintenance run a person confirms in the admin
+interface or starts with `shopify:push MAINTAIN=yes`, which needs no option
+for it; and, where the owner switched `IMPORT_AUTOMATION_PRICES` on, the
+scheduled run: "an entered discount goes live at the next run and ends by
+itself" (owner, 2026-12-16, #30, decision E; [`IMPORT.md`](IMPORT.md), "The
+prices, by themselves"). Without that switch nothing writes a discount by
+itself, also not when its last day has passed. There is no task that enters a discount.
 
 **A stop is a person's to settle.** The two values the run names are set
 in the shop again, and the next run goes on. A variant whose compare-at
@@ -3797,7 +3812,8 @@ database (nothing was written to the shop, to Seal or anywhere else):
   scheduled run, with `IMPORT_AUTOMATION_SHOP` naming the configured shop.
   The first two write pushes, activations and maintenance runs; the third
   creates new products as drafts (stages `drafts` and `activate`), keeps
-  the stock and sets "Released in China" under `IMPORT_AUTOMATION_STOCK`, and activates the drafts
+  the stock and sets "Released in China" under `IMPORT_AUTOMATION_STOCK`,
+  writes the prices under `IMPORT_AUTOMATION_PRICES`, and activates the drafts
   it created itself (stage `activate`, #29), and nothing else. A fourth place
   builds a Shopify client that may write and no Seal client:
   `FranchisePushJob`, which "Confirm" of the page "Franchises" queues, with
@@ -4345,6 +4361,10 @@ specs hold this table against the code), for a dry run of a push:
 | `channels_pending` | Not visible everywhere yet | The product is active. It is not visible yet in: Point of Sale. |
 | `plan_blocked` | Only a part can be written | Something is in the way of this product, so nothing is refilled. The app still lowers the stock where it has to. Press "Read the shop (dry run)": it says what is in the way. When that is settled, come back to the stock. Press "Check stock and prices (dry run)". If it finds something to write, press "Write the stock and prices…" and confirm. |
 | `values_left` | Prices and discounts left alone | This run looks after the stock, and sets "In Production" to "Released in China" once the goods are in stock. Price, cost and discounts stay as they are. |
+| `stock_left` | Stock left alone | This run looks after the prices: your discounts, a price that rose, the cost and a warehouse location you set. The stock has a run of its own. |
+| `prices_wait` | Prices wait | Something is in the way of this product, so no price is raised and no discount starts. A discount that is over still ends. Press "Read the shop (dry run)": it says what is in the way. When that is settled, come back to the stock. Press "Check stock and prices (dry run)". If it finds something to write, press "Write the stock and prices…" and confirm. |
+| `cost_kept` | Cost kept | The cost of dragon-studio-messmer in the shop is not the one the app wrote last, so the scheduled run leaves it. To write the one from here, do it yourself. Press "Check stock and prices (dry run)". If it finds something to write, press "Write the stock and prices…" and confirm. |
+| `place_kept` | Warehouse location kept | The warehouse location in the shop is not the one the app wrote last, so the scheduled run leaves it. To write the one from here, do it yourself. Press "Check stock and prices (dry run)". If it finds something to write, press "Write the stock and prices…" and confirm. |
 | `stock_not_taken_over` | Stock not taken over | The shop had this product before the app, so the app does not touch its stock. |
 | `stock_location_changed` | The stock's location changed | The app keeps the stock of dragon-studio-messmer at another location than the shop's one now, so it writes nothing. Check the locations in Shopify (Settings, Locations). |
 | `stock_item_missing` | Variant unknown in the shop | The shop no longer knows the variant dragon-studio-messmer, so its stock is not written. Look at the product's variants in Shopify. |
@@ -4757,14 +4777,14 @@ the page, dry runs queued for the franchise's products once the entry
 exists (#97 would be their place), and an entry created by the scheduled
 run or for a proposal nobody confirmed, which stays out by rule.
 
-Completions, or prices, costs, warehouse locations other than ["Released in
-China"](#released-in-china) and discounts on a
-schedule (#30, part 2), or pushes of several products at once from the
+Completions on a schedule, or pushes of several products at once from the
 admin interface: releasing those is the owner's (the staged rollout; the
 scheduled run's stage `dry_run` creates nothing, its stage `drafts`
 creates new products as drafts and nothing else, its stage `activate` does
 that and activates the drafts it created itself (#29), and its stock,
-under `IMPORT_AUTOMATION_STOCK`, is the stock and "Released in China"). An image the shop could not process is reported and not replaced:
+under `IMPORT_AUTOMATION_STOCK`, is the stock and "Released in China", its
+prices, under `IMPORT_AUTOMATION_PRICES`, are the prices, the costs, a
+warehouse location a person set and the discounts). An image the shop could not process is reported and not replaced:
 sending it again, or removing one that was left out later, is a person's
 work in the shop.
 

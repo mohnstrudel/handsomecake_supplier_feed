@@ -12,7 +12,8 @@ module Shopify
   # product on its own dry run: the creation of a new product as a draft in
   # the stages drafts and activate, a maintenance run of the stock,
   # with "Released in China" for goods that arrived (#168), where the owner
-  # released it (IMPORT_AUTOMATION_STOCK, #30), and the
+  # released it (IMPORT_AUTOMATION_STOCK, #30), one of the prices where the
+  # owner released those too (IMPORT_AUTOMATION_PRICES), and the
   # activation of a draft it created itself in the stage activate (#29)
   # (docs/SHOPIFY.md, AGENTS.md).
   #
@@ -79,7 +80,10 @@ module Shopify
   # China": no price, cost or discount is asked for or sent, no other
   # warehouse location is written, and the note values_left says so. The scheduled run's maintenance runs are such runs
   # (Imports::Automation::Maintenances, #30); a person's run keeps the
-  # default and is what it always was.
+  # default and is what it always was. `values: :by_itself` keeps a
+  # maintenance run to the prices, the cost, the discounts and a warehouse
+  # location a person set, and leaves the stock (Imports::Automation::Prices,
+  # #30, part 2; Shopify::Maintenance::BY_ITSELF).
   #
   # Every push, dry runs included, is a row of shop_pushes with its steps.
   class Push
@@ -105,6 +109,7 @@ module Shopify
       @by = by.to_s.strip.presence or raise ArgumentError, "A push needs a name."
       raise ReadOnlyError, "A write needs a client that was built to write. Nothing was sent." if write && client.read_only?
       raise ArgumentError, "A run activates a draft or replaces SKUs, not both." if activate && replace_own_skus
+      raise ArgumentError, "Only a maintenance run is told which values it writes." if values == BY_ITSELF && !maintain
       raise ArgumentError, "A maintenance run neither activates a draft nor replaces SKUs." if maintain && (activate || replace_own_skus)
 
       @client = client
@@ -157,6 +162,7 @@ module Shopify
       # What the shop has is read once for the plans of one run, and by every
       # run anew: a write does not rest on the reading of its dry run (#104).
       @existing = nil
+      note("stock_left", STOCK_LEFT_DETAIL) if @maintain && by_itself?
       if @confirms && (refusal = Preview.refusal(@confirms, @prepared, now: @now.call, by: @by) || other_kind)
         blocker("preview_outdated", refusal)
         return finish("blocked", nil)

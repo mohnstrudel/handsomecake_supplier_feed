@@ -64,6 +64,23 @@ module Shopify
   # (ShopProduct#place_by_itself?). Whatever becomes of that step says
   # nothing of the stock (ScheduledMaintenance#doubt?).
   #
+  # Told `values: :by_itself` (BY_ITSELF), it leaves the stock alone, reads
+  # no level of it, and writes what the default writes beside it: the prices,
+  # the cost and the discounts, and the warehouse location a person set on
+  # the product's page. The scheduled run writes them that way where the
+  # owner released it (Imports::Automation::Prices, #30, part 2), in a run
+  # apart from the stock's, so that no price holds a stock write back. By
+  # itself it writes less than a person's run (as built):
+  #
+  # * the price, the cost and the warehouse location of a product the import
+  #   created only where the import keeps its stock;
+  # * a cost and a warehouse location only over what the import itself wrote
+  #   last (ShopPush.costs_sent_to, .place_sent_to): another value is a
+  #   person's or another app's, and stays (cost_kept, place_kept);
+  # * of the warehouse location only what a person set on the product's page.
+  #   "Released in China" for goods that arrived is the stock run's, and is
+  #   never written here (#by_itself_place).
+  #
   # Like every push it is a dry run unless it was built to write, and a
   # write sends exactly what the dry run it confirms showed. What was sent
   # is read back.
@@ -85,6 +102,12 @@ module Shopify
     # What a run that keeps the stock alone (values: false) says it left.
     VALUES_LEFT = "This run keeps the stock, and sets the warehouse location to \"Released in China\" where goods in production arrived: price, cost and discounts are left as they are; " \
                   "a person's maintenance run writes them.".freeze
+    # values: the scheduled run's run of the prices, which leaves the stock alone.
+    BY_ITSELF = :by_itself
+    # What such a run says it left, always, whatever stopped it: it is how its
+    # rows are told from those of the stock (ShopPush.keeping_stock).
+    STOCK_LEFT = "stock_left".freeze
+    STOCK_LEFT_DETAIL = "This run writes prices, cost, discounts and a warehouse location a person set, and leaves the stock as it is: the scheduled run keeps it in a run of its own.".freeze
     # The namespace of the idempotency keys of stock writes: one key per run and inventory item.
     KEYS = "0c6b1f4e-8a52-4d1b-9f37-6e2a9d0b5c18".freeze
 
@@ -126,7 +149,7 @@ module Shopify
 
       link = @prepared.shop_product or return refuse_alone("nothing_to_maintain", "The shop has no product for this one yet: push it first.")
       location = references.stock_location&.shop_id
-      return refuse_alone("stock_location_unclear", "The shop has not exactly one active location of its own: no stock is written.") if location.nil?
+      return refuse_alone("stock_location_unclear", "The shop has not exactly one active location of its own: no stock is written.") if location.nil? && !by_itself?
 
       state = ProductState.read(link.shopify_product_id, client: @client)
       @shop_status = state&.status
@@ -134,13 +157,17 @@ module Shopify
       return refuse_alone("shop_product_missing", "The shop no longer has #{link.shopify_product_id}: nothing is written, and nothing is created again.") if state.nil?
 
       ready, refills = !plan.blocked?, plan.refills?
-      note("plan_blocked", plan_blocked(plan, link)) unless refills
+      if by_itself? then note("prices_wait", prices_wait(plan)) unless ready || link.existing?
+      else note("plan_blocked", plan_blocked(plan, link)) unless refills
+      end
       pairs = plan.variants.any? ? Completion.call(plan, state, references: references).variants : {}
       # Taken in for its stock alone (#51): a person said which variant is which, and one they left to the shop stays there.
       Stock::Mapping.from_reading!(@prepared, plan, state, pairs) if pairs.any? && !@prepared.stock_only?
 
-      intents = stock_intents(link.reload, location, refills) + (@values ? value_intents(link, plan, state, pairs, ready) : [])
-      intents += place_intents(link, plan, state, ready)
+      link.reload
+      intents = by_itself? ? [] : stock_intents(link, location, refills)
+      intents += value_intents(link, plan, state, pairs, ready) if @values
+      intents += by_itself? ? by_itself_place(link, plan, state, ready) : place_intents(link, plan, state, ready)
       note("values_left", VALUES_LEFT) unless @values
       instalment_note(state, intents)
       unless @write
@@ -154,6 +181,17 @@ module Shopify
       end
       intents.each { |intent| send_intent(intent) }
       finish(maintained(state.id, location), nil)
+    end
+
+    # Whether this is the scheduled run's run of the prices.
+    def by_itself? = @values == BY_ITSELF
+
+    # Whether the plan's price, cost and warehouse location may be written.
+    def plan_values?(link, ready) = link.created? && ready && (!by_itself? || link.stock_kept?)
+
+    # What waits in a run of the prices while something blocks the plan.
+    def prices_wait(plan)
+      "Something blocks the plan (#{plan.blockers.map(&:code).uniq.join(', ')}): no price, cost or warehouse location is written, and no discount is started or followed. The end of a discount is."
     end
 
     # Whether the steps are those of the dry run the write rests on. In a run
@@ -320,11 +358,11 @@ module Shopify
     def value_intents(link, plan, state, pairs, ready)
       discounts = discount_writes(link, plan, state, pairs, ready)
       variants = []
-      if link.created? && ready
+      if plan_values?(link, ready)
         variants = plan.variants.filter_map do |row|
           shop = state.variants.detect { |variant| variant["id"] == pairs[row["key"]] } or next
           change = discounts.key?(shop["id"]) ? discounts[shop["id"]].input.dup : price_change(row, shop)
-          change["inventoryItem"] = { "cost" => row["cost"] } if row["cost"] && decimal(row["cost"]) != decimal(shop["cost"])
+          change["inventoryItem"] = { "cost" => row["cost"] } if row["cost"] && decimal(row["cost"]) != decimal(shop["cost"]) && cost_ours?(link, row, shop)
           { "id" => shop["id"] }.merge(change) if change.any?
         end
       end
@@ -339,6 +377,19 @@ module Shopify
                               after: (->(answer) { record_discounts(written) if answer } if written.any?))
       end
       intents
+    end
+
+    # Whether the cost the shop has may be written over: in a person's run
+    # always, by itself only where the import wrote it. Where the import never
+    # wrote one, only a cost that is missing is written.
+    def cost_ours?(link, row, shop)
+      return true unless by_itself?
+
+      @costs_sent ||= ShopPush.costs_sent_to(link)
+      return true if decimal(shop["cost"]) == decimal(@costs_sent[shop["id"]])
+
+      note("cost_kept", "#{row['sku']}: the shop's cost #{shop['cost'] || '(none)'} is not the one the import wrote last, and stays; the plan's is #{row['cost']}.")
+      false
     end
 
     # --- the warehouse location ---------------------------------------------------
@@ -363,6 +414,27 @@ module Shopify
       return [] unless @values || (WarehousePlace.held(@prepared).nil? && link.place_by_itself?(arrival, now: @now.call))
 
       [ place_intent(link, state, had, entries.to.shop_id, entries.to.name, rule: WarehousePlace::GOODS_ARRIVED, tries: (arrival unless @values)) ]
+    end
+
+    # In a run of the prices by itself: the place a person set on the
+    # product's page, over the one the import wrote last and no other. What
+    # the listing says of the place is never written here, and "Released in
+    # China" for goods that arrived never either, whoever set it: the runs of
+    # the stock write it, and count its tries (#168).
+    def by_itself_place(link, plan, state, ready)
+      return [] unless plan_values?(link, ready) && @prepared.locked?(WarehousePlace::KEY)
+
+      field = plan.metafields.detect { |entry| entry["key"] == WarehousePlace::KEY }
+      planned = Mutations.metafield_value(field) if field && !field["pending"] && field["value"].present?
+      had = state.metafields.dig(WarehousePlace::KEY, "value")
+      return [] if planned.nil? || planned == had
+      return [] if WarehousePlace.moves?(link, had: had, entries: place_entries, arrival: Imports::GoodsArrived.of([ @prepared.id ])[@prepared.id])
+
+      unless had == ShopPush.place_sent_to(link)
+        note("place_kept", "The shop's warehouse location (\"#{references.entry_by_id(had)&.name || had || 'none'}\") is not the one the import wrote last, and stays; this page has \"#{field['shows']}\".")
+        return []
+      end
+      [ place_intent(link, state, had, planned, field["shows"]) ]
     end
 
     # What the shop accepted is known at once, whatever the reading after it
