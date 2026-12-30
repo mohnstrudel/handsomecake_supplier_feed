@@ -249,7 +249,7 @@
                   <%= date_field_tag :ends_on, discount&.ends_on, min: day, id: nil, class: "field field-sm mt-1 block font-normal" %></label>
                 <%= form.submit "Save the discount", class: "btn btn-secondary btn-sm", disabled: shop.busy? %>
               <% end %>
-              <% if discount && !discount.ended? %>
+              <% if discount && (!discount.ended? || discount.out_of_shop?) %>
                 <%= button_to "End the discount", discount_admin_product_shop_path(@product), method: :delete, params: { shop_variant: row.variant.id }, class: "btn btn-secondary btn-sm", disabled: shop.busy?,
                       form: { data: { turbo_confirm: end_discount_text(discount) } } %>
               <% end %>

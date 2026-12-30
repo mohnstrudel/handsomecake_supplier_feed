@@ -91,6 +91,7 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/import_runs
     /admin/franchises
     /admin/option_words
+    /admin/discounts
     /admin/description_instructions
     /admin/settings
     /admin/settings/takeover

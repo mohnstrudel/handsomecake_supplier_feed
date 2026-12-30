@@ -39,6 +39,12 @@ class ShopPush < ApplicationRecord
            "AND shop_pushes.problems @> '[{\"code\": \"#{MISSING}\"}]'))".freeze
   scope :looked, -> { where(LOOKED) }
 
+  # The runs that looked at the discounts: a maintenance run that got to its
+  # end, and not one that keeps the stock alone, which says so in a note.
+  scope :looked_at_discounts, lambda {
+    where(action: Shopify::Maintenance::MAINTAIN, status: %w[planned done incomplete]).where.not("shop_pushes.problems @> ?", '[{"code": "values_left"}]')
+  }
+
   # The maintenance runs but those of the prices alone (Shopify::Maintenance::BY_ITSELF),
   # which say of themselves that they left the stock.
   KEEPING_STOCK = "shop_pushes.action = 'maintain' AND NOT shop_pushes.problems @> '[{\"code\": \"#{Shopify::Maintenance::STOCK_LEFT}\"}]'".freeze

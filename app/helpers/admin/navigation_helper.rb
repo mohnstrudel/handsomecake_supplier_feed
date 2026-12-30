@@ -18,7 +18,7 @@ module Admin
     ENTRIES = [
       Entry.new(label: "Dashboard", icon: "house", route: :admin_root_path, marks: %w[dashboard]),
       # A product's own pages belong to the list of prepared products.
-      Entry.new(label: "Products", icon: "package", route: :admin_imports_path, marks: %w[imports franchises option_words description_instructions products preparations shop]),
+      Entry.new(label: "Products", icon: "package", route: :admin_imports_path, marks: %w[imports franchises option_words discounts description_instructions products preparations shop]),
       Entry.new(label: "Supplier catalog", icon: "list", route: :admin_products_path, marks: %w[products#index products#new products#create]),
       Entry.new(label: "Stock sync", icon: "shopping-bag", route: :admin_shop_inventory_path, marks: %w[shop_inventory inventory_model inventory_vendors inventory_files stock_take_ins stock_take_overs]),
       Entry.new(label: "Supplier syncs", icon: "refresh-cw", route: :admin_sync_runs_path, marks: %w[sync_runs]),

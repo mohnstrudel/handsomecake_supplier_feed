@@ -1,0 +1,43 @@
+<%# locals: (row:, day:) -%>
+<%# One discount (Admin::DiscountList::Row). The link leads to its form on the product's page. -%>
+<%
+  discount, prepared, variant = row.discount, row.prepared, row.variant
+  name = Imports::Successors.title_of(prepared) || prepared.character.presence || prepared.import_key
+  page = prepared_product_path(prepared)
+  path = "#{page}##{dom_id(variant, :discount)}" if page
+  thumbnail = render("admin/shared/thumbnail", url: @thumbnails[prepared.id], large: !(prepared.excluded? || prepared.ruled_out?))
+  words = [ variant.prepared_variant.edition, variant.prepared_variant.color, variant.prepared_variant.scale ].compact_blank.join(" · ")
+%>
+<tr role="row" data-discount="<%= discount.id %>">
+  <th role="rowheader" scope="row" class="align-top text-left font-normal">
+    <div class="flex items-start gap-3">
+      <span class="shrink-0"><%= path ? link_to(thumbnail, path, tabindex: -1, aria: { hidden: true }, class: "block") : thumbnail %></span>
+      <div class="min-w-0">
+        <%= path ? link_to(name, path, class: "block rounded font-medium underline wrap-anywhere") : tag.span(name, class: "block font-medium wrap-anywhere") %>
+        <% if words.present? %><span class="mt-0.5 block text-xs" data-cell="variant"><%= words %></span><% end %>
+        <span class="mt-0.5 block font-mono text-xs text-muted wrap-anywhere" data-cell="sku"><%= row.price.sku %></span>
+      </div>
+    </div>
+  </th>
+  <td role="cell" class="number" data-cell="price" data-label="Price">
+    <span class="block font-semibold whitespace-nowrap" data-cell="sale"><%= eur(row.price.sale&.positive? ? row.price.sale : nil) %></span>
+    <% if row.price.regular %><span class="block text-xs text-muted" data-cell="regular">regular <span class="whitespace-nowrap"><%= eur(row.price.regular) %></span></span>
+    <% elsif row.state == "waiting" %><span class="block text-xs text-muted" data-cell="regular">off the shop's price when it starts</span><% end %>
+  </td>
+  <td role="cell" class="number whitespace-nowrap" data-cell="amount" data-label="Discount"><%= eur(discount.amount_eur) %></td>
+  <td role="cell" data-cell="since" data-label="Since">
+    <% if discount.written? %><span class="whitespace-nowrap"><%= calendar_day(FeedSettings.business_day(discount.written_at)) %></span><% else %><span class="text-muted"><%= discount.unanswered? ? "may be in the shop" : "not in the shop" %></span><% end %>
+    <span class="block text-xs text-muted">entered <span class="whitespace-nowrap"><%= calendar_day(FeedSettings.business_day(discount.created_at)) %></span> by <%= breakable_address(discount.entered_by) %></span>
+  </td>
+  <td role="cell" data-cell="until" data-label="Last day"><%= discount_until_text(discount) %></td>
+  <td role="cell" class="cell-wide" data-cell="state" data-label="State">
+    <div class="flex flex-wrap gap-1"><%= badge(*discount_state_badge(discount, row.state)) %><% if row.to_do&.person? %> <%= badge "needs you", :warn %><% end %></div>
+    <% if row.changes?(day) %><p class="mt-1 text-xs">The amount was changed: the shop still has <%= eur(discount.sale_price_eur) %>.</p><% end %>
+    <% if (to_do = row.to_do) %>
+      <p class="mt-1 text-xs <%= to_do.person? ? 'text-ink' : 'text-muted' %>" data-cell="next"><% if to_do.label %><span class="font-semibold"><%= to_do.label %>.</span> <% end %><%= to_do.sentence %></p>
+      <% if to_do.found_at %><p class="mt-0.5 text-xs text-muted">The app saw this in the shop <%= timestamp(to_do.found_at) %>.</p><% end %>
+    <% elsif row.state == "closed" %>
+      <p class="mt-1 text-xs text-muted"><%= discount.closed_run_id ? "the regular price was put back" : (discount.written? ? "the shop no longer had it" : "no run wrote it") %>, <%= calendar_day(FeedSettings.business_day(discount.closed_at)) %></p>
+    <% end %>
+  </td>
+</tr>

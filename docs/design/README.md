@@ -1070,6 +1070,7 @@ cost, a present state and what a person has to do stay in sight.
 | Supplier syncs | The panel "Catalogue walk", then the table of the syncs; one sync as `facts` with its errors as a `note`. |
 | Stock file | The numbered cards of #51; the steps in Shopify as `steps`. |
 | Option words | A tile that says first that the app adds nothing and where an edition is added; the rest folded. Then one table in a tile with two tabs, "In 2 or more listings" and "In one listing". Links only: no button, no form. |
+| Discounts | Tabs with their numbers, then one table in a tile (`table-stack`), whose first line says whether a scheduled run writes discounts. The state is a badge, "needs you" a second one beside it, and under them one sentence on what happens next or what to do. An empty list says how a discount is entered. Links only: no button, no form. |
 | Vendors, franchises | One table in a tile, for the vendors with tabs, a search and one save a page, and above it a tile that says what each word does; "The page "Franchises"" above holds for the second. |
 | Instructions for descriptions | The frame, which is sent as it stands, on the deep ground (`prompt-frame`); the fields a person fills in lie on it as tiles do. What is shown of the prompt is the prompt, to the character. |
 | Connected apps | The address and the hosts as `facts`, the table of the apps. The client secret, shown once, in a `code-box` under a `note`. |

@@ -231,6 +231,11 @@ module Shopify
     # prepared price of a product the import created. A product the shop
     # had has none before a run read the shop's price.
     DiscountRow = Data.define(:variant, :discount, :regular) do
+      # created: whether the import created the variant's product. The list of all discounts asks it too (Admin::DiscountList).
+      def self.of(variant, discount, created:)
+        new(variant: variant, discount: discount, regular: discount&.known_regular || (variant.prepared_variant.price_eur if created))
+      end
+
       def sku = variant.sku || variant.shopify_variant_id
       # The price the discount leaves, where the regular price is known.
       def sale = (regular - discount.amount_eur if discount && regular)
@@ -242,11 +247,7 @@ module Shopify
       @discount_rows ||= begin
         variants = stock_rows.map(&:variant)
         open = Discount.not_closed.where(shop_variant_id: variants.map(&:id)).index_by(&:shop_variant_id)
-        variants.map do |variant|
-          discount = open[variant.id]
-          regular = discount&.known_regular || (variant.prepared_variant.price_eur if link&.created?)
-          DiscountRow.new(variant: variant, discount: discount, regular: regular)
-        end
+        variants.map { |variant| DiscountRow.of(variant, open[variant.id], created: link&.created?) }
       end
     end
 

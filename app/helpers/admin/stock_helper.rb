@@ -17,16 +17,35 @@ module Admin
       "lapsed" => [ "over before a run wrote it", :neutral ], "closed" => [ "closed", :neutral ]
     }.freeze
 
+    # The words of a state and their tone; the shop did not answer a write that is over.
+    def discount_state_badge(discount, state)
+      return [ "over, may still be in the shop", :warn ] if state == "over_in_shop" && discount.unanswered?
+
+      DISCOUNT_STATES.fetch(state)
+    end
+
     # What a discount is on that day (Discount#state), with since when.
     def discount_state_text(discount, day)
       state = discount.state(day)
-      text, tone = DISCOUNT_STATES.fetch(state)
-      text = "over, may still be in the shop" if state == "over_in_shop" && discount.unanswered?
+      text, tone = discount_state_badge(discount, state)
       since = case state
       when "in_shop" then timestamp(discount.written_at)
       when "over_in_shop" then discount.over_from&.iso8601
       end
       safe_join([ badge(text, tone), (tag.span(safe_join([ "since", since ], " "), class: "text-xs text-muted") if since) ].compact, " ")
+    end
+
+    # An e-mail address that breaks before its "@" where a cell is narrow.
+    def breakable_address(address) = safe_join(address.to_s.split(/(?=@)/), tag.wbr)
+
+    # Until when a discount holds, or held: the day a person took it back
+    # where that came first (Discount#over_from), with who did.
+    def discount_until_text(discount)
+      taken_back = FeedSettings.business_day(discount.ended_at) if discount.ended?
+      if taken_back && taken_back == discount.over_from then safe_join([ "taken back ", tag.span(calendar_day(taken_back), class: "whitespace-nowrap"), " by ", breakable_address(discount.ended_by) ])
+      elsif discount.ends_on then tag.span(calendar_day(discount.ends_on), class: "whitespace-nowrap")
+      else tag.span("no last day", class: "text-muted")
+      end
     end
 
     # Who writes a discount that is due: the scheduled run, where the owner
@@ -47,6 +66,7 @@ module Admin
 
     # What a person confirms before a discount is ended.
     def end_discount_text(discount)
+      return "End the discount? The shop no longer has this product or variant: the discount is closed here, and nothing is sent." if discount.out_of_shop?
       return "End the discount? No run wrote it: the shop has nothing of it." unless discount.written? || discount.unanswered?
 
       "End the discount? #{discounts_by_itself? ? 'A scheduled run, or a confirmed run of keeping the stock and prices,' : 'The next confirmed run of keeping the stock and prices'} puts the regular price back."

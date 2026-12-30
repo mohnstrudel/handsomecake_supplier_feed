@@ -43,6 +43,19 @@ class Discount < ApplicationRecord
   def ended? = ended_at.present?
   def written? = written_at.present?
   def closed? = closed_at.present?
+  # Whether no run can take it out of the shop: the shop no longer had the
+  # product when a push last looked, or not the variant when a run last looked
+  # at the discounts. From the database; a person closes it
+  # (Imports::Decisions#end_discount).
+  def out_of_shop?
+    link = shop_variant.shop_product
+    return true if link.missing?
+
+    look = ShopPush.looked_at_discounts.where(prepared_product_id: link.prepared_product_id).order(:id).last
+    look.present? && look.created_at >= created_at && look.notes.any? { |note| note["code"] == VARIANT_MISSING && note["detail"].to_s.start_with?("#{shop_variant.sku || shop_variant.shopify_variant_id}: ") }
+  end
+  VARIANT_MISSING = "discount_variant_missing".freeze
+
   # A write was sent, and neither an answer nor a reading said what became of it.
   def unanswered? = !sent.nil?
   # The regular price as far as a run knows it: recorded, or sent.

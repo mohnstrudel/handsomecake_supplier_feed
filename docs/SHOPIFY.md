@@ -2364,6 +2364,45 @@ until a person removed it there.
 | `discount_not_below_price` | no | The amount is not below the regular price: nothing of the variant's price is written. |
 | `discount_variant_missing` | no | The shop no longer has the variant the discount is for: nothing of it is written. |
 
+**A product or a variant the shop no longer has.** No run can take a discount
+out of it. Once a run looked and did not find it, "End the discount" closes the
+discount at once, also one that is over already, and nothing is sent.
+
+**The list of the discounts** (`/admin/discounts`, "Discounts" in the head of
+Products, with how many run; #16) shows every discount: product, variant,
+price, regular price, amount, since when the shop has it, last day, who
+entered it, and its state. `Admin::DiscountList` is its one reader. It reads
+the database only, and the page changes nothing: a row leads to the form on
+the product's page. As built:
+
+| Tab | What it lists |
+| --- | --- |
+| Running | `in_shop`, also where another amount waits to be written |
+| Waiting | `waiting` |
+| Needs you | Of the three states that are not ended, those for which nothing goes on without a person |
+| Over, still in the shop | `over_in_shop` |
+| Ended | `closed` and `lapsed`, the latest first |
+
+A discount needs a person where
+
+* the latest run that looked at the discounts (`planned`, `done` or
+  `incomplete`, a dry run included, without the note `values_left`) left it
+  alone with one of the four codes above. The row says what
+  `PlainWords::Pushes` says of the code, and when the run looked. The note
+  stands until a later run no longer has it; `discount_not_below_price` also
+  goes with another amount, or once the discount is over;
+* the shop did not show the scheduled run's last price, or its writes failed
+  three times (`PriceCheck#in_doubt`);
+* a run is due (`Discount#run_due?`), and no scheduled run writes prices now
+  (`Imports::Automation::Mode`), or `PriceCheck` makes the product wait for
+  something other than `person_at` and `restless`, which end by themselves;
+* a run is due for a product taken in for its stock alone whose stock is not
+  taken over.
+
+Every other discount that is due says that a scheduled run writes it by
+itself. What a run would find in the shop today the page cannot know: a
+crossed-out price made by hand shows once a run or a dry run read it.
+
 `compareAtPrice` as a field of `ProductVariantsBulkInput`, and `null` as
 the way to remove it, are taken from Shopify's reference and were not read
 from the schema of `2026-10` (see

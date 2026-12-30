@@ -228,10 +228,13 @@ module Admin
 
     def end_discount
       variant = shop_variant or return back(alert: OTHER_VARIANT)
+      gone = variant.discounts.not_closed.last&.out_of_shop?
       changed = decisions.end_discount(variant)
       return back(notice: "There is no discount to end.") unless changed
 
       ended = variant.discounts.last
+      return back(notice: "Discount closed. The shop no longer has this product or variant, so nothing is sent.") if gone
+
       back notice: ended.closed? ? "Discount ended. It was never in the shop." : "Discount ended. #{ended.unanswered? ? 'The shop did not answer its last write and may show it.' : 'The shop still shows it.'} #{who_writes(variant)}"
     end
 
