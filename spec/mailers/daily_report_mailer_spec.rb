@@ -310,36 +310,43 @@ RSpec.describe DailyReportMailer do
   end
 
   # #30, part 2.
-  it "tells what the scheduled run wrote of the prices in both parts, apart from the stock, and renders a stored report of version 15, which has none" do
+  it "tells what the scheduled run wrote of the prices in both parts, apart from the stock, and renders a stored report of version 16, which has none" do
     run = ImportRun.create!(stage: "dry_run", status: "blocked", trigger: "scheduler", started_at: now - 1.hour, finished_at: now - 50.minutes, batch_limit: 10, keeps_stock: true,
                             keeps_prices: true, price_stop: "write_differs")
-    attempt = lambda do |title, status, ends: false, problems: []|
+    attempt = lambda do |title, status, ends: false, problems: [], place: nil|
       prepared = create(:prepared_product, title: title, state: "ready", supplier_product: create(:product, :published))
       prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{prepared.id}", origin: "created", linked_by: Imports::Automation::BY)
       preview, push = [ true, false ].map do |dry_run|
-        prepared.shop_pushes.create!(dry_run: dry_run, status: dry_run ? "planned" : status, action: "maintain", started_by: Imports::Automation::BY, finished_at: now - 1.hour, problems: dry_run ? [] : problems)
+        prepared.shop_pushes.create!(dry_run: dry_run, status: dry_run ? "planned" : status, action: "maintain", started_by: Imports::Automation::BY, finished_at: now - 1.hour,
+                                     steps: place ? [ { "name" => "warehouse_location", "status" => dry_run ? "planned" : place } ] : [], problems: dry_run ? [] : problems)
       end
       ScheduledMaintenance.create!(prepared_product: prepared, import_run: run, preview: preview, shop_push: push, shop_domain: "handsomecake.myshopify.com", lowers: false, prices_only: true, ends_discount: ends,
                                    started_at: now - 1.hour, status: status, finished_at: now - 50.minutes)
     end
     attempt.call("Messmer", "done")
     attempt.call("Ranni", "done", ends: true)
-    attempt.call("Malenia", "incomplete", problems: [ { "code" => "differs_after_write", "detail" => "x", "blocks" => false } ])
+    attempt.call("Radahn", "done", place: "ok")
+    attempt.call("Godrick", "failed", place: "refused", problems: [ { "code" => "stock_left", "detail" => "x", "blocks" => false } ])
+    attempt.call("Malenia", "incomplete", problems: [ { "code" => "stock_left", "detail" => "x", "blocks" => false }, { "code" => "differs_after_write", "detail" => "x", "blocks" => false } ])
 
     report = with_env("IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_STOCK" => "true", "IMPORT_AUTOMATION_PRICES" => "true") { stored_report }
     prices = report.content["scheduled_prices"]
-    expect(prices).to include("on" => true, "written" => 2, "discounts_ended" => 1, "today" => 2)
-    expect([ prices.dig("unfinished", "total"), prices.dig("in_doubt", "total") ]).to eq([ 1, 1 ])
+    expect(prices).to include("on" => true, "written" => 3, "discounts_ended" => 1, "today" => 4)
+    expect([ prices.dig("unfinished", "total"), prices.dig("in_doubt", "total") ]).to eq([ 2, 1 ])
+    # Every run of the prices leaves the stock: that is no reason of a write that failed.
+    expect(prices.dig("unfinished", "items").to_h { |item| [ item["title"], item["codes"] ] }).to eq("Malenia" => [ "differs_after_write" ], "Godrick" => [])
+    # A warehouse location a person set is no "Released in China" of goods that arrived.
+    expect(report.content.dig("scheduled_stock", "places")).to include("written" => a_hash_including("total" => 0), "failed" => a_hash_including("total" => 0))
     expect(report.content["scheduled_stock"]).to include("today" => 0, "written" => { "lowered" => 0, "raised" => 0 }, "unfinished" => a_hash_including("total" => 0), "in_doubt" => a_hash_including("total" => 0))
     both = ->(stored) { mail_of(stored).message.then { |mail| [ mail.text_part.body.to_s, CGI.unescapeHTML(mail.html_part.body.to_s) ] } }
     both.call(report).each do |body|
       expect(body).to match(/prices by the scheduled run/i)
-      expect(body).to include("Written: 2, 1 of them ended a discount.", "Not done (1)", "Malenia", "Prices in doubt, a person runs \"Check stock and prices\" (1)",
+      expect(body).to include("Written: 3, 1 of them ended a discount.", "Not done (2)", "Warehouse location written, as a person set it (1)", "Radahn", "Warehouse location not written (1)", "Godrick", "Malenia", "Prices in doubt, a person runs \"Check stock and prices\" (1)",
                               "discounts would end: 0; discounts would start or change: 0; to be compared with the shop: 0")
-      expect(body).not_to include("handsomecake.myshopify.com")
+      expect(body).not_to include("handsomecake.myshopify.com", "Released in China", "stock left")
     end
 
-    older = DailyReport.create!(day: Date.new(2026, 12, 14), period_start: now, period_end: now + 1.day, content: report.content.except("scheduled_prices").merge("version" => 15))
+    older = DailyReport.create!(day: Date.new(2026, 12, 14), period_start: now, period_end: now + 1.day, content: report.content.except("scheduled_prices").merge("version" => 16))
     both.call(DailyReport.find(older.id)).each { |body| expect(body).not_to match(/prices by the scheduled run/i) }
   end
 
