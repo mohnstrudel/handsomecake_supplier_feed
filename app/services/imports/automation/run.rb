@@ -103,6 +103,8 @@ module Imports
       def outcome
         # The stock first: it must not wait behind the model work (#30).
         stock = keep_stock if FeedSettings.import_automation_keeps_stock?
+        # The prices after it, in runs of their own (#30, part 2): nothing about a price holds the stock back.
+        prices = keep_prices(stock) if FeedSettings.import_automation_keeps_prices?
         # The activations next (#29): a draft that waited goes before new work.
         activations = activate if activations?
         prepare unless @supplier_refused
@@ -112,10 +114,10 @@ module Imports
           # The drafts rest on dry runs of this run: none after the shop, Seal or the supplier refused.
           drafts = Drafts.new(run: @run, dry_runs: dry_runs, now: @now, elapsed: -> { elapsed }).call if drafts?(made)
         end
-        if @supplier_refused || @dry_runs&.blocked? || drafts&.blocked? || stock&.blocked? || activations&.blocked? then "blocked"
+        if @supplier_refused || @dry_runs&.blocked? || drafts&.blocked? || stock&.blocked? || prices&.blocked? || activations&.blocked? then "blocked"
         # The rest of the run went on; the record says which class.
-        elsif @stock_broke_off || stock&.errored || @activations_broke_off || activations&.errored then "failed"
-        elsif @out_of_time || made&.out_of_time || drafts&.out_of_time || stock&.out_of_time || activations&.out_of_time then "time_box"
+        elsif @stock_broke_off || stock&.errored || @prices_broke_off || prices&.errored || @activations_broke_off || activations&.errored then "failed"
+        elsif @out_of_time || made&.out_of_time || drafts&.out_of_time || stock&.out_of_time || prices&.out_of_time || activations&.out_of_time then "time_box"
         else "done"
         end
       rescue StandardError => e
@@ -149,6 +151,29 @@ module Imports
         @run.stock_stop ||= "stock_error"
         @run.note("stock_error", "The stock work broke off with an error (#{error.class.name}): the run went on without it.")
         EventLog.error("import.automation_stock_failed", run: @run.id, error: error.class.name)
+        nil
+      end
+
+      # --- the prices ---------------------------------------------------------------
+
+      # Not after the stock's writes ended for more than a limit: whatever
+      # ended them (a stop, the shop, a doubt) ends these too. A refusal of
+      # the supplier does not: a run of the prices asks the supplier nothing.
+      def keep_prices(stock)
+        unless stock && [ nil, "supplier_refused" ].include?(stock.stop)
+          @run.keeps_prices = true
+          @run.price_stop = "stock_ended"
+          @run.save!
+          return
+        end
+        Prices.new(run: @run, dry_runs: dry_runs, now: @now, elapsed: -> { elapsed }).call
+      rescue StandardError => e
+        # Outside a product's work (Prices notes those): the run goes on. Its class alone: a message may carry data.
+        @prices_broke_off = true
+        @run.price_stop ||= "price_error"
+        @run.note("price_error", "The work on the prices broke off with an error (#{e.class.name}): the run went on without it.") unless @run.noted?("price_error")
+        @run.save!
+        EventLog.error("import.automation_prices_failed", run: @run.id, error: e.class.name)
         nil
       end
 
@@ -280,7 +305,7 @@ module Imports
         EventLog.public_send(
           level, "import.automation_finished",
           run: @run.id, stage: @run.stage, status: status, duration_ms: (@run.duration * 1000).round, ai_stop: @run.ai_stop, shop_stop: @run.shop_stop,
-          write_stop: @run.write_stop, stock_stop: @run.stock_stop, activate_stop: @run.activate_stop,
+          write_stop: @run.write_stop, stock_stop: @run.stock_stop, price_stop: @run.price_stop, activate_stop: @run.activate_stop,
           ai_cost_usd: @run.ai_cost_usd.to_s("F"), **@run.counts.symbolize_keys
         )
         @run

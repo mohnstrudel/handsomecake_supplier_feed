@@ -140,12 +140,22 @@ module Imports
         ScheduledMaintenance.open.order(:id).each do |attempt|
           attempt.update!(status: "unknown", finished_at: @now.call)
           next place_failed(attempt.prepared_product_id, "has no outcome: its process stopped during the write") if attempt.place_only?
+          next prices_unknown(attempt) if attempt.prices_only?
 
           @closed_unknown = true
           @run.note("stock_unknown", "The scheduled run's stock write of prepared product #{attempt.prepared_product_id} has no outcome: its process stopped " \
                                      "during the write. It waits for a person (\"Check stock and prices\").")
           EventLog.warn("import.automation_stock_unknown", run: @run.id, prepared_product: attempt.prepared_product_id, attempt: attempt.id)
         end
+      end
+
+      # One of the prices (Prices), closed here whatever its switch says: an open one
+      # would keep the product's stock from being written. It says nothing of the stock.
+      def prices_unknown(attempt)
+        @run.bump(:prices_failed)
+        @run.note("prices_unknown", "The scheduled run's write of the prices of prepared product #{attempt.prepared_product_id} has no outcome: its process stopped during the write. " \
+                                    "A later run reads the shop again. The stock is not in doubt.")
+        EventLog.warn("import.automation_prices_unknown", run: @run.id, prepared_product: attempt.prepared_product_id, attempt: attempt.id)
       end
 
       # --- the gates ----------------------------------------------------------------------

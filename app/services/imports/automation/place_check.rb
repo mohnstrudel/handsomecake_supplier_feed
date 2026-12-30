@@ -47,7 +47,7 @@ module Imports
       # that one it cannot write does not keep the others waiting.
       def due
         ids = arrived.select { |link, arrival| moves?(link, arrival) && link.place_by_itself?(arrival, now: now) }.map { |link, _| link.prepared_product_id }
-        looked = ShopPush.where(prepared_product_id: ids, started_by: BY, action: Shopify::Maintenance::MAINTAIN).group(:prepared_product_id).maximum(:created_at)
+        looked = ShopPush.keeping_stock.where(prepared_product_id: ids, started_by: BY).group(:prepared_product_id).maximum(:created_at)
         ids.sort_by { |id| [ looked[id] || Time.at(0), id ] }.map { |id| MaintenanceCheck::Due.place(id) }
       end
 
@@ -193,7 +193,7 @@ module Imports
       # person, met something in the way: what blocked it, or a note no write
       # may be made with. Not where the write found the shop changed since.
       def looked_at?(prepared)
-        latest = prepared.shop_pushes.where(started_by: BY, action: Shopify::Maintenance::MAINTAIN).order(:id).last
+        latest = prepared.shop_pushes.keeping_stock.where(started_by: BY).order(:id).last
         return false if latest.nil? || latest.created_at < now - FeedSettings.import_automation_dry_run_after_hours.hours
         return false if prepared.shop_pushes.where("id > ?", latest.id).where.not(started_by: BY).exists? || prepared.decisions.where("created_at >= ?", latest.created_at).exists?
         return latest.blockers.any? { |problem| problem["code"] != "preview_outdated" } unless latest.dry_run?

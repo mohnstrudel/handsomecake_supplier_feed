@@ -1,7 +1,7 @@
 module Imports
   module Automation
-    # What the scheduled run's three writers do alike (Drafts, Activations,
-    # Maintenances): how late in a run a product is still begun, and one
+    # What the scheduled run's four writers do alike (Drafts, Activations,
+    # Maintenances, Prices): how late in a run a product is still begun, and one
     # write with the outcome of its row (ScheduledAttempt). Which product is
     # written, what holds it back and what follows from an outcome (#decide)
     # is each writer's own; nothing here builds a client.

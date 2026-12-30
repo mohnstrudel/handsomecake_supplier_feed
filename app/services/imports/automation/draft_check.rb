@@ -93,11 +93,12 @@ module Imports
       # (studio_alike, a reason of its own), a new listing is sold out, the
       # shop has another product beside the linked one that may be this
       # statue (similar_beside_link, #104), or a note only a write or a run
-      # of another kind makes. Each holds the product back for a person.
+      # of another kind makes (stock_left: the scheduled run's run of the
+      # prices). Each holds the product back for a person.
       NOTES_THAT_WAIT = %w[
         translation_missing metafield_undefined metafield_type metafield_choice product_type_open warehouse_location_open
         selling_plan_group_missing selling_plan_by_hand scopes_missing studio_alike starting_stock_zero
-        variant_not_in_shop own_sku_replaced assumption_not_added image_failed images_processing
+        variant_not_in_shop own_sku_replaced assumption_not_added image_failed images_processing stock_left
         still_missing differs_after_write stock_not_recorded already_active channels_pending similar_beside_link
         version_lines_in_shop version_lines_not_added version_lines_removed version_lines_release_outdated version_lines_not_confirmed description_rewritten
       ].freeze

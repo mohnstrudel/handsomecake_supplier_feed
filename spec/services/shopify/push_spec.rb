@@ -1349,28 +1349,36 @@ RSpec.describe Shopify::Push do
 
     # The third place writes only for what the owner released, each kind
     # under its own release: the drafts in the stages drafts and activate,
-    # the stock under IMPORT_AUTOMATION_STOCK, the activations in the stage
-    # activate. It replaces nothing, it activates only for the activations,
+    # the stock under IMPORT_AUTOMATION_STOCK, the prices under
+    # IMPORT_AUTOMATION_PRICES, the activations in the stage activate. It replaces nothing, it activates only for the activations,
     # the drafts and the activations maintain nothing, and each kind has one
     # caller, which the scheduled run calls in the task's process: not from
     # a job, not from a recurring task.
     automation = ->(name) { File.read(Rails.root.join("app/services/imports/automation/#{name}.rb")) }
     writer = automation.call("writer")
     expect(writer.scan(/^\s*confirmed = .*$/).sole).to include("RELEASES.fetch(kind).call")
-    expect(Imports::Automation::Writer::RELEASES.keys).to eq(%i[draft stock activation])
+    expect(Imports::Automation::Writer::RELEASES.keys).to eq(%i[draft stock prices activation])
     expect(writer.scan(/FeedSettings\.(\w+\??)/).flatten.uniq - %w[import_automation_shop]).to eq(
-      %w[import_automation_creates_drafts? import_automation_keeps_stock? import_automation_activates?]
+      %w[import_automation_creates_drafts? import_automation_keeps_stock? import_automation_keeps_prices? import_automation_activates?]
     )
-    expect(writer).to include("values: false")
+    # The prices are written by their own kind and by no other.
+    expect(writer.scan(/\bvalues:.*?(?=,)/)).to eq([ "values: kind == :prices ? Shopify::Maintenance::BY_ITSELF : false" ])
+    expect(writer.scan(/\bmaintain:.*?\)/)).to eq([ "maintain: %i[stock prices].include?(kind)" ])
     expect(writer.scan(/\bactivate:.*?(?=,)/)).to eq([ "activate: kind == :activation" ])
     expect(writer).not_to match(/\breplace_own_skus:/)
-    expect(%w[drafts maintenances activations].map(&automation)).to all(satisfy { |source| !source.match?(/\b(?:activate|replace_own_skus):/) })
+    expect(%w[drafts maintenances prices activations].map(&automation)).to all(satisfy { |source| !source.match?(/\b(?:activate|replace_own_skus):/) })
     expect(%w[drafts activations].map(&automation)).to all(satisfy { |source| !source.match?(/\bmaintain:/) })
     expect(sources.select { |file| File.read(file).match?(/Writer\s*\.\s*new/) }.map(&relative).sort).to eq(
-      %w[app/services/imports/automation/activations.rb app/services/imports/automation/drafts.rb app/services/imports/automation/maintenances.rb]
+      %w[app/services/imports/automation/activations.rb app/services/imports/automation/drafts.rb app/services/imports/automation/maintenances.rb
+         app/services/imports/automation/prices.rb]
     )
     expect(sources.select { |file| File.read(file).match?(/\.draft\(/) }.map(&relative)).to eq([ "app/services/imports/automation/drafts.rb" ])
     expect(sources.select { |file| File.read(file).match?(/\.stock\(/) }.map(&relative)).to eq([ "app/services/imports/automation/maintenances.rb" ])
+    expect(sources.select { |file| File.read(file).match?(/@writer\.prices\(/) }.map(&relative)).to eq([ "app/services/imports/automation/prices.rb" ])
+    expect(sources.select { |file| File.read(file).match?(/BY_ITSELF = :|values(?::| ==) .*BY_ITSELF|:by_itself\b/) }.map(&relative).sort).to eq(
+      %w[app/services/imports/automation/dry_runs.rb app/services/imports/automation/writer.rb app/services/shopify/maintenance.rb app/services/shopify/push.rb]
+    )
+    expect(sources.select { |file| File.read(file).match?(/\bPrices\s*\.\s*new/) }.map(&relative)).to eq([ "app/services/imports/automation/run.rb" ])
     expect(sources.select { |file| File.read(file).match?(/\.activation\(/) }.map(&relative)).to eq([ "app/services/imports/automation/activations.rb" ])
     expect(sources.select { |file| File.read(file).match?(/Drafts\s*\.\s*new/) }.map(&relative)).to eq([ "app/services/imports/automation/run.rb" ])
     expect(sources.select { |file| File.read(file).match?(/Maintenances\s*\.\s*new/) }.map(&relative)).to eq([ "app/services/imports/automation/run.rb" ])

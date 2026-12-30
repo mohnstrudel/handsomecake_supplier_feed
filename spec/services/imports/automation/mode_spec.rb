@@ -41,10 +41,10 @@ RSpec.describe Imports::Automation::Mode do
   end
 
   it "releases what the writers' own table releases, in its order, and nothing it does not name" do
-    current = mode(stage: "activate", stock: true)
+    current = with_environment("IMPORT_AUTOMATION_PRICES" => "true") { mode(stage: "activate", stock: true) }
 
     expect(current.released).to eq(Imports::Automation::Writer::RELEASES.keys)
-    expect(Imports::Automation::Writer::RELEASES.keys).to eq(%i[draft stock activation])
+    expect(Imports::Automation::Writer::RELEASES.keys).to eq(%i[draft stock prices activation])
     %w[off dry_run drafts activate].product([ true, false ]).each do |stage, stock|
       expect(mode(stage: stage, stock: stock).released - Imports::Automation::Writer::RELEASES.keys).to eq([])
     end
@@ -83,7 +83,7 @@ RSpec.describe Imports::Automation::Mode do
 
     callers = Rails.root.glob("{app,lib}/**/*.{rb,rake}").select { |file| file.read.match?(/\bMode\.current\b/) }.map { |file| file.relative_path_from(Rails.root).to_s }
     # The pill of the dashboard and of Shop import's status bar (#77, PR 3): admin pages that read, no run and no writer.
-    # And the sentence of "Take the stock over" that says who writes (#51).
-    expect(callers - [ "app/controllers/admin/dashboard_controller.rb", "app/controllers/admin/imports_controller.rb", "app/helpers/admin/stock_take_overs_helper.rb" ]).to eq([])
+    # And the sentence of "Take the stock over" that says who writes (#51), and the one after a discount was saved (#30, part 2).
+    expect(callers - [ "app/controllers/admin/dashboard_controller.rb", "app/controllers/admin/imports_controller.rb", "app/controllers/admin/shop_controller.rb", "app/helpers/admin/stock_take_overs_helper.rb" ]).to eq([])
   end
 end
