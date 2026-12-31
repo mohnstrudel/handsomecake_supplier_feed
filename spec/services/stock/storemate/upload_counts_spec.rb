@@ -166,7 +166,7 @@ RSpec.describe "While the uploaded export counts, a reading of StoreMate's API c
       app/services/ops/check.rb app/services/stock/storemate/comparison.rb app/services/stock/storemate/reading.rb app/views/admin/storemate_readings/_last.html.erb
     ])
     expect(naming.call(/Storemate::Reading\b/)).to eq(%w[app/controllers/admin/storemate_readings_controller.rb])
-    expect(naming.call(/Storemate::CountedReading\b/)).to eq(%w[app/jobs/storemate_reading_job.rb lib/tasks/storemate.rake])
+    expect(naming.call(/Storemate::CountedReading\b/)).to eq(%w[app/controllers/admin/storemate_readings_controller.rb app/jobs/storemate_reading_job.rb lib/tasks/storemate.rake])
     expect(naming.call(/Storemate::Client\b|storemate_api_token\b/)).to eq(%w[app/helpers/admin/storemate_helper.rb app/lib/feed_settings.rb app/services/stock/storemate/client.rb])
   end
 end

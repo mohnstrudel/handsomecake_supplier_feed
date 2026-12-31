@@ -95,15 +95,47 @@ RSpec.describe Stock::Storemate::CountedReading do
     expect(juna.storemate_counts.reload.sole).to have_attributes(id: first.id, counted_at: Time.current)
   end
 
-  it "counts the reading a person took at the next one, whichever source is chosen" do
-    read(**has)
-    travel 1.hour
-    read(**has(free: 9))
-    Stock::Storemate::Reading.new.use(StoremateUpload.waiting.id, by: "owner@example.com")
-    expect(own["juna"]).to eq(4)
-    travel 1.hour
-    with_env("STOREMATE_SOURCE" => "api") { read(**has(free: 9)) }
-    expect(own["juna"]).to eq(9)
+  describe "a person's word on the reading that waits" do
+    def use = described_class.new.use(StoremateUpload.waiting.id, by: "owner@example.com")
+    def waits(sku) = compared(variant_of(sku)).waits
+
+    it "counts it at once and asks the shop nothing: the shop was read right before it" do
+      read(**has)
+      travel 1.hour
+      shop.sell("juna")
+      read(**has(free: 9))
+      expect(own["juna"]).to eq(4)
+      travel 30.minutes
+      asked = shopify_requests.size
+
+      expect(use.counts).to start_with("Own units by StoreMate: 3 of 3 variants the app keeps counted, 1 changed")
+      expect(own["juna"]).to eq(8)
+      expect(shopify_requests.size).to eq(asked)
+      expect(waits("juna")).to be_nil
+      expect(described_class.new.use(0, by: "owner@example.com")).to be_nil
+    end
+
+    # Whether StoreMate loaded the sales again in between or not.
+    [ 0, 1 ].each do |hours|
+      it "leaves the count where the shop could not be read since, and says so (StoreMate's sales #{hours} hours later)" do
+        read(**has)
+        before = StoremateCount.all.map(&:attributes)
+        known = StoremateUpload.reading.sales_known_until + hours.hours
+        travel 1.hour
+        shop.respond("StockLevels", status: 500, body: "")
+        # A number of the shop since then, for one of them.
+        ShopVariant.where.not(sku: "tavi-r").update_all(shop_read_at: 90.minutes.ago)
+        ShopVariant.where(sku: "tavi-r").update_all(shop_read_at: Time.current)
+        stub_storemate(api_answer(**has(free: 9), shopify_sales_synced_at: known.iso8601))
+        described_class.new.call
+        travel 10.minutes
+
+        expect(use.counts).to include("1 of 3 variants the app keeps counted")
+        expect(own["juna"]).to eq(4)
+        expect(juna.storemate_counts.map(&:attributes)).to eq(before.select { |count| count["shop_variant_id"] == juna.id })
+        expect([ waits("juna"), waits("tavi-r") ]).to eq([ :not_counted_yet, nil ])
+      end
+    end
   end
 
   it "asks neither where the reading is off, and not the shop while another reading runs or no variant is kept" do
@@ -168,7 +200,7 @@ RSpec.describe Stock::Storemate::CountedReading do
     expect(named.map { |file| file.relative_path_from(Rails.root).to_s }).to contain_exactly(
       *%w[models/storemate_count.rb models/shop_quantity.rb models/shop_variant.rb jobs/storemate_reading_job.rb services/ops/check.rb helpers/admin/navigation_helper.rb helpers/admin/storemate_helper.rb
           services/stock/storemate/counts.rb services/stock/storemate/counted_reading.rb services/stock/storemate/comparison.rb
-          controllers/admin/storemate_counts_controller.rb controllers/admin/storemate_uploads_controller.rb views/admin/storemate_counts/index.html.erb views/admin/storemate_counts/_summary.html.erb
+          controllers/admin/storemate_counts_controller.rb controllers/admin/storemate_uploads_controller.rb controllers/admin/storemate_readings_controller.rb views/admin/storemate_counts/index.html.erb views/admin/storemate_counts/_summary.html.erb
           views/admin/storemate_uploads/index.html.erb].map { |file| "app/#{file}" }, "lib/tasks/storemate.rake", "config/routes.rb"
     )
     writers = named.select { |file| file.read.match?(/shop_quantities\.create|ShopQuantity\.(create|insert|where\(id: outdated)/) }

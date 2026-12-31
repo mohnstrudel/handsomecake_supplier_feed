@@ -126,13 +126,16 @@ module Stock
         upload.api? && concerned?(shop_variant)
       end
 
-      # The same for every variant of the shop, also one no purchase names: it
-      # has no unit then, and what was sold of it by its number is owed.
+      # What the count of the own units takes, for every variant of the shop,
+      # also one no purchase names: it has no unit then. Units sold under
+      # another entry of StoreMate's by the variant's own number are taken off
+      # here; a proposal gives no number then (sales_unassigned).
       def stated(shop_variant)
         found = self.for(shop_variant)
-        return Stated.new(free: found.free_now, undecided: found.undecided, doubts: found.doubts) if found
-
+        # Sold under another entry of StoreMate's that names this very variant: none of it is in the holding's own sales (SalesElsewhere).
         owed = elsewhere_of(shop_variant).select { |entry| entry["shopify_variant_id"] == shop_variant.shopify_variant_id }.sum { |entry| units_sold(entry) }
+        return Stated.new(free: found.free_now - owed, undecided: found.undecided, doubts: found.doubts) if found
+
         Stated.new(free: -owed, undecided: 0, doubts: not_told?(shop_variant) ? %i[units_unassigned] : [])
       end
 

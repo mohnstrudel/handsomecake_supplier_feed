@@ -29,17 +29,17 @@ module Admin
     end
 
     def use
-      answer("#{FeedSettings.storemate_api_counts? ? USED : NOT_USED} No purchase was recorded and no stock was written.") { |readings| readings.use(params[:id].to_i, by: current_admin.email) }
+      done = Stock::Storemate::CountedReading.new.use(params[:id].to_i, by: current_admin.email)
+      answered(done, [ FeedSettings.storemate_api_counts? ? USED : NOT_USED, "No purchase was recorded and no stock was written.", done&.counts ].compact.join(" "))
     end
 
     def leave
-      answer("The reading was left alone: the one before it stays. If StoreMate says something else, the app asks again.") { |readings| readings.leave(params[:id].to_i, by: current_admin.email) }
+      answered(Stock::Storemate::Reading.new.leave(params[:id].to_i, by: current_admin.email), "The reading was left alone: the one before it stays. If StoreMate says something else, the app asks again.")
     end
 
     private
 
-    def answer(notice)
-      done = yield Stock::Storemate::Reading.new
+    def answered(done, notice)
       redirect_to admin_storemate_uploads_path, **(done ? { notice: notice } : { alert: OUT_OF_DATE })
     end
   end

@@ -91,7 +91,7 @@ module Admin
       sales_unknown: "StoreMate does not say until when it knows your sales",
       kept_since: "StoreMate knew your sales only until before the app began to keep this stock. A later reading counts it",
       no_number: "the app does not know what the shop had at the time until which StoreMate knew your sales. A later reading counts it",
-      not_counted_yet: "the last reading did not count it, because the shop's number was not read right before. The next one does"
+      not_counted_yet: "the last reading did not count it, because the app had no fresh number of the shop. The next one does"
     }.freeze
 
     # How the app comes to its number.

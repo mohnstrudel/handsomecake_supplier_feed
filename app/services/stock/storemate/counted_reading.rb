@@ -8,7 +8,7 @@ module Stock
     #
     # Where the shop could not be read, StoreMate's answer is kept all the same
     # and no count changes. Only the kept reading is counted: not one that
-    # waits, was left alone or refused.
+    # waits, was left alone or refused. One a person takes is counted then (#use).
     class CountedReading
       # reading: Reading::Result. counts: a sentence about them, or nil.
       Result = Data.define(:reading, :counts)
@@ -25,6 +25,21 @@ module Stock
           read.call.tap { |found| counts = counted(found, ids) }
         end
         Result.new(reading: result, counts: counts)
+      end
+
+      # A person's word that the reading that waits counts (Reading#use), and
+      # the count by it at once. The shop is not asked: a variant is counted
+      # where the shop stated its number at or after the time until which
+      # StoreMate knew the sales, as it did right before that reading. The
+      # others wait for the next reading. nil where nothing was changed.
+      def use(id, by:)
+        ReadingLock.hold do |acquired|
+          reading = @reading.use(id, by: by) if acquired
+          next unless reading
+
+          ids = reading.as_of ? ShopVariant.kept.where(shop_read_at: reading.as_of..).ids : []
+          Result.new(reading: reading, counts: count(reading, ids))
+        end
       end
 
       private
@@ -45,10 +60,15 @@ module Stock
       def counted(result, ids)
         return unless result.reading&.kept? && %w[stored unchanged].include?(result.status)
         return "The shop's numbers could not be read, so no count of your own units changed." if ids.nil?
-        return if ids.none? && ShopVariant.kept.none?
 
-        found = Counts.new(result.reading, ids: ids).call
-        EventLog.info("stock.storemate_counts", status: "counted", reading: result.reading.id, **found.to_h)
+        count(result.reading, ids)
+      end
+
+      def count(reading, ids)
+        return if ShopVariant.kept.none?
+
+        found = Counts.new(reading, ids: ids).call
+        EventLog.info("stock.storemate_counts", status: "counted", reading: reading.id, **found.to_h)
         "Own units by StoreMate: #{found.counted} of #{found.kept} variants the app keeps counted, #{found.changed} changed, #{found.in_doubt} in doubt. They are only shown: no stock moves by them."
       rescue StandardError => e
         EventLog.warn("stock.storemate_counts", status: "failed", error: e.class.name)

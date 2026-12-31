@@ -10,6 +10,9 @@
 # as "nothing sold"; here it is kept as it is, so that a sale behind such a
 # number is seen.
 #
+# lowest_only: a number that came late, or while a write had no answer. It
+# counts for the lowest "sold" since a time, never for what is sold now.
+#
 # Only the rows written since the import keeps the variant count: after an
 # undo and a second take-over the ledger starts anew, and an older `sold` is
 # of another one.
@@ -37,7 +40,9 @@ class ShopQuantity < ApplicationRecord
     old_from = held_at(rows, now - KEPT)
     first = as_of ? held_at(rows, as_of) : old_from
     old = rows[first...[ old_from, first ].max]
-    gone + rows[0...first] + (old - [ old.first, old.min_by(&:sold) ])
+    # What is sold now is known by the last of these alone.
+    now = rows.reverse_each.detect { |row| !row.lowest_only }
+    gone + (rows[0...first] + (old - [ old.first, old.min_by(&:sold) ]) - [ now ])
   end
 
   # The place of the first row with the time of the number that held then; 0 where none did.
@@ -58,11 +63,17 @@ class ShopQuantity < ApplicationRecord
   # Two numbers of the same second whose order is not known (two webhooks)
   # both count, now as the higher, then as the lower "sold". The next
   # reading of the shop leaves one of them.
+  #
+  # Where the newest row is for the lowest only, "sold now" is that of the last
+  # other one, or its own where that is more: at least so many are sold.
   def self.sold_since(time)
     mine = ->(row) { "#{row}.shop_variant_id = shop_variants.id AND #{row}.created_at >= shop_variants.managed_since" }
     <<~SQL.squish
-      (SELECT (ARRAY_AGG(log.sold ORDER BY log.held_since DESC, log.sold DESC))[1] - MIN(log.sold) FROM shop_quantities log
-       WHERE #{mine.call('log')} AND log.held_since >= (SELECT MAX(held.held_since) FROM shop_quantities held WHERE #{mine.call('held')} AND held.held_since <= #{time}))
+      (SELECT now.sold + GREATEST(now.newest - now.sold, 0) - now.lowest FROM
+        (SELECT (ARRAY_AGG(log.sold ORDER BY log.held_since DESC, log.sold DESC) FILTER (WHERE NOT log.lowest_only))[1] AS sold,
+                (ARRAY_AGG(log.sold ORDER BY log.held_since DESC, log.sold DESC))[1] AS newest,
+                MIN(log.sold) FILTER (WHERE log.held_since >= (SELECT MAX(held.held_since) FROM shop_quantities held WHERE #{mine.call('held')} AND held.held_since <= #{time})) AS lowest
+         FROM shop_quantities log WHERE #{mine.call('log')}) now)
     SQL
   end
 

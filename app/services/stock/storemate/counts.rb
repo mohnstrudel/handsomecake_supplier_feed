@@ -31,7 +31,7 @@ module Stock
       end
 
       def call(now: Time.current)
-        return Result.new(kept: @ids.size, counted: 0, changed: 0, in_doubt: 0) unless @reading.kept? && as_of
+        return Result.new(kept: kept, counted: 0, changed: 0, in_doubt: 0) unless @reading.kept? && as_of
 
         found = variants.filter_map { |variant| count(variant) }
         same, new = found.partition { |count| same?(count) }
@@ -41,11 +41,12 @@ module Stock
           StoremateCount.forget_old! if new.any?
           TableStatistics.refresh!(StoremateCount) if new.any?
         end
-        Result.new(kept: @ids.size, counted: found.size, changed: new.size, in_doubt: found.count { |count| count[:doubts].any? })
+        Result.new(kept: kept, counted: found.size, changed: new.size, in_doubt: found.count { |count| count[:doubts].any? })
       end
 
       private
 
+      def kept = ShopVariant.kept.count
       def as_of = @reading.as_of
       def holdings = @holdings ||= Holdings.new(@reading)
 

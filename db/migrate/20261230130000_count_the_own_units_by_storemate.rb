@@ -6,7 +6,8 @@
 # keeps, one after the other (ShopVariant#record_shop_quantity!). held_since:
 # from when the shop has the number, by its own clock. sold: what the ledger
 # offered less the number, as it was then; below 0 where the shop has more
-# than was offered.
+# than was offered. lowest_only: the number came late or while a write had no
+# answer: it is no word on what is sold now, only on the lowest since then.
 #
 # storemate_counts: one row per variant and change (Stock::Storemate::Counts).
 # free: the units StoreMate has free, those sold and not linked taken off.
@@ -25,6 +26,7 @@ class CountTheOwnUnitsByStoremate < ActiveRecord::Migration[8.1]
       t.integer :available, null: false
       t.integer :sold, null: false
       t.datetime :held_since, null: false
+      t.boolean :lowest_only, null: false, default: false
       t.datetime :created_at, null: false
       t.index %i[shop_variant_id held_since]
     end

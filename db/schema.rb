@@ -1312,6 +1312,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_130000) do
     t.integer "available", null: false
     t.integer "sold", null: false
     t.datetime "held_since", null: false
+    t.boolean "lowest_only", default: false, null: false
     t.datetime "created_at", null: false
     t.index ["shop_variant_id", "held_since"], name: "index_shop_quantities_on_shop_variant_id_and_held_since"
   end

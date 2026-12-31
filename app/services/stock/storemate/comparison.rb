@@ -52,7 +52,8 @@ module Stock
       def waits(variant)
         return :no_reading if @reading.nil?
         return :sales_unknown if as_of.nil?
-        return if variant.as_of && variant.as_of >= as_of
+        # Counted by it, or by it again: a count is made after the reading.
+        return if variant.counted_at && variant.counted_at >= @reading.last_read_at
         return :kept_since if variant.managed_since > as_of
 
         variant.held ? :not_counted_yet : :no_number

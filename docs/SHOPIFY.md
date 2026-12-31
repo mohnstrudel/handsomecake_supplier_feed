@@ -2126,38 +2126,63 @@ readings (`Stock::Storemate::CountedReading`):
 Where the shop cannot be read, StoreMate's reading is kept all the same and no
 count changes. A single variant whose number the shop did not state keeps the
 count it had. Only the kept reading is counted, never one that waits, was
-left alone or refused. One a person took with "Use this reading" is counted at
-the next reading. Whether the export or the API is chosen as the source
+left alone or refused. Whether the export or the API is chosen as the source
 (`STOREMATE_SOURCE`) plays no part: the comparison is there to be looked at
 before anybody chooses.
+
+**A reading a person takes** with "Use this reading" is counted at once
+(`CountedReading#use`), from the database alone: neither the shop nor
+StoreMate is asked. Counted are the variants whose number the shop stated at
+or after `S`. That is so where the shop was read right before that reading, as
+always. What the shop sold since is taken off as far as its numbers tell, like
+after every count. The others keep the count they had, with the remark
+`not_counted_yet`, until the next reading.
 
 **The count.** `S` is the time until which StoreMate certainly knew the shop's
 sales: its own word less five minutes (`StoremateUpload#as_of`).
 
     own = free - (sold now - the lowest "sold" since the number that held at S)
 
-`free` are StoreMate's free units less those sold and not linked yet. What is
+`free` are StoreMate's free units less those sold and not linked yet, also
+those sold under another entry of StoreMate's that names this very variant of
+the shop. Such a sale stays a doubt (`sales_unassigned`), and at a take-over
+nothing is proposed then. Where that entry's own purchases belong to another
+variant of the shop, the sale is taken off both: too few, not too many. What is
 taken off are the sales StoreMate may not know. A sale it knows already may
 be taken off once more, until its next load: that offers too few and heals by
 itself. The lowest "sold" counts and not the first, because after a cancelled
 order and a new one StoreMate may know the first alone.
 
-The number shown is always the one of now: a sale the shop reports after the
-count is taken off at once, without a new row.
+The number shown is the one of now: a sale the shop reports after the count is
+taken off at once, without a new row. The exception is a stock write
+[without an answer](#a-write-without-an-answer). Until it is settled, nobody
+knows whether a lower number is a sale or the write. A sale in that time is
+taken off as far as the number shows it either way, and the rest once a reading
+settled the write. **So a count does not hold while a write has no answer**
+(`ShopVariant#stock_unanswered?`).
 
 **The log of the shop's numbers** (`shop_quantities`). One row per number the
-shop stated of a kept variant: the number, what was sold by it (what the
-import had offered less the number), and since when the shop has it.
+shop stated of a kept variant and its time: the number, what was sold by it
+(what the import had offered less the number), and since when the shop has it.
 `ShopVariant#record_shop_quantity!` writes it and nothing else does. A write of
 the import moves the offer and the number together, so "sold" stays the same.
-Not logged is
 
-* a number that came while a write had no answer: the shop may have the new
-  number and the ledger not yet. The next reading makes it good;
-* a number from before the last write in the ledger: a webhook that came late,
-  or a reading that began before the write;
-* a number older than the one known;
-* the same number with the same "sold" again.
+Some numbers say nothing about what is sold now. They still say how few were
+sold at their time, and that is what the lowest "sold" needs. They are logged
+at their own time, marked `lowest_only`:
+
+* a number older than the one known: a webhook that came late. So it makes no
+  difference in which order the shop's webhooks arrive;
+* a number that came while a write had no answer;
+* a number from before the last write in the ledger, where a reading began
+  before the write or a webhook came after it.
+
+Their "sold" is that of the ledger at their time. Within two minutes of a
+write, or while one has no answer, it is not certain whether the number is from
+before the write or from after it. The lower "sold" counts then: that takes off
+more, never less. "Sold now" comes from the last row that is not marked, or
+from the newest one where that has more. A number from before the take-over is
+not logged.
 
 The shop's times have whole seconds. Of two numbers of one second that
 webhooks brought, nobody knows which came last, so both stay and the larger
@@ -2177,7 +2202,7 @@ reason (`Comparison::REASONS`):
 | `sales_unknown` | StoreMate does not say until when it knows the sales. |
 | `kept_since` | `S` is before the take-over, or before the import created the product. |
 | `no_number` | No number of the shop is known that held at `S`. |
-| `not_counted_yet` | The last reading did not count it: the shop could not be read right before, or a person took the reading by hand. |
+| `not_counted_yet` | The last reading did not count it: the shop could not be read right before. Shown also where StoreMate's sales are known until the same time as before. |
 
 After a stock was given back and taken over again, everything starts anew: the
 ledger does, so older rows of the log and older counts are of another one.
@@ -2204,17 +2229,28 @@ nothing. What is taken off can grow by that and never shrink.
 doubt and have no count. "Show the comparison" (`/admin/storemate_counts`)
 lists them, 50 a page, those that differ first and the widest apart on top:
 what the app counts and from what, what StoreMate says and from what, and the
-doubt or the reason. The database adds it up (`Stock::Storemate::Comparison`);
+doubt or the reason. Above them it names the orders StoreMate could not load: a
+unit sold with one looks free. The database adds it up (`Stock::Storemate::Comparison`);
 no purchase of StoreMate's is loaded. Neither number is shown below 0. There is
 no button that writes. `ops:check` has the line "Own units by StoreMate"; it
 marks a count that is more than 3 hours old while the reading is on, and never
 a difference. The log line is `stock.storemate_counts`, with counts, or the
 class of an error.
 
-**What it cannot see**: a cancelled order and a new one between two looks at
-the shop, where no webhook tells of them: the shop's number is then what it
-was. It can be one unit too many for that time. With the webhooks subscribed it
-is seen.
+**What it cannot see.** In each of these cases it can be a unit too many:
+
+* A cancelled order and a new one between two looks at the shop, where no
+  webhook tells of them: the shop's number is then what it was. With the
+  webhooks subscribed it is seen as soon as both arrived, in whichever order.
+* A number somebody raises by hand after a sale StoreMate does not have yet, or
+  names no variant of.
+  With 3 units, one sold and the number set back to 3, the count is 3 and 2 are
+  there: the raised number looks like a unit that came back. Once StoreMate has
+  the sale with its variant, it is right again.
+* A unit that is gone outside the shop, while a sale of the product names no
+  variant in StoreMate. The doubt keeps the count from rising, but nobody can
+  say of which variant the sale is, so it is not taken off, and the most the
+  reading allows is one too many.
 
 ### Taking the stock over
 

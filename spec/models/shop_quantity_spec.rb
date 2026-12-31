@@ -12,7 +12,7 @@ RSpec.describe ShopQuantity do
   # What the count takes off where StoreMate knew the sales until then; nil where it cannot be said.
   def sold_since(variant, time) = ShopVariant.where(id: variant.id).pick(Arel.sql(described_class.sold_since(ShopVariant.connection.quote(clock(time)))))
 
-  it "has one row per number with what was sold by it, and none for the same number again" do
+  it "has one row per number and time with what was sold by it, and none for the same again" do
     variant = storemate_variant
     shop_says(variant, 3, since: clock("7:30"))
     travel 1.hour
@@ -22,7 +22,7 @@ RSpec.describe ShopQuantity do
     shop_says(variant, 1, since: clock("9:50"), via: "webhook")
     shop_says(variant, 4, since: clock("9:55"), via: "webhook")
 
-    expect(logged(variant)).to eq([ [ 3, 0, "07:30" ], [ 1, 2, "09:50" ], [ 4, -1, "09:55" ] ])
+    expect(logged(variant)).to eq([ [ 3, 0, "07:30" ], [ 3, 0, "09:40" ], [ 1, 2, "09:50" ], [ 4, -1, "09:55" ] ])
     expect([ "7:00", "8:00", "9:52", "9:59" ].map { |time| sold_since(variant, time) }).to eq([ nil, 0, 0, 0 ])
   end
 
@@ -37,12 +37,37 @@ RSpec.describe ShopQuantity do
     expect(described_class.count).to eq(0)
   end
 
-  it "takes no older number and no late webhook" do
+  # An older number is no word on what the shop has. It is one on what was sold by then.
+  it "has a number that comes late at its own time, and never takes it for the one of now" do
     variant = storemate_variant
     shop_says(variant, 1, since: clock("8:40"))
     expect(shop_says(variant, 3, since: clock("8:20"), via: "webhook")).to be(false)
     expect(shop_says(variant, 2, since: clock("8:30"))).to be(false)
-    expect(logged(variant)).to eq([ [ 1, 2, "08:40" ] ])
+    expect(variant.shop_available).to eq(1)
+    expect(logged(variant)).to eq([ [ 3, 0, "08:20" ], [ 2, 1, "08:30" ], [ 1, 2, "08:40" ] ])
+    expect([ "8:25", "8:35", "8:45" ].map { |time| sold_since(variant, time) }).to eq([ 2, 1, 0 ])
+
+    # Again, or one from before the take-over: nothing new.
+    2.times { shop_says(variant, 3, since: clock("8:20"), via: "webhook") }
+    shop_says(variant, 5, since: clock("7:50"), via: "webhook")
+    expect(logged(variant).size).to eq(3)
+  end
+
+  it "says the same whichever of three webhooks comes first: sold, put back, sold again" do
+    numbers = [ [ 2, "8:30" ], [ 3, "8:40" ], [ 2, "8:50" ] ]
+    found = numbers.permutation.each_with_index.map do |order, index|
+      variant = storemate_variant(sku: "made-up-#{index}")
+      shop_says(variant, 3, since: clock("8:10"))
+      order.each { |number, time| shop_says(variant, number, since: clock(time), via: "webhook") }
+      [ "8:35", "8:45", "8:55" ].map { |time| sold_since(variant, time) }
+    end
+    expect(found.uniq).to eq([ [ 1, 1, 0 ] ])
+  end
+
+  it "keeps a number that says the same as the one before it: a late one may belong between them" do
+    variant = storemate_variant
+    [ [ 3, "8:10" ], [ 3, "8:40" ], [ 2, "8:50" ], [ 2, "8:30" ] ].each { |number, time| shop_says(variant, number, since: clock(time), via: "webhook") }
+    expect(sold_since(variant, "8:45")).to eq(1)
   end
 
   describe "around a write of the import" do
@@ -57,19 +82,68 @@ RSpec.describe ShopQuantity do
       expect(logged(variant)).to eq([ [ 2, 1, "08:40" ], [ 5, 1, "09:01" ], [ 0, 1, "09:02" ] ])
     end
 
-    it "writes nothing while a write has no answer, and once a reading settled it the number with what it makes sold" do
+    it "writes no number of now while a write has no answer, and once a reading settled it the number with what it makes sold" do
       variant
       travel 1.minute
       variant.stock_sent!(from: 2, to: 5, reason: "own_goods", run_id: SecureRandom.uuid, by: "owner@example.com", now: Time.current)
       # The shop took it, and one was sold at once. The ledger does not have the 5 yet: 4 would read as "nothing sold".
       shop_says(variant, 4, since: clock("9:01") + 10, via: "webhook")
       shop_says(variant, 4, since: clock("9:01") + 10)
-      expect(logged(variant)).to eq([ [ 2, 1, "08:40" ] ])
+      expect(variant.shop_quantities.reject(&:lowest_only).map(&:sold)).to eq([ 1 ])
 
       travel 2.minutes
       shop_says(variant, 4, since: clock("9:01") + 10)
       expect(variant.stock_unanswered?).to be(false)
       expect(logged(variant)).to eq([ [ 2, 1, "08:40" ], [ 4, 2, "09:01" ] ])
+    end
+
+    # Which of the two the shop had is not known: the lowest "sold" that is possible counts, and what is sold now stays.
+    it "has a number that came while a write had no answer for the lowest alone" do
+      variant
+      travel 1.minute
+      variant.stock_sent!(from: 2, to: 0, reason: "cut_back", run_id: SecureRandom.uuid, by: "owner@example.com", now: Time.current)
+      shop_says(variant, 3, since: clock("9:01") + 10, via: "webhook")
+      expect(variant.shop_quantities.map { |row| [ row.available, row.sold, row.lowest_only ] }).to eq([ [ 2, 1, false ], [ 3, -2, true ] ])
+      expect([ sold_since(variant, "8:50"), sold_since(variant, "9:02") ]).to eq([ 3, 3 ])
+
+      # Back at 2 by another sale, which the reading that settles the write finds. The unit that came back in between is not lost.
+      shop_says(variant, 2, since: clock("9:01") + 40, via: "webhook")
+      travel 2.minutes
+      shop_says(variant, 2, since: clock("9:01") + 40)
+      expect(logged(variant).last).to eq([ 2, 1, "09:01" ])
+      expect(sold_since(variant, "9:03")).to eq(0)
+      expect(ShopVariant.where(id: variant.id).pick(Arel.sql(described_class.sold_since("TIMESTAMP '2026-12-21 09:01:20'")))).to be >= 1
+    end
+
+    it "counts a late number from before it by the ledger of then, and the lowest where the write was close" do
+      variant = storemate_variant
+      shop_says(variant, 2, since: clock("8:30"))
+      variant.stock_entries.create!(reason: "own_goods", quantity_before: 2, quantity_after: 5, change: 3, location_id: StockHelpers::STOCK_LOCATION, recorded_by: "owner@example.com", created_at: clock("8:50"))
+      shop_says(variant, 5, since: clock("8:50"), via: "push")
+      shop_says(variant, 3, since: clock("8:40"), via: "webhook")
+      expect(logged(variant)).to eq([ [ 2, 1, "08:30" ], [ 3, 0, "08:40" ], [ 5, 1, "08:50" ] ])
+
+      # One minute before the ledger has it: the 6 may be from before the write or from after it.
+      shop_says(variant, 6, since: clock("8:49"), via: "webhook")
+      expect(logged(variant)[2]).to eq([ 6, -3, "08:49" ])
+      expect(sold_since(variant, "8:55")).to eq(0)
+
+      # A cut, and the shop's clock is behind ours: the 1 is what the cut made, and nothing was sold.
+      cut = storemate_variant(sku: "made-up-cut")
+      shop_says(cut, 3, since: clock("8:30"))
+      cut.stock_entries.create!(reason: "cut_back", quantity_before: 3, quantity_after: 1, change: -2, location_id: StockHelpers::STOCK_LOCATION, recorded_by: "owner@example.com", created_at: clock("8:50"))
+      shop_says(cut, 1, since: clock("8:52"))
+      shop_says(cut, 1, since: clock("8:49"), via: "webhook")
+      expect(logged(cut)).to eq([ [ 3, 0, "08:30" ], [ 1, 0, "08:49" ], [ 1, 0, "08:52" ] ])
+    end
+
+    # Whether the 5 are in it or not: with 1 left, two are sold at least.
+    it "takes a sale off while a write has no answer as far as the number shows it either way" do
+      variant
+      travel 1.minute
+      variant.stock_sent!(from: 2, to: 5, reason: "own_goods", run_id: SecureRandom.uuid, by: "owner@example.com", now: Time.current)
+      shop_says(variant, 1, since: clock("9:01") + 10, via: "webhook")
+      expect(sold_since(variant, "8:50")).to eq(1)
     end
 
     it "does not take the number from before it for one after it: a webhook that comes late, a reading that began before" do
@@ -147,12 +221,14 @@ RSpec.describe ShopQuantity do
       random = Random.new(7)
       200.times do
         now = clock("9:00")
-        rows = Array.new(random.rand(2..12)) { |index| described_class.new(id: index + 1, sold: random.rand(-2..5), held_since: now - random.rand(1..120).hours, created_at: now - 1.hour) }.sort_by(&:held_since)
+        rows = Array.new(random.rand(2..12)) { |index| described_class.new(id: index + 1, sold: random.rand(-2..5), held_since: now - random.rand(1..120).hours, created_at: now - 1.hour, lowest_only: random.rand(3).zero?) }.sort_by(&:held_since)
         as_of = [ nil, now - random.rand(1..130).hours ].sample(random: random)
         kept = rows - described_class.outdated(rows, managed_since: now - 1.year, as_of: as_of, now: now)
         base = ->(list, time) { list.select { |row| row.held_since <= time }.map(&:held_since).max&.then { |held| list.select { |row| row.held_since >= held }.map(&:sold).min } }
 
         expect(kept.last).to eq(rows.last)
+        # What is sold now is known by it.
+        expect(kept.reject(&:lowest_only).last).to eq(rows.reject(&:lowest_only).last)
         expect(base.(kept, as_of)).to eq(base.(rows, as_of)) if as_of
         (1..125).each do |hours|
           later = now - hours.hours

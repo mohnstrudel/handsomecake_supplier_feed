@@ -7,8 +7,9 @@
     } do %><% end %>
 <p class="mt-1 text-sm text-muted">
   <% if @numbers["counted_at"] %>Last counted <%= timestamp(@numbers["counted_at"]) %>.<% else %>Nothing is counted yet.<% end %>
-  <% if @known_until %>StoreMate knew your sales until <%= timestamp(@known_until) %>; what the shop sold since is taken off its number.<% end %>
+  <% if @reading&.known_until %>StoreMate knew your sales until <%= timestamp(@reading.known_until) %>; what the shop sold since is taken off its number.<% end %>
 </p>
+<% if (failed = storemate_failed_sales_text(@reading)) %><p class="note note-review mt-3 max-w-3xl" id="failed-sales"><%= failed %></p><% end %>
 
 <section class="card table-frame mt-5" id="counts">
   <h2 class="card-title">The variants the app keeps</h2>

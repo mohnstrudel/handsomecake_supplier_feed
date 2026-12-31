@@ -2894,15 +2894,21 @@ Read `docs/SHOPIFY.md` first.
   (`Stock::Storemate::CountedReading`): StoreMate's free units less what the
   shop sold since the number that held when StoreMate last knew the sales
   (`Stock::Storemate::Counts`). Where something is open, the choice is the
-  one that offers too few. Do not add
+  one that offers too few. A reading a person takes is counted at once, from
+  the database alone, for the variants the shop stated a number of at or
+  after that time (`CountedReading#use`). Do not add
   * a reader of `storemate_counts` or `shop_quantities` in the stock rule,
     `ShopVariant.ledger`, `#purchased`, `Stock::Status`, a plan, a dry run, a
     write, a proposal, a stock file or the daily report, before the part of
     #21 that says so;
   * a writer of `shop_quantities` beside `ShopVariant#record_shop_quantity!`,
     or of `storemate_counts` beside `Counts`;
-  * a row of the log for a number that came while a write had no answer, or
-    from before the last write in the ledger, or a "sold" raised to 0 there;
+  * a number that came late, while a write had no answer, or from before the
+    last write in the ledger as what is sold now: such a row is `lowest_only`,
+    with the lowest "sold" that is possible at its time; a late number that
+    is dropped; or a "sold" raised to 0 in the log;
+  * a use of a count while a write of the variant has no answer
+    (`stock_unanswered?`);
   * a count without a number of the shop that held then, for a variant kept
     only since, from a reading that is not the kept one, or after the shop
     could not be read;

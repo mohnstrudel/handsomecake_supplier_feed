@@ -392,6 +392,47 @@ RSpec.describe Stock::Storemate::Counts do
     expect(StoremateCount.count).to eq(1)
   end
 
+  # Sold at 9:30, cancelled and put back at 11:00, sold again at 11:10. StoreMate loaded at 11:05 and has the first sale as cancelled.
+  it "takes the second sale off, whichever of the shop's webhooks comes first" do
+    [ [ [ 3, "11:00" ], [ 2, "11:10" ] ], [ [ 2, "11:10" ], [ 3, "11:00" ] ] ].each_with_index do |order, index|
+      variant = storemate_variant(sku: "made-up-#{index}")
+      travel_to(clock("9:20"))
+      shop_says(variant, 3, since: clock("7:30"))
+      travel_to(clock("9:31"))
+      shop_says(variant, 2, since: clock("9:30"), via: "webhook")
+      travel_to(clock("11:12"))
+      order.each { |number, time| shop_says(variant, number, since: clock(time), via: "webhook") }
+      travel_to(clock("11:20"))
+      shop_says(variant, 2, since: clock("11:10"))
+      counted(storemate_has(variant, free: 3), s: nil, stated: clock("11:05"))
+      expect(own_by_storemate(variant)).to eq(2)
+      # The next load has the sale, and it is taken off once.
+      travel_to(clock("12:20"))
+      shop_says(variant, 2, since: clock("11:10"))
+      counted(storemate_has(variant, free: 2, linked: 1), s: nil, stated: clock("12:00"))
+      expect(own_by_storemate(variant)).to eq(2)
+      travel_to(clock("8:00"))
+      StoremateUpload.readings.each(&:destroy!)
+    end
+  end
+
+  it "takes off what was sold under another entry of StoreMate's that names the variant, once, and proposes nothing by it" do
+    variant = storemate_variant
+    shop_says(variant, 3, since: clock("7:30"))
+    under = ->(number) { api_sale(quantity: 2, product_id: 90, variant_id: 91, shopify_variant_id: number) }
+    has = storemate_has(variant, free: 3, unlinked: 1)
+    counted(has.merge(sales: has[:sales] + [ under.(variant.shopify_variant_id) ]), s: clock("8:55"))
+    holdings = Stock::Storemate::Holdings.new(StoremateUpload.reading)
+    expect(variant.storemate_counts.sole).to have_attributes(free: 0, own: 0, most: 0, doubts: %w[sales_unassigned])
+    expect(holdings.for(variant)).to have_attributes(free_now: 2, doubt: :sales_unassigned, proposal: nil)
+
+    # The same sale under the entry the holding takes its sales from is in it already.
+    travel 1.hour
+    has = storemate_has(variant, free: 3)
+    counted(has.merge(sales: [ api_sale(quantity: 2, **api_ids(variant).except(:sku, :shopify_product_id)) ]), s: clock("9:55"))
+    expect(variant.storemate_counts.reload.last).to have_attributes(free: 1, own: 1, doubts: [])
+  end
+
   it "shows for the app what the ledger and the shop's number give, whatever they are" do
     variants = [ [ 3, 3, 1 ], [ 0, 2, 0 ], [ 5, 2, 0 ], [ 2, 2, 4 ] ].each_with_index.map do |(bought, had, now), index|
       storemate_variant(had: had, bought: bought, sku: "made-up-#{index}").tap { |variant| shop_says(variant, now, since: clock("8:30")) }

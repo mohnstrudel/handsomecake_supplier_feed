@@ -83,6 +83,29 @@ RSpec.describe "Admin comparison of the own units with StoreMate", type: :reques
     expect(text).not_to include("StoreMate knew your sales until")
   end
 
+  it "names the orders StoreMate could not load" do
+    usual
+    shown
+    expect(html.at_css("#failed-sales")).to be_nil
+    StoremateUpload.reading.update!(failed_sales_count: 2)
+    shown
+    expect(text("#failed-sales")).to eq("2 orders could not be loaded into StoreMate. A unit sold with one of them looks free here. Look at them in StoreMate.")
+  end
+
+  it "says at once what a reading a person takes comes to" do
+    variant = storemate_variant
+    shop_says(variant, 3, since: clock("7:30"))
+    counted(storemate_has(variant, free: 3), s: clock("8:55"))
+    travel 1.minute
+    waiting = read_storemate(api_answer(units: storemate_has(variant, free: 1)[:units], shopify_sales_synced_at: clock("9:00").iso8601)).reading
+    expect(waiting).to be_waiting
+    post use_admin_storemate_reading_path(waiting)
+    follow_redirect!
+    expect(text(".flash")).to include("No purchase was recorded and no stock was written. Own units by StoreMate: 1 of 1 variants the app keeps counted, 1 changed, 0 in doubt. They are only shown: no stock moves by them.")
+    shown
+    expect(cells.sole[2]).to eq("1 1 free")
+  end
+
   it "shows a page of them, with a number of queries that does not grow and none for a purchase of StoreMate's" do
     55.times { |index| storemate_variant(sku: "made-up-#{index}") }
     ShopVariant.find_each { |variant| shop_says(variant, 3, since: clock("7:30")) }
