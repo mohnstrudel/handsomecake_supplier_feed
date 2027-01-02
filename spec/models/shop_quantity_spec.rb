@@ -115,6 +115,20 @@ RSpec.describe ShopQuantity do
       expect(ShopVariant.where(id: variant.id).pick(Arel.sql(described_class.sold_since("TIMESTAMP '2026-12-21 09:01:20'")))).to be >= 1
     end
 
+    # 3 to 2 is sent, and the shop sold one just before: it refuses, and 2 are there of the 3.
+    it "has a number that came while a write was sent for what is sold now, once the shop refused the write" do
+      [ [ 3, 2, 2 ], [ 5, 4, 4 ], [ 5, 3, 3 ] ].each_with_index do |(had, sent, left), index|
+        refused = storemate_variant(sku: "made-up-refused-#{index}", had: had, bought: had)
+        shop_says(refused, had, since: clock("8:30"))
+        refused.stock_sent!(from: had, to: sent, reason: "cut_back", run_id: SecureRandom.uuid, by: "owner@example.com", now: Time.current)
+        shop_says(refused, left, since: Time.current, via: "webhook")
+        expect(sold_since(refused, "8:40")).to be < had - left
+        refused.stock_refused!(now: Time.current)
+        expect(refused.stock_unanswered?).to be(false)
+        expect(sold_since(refused, "8:40")).to eq(had - left)
+      end
+    end
+
     it "counts a late number from before it by the ledger of then, and the lowest where the write was close" do
       variant = storemate_variant
       shop_says(variant, 2, since: clock("8:30"))

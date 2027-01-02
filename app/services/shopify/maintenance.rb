@@ -350,7 +350,9 @@ module Shopify
           # A reading may have settled the write before its answer came (ShopVariant#settle_stock_sent):
           # a row of this run is not entered twice, and stays explained where the shop refused the write after all.
           entered = variant.stock_entries.exists?(run_id: @run_id)
-          variant.stock_answered! if answer || !entered
+          if answer then variant.stock_answered!
+          elsif !entered then variant.stock_refused!(now: @now.call)
+          end
           enter(variant, decision, available, location) if answer && !entered
         end
       end)

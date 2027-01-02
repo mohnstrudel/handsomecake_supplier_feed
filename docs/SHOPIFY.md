@@ -2173,7 +2173,9 @@ at their own time, marked `lowest_only`:
 
 * a number older than the one known: a webhook that came late. So it makes no
   difference in which order the shop's webhooks arrive;
-* a number that came while a write had no answer;
+* a number that came while a write had no answer. Where the shop refused the
+  write, the number is logged for "sold now" as well, as soon as the refusal is
+  there;
 * a number from before the last write in the ledger, where a reading began
   before the write or a webhook came after it.
 
@@ -2242,6 +2244,8 @@ class of an error.
 * A cancelled order and a new one between two looks at the shop, where no
   webhook tells of them: the shop's number is then what it was. With the
   webhooks subscribed it is seen as soon as both arrived, in whichever order.
+  Not where the shop gives both the same second: the next reading of the shop
+  leaves one number of that second.
 * A number somebody raises by hand after a sale StoreMate does not have yet, or
   names no variant of.
   With 3 units, one sold and the number set back to 3, the count is 3 and 2 are

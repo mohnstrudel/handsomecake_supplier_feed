@@ -110,6 +110,14 @@ class ShopVariant < ApplicationRecord
   # The shop answered: it took the write, or refused it and wrote nothing.
   def stock_answered! = update!(stock_sent: nil, stock_sent_at: nil)
 
+  # The shop refused the write: what the import offers is what it was. A number
+  # that came in between was logged for the lowest alone (#log_shop_quantity);
+  # now it says what is sold.
+  def stock_refused!(now:)
+    stock_answered!
+    log_shop_quantity(shop_available, at: shop_available_at, via: "push", read_at: now, newest: true, known: true)
+  end
+
   # A write was sent, and neither an answer nor a reading said what became
   # of it: until then nothing is written.
   def stock_unanswered? = managed? && !stock_sent.nil? && !stock_sent.key?("settled")

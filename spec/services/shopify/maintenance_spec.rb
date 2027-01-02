@@ -411,6 +411,23 @@ RSpec.describe Shopify::Push, "maintaining a product" do
       expect(Shopify::PushReport.verdict(push)).to eq(Shopify::PushReport::MAINTENANCE.fetch("incomplete"))
     end
 
+    # The webhook of the sale comes before the shop's refusal: StoreMate's count knows the unit is sold (#21).
+    it "logs what was sold in between, once the shop refused the write" do
+      prepared = created_product
+      shop.sell(sku)
+      Imports::Decisions.new(prepared, by: by).record_purchase(variant, quantity: 3, purchased_on: Date.current, reference: "PO-1")
+      preview = maintain(prepared)
+      shop.sell_before_write(sku)
+      allow_any_instance_of(ShopVariant).to receive(:stock_sent!).and_wrap_original do |sent, *args, **given|
+        sent.call(*args, **given)
+        sent.receiver.record_shop_quantity!(0, at: Time.current, via: "webhook", location: sent.receiver.location_id, read_at: Time.current)
+      end
+
+      expect(maintain(prepared, write: true, confirms: preview).steps.sole).to include("status" => "refused")
+      expect(variant.reload.stock_unanswered?).to be(false)
+      expect(variant.shop_quantities.reject(&:lowest_only).last).to have_attributes(available: 0, sold: 2)
+    end
+
     it "sends nothing when the shop's number is not the one the preview saw" do
       prepared = created_product
       shop.sell(sku, 2)
