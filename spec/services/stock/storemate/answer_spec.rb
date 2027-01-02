@@ -214,7 +214,7 @@ RSpec.describe Stock::Storemate::Answer do
       read_storemate(api_answer(units: units, without_units: lacking, sales: [ api_sale(product_id: 40, variant_id: 60), api_sale(variant_id: nil, quantity: 2), api_sale(variant_id: 77) ])).reading
     end
 
-    def plain(holding) = holding.with(decided: nil, doubt: nil)
+    def plain(holding) = holding.with(decided: nil, doubt: nil, doubts: nil)
 
     def holdings(upload)
       found = Stock::Storemate::Holdings.new(upload)

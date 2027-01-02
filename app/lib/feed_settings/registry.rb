@@ -490,7 +490,8 @@ module FeedSettings
              reader: :storemate_reading?, description: <<~TEXT),
                Whether `bin/rails storemate:read` and the button "Read StoreMate again" ask StoreMate for its units (#21;
                `SHOPIFY.md`, "StoreMate over its API"). The last good answer is kept beside the uploaded exports;
-               `STOREMATE_SOURCE` says which of the two is used. Needs `STOREMATE_API_HOST` and `STOREMATE_API_TOKEN`. Only `true`
+               `STOREMATE_SOURCE` says which of the two is used. Each reading also reads the shop's numbers, by queries, and counts
+               the own units of each variant, which are only shown. Needs `STOREMATE_API_HOST` and `STOREMATE_API_TOKEN`. Only `true`
                switches it on; off, no request is sent.
              TEXT
       define("STOREMATE_SOURCE", group: :import, label: "Source of StoreMate's units", type: :choice, default: "upload",

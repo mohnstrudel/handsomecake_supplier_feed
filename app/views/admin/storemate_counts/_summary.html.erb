@@ -1,0 +1,16 @@
+<%# locals: (counts:) -%>
+<%# The own units by the app and by StoreMate, in numbers (Stock::Storemate::Comparison#numbers), on the page "Purchases". Only shown. -%>
+<section class="card mt-5" id="comparison">
+  <h2 class="card-title">Your own units: the app and StoreMate compared</h2>
+  <div class="space-y-2 px-4 pb-4 text-sm text-ink">
+    <p class="max-w-3xl text-muted">Only to look at. Your stock in the shop still follows what the app counts itself; no number here changes it.</p>
+    <% if counts["all"].zero? %>
+      <p class="text-muted">The app keeps the stock of no variant yet.</p>
+    <% elsif counts["counted_at"].nil? %>
+      <p class="text-muted">Nothing is counted yet. The next reading of StoreMate counts the <%= pluralize(number_with_delimiter(counts["all"]), "variant") %> the app keeps.</p>
+    <% else %>
+      <p>Of <%= pluralize(number_with_delimiter(counts["all"]), "variant") %> the app keeps, <span class="font-semibold"><%= number_with_delimiter(counts["different"]) %></span> <%= counts["different"] == 1 ? "differs" : "differ" %>, <%= number_with_delimiter(counts["doubt"]) %> <%= counts["doubt"] == 1 ? "is" : "are" %> in doubt, and <%= number_with_delimiter(counts["not_counted"]) %> <%= counts["not_counted"] == 1 ? "has" : "have" %> no count. Last counted <%= timestamp(counts["counted_at"]) %>.</p>
+    <% end %>
+    <% if counts["all"].positive? %><p class="pt-1"><%= link_to "Show the comparison", admin_storemate_counts_path, class: "btn btn-secondary" %></p><% end %>
+  </div>
+</section>

@@ -33,11 +33,17 @@ module Stock
         @client = client
       end
 
-      def call
+      # With a block, the block is given the reading to call, under the lock
+      # and only where StoreMate would be asked (CountedReading).
+      def call(&around)
         return Result.new(status: "off", message: "STOREMATE_READING is off: StoreMate was not asked.") unless FeedSettings.storemate_reading?
         return Result.new(status: "not_configured", message: "StoreMate was not asked: #{@client.missing.to_sentence} not set.") if @client.missing.any?
 
-        ReadingLock.hold { |acquired| acquired ? read : Result.new(status: "busy", message: "Another reading of StoreMate is running: nothing was asked.") }
+        ReadingLock.hold do |acquired|
+          next Result.new(status: "busy", message: "Another reading of StoreMate is running: nothing was asked.") unless acquired
+
+          around ? around.call(method(:read)) : read
+        end
       end
 
       # A person's word on the reading that waits, by the ID their page showed:

@@ -111,6 +111,7 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/storemate_uploads
     /admin/storemate_uploads/:upload_id
     /admin/storemate_readings/:reading_id
+    /admin/storemate_counts
     /admin/connected_apps
     /admin/connected_apps/new
     /admin/connected_apps/:app_id/edit
@@ -275,7 +276,7 @@ RSpec.describe "Admin authentication", type: :request do
       decisions: ImportDecision.count,
       shop: [ ShopProduct, OtherStatue, ShopPush, ShopPushRequest, FranchisePush ].map { |model| model.order(:id).map(&:attributes) },
       stock: [ ShopVariant, StockEntry, Purchase, Discount, StockWebhookEvent ].map { |model| model.order(:id).map(&:attributes) },
-      storemate: [ StoremateUpload, StorematePurchase, StoremateWarehouse ].map { |model| model.order(:id).map(&:attributes) },
+      storemate: [ StoremateUpload, StorematePurchase, StoremateWarehouse, StoremateCount, ShopQuantity ].map { |model| model.order(:id).map(&:attributes) },
       inventory: [ ShopInventoryReading, ShopInventoryItem, InventoryFile, InventoryFileRow, InventoryConfirmation, InventoryHeader ].map { |model| model.order(:id).map(&:attributes) },
       description_instructions: DescriptionInstruction.order(:id).map(&:attributes),
       import_runs: ImportRun.order(:id).map(&:attributes),

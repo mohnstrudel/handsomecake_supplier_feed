@@ -1,5 +1,5 @@
 <% content_for :title, "Purchases from StoreMate" %>
-<%# The page "Purchases" (#107, #21; docs/SHOPIFY.md, "StoreMate's export", "StoreMate over its API"): a reading that waits, which source is used, the last reading, and the upload: the export in use, the one that waits, the decisions about the warehouses and what was uploaded before. It reads the database only, and nothing here records a purchase or writes stock. %>
+<%# The page "Purchases" (#107, #21; docs/SHOPIFY.md, "StoreMate's export", "StoreMate over its API"): a reading that waits, which source is used, the last reading, the own units compared, and the upload: the export in use, the one that waits, the decisions about the warehouses and what was uploaded before. It reads the database only, and nothing here records a purchase or writes stock. %>
 <%= render layout: "admin/shared/page_header", locals: {
       title: "Purchases from StoreMate",
       note: "What you have yourself, as StoreMate says it: read by the app, or from an export you upload. The page writes no stock and sends nothing to the shop."
@@ -8,6 +8,7 @@
 <%= render "admin/storemate_readings/waiting", waiting: @waiting, kept: @kept if @waiting && @kept %>
 <%= render "admin/storemate_readings/source", current: @current, kept: @kept %>
 <%= render "admin/storemate_readings/last", kept: @kept, last: @last, asked: @asked %>
+<%= render "admin/storemate_counts/summary", counts: @counts %>
 
 <section class="card mt-5" id="upload">
   <h2 class="card-title">Upload an export</h2>

@@ -920,6 +920,25 @@ RSpec.describe "rake ops:check" do
         expect(line(output, label)).to start_with("ok  ")
       end
     end
+
+    # The counts are only shown: a difference is no fault, a count that stands still is one.
+    it "says how many variants differ, are in doubt or have no count, and marks a count that stands still" do
+      counts = "Own units by StoreMate"
+      travel_to(clock("9:20")) do
+        expect(line(check(api), counts)).to match(/\A--  #{counts}\s+the import keeps the stock of no variant\z/)
+        decide_warehouses
+        create(:fnc_supplier)
+        fewer, doubt, late = %w[made-up-orrin made-up-tavi made-up-mira].map { |sku| storemate_variant(sku: sku) }
+        expect(line(check, counts)).to match(/\A--  .*none of the 3 variants the import keeps is counted yet\z/)
+        expect(line(check(api), counts)).to match(/\A!!  .*none of the 3 .* counted them in the last 3 h\z/)
+
+        [ fewer, doubt ].each { |variant| shop_says(variant, 3, since: clock("7:30")) }
+        shop_says(late, 3, since: clock("9:10"))
+        counted({ units: [ *storemate_has(fewer, free: 2)[:units], *storemate_has(doubt, free: 3, undecided: 1)[:units] ] }, s: clock("8:55"))
+      end
+      travel_to(clock("12:20")) { expect(line(check(api), counts)).to match(/\Aok  .*counted last 2026-12-21 09:20 UTC.*: of 3 variants the import keeps, 1 differ from what it counts itself, 1 are in doubt, 1 have no count; only shown\z/) }
+      travel_to(clock("12:21")) { expect(verdict(check(api))).to include(counts) }
+    end
   end
 
   describe "the settings (#76)" do

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_130000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -1307,6 +1307,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_120000) do
     t.check_constraint "status::text = ANY (ARRAY['blocked'::character varying, 'planned'::character varying, 'done'::character varying, 'incomplete'::character varying, 'failed'::character varying]::text[])", name: "shop_pushes_status_known"
   end
 
+  create_table "shop_quantities", force: :cascade do |t|
+    t.bigint "shop_variant_id", null: false
+    t.integer "available", null: false
+    t.integer "sold", null: false
+    t.datetime "held_since", null: false
+    t.boolean "lowest_only", default: false, null: false
+    t.datetime "created_at", null: false
+    t.index ["shop_variant_id", "held_since"], name: "index_shop_quantities_on_shop_variant_id_and_held_since"
+  end
+
   create_table "shop_references", force: :cascade do |t|
     t.string "kind", null: false
     t.string "reference_type"
@@ -1573,6 +1583,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_120000) do
     t.check_constraint "outcome IS NULL OR (outcome::text = ANY (ARRAY['recorded'::character varying, 'older'::character varying, 'unknown_item'::character varying, 'other_location'::character varying]::text[]))", name: "stock_webhook_events_outcome_known"
   end
 
+  create_table "storemate_counts", force: :cascade do |t|
+    t.bigint "shop_variant_id", null: false
+    t.integer "free", null: false
+    t.integer "units", null: false
+    t.integer "sold_since", null: false
+    t.integer "own", null: false
+    t.string "doubts", default: [], null: false, array: true
+    t.integer "before"
+    t.integer "most"
+    t.datetime "as_of", null: false
+    t.datetime "counted_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["shop_variant_id", "id"], name: "index_storemate_counts_on_shop_variant_id_and_id"
+    t.check_constraint "doubts = '{}'::character varying[] AND units = free AND before IS NULL AND most IS NULL OR doubts <> '{}'::character varying[] AND before IS NOT NULL AND most IS NOT NULL AND own = LEAST(before, most)", name: "storemate_counts_in_doubt_the_smaller"
+    t.check_constraint "sold_since >= 0 AND own = (units - sold_since)", name: "storemate_counts_adds_up"
+  end
+
   create_table "storemate_purchases", force: :cascade do |t|
     t.bigint "storemate_upload_id", null: false
     t.integer "line", null: false
@@ -1814,6 +1841,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_120000) do
   add_foreign_key "shop_push_requests", "shop_pushes", column: "confirms_id", on_delete: :cascade
   add_foreign_key "shop_push_requests", "shop_pushes", on_delete: :nullify
   add_foreign_key "shop_pushes", "prepared_products", on_delete: :cascade
+  add_foreign_key "shop_quantities", "shop_variants", on_delete: :cascade
   add_foreign_key "shop_variants", "prepared_variants", on_delete: :restrict
   add_foreign_key "shop_variants", "shop_products", on_delete: :restrict
   add_foreign_key "solid_queue_batch_executions", "solid_queue_batches", column: "batch_id", on_delete: :cascade
@@ -1826,6 +1854,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_120000) do
   add_foreign_key "solid_queue_scheduled_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "stock_entries", "shop_variants", on_delete: :restrict
   add_foreign_key "stock_take_ins", "suppliers"
+  add_foreign_key "storemate_counts", "shop_variants", on_delete: :cascade
   add_foreign_key "storemate_purchases", "storemate_uploads", on_delete: :cascade
   add_foreign_key "successor_candidates", "prepared_products", column: "successor_id", on_delete: :cascade
   add_foreign_key "successor_candidates", "prepared_products", on_delete: :cascade
