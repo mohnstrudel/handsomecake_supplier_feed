@@ -205,6 +205,7 @@ RSpec.describe Stock::Storemate::CountedReading do
     )
     writers = named.select { |file| file.read.match?(/shop_quantities\.create|ShopQuantity\.(create|insert|where\(id: outdated)/) }
     expect(writers.map { |file| file.basename.to_s }).to eq(%w[shop_variant.rb])
-    expect(Rails.root.join("app/models/shop_variant.rb").read.scan("log_shop_quantity(").size).to eq(2)
+    # Its definition, a number the shop states (#record_shop_quantity!) and the known one after a refused write (#stock_refused!).
+    expect(Rails.root.join("app/models/shop_variant.rb").read.scan("log_shop_quantity(").size).to eq(3)
   end
 end
